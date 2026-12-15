@@ -120,6 +120,9 @@ impl Frontend for Wasm {
         let a = |i: usize| args.get(i).cloned().unwrap_or_default();
         Some(match name {
             "wasm.grow" => format!("rl_wasm_grow(c, mem, {}, (uint32_t){})", a(0), a(1)),
+            "wasm.pure_size" => "rl_wasm_size(c)".into(),
+            "wasm.wait" => format!("rl_wasm_wait(c, mem, {})", args.join(", ")),
+            "wasm.notify" => format!("rl_wasm_notify(c, mem, {}, (uint32_t){})", a(0), a(1)),
             "wasm.copy" => format!(
                 "memmove(mem + (uint64_t){}, mem + (uint64_t){}, (size_t){})",
                 a(0),

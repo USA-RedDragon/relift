@@ -17,7 +17,7 @@ use std::sync::Mutex;
 use relift_wasm_formats::{ExportKind, ImportKind, Module};
 use serde_json::Value;
 
-const DEFAULT_FILES: &str = "i32,i64,f32,f64,conversions,block,loop,br_table,call_indirect,memory";
+const DEFAULT_FILES: &str = "i32,i64,f32,f64,conversions,block,loop,br_table,call_indirect,memory,threads-atomic,threads-memory";
 
 /// Files whose every command must pass.
 const MUST_PASS: &[&str] = &[
@@ -31,6 +31,8 @@ const MUST_PASS: &[&str] = &[
     "br_table",
     "call_indirect",
     "memory",
+    "threads-atomic",
+    "threads-memory",
 ];
 
 const MAX_VALS: usize = 16;
@@ -93,11 +95,15 @@ fn main_c(m: &Module, cmds: &[&Value]) -> (String, usize, usize) {
     let mut t = String::from(
         "#include <stdio.h>\n#include <string.h>\n#include <wasm.h>\nextern const rl_wasm_module m_module;\n",
     );
+    let mut stubs = std::collections::BTreeSet::new();
     for i in &m.imports {
         if let ImportKind::Func(_) = i.kind
             && i.module != "wasi_snapshot_preview1"
         {
             let name = relift_wasm::cgen::import_name(&i.module, &i.name);
+            if !stubs.insert(name.clone()) {
+                continue;
+            }
             if i.module == "spectest" {
                 let _ = writeln!(
                     t,

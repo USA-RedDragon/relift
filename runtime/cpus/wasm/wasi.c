@@ -53,7 +53,7 @@ int rl_wasi_init(int argc, const char **argv, const char **envp, int npre, const
     do {                                                                                                               \
         if (!g_ready)                                                                                                  \
             RET(UVWASI_ENOSYS);                                                                                        \
-        if ((uint64_t)(p) + (uint64_t)(n) > c->mem_size)                                                               \
+        if ((uint64_t)(p) + (uint64_t)(n) > rl_wasm_size(c))                                                               \
             RET(UVWASI_EFAULT);                                                                                        \
     } while (0)
 #define READY()                                                                                                        \
@@ -65,7 +65,7 @@ int rl_wasi_init(int argc, const char **argv, const char **envp, int npre, const
 
 static uvwasi_errno_t put32(rl_ctx *c, uint8_t *mem, uint32_t at, uint32_t v)
 {
-    if ((uint64_t)at + 4 > c->mem_size)
+    if ((uint64_t)at + 4 > rl_wasm_size(c))
         return UVWASI_EFAULT;
     uvwasi_serdes_write_uint32_t(mem, at, v);
     return UVWASI_ESUCCESS;
@@ -73,7 +73,7 @@ static uvwasi_errno_t put32(rl_ctx *c, uint8_t *mem, uint32_t at, uint32_t v)
 
 static uvwasi_errno_t put64(rl_ctx *c, uint8_t *mem, uint32_t at, uint64_t v)
 {
-    if ((uint64_t)at + 8 > c->mem_size)
+    if ((uint64_t)at + 8 > rl_wasm_size(c))
         return UVWASI_EFAULT;
     uvwasi_serdes_write_uint64_t(mem, at, v);
     return UVWASI_ESUCCESS;
@@ -85,7 +85,7 @@ static uvwasi_errno_t strings(rl_ctx *c, uint8_t *mem, uint32_t ptrs, uint32_t b
     uvwasi_errno_t e = env ? uvwasi_environ_sizes_get(&g_wasi, &n, &size) : uvwasi_args_sizes_get(&g_wasi, &n, &size);
     if (e)
         return e;
-    if ((uint64_t)ptrs + 4u * (uint64_t)n > c->mem_size || (uint64_t)buf + size > c->mem_size)
+    if ((uint64_t)ptrs + 4u * (uint64_t)n > rl_wasm_size(c) || (uint64_t)buf + size > rl_wasm_size(c))
         return UVWASI_EFAULT;
     char **host = calloc(n ? n : 1, sizeof *host);
     if (!host)
@@ -184,12 +184,12 @@ W(fd_prestat_dir_name)
 /** Reads n wasm iovecs at at into host ones, checking every buffer. */
 static uvwasi_errno_t iovs(rl_ctx *c, uint8_t *mem, uint32_t at, uint32_t n, uvwasi_iovec_t **out)
 {
-    if ((uint64_t)at + (uint64_t)n * UVWASI_SERDES_SIZE_iovec_t > c->mem_size)
+    if ((uint64_t)at + (uint64_t)n * UVWASI_SERDES_SIZE_iovec_t > rl_wasm_size(c))
         return UVWASI_EFAULT;
     *out = calloc(n ? n : 1, sizeof **out);
     if (!*out)
         return UVWASI_ENOMEM;
-    uvwasi_errno_t e = uvwasi_serdes_readv_iovec_t(mem, (size_t)c->mem_size, at, *out, n);
+    uvwasi_errno_t e = uvwasi_serdes_readv_iovec_t(mem, (size_t)rl_wasm_size(c), at, *out, n);
     if (e)
         free(*out);
     return e;
@@ -380,7 +380,7 @@ W(sock_recv)
     if (!e)
         e = put32(c, mem, A32(4), n);
     if (!e) {
-        if ((uint64_t)A32(5) + 2 > c->mem_size)
+        if ((uint64_t)A32(5) + 2 > rl_wasm_size(c))
             e = UVWASI_EFAULT;
         else
             uvwasi_serdes_write_uint16_t(mem, A32(5), fl);

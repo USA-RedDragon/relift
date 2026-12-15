@@ -103,3 +103,13 @@ fn tail_calls_are_refused() {
     bytes[code_at + 5] = 0x01;
     assert!(parse(&bytes).is_err(), "return_call is a Wasm 3.0 feature");
 }
+
+#[test]
+fn a_shared_memory_is_kept_as_shared() {
+    let mut m = b"\0asm\x01\0\0\0".to_vec();
+    m.extend(section(5, &[1, 3, 1, 2]));
+    let m = parse(&m).expect("threads are in scope");
+    assert_eq!(m.memories[0].min, 1);
+    assert_eq!(m.memories[0].max, Some(2));
+    assert!(m.memories[0].shared);
+}

@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use relift_guest::Frontend;
 use relift_guest::LiftFailure;
 use relift_ir::{
-    BinOp, Block, Builder, CmpOp, Endian, Exit, Flow, FpOp, FpRound, Next, Order, UnOp, Value,
-    Width,
+    AtomicOp, BinOp, Block, Builder, CmpOp, Endian, Exit, Flow, FpOp, FpRound, Next, Order, UnOp,
+    Value, Width,
 };
 use relift_wasm_formats::Module;
 use wasmparser::{BinaryReader, BlockType, MemArg, Operator, OperatorsReader};
@@ -28,6 +28,10 @@ pub mod trap {
     pub const INVALID_CONV: u32 = 5;
     /// An operation stage 1 does not lift.
     pub const UNSUPPORTED: u32 = 11;
+    /// An atomic access at an address not aligned to its size.
+    pub const UNALIGNED: u32 = 12;
+    /// `memory.atomic.wait` on a memory that is not shared.
+    pub const UNSHARED: u32 = 13;
 }
 
 /// The synthetic address of the thunk of the call at module offset `pc`.
@@ -187,6 +191,15 @@ fn effect(m: &Module, op: &Operator<'_>) -> Option<(u32, u32)> {
             (t.params.len() as u32 + 1, t.results.len() as u32)
         }
         _ => {
+            if let Some((a, ..)) = atomic_op(op) {
+                return Some(match a {
+                    Atomic::Fence => (0, 0),
+                    Atomic::Load => (1, 1),
+                    Atomic::Store => (2, 0),
+                    Atomic::Rmw(_) | Atomic::Notify => (2, 1),
+                    Atomic::Cmpxchg | Atomic::Wait => (3, 1),
+                });
+            }
             if let Some((_, _, store)) = mem_op(op) {
                 return Some(if store { (2, 0) } else { (1, 1) });
             }
@@ -275,6 +288,153 @@ fn mem_op(op: &Operator<'_>) -> Option<(u32, MemArg, bool)> {
         O::I64Store { memarg } | O::F64Store { memarg } => (8, memarg, true),
         O::I32Store8 { memarg } | O::I64Store8 { memarg } => (1, memarg, true),
         O::I32Store16 { memarg } | O::I64Store16 { memarg } => (2, memarg, true),
+        _ => return None,
+    })
+}
+
+/// A threads-proposal operator.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Atomic {
+    Load,
+    Store,
+    Rmw(Rmw),
+    Cmpxchg,
+    Wait,
+    Notify,
+    Fence,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Rmw {
+    Add,
+    Sub,
+    And,
+    Or,
+    Xor,
+    Xchg,
+}
+
+/// An atomic operator: what it does, its access bytes, its value width and
+/// its memarg.
+fn atomic_op(op: &Operator<'_>) -> Option<(Atomic, u32, Width, MemArg)> {
+    use Operator as O;
+    match *op {
+        O::AtomicFence => {
+            return Some((
+                Atomic::Fence,
+                0,
+                Width::W32,
+                MemArg {
+                    align: 0,
+                    max_align: 0,
+                    offset: 0,
+                    memory: 0,
+                },
+            ));
+        }
+        O::MemoryAtomicNotify { memarg } => return Some((Atomic::Notify, 4, Width::W32, memarg)),
+        O::MemoryAtomicWait32 { memarg } => return Some((Atomic::Wait, 4, Width::W32, memarg)),
+        O::MemoryAtomicWait64 { memarg } => return Some((Atomic::Wait, 8, Width::W64, memarg)),
+        _ => {}
+    }
+    let full = format!("{op:?}");
+    let name = full.split([' ', '{']).next()?;
+    let (w, rest) = match name.strip_prefix("I32Atomic") {
+        Some(r) => (Width::W32, r),
+        None => (Width::W64, name.strip_prefix("I64Atomic")?),
+    };
+    let memarg = mem_arg(op)?;
+    let (kind, rest) = ["Load", "Store", "Rmw"]
+        .into_iter()
+        .find_map(|k| rest.strip_prefix(k).map(|r| (k, r)))?;
+    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    let bytes = if digits.is_empty() {
+        w.bits() / 8
+    } else {
+        digits.parse::<u32>().ok()? / 8
+    };
+    let rest = rest[digits.len()..].trim_end_matches('U');
+    let a = match (kind, rest) {
+        ("Load", "") => Atomic::Load,
+        ("Store", "") => Atomic::Store,
+        ("Rmw", "Add") => Atomic::Rmw(Rmw::Add),
+        ("Rmw", "Sub") => Atomic::Rmw(Rmw::Sub),
+        ("Rmw", "And") => Atomic::Rmw(Rmw::And),
+        ("Rmw", "Or") => Atomic::Rmw(Rmw::Or),
+        ("Rmw", "Xor") => Atomic::Rmw(Rmw::Xor),
+        ("Rmw", "Xchg") => Atomic::Rmw(Rmw::Xchg),
+        ("Rmw", "Cmpxchg") => Atomic::Cmpxchg,
+        _ => return None,
+    };
+    Some((a, bytes, w, memarg))
+}
+
+fn mem_arg(op: &Operator<'_>) -> Option<MemArg> {
+    use Operator as O;
+    Some(match *op {
+        O::I32AtomicLoad { memarg }
+        | O::I64AtomicLoad { memarg }
+        | O::I32AtomicLoad8U { memarg }
+        | O::I32AtomicLoad16U { memarg }
+        | O::I64AtomicLoad8U { memarg }
+        | O::I64AtomicLoad16U { memarg }
+        | O::I64AtomicLoad32U { memarg }
+        | O::I32AtomicStore { memarg }
+        | O::I64AtomicStore { memarg }
+        | O::I32AtomicStore8 { memarg }
+        | O::I32AtomicStore16 { memarg }
+        | O::I64AtomicStore8 { memarg }
+        | O::I64AtomicStore16 { memarg }
+        | O::I64AtomicStore32 { memarg }
+        | O::I32AtomicRmwAdd { memarg }
+        | O::I64AtomicRmwAdd { memarg }
+        | O::I32AtomicRmw8AddU { memarg }
+        | O::I32AtomicRmw16AddU { memarg }
+        | O::I64AtomicRmw8AddU { memarg }
+        | O::I64AtomicRmw16AddU { memarg }
+        | O::I64AtomicRmw32AddU { memarg }
+        | O::I32AtomicRmwSub { memarg }
+        | O::I64AtomicRmwSub { memarg }
+        | O::I32AtomicRmw8SubU { memarg }
+        | O::I32AtomicRmw16SubU { memarg }
+        | O::I64AtomicRmw8SubU { memarg }
+        | O::I64AtomicRmw16SubU { memarg }
+        | O::I64AtomicRmw32SubU { memarg }
+        | O::I32AtomicRmwAnd { memarg }
+        | O::I64AtomicRmwAnd { memarg }
+        | O::I32AtomicRmw8AndU { memarg }
+        | O::I32AtomicRmw16AndU { memarg }
+        | O::I64AtomicRmw8AndU { memarg }
+        | O::I64AtomicRmw16AndU { memarg }
+        | O::I64AtomicRmw32AndU { memarg }
+        | O::I32AtomicRmwOr { memarg }
+        | O::I64AtomicRmwOr { memarg }
+        | O::I32AtomicRmw8OrU { memarg }
+        | O::I32AtomicRmw16OrU { memarg }
+        | O::I64AtomicRmw8OrU { memarg }
+        | O::I64AtomicRmw16OrU { memarg }
+        | O::I64AtomicRmw32OrU { memarg }
+        | O::I32AtomicRmwXor { memarg }
+        | O::I64AtomicRmwXor { memarg }
+        | O::I32AtomicRmw8XorU { memarg }
+        | O::I32AtomicRmw16XorU { memarg }
+        | O::I64AtomicRmw8XorU { memarg }
+        | O::I64AtomicRmw16XorU { memarg }
+        | O::I64AtomicRmw32XorU { memarg }
+        | O::I32AtomicRmwXchg { memarg }
+        | O::I64AtomicRmwXchg { memarg }
+        | O::I32AtomicRmw8XchgU { memarg }
+        | O::I32AtomicRmw16XchgU { memarg }
+        | O::I64AtomicRmw8XchgU { memarg }
+        | O::I64AtomicRmw16XchgU { memarg }
+        | O::I64AtomicRmw32XchgU { memarg }
+        | O::I32AtomicRmwCmpxchg { memarg }
+        | O::I64AtomicRmwCmpxchg { memarg }
+        | O::I32AtomicRmw8CmpxchgU { memarg }
+        | O::I32AtomicRmw16CmpxchgU { memarg }
+        | O::I64AtomicRmw8CmpxchgU { memarg }
+        | O::I64AtomicRmw16CmpxchgU { memarg }
+        | O::I64AtomicRmw32CmpxchgU { memarg } => memarg,
         _ => return None,
     })
 }
@@ -454,6 +614,7 @@ struct Ctx<'a> {
     m: &'a Module,
     locals: u32,
     results: u32,
+    shared: bool,
 }
 
 impl Ctx<'_> {
@@ -505,6 +666,17 @@ fn konst(b: &mut Builder, w: Width, v: u64) -> Value {
     b.konst(w, u128::from(v))
 }
 
+/// The memory size in bytes: the register for a memory one thread owns,
+/// and a fresh read of the shared size for a shared one, which another
+/// thread may grow at any time.
+fn mem_size(cx: &Ctx<'_>, b: &mut Builder) -> Value {
+    if cx.shared {
+        b.intrinsic("wasm.pure_size", &[], Some(Width::W64))
+    } else {
+        b.get(cx.fe.msize())
+    }
+}
+
 /// The bounds check and effective address of an access of `n` bytes.
 fn address(cx: &Ctx<'_>, b: &mut Builder, d: u32, arg: &MemArg, n: u32) -> Value {
     let base = cx.get(b, d, Width::W32);
@@ -513,10 +685,94 @@ fn address(cx: &Ctx<'_>, b: &mut Builder, d: u32, arg: &MemArg, n: u32) -> Value
     let ea = b.add(base, off);
     let len = konst(b, Width::W64, u64::from(n));
     let end = b.add(ea, len);
-    let size = b.get(cx.fe.msize());
+    let size = mem_size(cx, b);
     let out = b.cmp(CmpOp::Ult, size, end);
     b.guard(out, trap::MEMORY);
     ea
+}
+
+/// [`address`] plus the alignment check of an atomic access of `n` bytes.
+fn atomic_address(cx: &Ctx<'_>, b: &mut Builder, d: u32, arg: &MemArg, n: u32) -> Value {
+    let ea = address(cx, b, d, arg, n);
+    if n > 1 {
+        let mask = konst(b, Width::W64, u64::from(n - 1));
+        let low = b.and(ea, mask);
+        let zero = konst(b, Width::W64, 0);
+        let bad = b.cmp(CmpOp::Ne, low, zero);
+        b.guard(bad, trap::UNALIGNED);
+    }
+    ea
+}
+
+fn lift_atomic(cx: &Ctx<'_>, b: &mut Builder, a: Atomic, n: u32, w: Width, arg: &MemArg, h: u32) {
+    let aw = Width::new(n.max(1) * 8);
+    let sc = Order::SeqCst;
+    let narrow = |b: &mut Builder, v: Value| if aw == Width::W64 { v } else { b.trunc(v, aw) };
+    let widen = |b: &mut Builder, v: Value| if aw == w { v } else { b.zext(v, w) };
+    match a {
+        Atomic::Fence => b.fence(sc),
+        Atomic::Load => {
+            let ea = atomic_address(cx, b, h - 1, arg, n);
+            let v = b.load(ea, aw, Endian::Little, sc);
+            let v = widen(b, v);
+            cx.put(b, h - 1, v);
+        }
+        Atomic::Store => {
+            let ea = atomic_address(cx, b, h - 2, arg, n);
+            let v = cx.get(b, h - 1, Width::W64);
+            let v = narrow(b, v);
+            b.store(ea, v, Endian::Little, sc);
+        }
+        Atomic::Rmw(op) => {
+            let ea = atomic_address(cx, b, h - 2, arg, n);
+            let v = cx.get(b, h - 1, Width::W64);
+            let v = narrow(b, v);
+            let (iop, v) = match op {
+                Rmw::Add => (AtomicOp::Add, v),
+                Rmw::Sub => (AtomicOp::Add, b.un(UnOp::Neg, v)),
+                Rmw::And => (AtomicOp::Clear, b.not(v)),
+                Rmw::Or => (AtomicOp::Or, v),
+                Rmw::Xor => (AtomicOp::Xor, v),
+                Rmw::Xchg => (AtomicOp::Swap, v),
+            };
+            let old = b.atomic_rmw(iop, ea, v, Endian::Little, sc);
+            let old = widen(b, old);
+            cx.put(b, h - 2, old);
+        }
+        Atomic::Cmpxchg => {
+            let ea = atomic_address(cx, b, h - 3, arg, n);
+            let e = cx.get(b, h - 2, Width::W64);
+            let e = narrow(b, e);
+            let v = cx.get(b, h - 1, Width::W64);
+            let v = narrow(b, v);
+            let old = b.compare_swap(ea, e, v, Endian::Little, sc);
+            let old = widen(b, old);
+            cx.put(b, h - 3, old);
+        }
+        Atomic::Notify => {
+            let ea = atomic_address(cx, b, h - 2, arg, n);
+            let count = cx.get(b, h - 1, Width::W32);
+            let woken = if cx.shared {
+                b.intrinsic("wasm.notify", &[ea, count], Some(Width::W32))
+            } else {
+                konst(b, Width::W32, 0)
+            };
+            cx.put(b, h - 2, woken);
+        }
+        Atomic::Wait => {
+            let ea = atomic_address(cx, b, h - 3, arg, n);
+            if !cx.shared {
+                let one = b.konst(Width::W1, 1);
+                b.guard(one, trap::UNSHARED);
+            }
+            let e = cx.get(b, h - 2, w);
+            let e = b.zext(e, Width::W64);
+            let t = cx.get(b, h - 1, Width::W64);
+            let nv = konst(b, Width::W64, u64::from(n));
+            let r = b.intrinsic("wasm.wait", &[ea, e, t, nv], Some(Width::W32));
+            cx.put(b, h - 3, r);
+        }
+    }
 }
 
 fn width_of(name: &str) -> Width {
@@ -633,6 +889,7 @@ fn lift_func(fe: &Wasm, m: &Module, bytes: &[u8], index: u32) -> Result<Lifted, 
         m,
         locals,
         results,
+        shared: m.memory_types().first().is_some_and(|t| t.shared),
     };
     let entry = f.body.start as u64;
     let mut blocks = BTreeMap::new();
@@ -842,14 +1099,14 @@ fn lift_op(
             cx.put(b, h, v);
         }
         O::MemorySize { .. } => {
-            let s = b.get(fe.msize());
+            let s = mem_size(cx, b);
             let sh = konst(b, Width::W64, 16);
             let p = b.bin(BinOp::LShr, s, sh);
             cx.put(b, h, p);
         }
         O::MemoryGrow { .. } => {
             let delta = cx.get(b, top(0), Width::W32);
-            let s = b.get(fe.msize());
+            let s = mem_size(cx, b);
             let old = b.intrinsic("wasm.grow", &[s, delta], Some(Width::W32));
             let fail = konst(b, Width::W32, 0xffff_ffff);
             let ok = b.cmp(CmpOp::Ne, old, fail);
@@ -864,7 +1121,7 @@ fn lift_op(
         O::MemoryCopy { .. } | O::MemoryFill { .. } => {
             let n = cx.get(b, top(0), Width::W32);
             let n = b.zext(n, Width::W64);
-            let size = b.get(fe.msize());
+            let size = mem_size(cx, b);
             let d = cx.get(b, top(2), Width::W32);
             let d = b.zext(d, Width::W64);
             let dend = b.add(d, n);
@@ -886,7 +1143,9 @@ fn lift_op(
             b.intrinsic(name, &[d, s, n], None);
         }
         op => {
-            if let Some((n, arg, store)) = mem_op(op) {
+            if let Some((a, n, w, arg)) = atomic_op(op) {
+                lift_atomic(cx, b, a, n, w, &arg, h);
+            } else if let Some((n, arg, store)) = mem_op(op) {
                 lift_mem(cx, b, op, h, n, &arg, store);
             } else {
                 lift_numeric(cx, b, op, h)?;

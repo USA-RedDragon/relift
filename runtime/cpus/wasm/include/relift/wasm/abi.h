@@ -33,6 +33,8 @@ enum rl_wasm_trap_code {
     RL_WASM_TRAP_STACK = 9,
     RL_WASM_TRAP_TABLE = 10,
     RL_WASM_TRAP_UNSUPPORTED = 11,
+    RL_WASM_TRAP_UNALIGNED = 12,
+    RL_WASM_TRAP_UNSHARED = 13,
     RL_WASM_TRAP_EXIT = 100,
 };
 
@@ -73,6 +75,10 @@ struct rl_ctx {
     uint64_t mem_max;
     /** @brief The module's description (struct rl_wasm_module, runtime/cpus/wasm/wasm.h). */
     const struct rl_wasm_module *mod;
+    /** @brief A shared memory's state, which every thread's context points at; NULL for an unshared one. */
+    struct rl_wasm_shared *shared;
+    /** @brief Per passive data segment: 1 once dropped (data.drop, or every active segment after instantiation). */
+    uint8_t *dropped;
     /** @brief The core's block. */
     rl_pending pend;
     struct rl_thread *thread;
@@ -92,6 +98,109 @@ static inline void rl_st16(uint8_t *mem, uint64_t a, uint16_t v) { memcpy(mem + 
 static inline void rl_st32(uint8_t *mem, uint64_t a, uint32_t v) { memcpy(mem + a, &v, 4); }
 static inline void rl_st64(uint8_t *mem, uint64_t a, uint64_t v) { memcpy(mem + a, &v, 8); }
 static inline void rl_st128(uint8_t *mem, uint64_t a, rl_u128 v) { memcpy(mem + a, &v, 16); }
+
+/** @brief A shared memory: its size, which any thread may grow, and the lock of growing. */
+struct rl_wasm_shared {
+    uint64_t size;
+    void *lock;
+};
+
+/** @brief The memory size in bytes as every thread sees it now. */
+static inline uint64_t rl_wasm_size(const rl_ctx *c)
+{
+    return c->shared ? __atomic_load_n(&c->shared->size, __ATOMIC_ACQUIRE) : c->mem_size;
+}
+
+/** @brief Selectors of the atomic helpers below, as relift-emit names them. */
+#define RL_ORD_PLAIN 0
+#define RL_ORD_SC 1
+#define RL_AT_ADD 0
+#define RL_AT_CLR 1
+#define RL_AT_EOR 2
+#define RL_AT_SET 3
+#define RL_AT_SMAX 4
+#define RL_AT_SMIN 5
+#define RL_AT_UMAX 6
+#define RL_AT_UMIN 7
+#define RL_AT_SWP 8
+
+/** @brief Wasm atomic load and store: sequentially consistent, at a naturally aligned address the lifted code checked. */
+static inline uint64_t rl_ldar(const uint8_t *mem, uint64_t a, unsigned size)
+{
+    const void *p = mem + a;
+    switch (size) {
+    case 1: return __atomic_load_n((const uint8_t *)p, __ATOMIC_SEQ_CST);
+    case 2: return __atomic_load_n((const uint16_t *)p, __ATOMIC_SEQ_CST);
+    case 4: return __atomic_load_n((const uint32_t *)p, __ATOMIC_SEQ_CST);
+    default: return __atomic_load_n((const uint64_t *)p, __ATOMIC_SEQ_CST);
+    }
+}
+static inline uint64_t rl_ldapr(const uint8_t *mem, uint64_t a, unsigned size) { return rl_ldar(mem, a, size); }
+static inline void rl_stlr(uint8_t *mem, uint64_t a, unsigned size, uint64_t v)
+{
+    void *p = mem + a;
+    switch (size) {
+    case 1: __atomic_store_n((uint8_t *)p, (uint8_t)v, __ATOMIC_SEQ_CST); break;
+    case 2: __atomic_store_n((uint16_t *)p, (uint16_t)v, __ATOMIC_SEQ_CST); break;
+    case 4: __atomic_store_n((uint32_t *)p, (uint32_t)v, __ATOMIC_SEQ_CST); break;
+    default: __atomic_store_n((uint64_t *)p, v, __ATOMIC_SEQ_CST); break;
+    }
+}
+static inline void rl_dmb_full(void) { __atomic_thread_fence(__ATOMIC_SEQ_CST); }
+static inline void rl_dmb_ld(void) { __atomic_thread_fence(__ATOMIC_ACQUIRE); }
+static inline void rl_dmb_st(void) { __atomic_thread_fence(__ATOMIC_RELEASE); }
+
+#define RL_WASM_RMW_(bits, T)                                                                                          \
+    static inline T rl_wasm_rmw##bits##_(T *p, int op, T v)                                                            \
+    {                                                                                                                  \
+        switch (op) {                                                                                                  \
+        case RL_AT_ADD: return __atomic_fetch_add(p, v, __ATOMIC_SEQ_CST);                                             \
+        case RL_AT_CLR: return __atomic_fetch_and(p, (T)~v, __ATOMIC_SEQ_CST);                                         \
+        case RL_AT_EOR: return __atomic_fetch_xor(p, v, __ATOMIC_SEQ_CST);                                             \
+        case RL_AT_SET: return __atomic_fetch_or(p, v, __ATOMIC_SEQ_CST);                                              \
+        default: return __atomic_exchange_n(p, v, __ATOMIC_SEQ_CST);                                                   \
+        }                                                                                                              \
+    }
+RL_WASM_RMW_(8, uint8_t)
+RL_WASM_RMW_(16, uint16_t)
+RL_WASM_RMW_(32, uint32_t)
+RL_WASM_RMW_(64, uint64_t)
+#undef RL_WASM_RMW_
+
+/** @brief Wasm atomic read-modify-write (op RL_AT_ADD, CLR, EOR, SET or SWP): returns the old value, zero-extended. */
+static inline uint64_t rl_atomic(uint8_t *mem, uint64_t a, unsigned size, int op, uint64_t v, int ord)
+{
+    (void)ord;
+    void *p = mem + a;
+    switch (size) {
+    case 1: return rl_wasm_rmw8_((uint8_t *)p, op, (uint8_t)v);
+    case 2: return rl_wasm_rmw16_((uint16_t *)p, op, (uint16_t)v);
+    case 4: return rl_wasm_rmw32_((uint32_t *)p, op, (uint32_t)v);
+    default: return rl_wasm_rmw64_((uint64_t *)p, op, v);
+    }
+}
+
+/** @brief Wasm atomic compare-exchange: stores v when memory holds expected; returns the old value, zero-extended. */
+static inline uint64_t rl_cas(uint8_t *mem, uint64_t a, unsigned size, uint64_t expected, uint64_t v, int ord)
+{
+    (void)ord;
+    void *p = mem + a;
+    const int o = __ATOMIC_SEQ_CST;
+    switch (size) {
+    case 1: { uint8_t x = (uint8_t)expected; __atomic_compare_exchange_n((uint8_t *)p, &x, (uint8_t)v, 0, o, o); return x; }
+    case 2: { uint16_t x = (uint16_t)expected; __atomic_compare_exchange_n((uint16_t *)p, &x, (uint16_t)v, 0, o, o); return x; }
+    case 4: { uint32_t x = (uint32_t)expected; __atomic_compare_exchange_n((uint32_t *)p, &x, (uint32_t)v, 0, o, o); return x; }
+    default: __atomic_compare_exchange_n((uint64_t *)p, &expected, v, 0, o, o); return expected;
+    }
+}
+
+/**
+ * @brief memory.atomic.wait32/64 (size 4 or 8) on a shared memory: 1 when the value at a is not expected, else blocks
+ * until a notify of a wakes it (0) or timeout nanoseconds pass (2; a negative timeout never passes).
+ */
+RL_RUNTIME_API uint32_t rl_wasm_wait(rl_ctx *c, uint8_t *mem, uint64_t a, uint64_t expected, uint64_t timeout, uint64_t size);
+/** @brief memory.atomic.notify: wakes up to count waiters on a; returns how many it woke. */
+RL_RUNTIME_API uint32_t rl_wasm_notify(rl_ctx *c, uint8_t *mem, uint64_t a, uint32_t count);
 
 /** @brief Records trap code at module offset pc and returns RL_PENDING: every lifted caller returns it upward. */
 RL_RUNTIME_API int rl_wasm_trap(rl_ctx *c, uint8_t *mem, uint32_t code, uint64_t pc);
