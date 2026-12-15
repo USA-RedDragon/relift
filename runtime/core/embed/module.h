@@ -128,6 +128,19 @@ PUBLIC int CLOSE(INSTANCE *handle)
     return rc;
 }
 #ifdef EMBED_VULKAN
+PUBLIC uint64_t VK_PROC(INSTANCE *handle, const char *name)
+{
+    embed_owner *a = NULL;
+    uint64_t pc = 0;
+    if (name && !acquire(handle, &a, CALL)) {
+        for (uint32_t i = 0; i < vkg_name_count; ++i)
+            if (!strcmp(vkg_names[i].name, name) && vkg_cmds[vkg_names[i].cmd].guest && vkg_thunks[vkg_names[i].cmd])
+                pc = VK_BASE + 4 * (uint64_t)vkg_names[i].cmd;
+        leave(a);
+    }
+    return pc;
+}
+
 PUBLIC int VK_BIND(INSTANCE *handle, uint32_t type, uint64_t object)
 {
     embed_host host = save_host();

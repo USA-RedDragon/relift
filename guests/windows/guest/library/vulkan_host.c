@@ -162,6 +162,9 @@ int main(void)
         printf("setup = %lu\n", (unsigned long)r);
         return 1;
     }
+    uint64_t gdpa = vkprobe_vk_proc(a, "vkGetDeviceProcAddr");
+    assert(gdpa && !vkprobe_vk_proc(a, "vkNotACommand"));
+    assert(!vkprobe_call_via(a, gdpa, (uint64_t)(uintptr_t)dev, &r) && r == 1);
     native_pipeline();
     uint32_t want_[N], got[N];
     run(native, NULL);
