@@ -363,7 +363,6 @@ typedef struct nvn_vkdev {
     bool ok;
     bool dev_made;
     bool depth_clip_control;
-    bool xess_features;
     /** @brief The device can clamp fragment depth to the viewport range instead of clipping it (depthClamp). */
     bool depth_clamp;
     /** @brief Line widths other than 1 are allowed (wideLines). */

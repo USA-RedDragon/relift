@@ -399,15 +399,12 @@ rl_upscaler *rl_upscaler_new(const rl_post_device *device, uint32_t choice, uint
     if (u->choice == RL_UPSCALE_FSR4 || u->choice == RL_UPSCALE_XESS) {
         rl_vendor_kind k = u->choice == RL_UPSCALE_XESS ? RL_VENDOR_XESS : RL_VENDOR_FSR4;
         char why[400] = "";
-        if (rl_vendor_load(k, why, sizeof why)) {
+        if (rl_vendor_ready(k, device->device, why, sizeof why)) {
             if (k == RL_VENDOR_FSR4)
                 u->amd = rl_fsr4_api();
-            else if (device->xess_features)
-                u->xe = rl_xess_api();
             else
-                snprintf(why, sizeof why, "Vulkan mutable descriptors or formatless writes unavailable");
-        }
-        if (why[0]) {
+                u->xe = rl_xess_api();
+        } else {
             rl_log(RL_LOG_INFO, "upscale", "%s: %s; using fsr2", rl_vendor_label(k), why);
             u->choice = RL_UPSCALE_FALLBACK_TEMPORAL;
         }
@@ -682,6 +679,7 @@ static bool record_choice(rl_upscaler *u, uint64_t cmd, const rl_upscale_inputs 
                 rl_log(RL_LOG_INFO, "upscale", "recorded %s on the game's Vulkan device", g_names[u->choice]);
             return recorded(u, u->choice, true);
         }
+        rl_vendor_status(u->choice == RL_UPSCALE_XESS ? RL_VENDOR_XESS : RL_VENDOR_FSR4, 0, why);
         u->fsr2 = rl_fsr2_new(&u->dev);
         rl_log(RL_LOG_WARN, "upscale", "%s: %s; using %s", g_names[u->choice], why, u->fsr2 ? "fsr2" : "fsr1");
         u->choice = u->fsr2 ? RL_UPSCALE_FSR2 : RL_UPSCALE_FSR1;

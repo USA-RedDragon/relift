@@ -14,6 +14,7 @@
 #include "lowlat.h"
 #include "hostlib.h"
 #include "fsr4.h"
+#include "xess.h"
 #include "hwprofile_int.h"
 #include "present.h"
 
@@ -41,6 +42,10 @@ static pthread_mutex_t g_queue = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_guest_queue = PTHREAD_MUTEX_INITIALIZER;
 static rlvk_dev g_dev;
 static bool g_tried, g_ok;
+/* Device creation runs once under g_lock. Keep vendor requirements alive through vkCreateDevice. */
+static xe_requirements g_xe;
+static bool g_xe_enabled;
+static char g_xe_why[256];
 
 #define MAX_REQUIRES 8
 #define MAX_DEVICE_EXTS 160
@@ -183,6 +188,10 @@ static bool make_instance(rlvk_dev *d)
     d->instance_api = api;
     const char *exts[MAX_INSTANCE_EXTS];
     uint32_t n = instance_exts(d->gipa, exts, &d->surfaces);
+    if (rl_vendor_load(RL_VENDOR_XESS, g_xe_why, sizeof g_xe_why)) {
+        g_xe = rl_xess_requirements();
+        g_xe_enabled = rl_xess_instance(&g_xe, api, exts, &n, MAX_INSTANCE_EXTS, g_xe_why, sizeof g_xe_why);
+    }
     bool portability = n && !strcmp(exts[0], "VK_KHR_portability_enumeration");
     rlvk_instance_create_info ci = {
         .sType = RLVK_ST_INSTANCE_CREATE_INFO,
@@ -260,13 +269,17 @@ static void profile_gpu(rlvk_dev *d)
     }
     char why[1600];
     g.dlss_installed = p.vendorID == RL_HW_NVIDIA && rl_hw_dlss_installed(why, sizeof why);
-    if (p.vendorID == RL_HW_AMD && rl_vendor_load(RL_VENDOR_FSR4, why, sizeof why)) {
+    rl_vendor_status(RL_VENDOR_XESS, g_xe_enabled ? d->device : 0, g_xe_why);
+    if (p.vendorID != RL_HW_AMD)
+        snprintf(why, sizeof why, "FSR 4 requires a supported AMD GPU");
+    else if (rl_vendor_load(RL_VENDOR_FSR4, why, sizeof why)) {
         rl_post_device device = { .device = d->device, .physical_device = d->phys };
         memcpy(&device.get_device_proc_addr, &d->vkGetDeviceProcAddr, sizeof device.get_device_proc_addr);
         f4_api api = rl_fsr4_api();
         uint64_t id;
         g.fsr4_provider = rl_fsr4_provider(&device, &api, &id, why, sizeof why);
     }
+    rl_vendor_status(RL_VENDOR_FSR4, g.fsr4_provider ? d->device : 0, g.fsr4_provider ? NULL : why);
     rl_hwprofile_device(&g);
     free(names);
     free(e);
@@ -458,6 +471,8 @@ static bool make_device(rlvk_dev *d)
     bool present_wait = add_present_wait(d, &b);
     rl_gpu_floor_build(d, &b);
     rl_lowlat_build(d, &b);
+    if (g_xe_enabled)
+        g_xe_enabled = rl_xess_device(&g_xe, &b, g_xe_why, sizeof g_xe_why);
     rlvk_device_create_info ci = {
         .sType = RLVK_ST_DEVICE_CREATE_INFO,
         .pNext = b.pnext,

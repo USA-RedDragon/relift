@@ -978,7 +978,6 @@ static rl_upscaler *stage_for(replay *r, uint32_t choice)
         .device = (uint64_t)(uintptr_t)g.dev,
         .queue = (uint64_t)(uintptr_t)g.queue,
         .queue_family = g.family,
-        .xess_features = g.xess_features,
     };
     memcpy(&d.get_device_proc_addr, &raw, sizeof raw);
     rl_upscale_in_frame();

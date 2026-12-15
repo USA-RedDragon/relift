@@ -189,8 +189,12 @@ RL_RUNTIME_API uint32_t rl_upscale_pick(int32_t device_type, uint32_t vendor_id,
 /** @brief The choice u runs: what it was made for, or what it fell back to (auto's pick, DLSS's fallback). */
 RL_RUNTIME_API uint32_t rl_upscaler_choice(const rl_upscaler *u);
 
+#define RL_UPSCALE_VENDOR_STATUS 1
 /** @brief Last successfully recorded in-frame choice, including fallback. AUTO until a frame is recorded. */
 RL_RUNTIME_API uint32_t rl_upscale_effective(void);
+/** @brief Probe result for XeSS and FSR 4 on the active Vulkan device. Other choices pass through.
+ * On failure why receives a menu-ready reason. Does not load a library or create a device on the UI thread. */
+RL_RUNTIME_API bool rl_upscale_available(uint32_t choice, char *why, size_t size);
 
 /**
  * @brief The device extensions the upscaler stage needs enabled on a device of PCI vendor vendor_id, for the

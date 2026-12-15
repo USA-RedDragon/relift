@@ -7,10 +7,75 @@
 
 _Static_assert(sizeof(xe_image) == 48 && sizeof(xe_frame) == 360 && sizeof(xe_init) == 64, "XeSS Vulkan ABI");
 
+#define LOAD(field, name) do { void *p = rl_vendor_sym(RL_VENDOR_XESS, name); memcpy(&a.field, &p, sizeof p); } while (0)
+
+xe_requirements rl_xess_requirements(void)
+{
+    xe_requirements a;
+    LOAD(instance, "xessVKGetRequiredInstanceExtensions");
+    LOAD(device, "xessVKGetRequiredDeviceExtensions");
+    LOAD(features, "xessVKGetRequiredDeviceFeatures");
+    return a;
+}
+
+static bool merge(const char **exts, uint32_t *count, uint32_t max, const char *const *names, uint32_t n,
+                  char *why, size_t size)
+{
+    uint32_t used = *count;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t j = 0;
+        while (j < used && strcmp(names[i], exts[j]))
+            j++;
+        if (j != used)
+            continue;
+        if (used == max) {
+            snprintf(why, size, "too many Vulkan extensions for XeSS");
+            return false;
+        }
+        exts[used++] = names[i];
+    }
+    *count = used;
+    return true;
+}
+
+bool rl_xess_instance(const xe_requirements *req, uint32_t api, const char **exts, uint32_t *count, uint32_t max,
+                      char *why, size_t size)
+{
+    const char *const *names = NULL;
+    uint32_t n = 0, min = 0;
+    int rc = req->instance(&n, &names, &min);
+    if (rc < 0 || min > api) {
+        snprintf(why, size, "XeSS Vulkan instance requirements not met (result %d, API %u, need %u)", rc, api, min);
+        return false;
+    }
+    return merge(exts, count, max, names, n, why, size);
+}
+
+bool rl_xess_device(const xe_requirements *req, rl_vkdev_build *b, char *why, size_t size)
+{
+    const char *const *names = NULL;
+    uint32_t n = 0;
+    int rc = req->device(b->instance, b->phys, &n, &names);
+    if (rc < 0) {
+        snprintf(why, size, "xessVKGetRequiredDeviceExtensions failed (%d)", rc);
+        return false;
+    }
+    if (!merge(b->exts, &b->nexts, b->max_exts, names, n, why, size))
+        return false;
+    /* Let XeSS patch the actual writable chain, not a second set of duplicate Vulkan feature structs. */
+    void *features = (void *)(uintptr_t)b->pnext;
+    rc = req->features(b->instance, b->phys, &features);
+    if (rc < 0) {
+        snprintf(why, size, "xessVKGetRequiredDeviceFeatures failed (%d)", rc);
+        return false;
+    }
+    b->pnext = features;
+    return true;
+}
+
 xe_api rl_xess_api(void)
 {
     xe_api a;
-#define LOAD(field, name) do { void *p = rl_vendor_sym(RL_VENDOR_XESS, name); memcpy(&a.field, &p, sizeof p); } while (0)
     LOAD(create, "xessVKCreateContext");
     LOAD(destroy, "xessDestroyContext");
     LOAD(init, "xessVKInit");

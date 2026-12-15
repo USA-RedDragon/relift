@@ -354,12 +354,16 @@ TEST(vendor_upscalers_name_their_libraries_and_need_every_symbol)
     CHECK(rl_vendor_has_all(syms, all, 5));
     CHECK(!rl_vendor_has_all(syms, all, 4));
     const char *xe[] = { "xessVKCreateContext", "xessDestroyContext", "xessVKInit", "xessVKExecute",
-                         "xessSetVelocityScale", "xessSetExposureMultiplier" };
-    CHECK(!rl_vendor_has_all(rl_vendor_symbols(RL_VENDOR_XESS), xe, 4));
-    CHECK(rl_vendor_has_all(rl_vendor_symbols(RL_VENDOR_XESS), xe, 6));
+                         "xessSetVelocityScale", "xessSetExposureMultiplier", "xessVKGetRequiredInstanceExtensions",
+                         "xessVKGetRequiredDeviceExtensions", "xessVKGetRequiredDeviceFeatures" };
+    CHECK(!rl_vendor_has_all(rl_vendor_symbols(RL_VENDOR_XESS), xe, 8));
+    CHECK(rl_vendor_has_all(rl_vendor_symbols(RL_VENDOR_XESS), xe, 9));
     char found[256], why[256];
     CHECK(!rl_vendor_find(RL_VENDOR_FSR4, "/nonexistent-dir", found, sizeof found, why, sizeof why));
     CHECK(why[0] != 0);
+#if defined(__linux__)
+    CHECK(strstr(why, "no native AMD library"));
+#endif
     CHECK(rl_upscale_temporal(RL_UPSCALE_FSR4) && rl_upscale_temporal(RL_UPSCALE_XESS));
     CHECK(!strcmp(rl_upscale_name(RL_UPSCALE_XESS), "xess"));
 }
