@@ -9,6 +9,7 @@
 #include <relift/appinfo.h>
 #include <relift/frame.h>
 #include <relift/menu.h>
+#include <relift/scene_upscale.h>
 #include <relift/upscale.h>
 #include <relift/padart.h>
 #include <relift/ports.h>
@@ -261,6 +262,24 @@ TEST(menu_an_action_row_can_open_the_controls_page_with_its_bindings)
     cleanup();
 }
 
+TEST(menu_picture_reports_native_aa_overrides_without_changing_the_upscaler)
+{
+    fresh(true, "native");
+    const rl_setting_def *up = rl_settings_def("picture.upscaler");
+    rl_scene_upscale scene = { .program = "fd029a31" };
+    rl_scene_upscale_ask(&scene);
+    CHECK_EQ(rl_settings_set("picture.aa", "fsr3"), RL_SETTING_OK);
+    char title[128];
+    rl_menu_choice_title(up, RL_UPSCALE_AUTO, title, sizeof title);
+    CHECK(strstr(title, "FSR 3 Native AA"));
+    CHECK_EQ(rl_settings_set("picture.upscaler", "nearest"), RL_SETTING_OK);
+    rl_menu_choice_title(up, RL_UPSCALE_NEAREST, title, sizeof title);
+    CHECK(strstr(title, "Nearest") && strstr(title, "FSR 3 Native AA"));
+    CHECK_EQ(rl_setting_enum("picture.upscaler"), (uint32_t)RL_UPSCALE_NEAREST);
+    rl_scene_upscale_drop();
+    cleanup();
+}
+
 TEST(menu_picture_availability_tracks_the_renderer)
 {
     fresh(true, "capabilities");
@@ -274,9 +293,23 @@ TEST(menu_picture_availability_tracks_the_renderer)
     rl_post_msaa_samples(0);
     CHECK(rl_menu_choice_unavailable(aa, RL_POST_AA_MSAA4X, why, sizeof why));
     const rl_setting_def *up = rl_settings_def("picture.upscaler");
+    CHECK(up);
+    const rl_setting_def *fg = rl_settings_def("video.frame_generation_method");
+    char title[128];
+    rl_menu_choice_title(fg, 0, title, sizeof title);
+    CHECK(!strcmp(title, "Auto (Off)"));
+    CHECK_EQ(rl_settings_set("video.frame_generation", "2x"), RL_SETTING_OK);
+    rl_menu_choice_title(fg, 0, title, sizeof title);
+    CHECK(strstr(title, "Auto (") && strlen(title) > 7);
+#ifndef RL_HAS_ASR
     CHECK(rl_menu_choice_unavailable(up, RL_UPSCALE_ASR, why, sizeof why));
+#endif
+#ifndef RL_HAS_SGSR2
     CHECK(rl_menu_choice_unavailable(up, RL_UPSCALE_SGSR2, why, sizeof why));
+#endif
+#ifndef RL_HAS_METALFX
     CHECK(rl_menu_choice_unavailable(up, RL_UPSCALE_METALFX_TEMPORAL, why, sizeof why));
+#endif
     cleanup();
 }
 
@@ -470,15 +503,21 @@ TEST(menu_gamepad_rebinding_moves_the_button_only_on_this_pad)
 
 TEST(menu_before_the_game_starts_has_no_next_start_and_starts_it)
 {
-    fresh(false, "launch");
+    /* Shader math is a Switch-only setting; navigating to an absent row tested a coincidental neighbour. */
+    fresh(true, "launch");
     rl_menu_open(RL_MENU_SETTINGS, true);
     CHECK(rl_menu_launcher());
     int at = find("Shader math");
-    for (int i = 0; i < 20 && rl_menu_test_focus() != at; i++)
+    CHECK(at >= 0);
+    for (int i = 0; i < 64 && rl_menu_test_focus() != at; i++)
         rl_menu_nav(RL_MENU_DOWN);
+    CHECK_EQ(rl_menu_test_focus(), at);
     rl_menu_nav(RL_MENU_ACCEPT);
-    rl_menu_nav(RL_MENU_DOWN);
-    rl_menu_nav(RL_MENU_DOWN);
+    int fast = find("Fast");
+    CHECK(fast >= 0);
+    for (int i = 0; i < 10 && rl_menu_test_focus() != fast; i++)
+        rl_menu_nav(RL_MENU_DOWN);
+    CHECK_EQ(rl_menu_test_focus(), fast);
     rl_menu_nav(RL_MENU_ACCEPT);
     CHECK_EQ(g_restarts, 0);
     rl_menu_nav(RL_MENU_BACK);

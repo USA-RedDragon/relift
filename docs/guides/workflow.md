@@ -638,10 +638,14 @@ The built program has run-time settings of its own, and `relift info` lists each
 ```text
 $ ./tiny --headless --frames 2 --relift-set nosuch=1 --relift-set picture.aa=bogus
 [relift warn settings] unknown setting nosuch; ignored
-[relift warn settings] picture.aa: 'bogus' is not one of off, fxaa, smaa; ignored
+[relift warn settings] picture.aa: 'bogus' is not one of off, fxaa, smaa, cmaa2, taa, dlaa, fsr2, fsr3, msaa2x, msaa4x, msaa8x, smaa_t2x; ignored
 relift-gb: pass: frame e2a0ea132b4a3b25 serial 
 relift-gb: audio: 7058 frames at 44100 Hz, peak 8781, hash d389f0b1fcedae74
 ```
+
+`picture.aa=fxaa`, `smaa` and `cmaa2` select FXAA 3.11, SMAA 1x and Intel CMAA2 on the final picture. Older `Light` and `Strong` values still select FXAA and SMAA. The native-resolution choices `taa`, `dlaa`, `fsr2` and `fsr3` take over the game's in-frame upscaler and request 100% input size. Choosing another AA mode restores the saved upscaler. The menu shows which method Auto selected and explains unavailable choices. An entry in the settings schema alone does not mean the build, GPU or game supports it.
+
+For spatial upscaling, `picture.upscaler=nis` selects NVIDIA Image Scaling (up to 2x), and `sgsr` selects Snapdragon Game Super Resolution 1. Window sampling (`picture.filter`) remains separate. `picture.taa_sharpness` controls TAA's RCAS pass, while `picture.sharpening` selects a separate final pass. `video.frame_generation_method` sets the method and `video.frame_generation` sets the multiplier or turns generation off.
 
 The input ports and their default keys and buttons come from the same document. For the Game Boy ROM above:
 

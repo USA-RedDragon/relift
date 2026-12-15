@@ -776,7 +776,9 @@ mod tests {
         assert_eq!(info.identity.title(&["French"]), Some("My Project"));
         assert_eq!(info.identity.default_language.as_deref(), Some("default"));
         assert!(info.identity.icon.is_none());
-        assert_eq!(info.settings.runtime.len(), 95);
+        let handheld = game_settings::section(Vec::new());
+        assert_eq!(info.settings.runtime.len(), handheld.runtime.len());
+        assert!(info.settings.runtime.iter().any(|s| s.key == "picture.aa"));
         assert_eq!(info.settings.game.len(), 1);
         let ids: Vec<&str> = info.input.ports.iter().map(|p| p.id.as_str()).collect();
         assert_eq!(ids, ["p1", "dial"]);
