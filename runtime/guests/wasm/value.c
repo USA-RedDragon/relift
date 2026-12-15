@@ -614,6 +614,16 @@ typedef struct byte_store {
     uint8_t data[];
 } byte_store;
 
+static void *copy_store(void *data)
+{
+    byte_store *store = data;
+    size_t bytes = sizeof *store + store->size;
+    void *copy = malloc(bytes);
+    if (!copy)
+        abort();
+    return memcpy(copy,store,bytes);
+}
+
 static void *own_bytes(rlw_realm *r, rlw_val buffer, size_t *size)
 {
     rlw_val h = rlw_get(r, buffer, "\001data");
@@ -636,7 +646,7 @@ rlw_val rlw_u8_copy(rlw_realm *r, const uint8_t *data, size_t count)
     if (data && count)
         memcpy(store->data, data, count);
     rlw_val buffer = rlw_instance(r, "ArrayBuffer");
-    rlw_set(r, buffer, "\001data", rlw_host(r, OWN_BYTES, store, free));
+    rlw_set(r, buffer, "\001data", rlw_cloneable_host(r, OWN_BYTES, store, free, copy_store));
     rlw_set(r, buffer, "byteLength", rlw_number(r, count));
     rlw_storage(r, buffer, own_bytes);
     rlw_val view = rlw_u8_view(r, buffer, 0, count);

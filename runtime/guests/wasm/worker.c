@@ -365,25 +365,45 @@ static int move_message(rlw_realm *to, rlw_realm *from, rlw_val value, rlw_val *
 {
     uint32_t count = rlw_length(from, transfer);
     *ports = rlw_array(to);
+    rlw_val destinations = rlw_array(to);
     for (uint32_t i = 0; i < count; i++) {
         rlw_val src = rlw_index(from, transfer, i);
         endpoint *p = port_ptr(from, src);
+        rlw_val dst = RLW_UNDEFINED;
+        if (p && p->pair && src != sender) {
+            dst = new_port(to, NULL, p->side);
+            rlw_push(to,*ports,rlw_retain(to,dst));
+        } else if (rlw_instanceof(from,src,"ArrayBuffer") && rlw_has(from,src,"\001data")) {
+            size_t len;
+            if (rlw_bytes(from,src,&len) && !rlw_clone(to,from,src,&dst))
+                dst = RLW_UNDEFINED;
+        }
         rlw_release(from, src);
-        if (!p || !p->pair || src == sender)
+        if (!dst) {
+            rlw_release(to,destinations);
             return 0;
-        rlw_push(to, *ports, new_port(to, NULL, p->side));
+        }
+        rlw_push(to,destinations,dst);
     }
     /* Commit detachment only once the entire graph and transfer list validate. */
-    if (!rlw_clone_mapped(to, from, value, copy, transfer, *ports))
+    if (!rlw_clone_mapped(to, from, value, copy, transfer, destinations)) {
+        rlw_release(to,destinations);
         return 0;
+    }
     for (uint32_t i = 0; i < count; i++) {
-        rlw_val src = rlw_index(from, transfer, i), dst = rlw_index(to, *ports, i);
+        rlw_val src = rlw_index(from, transfer, i), dst = rlw_index(to, destinations, i);
         endpoint *p = port_ptr(from, src);
-        port_ptr(to, dst)->pair = p->pair;
-        p->pair = NULL;
+        if (p) {
+            port_ptr(to, dst)->pair = p->pair;
+            p->pair = NULL;
+        } else {
+            rlw_set(from,src,"\001data",RLW_UNDEFINED);
+            rlw_set(from,src,"byteLength",rlw_number(from,0));
+        }
         rlw_release(from, src);
         rlw_release(to, dst);
     }
+    rlw_release(to,destinations);
     return 1;
 }
 

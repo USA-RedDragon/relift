@@ -14,6 +14,13 @@ static rlw_val dispatch(rlw_realm *r, void *data, rlw_val self, const rlw_val *a
     rlw_val obj = rlw_get(r,a[0],"data");
     rlw_val msg = rlw_get(r,obj,"text");
     assert(!strcmp(rlw_str(r,msg,NULL),"ping"));
+    rlw_val view=rlw_get(r,obj,"view"), backing=rlw_get(r,view,"buffer"), alias=rlw_get(r,obj,"buffer");
+    size_t len;
+    uint8_t *bytes=rlw_bytes(r,view,&len);
+    assert(alias==backing && bytes && len==2 && bytes[0]==19 && bytes[1]==42);
+    rlw_val ports=rlw_get(r,a[0],"ports");
+    assert(!rlw_length(r,ports));
+    rlw_release(r,ports); rlw_release(r,view); rlw_release(r,backing); rlw_release(r,alias);
     if (data) {
         assert(!pthread_equal(parent,pthread_self()));
         rlw_worker_send(data,obj);
@@ -112,7 +119,15 @@ int main(void)
     rlw_val post = rlw_get(r,worker,"postMessage");
     rlw_val value = rlw_object(r);
     rlw_set(r,value,"text",rlw_string(r,"ping",4));
-    rlw_call(r,post,worker,&value,1);
+    rlw_val array=rlw_u8_copy(r,(uint8_t[]){0,19,42},3), backing=rlw_get(r,array,"buffer");
+    rlw_set(r,value,"view",rlw_u8_view(r,backing,1,2));
+    rlw_set(r,value,"buffer",rlw_retain(r,backing));
+    rlw_val transfer=rlw_array(r);
+    rlw_push(r,transfer,backing);
+    rlw_call(r,post,worker,(rlw_val[]){value,transfer},2);
+    size_t len;
+    assert(!rlw_bytes(r,array,&len));
+    rlw_release(r,array); rlw_release(r,transfer);
     rlw_set(r,value,"text",rlw_string(r,"changed",7));
     rlw_release(r,value); rlw_release(r,post);
     assert(rlw_worker_pump(r,worker,2000) && received==1);
