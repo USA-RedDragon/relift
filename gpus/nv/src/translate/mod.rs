@@ -7,6 +7,7 @@
 //! turn.
 
 mod a2c;
+mod bitrev;
 pub mod build;
 mod calls;
 mod cfg;
@@ -442,6 +443,10 @@ pub struct Options {
     /// translation checks its constant accesses against it (see
     /// [`Interface::shared_beyond_declared`]).
     pub shared_declared: Option<u32>,
+    /// Keep the hand-written bit reversal of a Maxwell-style compiler (a
+    /// 16 bit rotate and four mask, shift and add swaps) as its operations
+    /// instead of one exact `OpBitReverse` (see [`bitrev`]). Only for tests.
+    pub no_bit_reverse_idiom: bool,
 }
 
 /// A translated program.
@@ -582,6 +587,8 @@ pub(crate) struct Ctx {
     /// How warp operations whose result does not depend on the warp's
     /// composition are translated (see [`uniform`]).
     pub warp_idioms: uniform::Plan,
+    /// The hand-written bit reversals of the program (see [`bitrev`]).
+    pub(crate) bitrev: bitrev::State,
     /// Trace mode state (see [`trace`]).
     pub trace: trace::State,
     /// Debug info state (see [`debug`]).
@@ -1192,6 +1199,9 @@ impl Ctx {
     }
 
     fn inst(&mut self, i: &Inst) -> Res<()> {
+        if let Some(r) = self.bit_reverse(i) {
+            return r;
+        }
         match i.mnemonic {
             "BSSY" if i.has(pseudo::BSSY_SELECT) => {
                 // BSSY.SEL B, R, value, target: as BSSY, and the selector register R gets `value`, which a
@@ -1431,6 +1441,9 @@ fn translate_once(p: &Program, o: &Options, split: bool) -> Res<Shader> {
     {
         c.matrix_bank = Some(c.m.id());
     }
+    if !o.no_bit_reverse_idiom {
+        c.bitrev = bitrev::plan(&code);
+    }
     io::mesh::pack_plan(&mut c, &code.insts, o.mesh_slots)?;
     c.mem_plan(&code.insts);
     let void = c.m.t_void();
@@ -1531,6 +1544,7 @@ impl Ctx {
             read_only: mem::readonly::Tags::default(),
             simt: None,
             warp_idioms: uniform::Plan::default(),
+            bitrev: bitrev::State::default(),
             synced: HashSet::new(),
             mactive_from_saved: HashSet::new(),
             shared_fns: BTreeMap::new(),

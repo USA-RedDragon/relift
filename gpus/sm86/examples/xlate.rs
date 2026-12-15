@@ -59,6 +59,8 @@ fn main() {
                     ncomp: vec![1; n],
                 }],
             ));
+        } else if a == "--no-bit-reverse-idiom" {
+            o.no_bit_reverse_idiom = true;
         } else if a == "--no-coop-hmma" {
             no_coop = true;
         } else {
