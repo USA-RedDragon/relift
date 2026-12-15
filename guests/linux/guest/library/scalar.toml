@@ -1,0 +1,14 @@
+namespace = "scalar"
+[dependencies]
+"libc.so.6" = ["__errno_location@GLIBC_2.2.5"]
+"libm.so.6" = ["roundf@GLIBC_2.2.5", "log2@GLIBC_2.2.5", "expf@GLIBC_2.2.5", "sqrt@GLIBC_2.2.5", "fminf@GLIBC_2.2.5", "sqrtf@GLIBC_2.2.5"]
+[exports]
+scalar = "u64(u64,u64,u64)"
+[imports]
+"__errno_location@GLIBC_2.2.5" = "runtime"
+"roundf@GLIBC_2.2.5" = "runtime"
+"log2@GLIBC_2.2.5" = "runtime"
+"expf@GLIBC_2.2.5" = "runtime"
+"sqrt@GLIBC_2.2.5" = "runtime"
+"sqrtf@GLIBC_2.2.5" = "runtime"
+"fminf@GLIBC_2.2.5" = "runtime"

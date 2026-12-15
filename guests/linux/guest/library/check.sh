@@ -51,6 +51,7 @@ if [ "$(uname -m)" = x86_64 ]; then
     sh "$src/streams.sh" ../streams
     sh "$src/lookup.sh" ../lookup
     sh "$src/widefmt.sh" ../widefmt
+    sh "$src/scalar.sh" ../scalar
     sh "$src/bytes.sh" ../bytes
     sh "$src/once.sh" ../once
     sh "$src/locale.sh" ../locale

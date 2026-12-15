@@ -2,6 +2,7 @@
 #include "bytes.h"
 #include "strings.h"
 #include "widefmt.h"
+#include "scalar.h"
 #include "thread.h"
 #include "locale.h"
 #include <stdio.h>
