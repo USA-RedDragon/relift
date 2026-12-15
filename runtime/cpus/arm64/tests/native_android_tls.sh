@@ -14,3 +14,11 @@ if grep -E 'TLSIE|TLSDESC|__tls_get_addr|__emutls_get_address' "$d/relocs"; then
     echo 'Android native thread lookup must not require ELF TLS' >&2
     exit 1
 fi
+# A reused thread pointer still needs a TID check on every entry. Bionic's
+# gettid reads the thread's cached ID; a raw syscall here pays for every getter.
+"$bin/llvm-objdump" -dr --disassemble-symbols=rl_arm64_native_enter "$d/native.o" > "$d/entry"
+if grep -Eq 'R_AARCH64_CALL26[[:space:]]+syscall$' "$d/entry" ||
+    ! grep -Eq 'R_AARCH64_CALL26[[:space:]]+gettid$' "$d/entry"; then
+    echo 'Android native entry must check the TID through Bionic, not a raw syscall' >&2
+    exit 1
+fi
