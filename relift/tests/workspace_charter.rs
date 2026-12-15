@@ -1153,6 +1153,7 @@ const CHARTERS: &[Charter] = &[
             "relift-cpu-ppc",
             "relift-cpu-x86",
             "relift-cpu-z80",
+            "relift-testguest",
         ],
         build: &["relift-cache", "sha2", "zstd"],
     },
@@ -1713,7 +1714,10 @@ fn core_reaches_no_cpu_and_no_guest() {
             && needles
                 .iter()
                 .any(|(_, m)| matches!(m.folder, Folder::Guest(_)))
-            && needles.iter().any(|(_, m)| m.folder == Folder::TestGuest),
+            && needles.iter().any(|(_, m)| {
+                m.folder == Folder::TestGuest
+                    && m.name == format!("relift-{}", relift_testguest::regs().name())
+            }),
         "control: cpus/, guests/ and testguest/ must each hold a member, or this rule checks nothing"
     );
     let from_binary = ws.closure(ws.id_of("relift"));
