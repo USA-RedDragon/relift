@@ -72,9 +72,30 @@ static void check(const char *ca, const char *url, int success)
         }
         assert(seen==1);
         rlw_release(r,received); rlw_release(r,iter);
-        rlw_val body=call(r,response,"text",NULL,0), text=rlw_promise_value(r,body);
-        assert(!strcmp(rlw_str(r,text,NULL),"verified"));
-        rlw_release(r,text); rlw_release(r,body); rlw_release(r,status); rlw_release(r,response);
+        if (success==1) {
+            rlw_val body=call(r,response,"text",NULL,0), text=rlw_promise_value(r,body);
+            assert(!strcmp(rlw_str(r,text,NULL),"verified"));
+            rlw_release(r,text); rlw_release(r,body);
+        } else {
+            rlw_val stream=rlw_get(r,response,"body"), reader=call(r,stream,"getReader",NULL,0);
+            assert(rlw_get(r,stream,"locked")==RLW_TRUE);
+            for (int i=0;i<2;i++) {
+                rlw_val p_read=call(r,reader,"read",NULL,0), item=rlw_promise_value(r,p_read);
+                assert(rlw_get(r,item,"done")==rlw_bool(i));
+                if (!i) {
+                    rlw_val chunk=rlw_get(r,item,"value");
+                    size_t size;
+                    uint8_t *ptr=rlw_bytes(r,chunk,&size);
+                    assert(rlw_instanceof(r,chunk,"Uint8Array") && size==8 && !memcmp(ptr,"\0\xff" "binary",8));
+                    rlw_release(r,chunk);
+                }
+                rlw_release(r,item); rlw_release(r,p_read);
+            }
+            call(r,reader,"releaseLock",NULL,0);
+            assert(rlw_get(r,stream,"locked")==RLW_FALSE);
+            rlw_release(r,reader); rlw_release(r,stream);
+        }
+        rlw_release(r,status); rlw_release(r,response);
     } else {
         assert(rlw_promise_state(r,p)==RLW_REJECTED);
     }
@@ -89,6 +110,9 @@ int main(int argc, char **argv)
 {
     assert(argc==4);
     check(argv[1],argv[2],1);
+    char binary[256];
+    snprintf(binary,sizeof binary,"%sbinary",argv[2]);
+    check(argv[1],binary,2);
     check(argv[1],argv[2],-1);
     check(argv[1],argv[3],0);
     check("",argv[2],0);
