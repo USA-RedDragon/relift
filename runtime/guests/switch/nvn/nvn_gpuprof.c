@@ -561,6 +561,15 @@ void nvn_gpuprof_report(double frames)
            "(%.2f presents)",
            gp.span_ns / 1e6 / frames, (double)gp.batches / frames, gp.between_ns / 1e6 / frames,
            pres_ns / 1e6 / frames, pres_n / frames);
+    static uint64_t make0, makes0;
+    uint64_t make_ticks = 0, makes = 0;
+    rl_present_make_stats(&make_ticks, &makes);
+    if (makes > makes0)
+        rl_log(RL_LOG_INFO, "nvn", "GPU profile: frame generation %.3f ms per made frame (%llu made)",
+               (double)(make_ticks - make0) * gp.period_ns / 1e6 / (double)(makes - makes0),
+               (unsigned long long)(makes - makes0));
+    make0 = make_ticks;
+    makes0 = makes;
     rl_fps_summary fs;
     rl_fps_get(&fs);
     rl_auto_tune_window((float)(gp.span_ns / 1e6 / frames), (float)((double)gp.batches / frames), fs.fps);

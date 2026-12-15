@@ -157,6 +157,9 @@ void rl_present_slot_end(rl_present *p, const rl_present_slot *s, uint32_t shown
  * device's timestamp clock (the caller scales them by its timestampPeriod), and the presents timed.
  */
 void rl_present_gpu_stats(uint64_t *ticks, uint64_t *presents);
+
+/** @brief GPU timestamp ticks spent in frame generation's makes, and how many, under gpu.profile. */
+void rl_present_make_stats(uint64_t *ticks, uint64_t *makes);
 /**
  * @brief rl_present_slot_end for a copy that is submitted but not finished: the presenter waits for timeline
  * semaphore (a VkSemaphore of the core's device) to reach value before it reads the slot, so the guest's thread does
