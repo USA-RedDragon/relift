@@ -88,6 +88,7 @@ struct rl_ctx {
     rl_fn *disp_table;
     uint64_t disp_lo;
     uint64_t disp_count;
+    void *host;
 };
 
 /** @brief Linear memory accessors: little endian at mem plus the effective address. */

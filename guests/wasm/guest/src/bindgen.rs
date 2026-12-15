@@ -1,0 +1,256 @@
+//! Ahead-of-time import adapters for wasm-bindgen 0.2.130 `--target web` output.
+
+use relift_wasm_formats::{FuncType, ImportKind, ValType};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write;
+
+/// C definitions and the names of imports with no known glue lowering.
+pub struct Shims {
+    /// A translation unit built alongside the lifted module.
+    pub c: String,
+    /// These definitions trap rather than guessing at a JavaScript operation.
+    pub unsupported: Vec<String>,
+}
+
+fn bodies(js: &str) -> Result<BTreeMap<&str, String>, String> {
+    let (_, imports) = js
+        .split_once("function __wbg_get_imports(")
+        .ok_or("missing __wbg_get_imports")?;
+    let mut map = BTreeMap::new();
+    let mut lines = imports.lines();
+    while let Some(line) = lines.next() {
+        if line == "    };" {
+            break;
+        }
+        let Some((name, _)) = line
+            .strip_prefix("        ")
+            .and_then(|s| s.split_once(": function("))
+        else {
+            continue;
+        };
+        let mut body = Vec::new();
+        loop {
+            let line = lines.next().ok_or_else(|| format!("unterminated {name}"))?;
+            if line == "        }," || line == "        }, arguments); }," {
+                break;
+            }
+            body.push(line.trim());
+        }
+        if map.insert(name, body.join(" ")).is_some() {
+            return Err(format!("duplicate {name}"));
+        }
+    }
+    Ok(map)
+}
+
+fn ident(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+}
+
+fn scalar(t: ValType) -> Option<char> {
+    match t {
+        ValType::I32 => Some('i'),
+        ValType::ExternRef => Some('r'),
+        ValType::F32 => Some('f'),
+        ValType::F64 => Some('d'),
+        _ => None,
+    }
+}
+
+fn index(s: &str, ty: &FuncType) -> Option<usize> {
+    let i = s.strip_prefix("arg")?.parse::<usize>().ok()?;
+    (i < ty.params.len()).then_some(i)
+}
+
+fn split_args(s: &str) -> Option<Vec<&str>> {
+    let mut a = Vec::new();
+    let mut start = 0;
+    let mut depth = 0u32;
+    for (i, c) in s.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth = depth.checked_sub(1)?,
+            ',' if depth == 0 => {
+                a.push(s[start..i].trim());
+                start = i + 1;
+            }
+            _ => (),
+        }
+    }
+    if start < s.len() {
+        a.push(s[start..].trim());
+    }
+    (depth == 0).then_some(a)
+}
+
+type Enums<'a> = BTreeMap<&'a str, Vec<&'a str>>;
+
+fn enums(js: &str) -> Enums<'_> {
+    js.lines()
+        .filter_map(|line| {
+            let (k, v) = line
+                .strip_prefix("const __wbindgen_enum_")?
+                .split_once(" = [")?;
+            let names = v
+                .strip_suffix("];")?
+                .split(", ")
+                .map(|s| {
+                    let name = s.strip_prefix('"')?.strip_suffix('"')?;
+                    name.bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || b"-_ .".contains(&c))
+                        .then_some(name)
+                })
+                .collect::<Option<Vec<_>>>()?;
+            Some((k, names))
+        })
+        .collect()
+}
+
+fn arg(s: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<String> {
+    if let Some((k, i)) = s
+        .strip_prefix("__wbindgen_enum_")
+        .and_then(|s| s.split_once('['))
+    {
+        let i = index(i.strip_suffix(']')?, ty)?;
+        let names = enums.get(k)?;
+        let list = names
+            .iter()
+            .map(|x| format!("\"{x}\""))
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Some(format!(
+            "rlw_enum(r, (const char *const[]){{{list}}}, {}, c->fp[{i}])",
+            names.len()
+        ));
+    }
+    if let Some((k, a)) = s
+        .strip_prefix("get")
+        .and_then(|s| s.split_once("FromWasm0("))
+    {
+        let (p, n) = a.strip_suffix(')')?.split_once(", ")?;
+        let (p, n) = (index(p, ty)?, index(n, ty)?);
+        let (kind, width) = match k {
+            "String" => ('s', 1),
+            "ArrayU8" => ('u', 1),
+            "ArrayI8" => ('i', 1),
+            "ArrayU16" => ('u', 2),
+            "ArrayI16" => ('i', 2),
+            "ArrayI32" => ('i', 4),
+            "ArrayU32" => ('u', 4),
+            "ArrayF32" => ('f', 4),
+            _ => return None,
+        };
+        return Some(format!(
+            "rlw_span(c, mem, c->fp[{p}], c->fp[{n}], {width}, '{kind}')"
+        ));
+    }
+    let (i, t) = if let Some(i) = s.strip_suffix(" >>> 0") {
+        (index(i, ty)?, 'u')
+    } else if let Some(i) = s.strip_suffix(" !== 0") {
+        (index(i, ty)?, 'b')
+    } else {
+        let i = index(s, ty)?;
+        (i, scalar(ty.params[i])?)
+    };
+    Some(format!("rlw_scalar(r, c->fp[{i}], '{t}')"))
+}
+
+fn lower(body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<String> {
+    let out = match &ty.results[..] {
+        [] => 'v',
+        [t] => scalar(*t)?,
+        _ => return None,
+    };
+    let expr = body
+        .strip_prefix("const ret = ")
+        .and_then(|s| s.strip_suffix("; return ret;"))
+        .or_else(|| body.strip_suffix(';'))?;
+    let mut code = String::new();
+    let mut n = 0;
+    let value = if expr == "new Object()" {
+        "rlw_object(r)".into()
+    } else if let Some((receiver, member)) = expr.split_once('.') {
+        let i = index(receiver, ty)?;
+        if ty.params[i] != ValType::ExternRef {
+            return None;
+        }
+        if let Some((key, v)) = member.split_once(" = ") {
+            if !ident(key) {
+                return None;
+            }
+            let v = arg(v, ty, enums)?;
+            return Some(format!(
+                "rlw_val v = {v};\n    if (c->trap) return RL_PENDING;\n    rlw_set(r, c->fp[{i}], \"{key}\", v);\n    return RL_OK;"
+            ));
+        } else if let Some((key, args)) = member.split_once('(') {
+            if !ident(key) {
+                return None;
+            }
+            let args = split_args(args.strip_suffix(')')?)?;
+            n = args.len();
+            if n > 0 {
+                let _ = writeln!(code, "rlw_val a[{n}];");
+                for (k, s) in args.iter().enumerate() {
+                    let _ = writeln!(code, "    a[{k}] = {};", arg(s, ty, enums)?);
+                }
+            }
+            let a = if n == 0 { "NULL" } else { "a" };
+            format!("c->trap ? RLW_UNDEFINED : rlw_method(c, c->fp[{i}], \"{key}\", {a}, {n})")
+        } else if ident(member) {
+            format!("rlw_get(r, c->fp[{i}], \"{member}\")")
+        } else {
+            return None;
+        }
+    } else {
+        arg(expr, ty, enums)?
+    };
+    let _ = writeln!(code, "rlw_val v = {value};");
+    if n > 0 {
+        let _ = writeln!(
+            code,
+            "    for (unsigned j = 0; j < {n}; j++) rlw_release(r, a[j]);"
+        );
+    }
+    let _ = write!(
+        code,
+        "    if (c->trap) {{ rlw_release(r, v); return RL_PENDING; }}\n    return rlw_result(c, mem, v, '{out}');"
+    );
+    Some(code)
+}
+
+/// Pairs the CLI's rewritten `_bg.wasm` imports with their JS adapter bodies.
+///
+/// # Errors
+///
+/// Refuses missing or ambiguous import definitions and invalid modules.
+pub fn generate(bytes: &[u8], js: &str) -> Result<Shims, String> {
+    let m = relift_wasm_formats::parse(bytes).map_err(|e| format!("{e:?}"))?;
+    let mut bodies = bodies(js)?;
+    let enums = enums(js);
+    let mut symbols = BTreeSet::new();
+    let mut c = String::from("\n#include \"bindgen.h\"\n");
+    let mut unsupported = Vec::new();
+    for import in &m.imports {
+        let ImportKind::Func(index) = import.kind else {
+            continue;
+        };
+        let name = &import.name;
+        let body = bodies
+            .remove(name.as_str())
+            .ok_or_else(|| format!("missing glue for {name}"))?;
+        let symbol = crate::cgen::import_name(&import.module, name);
+        if !symbols.insert(symbol.clone()) {
+            return Err(format!("symbol collision: {symbol}"));
+        }
+        let _ = writeln!(c, "RL_LIFTED({symbol}) {{");
+        if let Some(code) = lower(&body, &m.types[index as usize], &enums) {
+            c.push_str("    rlw_bindgen *host = c->host;\n    if (!host) return rl_wasm_trap(c, mem, RL_WASM_TRAP_UNSUPPORTED, c->pc);\n    rlw_realm *r = host->realm;\n");
+            let _ = writeln!(c, "    {code}");
+        } else {
+            unsupported.push(name.clone());
+            c.push_str("    return rl_wasm_trap(c, mem, RL_WASM_TRAP_UNSUPPORTED, c->pc);\n");
+        }
+        c.push_str("}\n");
+    }
+    Ok(Shims { c, unsupported })
+}
