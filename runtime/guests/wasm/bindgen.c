@@ -362,14 +362,14 @@ rlw_val rlw_reflect(rlw_realm *r, rlw_val self, rlw_val key)
     return s && strlen(s) == n ? rlw_get(r, self, s) : RLW_UNDEFINED;
 }
 
-uint64_t rlw_return_number(rl_ctx *c, uint8_t *mem)
+uint64_t rlw_return_number(rl_ctx *c, uint8_t *mem, rlw_val number)
 {
     rlw_realm *r = ((rlw_bindgen *)c->host)->realm;
     uint64_t ptr = (uint32_t)c->fp[0];
     if (ptr + 16 > rl_wasm_size(c))
         return rl_wasm_trap(c, mem, RL_WASM_TRAP_MEMORY, c->pc);
-    int ok = rlw_kind(r, c->fp[1]) == RLW_K_NUMBER;
-    double value = ok ? rlw_num(r, c->fp[1]) : 0;
+    int ok = rlw_kind(r, number) == RLW_K_NUMBER;
+    double value = ok ? rlw_num(r, number) : 0;
     rl_st32(mem, ptr, ok);
     memcpy(mem + ptr + 8, &value, 8);
     return RL_OK;

@@ -1484,3 +1484,45 @@ int main(void) {
         "wasm-array-copy",
     );
 }
+#[test]
+fn optional_numeric_properties() {
+    run(
+        r#"(module
+      (import "./test_bg.js" "__wbg_0" (func (param i32 externref)))
+      (memory 1)
+      (func (export "noop"))
+      )"#,
+        r#"function __wbg_get_imports() {
+    const import0 = {
+        __wbg_0: function() {
+            const ret = arg1.quota; getDataViewMemory0().setFloat64((arg0 >>> 0) + 8 * 1, isLikeNone(ret) ? 0 : ret, true); getDataViewMemory0().setInt32((arg0 >>> 0) + 4 * 0, !isLikeNone(ret), true);
+        },
+    };
+}
+"#,
+        r#"
+#include <assert.h>
+#include <wasm.h>
+#include "bindgen.h"
+extern const rl_wasm_module t_module;
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module, &mem);
+    rlw_realm *r = rlw_realm_new();
+    rlw_bindgen host = {.realm = r, .global = rlw_object(r)};
+    c->host = &host;
+    assert(!rl_wasm_instantiate(c, mem));
+    uint64_t a[] = {16, host.global};
+    assert(!rl_wasm_call(c,mem,0,a,NULL));
+    assert(!rl_ld32(mem,16));
+    rlw_set(r,host.global,"quota",rlw_number(r,42.5));
+    assert(!rl_wasm_call(c,mem,0,a,NULL));
+    double v;
+    memcpy(&v,mem+24,8);
+    assert(rl_ld32(mem,16)==1 && v==42.5);
+    rlw_realm_free(r);
+}
+"#,
+        "wasm-optional-numeric-properties",
+    );
+}
