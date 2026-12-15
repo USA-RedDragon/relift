@@ -23,6 +23,7 @@ int main(void)
         assert(!streams_call_choose(instance, i, &out));
         assert(out == STREAMS_STDIN + (unsigned)i);
     }
+    assert(!streams_call_choose(instance, 7, &out) && out == 42);
     assert(!streams_call_choose(instance, 6, &out) && out == 42);
     assert(!streams_call_choose(instance, 5, &out) && out == 42);
     assert(streams_call_choose(instance, 3, &out) == STREAMS_IMPORT);

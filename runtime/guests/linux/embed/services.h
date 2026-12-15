@@ -34,6 +34,42 @@ static void sysv_dladdr(rl_ctx *c, uint8_t *mem)
     }
 }
 
+/* ELF64 dl_phdr_info through dlpi_tls_data. The callback sees the original
+ * program headers in guest storage, not those of the host process. */
+static void sysv_dl_iterate_phdr(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t pc = c->r[7], user = c->r[6], info = (c->r[4] - 256) & ~UINT64_C(15);
+    if (!embed_access(c, ELF_BASE, 64, 0, 1) || !embed_access(c, info, 64, 1, 8))
+        return;
+    uint64_t off = rl_ld64(mem, ELF_BASE + 32);
+    unsigned count = rl_ld16(mem, ELF_BASE + 56);
+    if (off > UINT64_MAX - ELF_BASE || !count || rl_ld16(mem, ELF_BASE + 54) != 56) {
+        embed_fault(c, IMPORT);
+        return;
+    }
+    if (!embed_access(c, ELF_BASE + off, 56u * count, 0, 1))
+        return;
+    c->r[7] = ELF_BASE;
+    c->r[6] = info + 32;
+    sysv_dladdr(c, mem);
+    if (c->pend.kind != RL_PEND_NONE)
+        return;
+    uint64_t name = rl_ld64(mem, info + 32);
+    memset(mem + info, 0, 64);
+    rl_st64(mem, info, ELF_BASE);
+    rl_st64(mem, info + 8, name);
+    rl_st64(mem, info + 16, ELF_BASE + off);
+    rl_st16(mem, info + 24, count);
+    rl_st64(mem, info + 32, 1);
+    if (c->thread->tls_size) {
+        rl_st64(mem, info + 48, 1);
+        rl_st64(mem, info + 56, c->thread->tp);
+    }
+    c->r[6] = 64;
+    c->r[2] = user;
+    sysv_call(c, mem, pc, info);
+}
+
 static void sysv_fflush(rl_ctx *c, uint8_t *mem)
 {
     uint64_t token = c->r[7];
