@@ -40,7 +40,8 @@ Compression the scan has no decoder for (Oodle, raw LZ4 or LZ77 blocks
 without a frame, encryption) hides programs it cannot show.
 
 With `--sm53` every file is read (NSOs as their flat image). A program
-starts at an NVN code header (the word 0x12345678 and 44 zero bytes); its
+starts at an NVN code header (`0x12345678` and 44 zero bytes, or the dedicated
+compute header `0x12345679` and 252 zero bytes); its
 bytes are the 0x50-byte SPH (graphics only) and the code through the last
 bundle control reaches from the first instruction (branch, call and
 SSY/PBK targets). The scan unwraps zstd frames (also inside archives such
