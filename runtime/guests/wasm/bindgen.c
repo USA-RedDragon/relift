@@ -3,6 +3,9 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <time.h>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 #include <math.h>
 
 #define RLW_VIEW 1u
@@ -448,4 +451,44 @@ rlw_val rlw_date(rlw_realm *r, double ms)
     rlw_set(r,date,"getTime",rlw_function(r,read_date,NULL));
     rlw_set(r,date,"getTimezoneOffset",rlw_function(r,read_date,r));
     return date;
+}
+static rlw_val time_zone(rlw_realm *r)
+{
+    const char *zone = getenv("TZ");
+#ifndef _WIN32
+    char path[1024];
+    if (!zone) {
+        ssize_t n = readlink("/etc/localtime",path,sizeof(path)-1);
+        if (n>0 && (size_t)n<sizeof(path)-1) {
+            path[n] = 0;
+            const char *part = strstr(path,"/zoneinfo/");
+            if (part)
+                zone = part+10;
+        }
+    }
+#endif
+    if (zone && *zone == ':')
+        zone++;
+    if (!zone || !*zone || *zone == '/')
+        zone = "UTC";
+    return rlw_string(r,zone,strlen(zone));
+}
+
+static rlw_val resolved_options(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data; (void)a; (void)n;
+    rlw_val options = rlw_object(r);
+    rlw_set(r,options,"timeZone",rlw_get(r,self,"\001zone"));
+    return options;
+}
+
+rlw_val rlw_datetime(rlw_realm *r, rlw_val options)
+{
+    rlw_val zone = rlw_get(r,options,"timeZone");
+    if (zone == RLW_UNDEFINED)
+        zone = time_zone(r);
+    rlw_val fmt = rlw_instance(r,"Intl.DateTimeFormat");
+    rlw_set(r,fmt,"\001zone",zone);
+    rlw_set(r,fmt,"resolvedOptions",rlw_function(r,resolved_options,NULL));
+    return fmt;
 }

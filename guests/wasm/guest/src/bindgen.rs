@@ -328,6 +328,10 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
         "rlw_error(c, RLW_UNDEFINED)".into()
     } else if expr == "new MessageChannel()" {
         "rlw_message_channel(host->loop)".into()
+    } else if expr == "new Intl.DateTimeFormat(arg0, arg1)"
+        && ty.params == [ValType::ExternRef, ValType::ExternRef]
+    {
+        "rlw_datetime(r,c->fp[1])".into()
     } else if expr == "Date.now()" {
         "rlw_number(r,rlw_now())".into()
     } else if expr == "new Date()" {
