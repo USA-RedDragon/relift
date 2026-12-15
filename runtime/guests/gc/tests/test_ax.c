@@ -55,3 +55,38 @@ TEST(gc_ax_plays_a_looping_pcm_voice_and_yields_to_the_cpu)
     CHECK(rl_gc_external(m));
     rl_gc_destroy(m);
 }
+
+TEST(gc_ax_updates_mixer_words_each_millisecond_and_runs_the_lowpass)
+{
+    rl_gc *m = rl_gc_create();
+    CHECK(m != NULL);
+    m->dsp_hash = 0xe2136399;
+    const uint8_t list[] = {0,2, 0,0, 3,0, 0,3, 0,15};
+    memcpy(m->mem1 + 0x100, list, sizeof list);
+    uint8_t *p = m->mem1 + 0x300;
+    p[9] = 2;
+    p[13] = 0x13; /* main stereo and AUXA L */
+    p[15] = 1;
+    p[18] = 0x80;
+    p[22] = 0x40;
+    p[26] = 0x80;
+    p[71] = 1;
+    p[80] = 4; /* one update at ms 1, address 0x400 */
+    p[100] = 0x40;
+    p[111] = 1;
+    p[113] = 10;
+    p[158] = 8;
+    p[187] = 1;
+    p[190] = p[192] = 0x40; /* y = x/2 + last/2 */
+    m->mem1[0x401] = 9;
+    m->mem1[0x402] = 0x20;
+    m->aram[0] = 0x40;
+    send(m, 0x100, sizeof list / 2);
+    CHECK_EQ(m->ax_bus[0][0], 4096);
+    CHECK_EQ(m->ax_bus[0][1], 6144);
+    CHECK_EQ(m->ax_bus[3][0], 4096);
+    CHECK_EQ(m->ax_bus[0][31], 8191);
+    CHECK_EQ(m->ax_bus[0][32], 2047);
+    CHECK_EQ(p[18], 0x20);
+    rl_gc_destroy(m);
+}

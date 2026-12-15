@@ -97,6 +97,41 @@ static int16_t resample(const rl_gc *m, uint16_t *p)
     return (int16_t)(((int16_t)hist[0] * (65536 - (int)phase) + (int16_t)hist[1] * (int)phase) >> 16);
 }
 
+/* Early AX enables Main implicitly and selects sends in groups. Translate
+ * to the later per-channel mask so the sample path has only one layout. */
+static uint16_t legacy_mix(unsigned bits)
+{
+    uint16_t mask = (bits & 8) ? 0x294b : 3;
+    if (bits & 16) {
+        if (!(bits & 6)) mask |= 0x600;
+        if ((bits & 7) == 1) mask |= 0xb0;
+    } else {
+        if (bits & 4) mask |= 4;
+        if (bits & 1) mask |= (bits & 4) ? 0xb0 : 0x30;
+        if (bits & 2) mask |= (bits & 4) ? 0x1600 : 0x600;
+    }
+    return mask;
+}
+
+static void mix(rl_gc *m, uint16_t *p, uint16_t control, unsigned i, int16_t x)
+{
+    /* Main, AUX A, AUX B; the PB stores volumes and depop values in
+     * different orders. Main surround is between B and A surround. */
+    static const uint16_t enable[] = {1, 2, 4, 16, 32, 128, 512, 1024, 4096};
+    static const uint16_t ramp[] = {8, 8, 8, 64, 64, 256, 2048, 2048, 8192};
+    static const uint8_t volume[] = {0, 1, 7, 2, 3, 8, 4, 5, 6};
+    for (unsigned bus = 0; bus < 9; bus++) {
+        if (!(control & enable[bus]))
+            continue;
+        uint16_t *vol = p + VOL + 2 * volume[bus];
+        int16_t y = clamp((x * *vol) >> 15);
+        m->ax_bus[bus][i] = (int32_t)((uint32_t)m->ax_bus[bus][i] + (uint32_t)y);
+        p[DPOP + 3 * (bus % 3) + bus / 3] = (uint16_t)y;
+        if (control & ramp[bus])
+            *vol += vol[1];
+    }
+}
+
 static bool voices(rl_gc *m, uint32_t addr)
 {
     bool early = m->dsp_hash == 0x4e8a8b21;
@@ -110,27 +145,36 @@ static bool voices(rl_gc *m, uint32_t addr)
         uint16_t *p = pb.w;
         for (unsigned j = 0; j < words; j++)
             p[j] = half(image + 2 * j);
-        if (p[RUN] == 1) {
+        uint32_t changes = pair(p + 39);
+        unsigned update = 0;
+        for (unsigned ms = 0; ms < 5; ms++) {
+            unsigned count = p[34 + ms];
+            if (count > 32 - update)
+                return false;
+            for (unsigned k = 0; k < count; k++, update++) {
+                const uint8_t *change = mem(m, changes + 4 * update, 4);
+                if (!change || half(change) >= words)
+                    return false;
+                p[half(change)] = half(change + 2);
+            }
+            if (p[RUN] != 1)
+                continue;
             if ((p[FORMAT] && p[FORMAT] != 0xa && p[FORMAT] != 0x19) || p[SRC] > 2 || p[RATIO] > 16)
                 return false;
-            for (unsigned i = 0; i < 160; i++) {
+            uint16_t control = early ? legacy_mix(p[MIX]) : p[MIX];
+            for (unsigned i = ms * 32; i < ms * 32 + 32; i++) {
                 int16_t x = resample(m, p);
                 x = clamp((x * (int16_t)p[ENV]) >> 15);
                 p[ENV] += p[ENV + 1];
-                for (unsigned ch = 0; ch < 2; ch++) {
-                    if (!early && !(p[MIX] & (1u << ch)))
-                        continue;
-                    uint16_t *vol = p + VOL + ch * 2;
-                    int16_t y = clamp((x * *vol) >> 15);
-                    m->ax_bus[ch][i] = (int32_t)((uint32_t)m->ax_bus[ch][i] + (uint32_t)y);
-                    p[DPOP + 3 * ch] = (uint16_t)y;
-                    if (p[MIX] & 8)
-                        *vol += vol[1];
+                if (!early && p[93]) {
+                    x = clamp(((int64_t)x * p[95] + (int64_t)(int16_t)p[94] * p[96]) >> 15);
+                    p[94] = (uint16_t)x;
                 }
+                mix(m, p, control, i, x);
             }
-            for (unsigned j = 0; j < words; j++)
-                store(image + 2 * j, p[j]);
         }
+        for (unsigned j = 0; j < words; j++)
+            store(image + 2 * j, p[j]);
         addr = pair(p + NEXT);
     }
     return !addr;
