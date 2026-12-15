@@ -7,7 +7,7 @@
  *
  * The capture side runs where the upscaler records (a guest layer's replay thread, on the core's device): one compute
  * pass writes a motion field per frame into a ring. The presenter's side makes the frames of a set from the frame
- * before, the new frame and the new frame's field (shaders fg_splat.comp and fg_resolve.comp). Off, neither side
+ * before, the new frame and the new frame's field (FidelityFX Frame Interpolation, ffxfi.h). Off, neither side
  * records anything.
  */
 #ifndef RELIFT_CORE_FRAMEGEN_H
@@ -20,10 +20,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/** @brief Choices of `video.frame_generation`: off, auto, then 2x (index 2) to 8x (index 8): the index is the count shown. */
-enum { RL_FG_OFF, RL_FG_AUTO, RL_FG_CHOICES = 9 };
+/** @brief Choices of `video.frame_generation`: off, auto, then 2x (index 2): the index is the count shown. */
+enum { RL_FG_OFF, RL_FG_AUTO, RL_FG_CHOICES = 3 };
 
-/** @brief Most frames made between two game frames (8x). */
+/** @brief Most frames a set can hold between two game frames (FidelityFX makes one: rl_fg_most). */
 #define RL_FG_MADE_MAX 7u
 
 /** @brief Game frames further apart than this (a load, a hitch) get no made frames. */
@@ -44,7 +44,7 @@ uint32_t rl_fg_grid(int64_t *next, int64_t now, int64_t gap, int64_t period, int
 
 /**
  * @brief How many frames a set shows for one game frame (its made frames plus the game's): the choice's count for
- * 2x to 8x; for auto, one for each refresh (refresh_ns, 0 for 60 Hz) the game frame (frame_ns, its smoothed time)
+ * 2x; for auto, one for each refresh (refresh_ns, 0 for 60 Hz) the game frame (frame_ns, its smoothed time)
  * spans, rounded, at most 8; 1 (none made) for off, an unknown frame time or a game at or above the refresh.
  */
 uint32_t rl_fg_shown(uint32_t choice, int64_t frame_ns, int64_t refresh_ns);
@@ -75,7 +75,7 @@ void rl_fg_capture(const rl_post_device *d, uint64_t cmd, const rl_upscale_input
 void rl_fg_capture_retire(void);
 
 
-/** @brief The most frames a set shows (its game frame included) with the interpolator in use. */
+/** @brief The most frames a set shows (its game frame included): 2, FidelityFX makes the frame half-way only. */
 uint32_t rl_fg_most(void);
 
 /** @brief rl_fg_make's field number for optical flow between the two frames, for frames with no field. */

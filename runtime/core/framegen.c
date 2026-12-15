@@ -191,51 +191,12 @@ typedef struct cb_field {
     int32_t flags, pad[3];
 } cb_field;
 
-/** @brief fg_splat.comp's Params, std140. */
-typedef struct cb_splat {
-    int32_t size[2];
-    float t;
-    int32_t mode;
-} cb_splat;
-
-/** @brief fg_resolve.comp's Params, std140. */
-typedef struct cb_resolve {
-    int32_t size[2], fsize[2];
-    float rect[4];
-    float t;
-    int32_t flags, pad[2];
-} cb_resolve;
-
 static const rl_ffx_bind g_field_binds[] = {
     { 0, 0, RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE },
     { 0, 1, RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE },
     { 0, 2, RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE },
     { 0, 3, RLVK_DESCRIPTOR_TYPE_UNIFORM_BUFFER },
 };
-static const rl_ffx_bind g_splat_binds[] = {
-    { 0, 0, RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE },
-    { 0, 1, RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE },
-    { 0, 2, RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE },
-    { 0, 3, RLVK_DESCRIPTOR_TYPE_UNIFORM_BUFFER },
-};
-static const rl_ffx_bind g_resolve_binds[] = {
-    { 0, 0, RLVK_DESCRIPTOR_TYPE_SAMPLER },       { 0, 1, RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE },
-    { 0, 2, RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE }, { 0, 3, RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE },
-    { 0, 4, RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE }, { 0, 5, RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE },
-    { 0, 6, RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE }, { 0, 7, RLVK_DESCRIPTOR_TYPE_UNIFORM_BUFFER },
-};
-
-static const rl_ffx_bind g_flow_binds[] = {
-    { 0, 0, RLVK_DESCRIPTOR_TYPE_SAMPLER },       { 0, 1, RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE },
-    { 0, 2, RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE }, { 0, 3, RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE },
-    { 0, 4, RLVK_DESCRIPTOR_TYPE_UNIFORM_BUFFER },
-};
-
-/** @brief fg_flow.comp's Params, std140. */
-typedef struct cb_flow {
-    int32_t fsize[2], size[2];
-} cb_flow;
-
 /** @brief One motion field of the ring: its image (as large as the largest render size seen), the frame's part. */
 typedef struct field {
     rl_ffx_image im;
@@ -268,21 +229,17 @@ static struct {
     bool started, failed;
     rl_post_device dev;
     rl_ffx_vk vk;
-    rl_ffx_pipeline field_pipe, splat_pipe, resolve_pipe, flow_pipe;
-    /** @brief The optical flow's field (rl_fg_make with RL_FG_FLOW). */
+    rl_ffx_pipeline field_pipe;
+    /** @brief The optical flow's field (rl_fg_make with RL_FG_FLOW): none, FidelityFX gets a zero field. */
     field flow;
-    rlvk_handle sampler;
     field ring[RING];
     uint64_t number;
     float prev_jitter[2];
     /** @brief The capture side's constants and sets, one per guest frame of the last CAP_FRAMES (reset on reuse). */
-    side caps[CAP_FRAMES], mk;
+    side caps[CAP_FRAMES];
     uint64_t cap_frame[CAP_FRAMES];
     /** @brief The camera motion passes for captures made from a detected camera, one per guest frame as caps. */
     rl_scenein *scene[CAP_FRAMES];
-    rl_ffx_image key, mid;
-    uint32_t key_w, key_h;
-    bool key_fresh;
     made_image made[RL_FG_MADE_MAX];
     /**
      * @brief Views the last make read (the game frames, and the field's nearness as depth), destroyed at the next
@@ -350,26 +307,12 @@ static bool start(const rl_post_device *d)
     G.dev = *d;
     if (!rl_ffx_vk_load(&G.vk, d, "frame generation"))
         return false;
-    rlvk_sampler_create_info si = {
-        .sType = RLVK_ST_SAMPLER_CREATE_INFO,
-        .magFilter = RLVK_FILTER_LINEAR,
-        .minFilter = RLVK_FILTER_LINEAR,
-        .addressModeU = RLVK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
-        .addressModeV = RLVK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
-        .addressModeW = RLVK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
-        .maxAnisotropy = 1.0f,
-    };
-    if (G.vk.vkCreateSampler(G.vk.device, &si, NULL, &G.sampler) != RLVK_SUCCESS ||
-        !rl_ffx_pipeline_new(&G.vk, rl_post_spv_fg_field, sizeof rl_post_spv_fg_field, g_field_binds, 4, 0, NULL, 0,
-                             0, &G.field_pipe) ||
-        !rl_ffx_pipeline_new(&G.vk, rl_post_spv_fg_splat, sizeof rl_post_spv_fg_splat, g_splat_binds, 4, 0, NULL, 0,
-                             0, &G.splat_pipe) ||
-        !rl_ffx_pipeline_new(&G.vk, rl_post_spv_fg_resolve, sizeof rl_post_spv_fg_resolve, g_resolve_binds, 8, 0,
-                             NULL, 0, G.sampler, &G.resolve_pipe) ||
-        !rl_ffx_pipeline_new(&G.vk, rl_post_spv_fg_flow, sizeof rl_post_spv_fg_flow, g_flow_binds, 5, 0, NULL, 0,
-                             G.sampler, &G.flow_pipe) ||
-        !side_new(&G.caps[0]) || !side_new(&G.caps[1]) || !side_new(&G.caps[2]) || !side_new(&G.caps[3]) ||
-        !side_new(&G.caps[4]) || !side_new(&G.caps[5]) || !side_new(&G.mk)) {
+    bool sides = true;
+    for (uint32_t i = 0; i < CAP_FRAMES; i++)
+        sides = sides && side_new(&G.caps[i]);
+    if (!rl_ffx_pipeline_new(&G.vk, rl_post_spv_fg_field, sizeof rl_post_spv_fg_field, g_field_binds, 4, 0, NULL, 0, 0,
+                             &G.field_pipe) ||
+        !sides) {
         rl_log(RL_LOG_WARN, "present", "frame generation did not start: its pipelines or buffers failed");
         return false;
     }
@@ -651,14 +594,7 @@ bool rl_fg_flow_allowed(void)
     return !(e && !strcmp(e, "0"));
 }
 
-/** @brief Whether relift's own interpolator (fg_splat, fg_resolve, fg_flow) makes the frames: RELIFT_FG_LEGACY=1. */
-static bool legacy(void)
-{
-    const char *e = getenv("RELIFT_FG_LEGACY");
-    return e && !strcmp(e, "1");
-}
-
-uint32_t rl_fg_most(void) { return legacy() ? RL_FG_MADE_MAX + 1 : 2; }
+uint32_t rl_fg_most(void) { return 2; }
 
 bool rl_fg_wanted(void) { return rl_setting_enum("video.frame_generation") != RL_FG_OFF; }
 
@@ -944,167 +880,16 @@ bool rl_fg_make(const rl_post_device *dev, uint64_t cmd, uint64_t number, const 
 {
     if (!dev || !cmd || !prev || !cur || !made || made > RL_FG_MADE_MAX || !number)
         return false;
-    uint64_t device = dev->device;
     pthread_mutex_lock(&g_mu);
     bool ok = false, flow = number == RL_FG_FLOW;
     if (flow && !G.started)
         (void)start(dev);
     field *f = flow ? &G.flow : &G.ring[number % RING];
-    if (!legacy()) {
-        if (G.started && G.dev.device == device && (flow || (f->number == number && !f->reset && f->w)) &&
-            prev->width == cur->width && prev->height == cur->height && prev->format == cur->format) {
-            drop_views();
-            ok = ffx_make(cmd, f, flow, prev, cur, made, phase, out);
-        }
-        pthread_mutex_unlock(&g_mu);
-        return ok;
+    if (G.started && G.dev.device == dev->device && (flow || (f->number == number && !f->reset && f->w)) &&
+        prev->width == cur->width && prev->height == cur->height && prev->format == cur->format) {
+        drop_views();
+        ok = ffx_make(cmd, f, flow, prev, cur, made, phase, out);
     }
-    if (flow && G.started && G.dev.device == device) {
-        uint32_t fw = (cur->width + 31) / 32, fh = (cur->height + 31) / 32;
-        if (f->cap_w != fw || f->cap_h != fh) {
-            rl_ffx_image_free(&G.vk, &f->im);
-            f->cap_w = f->cap_h = 0;
-            if (!rl_ffx_image_new(&G.vk, RLVK_FORMAT_R16G16B16A16_SFLOAT, fw, fh, 1, &f->im))
-                goto out;
-            f->cap_w = fw;
-            f->cap_h = fh;
-            f->fresh = true;
-        }
-        f->w = fw;
-        f->h = fh;
-        f->number = number;
-        f->reset = false;
-        f->rect[0] = f->rect[1] = 0;
-        f->rect[2] = f->rect[3] = 1;
-    }
-    if (!G.started || G.dev.device != device || f->number != number || f->reset || !f->w ||
-        prev->width != cur->width || prev->height != cur->height || prev->format != cur->format)
-        goto out;
-    drop_views();
-    G.vk.vkResetDescriptorPool(G.vk.device, G.mk.pool, 0);
-    G.mk.used = 0;
-    /* The key has a row past the field: its texel (0, field height) counts the field's unknown texels (fg_splat). */
-    if (G.key_w < f->w || G.key_h < f->h + 1) {
-        rl_ffx_image_free(&G.vk, &G.key);
-        rl_ffx_image_free(&G.vk, &G.mid);
-        G.key_w = G.key_h = 0;
-        if (!rl_ffx_image_new(&G.vk, RLVK_FORMAT_R32_UINT, f->w, f->h + 1, 1, &G.key) ||
-            !rl_ffx_image_new(&G.vk, RLVK_FORMAT_R16G16_SFLOAT, f->w, f->h, 1, &G.mid))
-            goto out;
-        G.key_w = f->w;
-        G.key_h = f->h + 1;
-        G.key_fresh = true;
-    }
-    for (uint32_t k = 0; k < made; k++)
-        if (!made_fit(&G.made[k], cur->width, cur->height, cur->format))
-            goto out;
-    G.views[0] = rl_ffx_view(&G.vk, prev->image, prev->format, 0, 1);
-    G.views[1] = rl_ffx_view(&G.vk, cur->image, cur->format, 0, 1);
-    if (!G.views[0] || !G.views[1])
-        goto out;
-    if (G.key_fresh) {
-        to_layout(cmd, G.key.image, RLVK_IMAGE_LAYOUT_UNDEFINED, RLVK_IMAGE_LAYOUT_GENERAL, 0, RW);
-        to_layout(cmd, G.mid.image, RLVK_IMAGE_LAYOUT_UNDEFINED, RLVK_IMAGE_LAYOUT_GENERAL, 0, RW);
-        G.key_fresh = false;
-    }
-    const uint32_t rd = RLVK_ACCESS_TRANSFER_READ_BIT;
-    to_layout(cmd, prev->image, RLVK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, RLVK_IMAGE_LAYOUT_GENERAL, rd,
-              RLVK_ACCESS_SHADER_READ_BIT);
-    to_layout(cmd, cur->image, RLVK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, RLVK_IMAGE_LAYOUT_GENERAL, rd,
-              RLVK_ACCESS_SHADER_READ_BIT);
-    if (flow) {
-        if (f->fresh) {
-            to_layout(cmd, f->im.image, RLVK_IMAGE_LAYOUT_UNDEFINED, RLVK_IMAGE_LAYOUT_GENERAL, 0, RW);
-            f->fresh = false;
-        }
-        cb_flow c = { .fsize = { (int32_t)f->w, (int32_t)f->h }, .size = { (int32_t)cur->width, (int32_t)cur->height } };
-        uint32_t off = constants(&G.mk, cmd, &c, sizeof c);
-        if (off == ~0u)
-            goto out;
-        rlvk_descriptor_image_info ii[3] = {
-            { .imageView = G.views[0], .imageLayout = RLVK_IMAGE_LAYOUT_GENERAL },
-            { .imageView = G.views[1], .imageLayout = RLVK_IMAGE_LAYOUT_GENERAL },
-            { .imageView = f->im.view, .imageLayout = RLVK_IMAGE_LAYOUT_GENERAL },
-        };
-        rlvk_descriptor_buffer_info bi = { .buffer = G.mk.cb, .offset = off, .range = sizeof c };
-        rlvk_write_descriptor_set wr[4] = { img_write(1, RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &ii[0]),
-                                            img_write(2, RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &ii[1]),
-                                            img_write(3, RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &ii[2]), cb_write(4, &bi) };
-        rlvk_handle set = set_of(&G.mk, &G.flow_pipe, wr, 4);
-        if (!set)
-            goto out;
-        dispatch(cmd, &G.flow_pipe, set, f->w, f->h);
-        rl_ffx_barrier(&G.vk, cmd, RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, RW, RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                       RW);
-    }
-    bool srgb = cur->format == RLVK_FORMAT_R8G8B8A8_SRGB || cur->format == 50 /* B8G8R8A8_SRGB */;
-    for (uint32_t k = 0; k < made; k++) {
-        float t = phase ? phase[k] : (float)(k + 1) / (float)(made + 1);
-        made_image *m = &G.made[k];
-        to_layout(cmd, m->image, RLVK_IMAGE_LAYOUT_UNDEFINED, RLVK_IMAGE_LAYOUT_GENERAL, 0, RW);
-        G.vk.vkCmdClearColorImage(cmd, G.key.image, RLVK_IMAGE_LAYOUT_GENERAL, (uint32_t[4]){ 0 }, 1,
-                                  &(rlvk_image_subresource_range){ RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 });
-        rl_ffx_barrier(&G.vk, cmd, RLVK_PIPELINE_STAGE_TRANSFER_BIT, RLVK_ACCESS_TRANSFER_WRITE_BIT,
-                       RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, RW);
-        rlvk_descriptor_image_info fi = { .imageView = f->im.view, .imageLayout = RLVK_IMAGE_LAYOUT_GENERAL };
-        rlvk_descriptor_image_info ki = { .imageView = G.key.view, .imageLayout = RLVK_IMAGE_LAYOUT_GENERAL };
-        rlvk_descriptor_image_info mi = { .imageView = G.mid.view, .imageLayout = RLVK_IMAGE_LAYOUT_GENERAL };
-        for (int32_t mode = 0; mode < 2; mode++) {
-            cb_splat c = { .size = { (int32_t)f->w, (int32_t)f->h }, .t = t, .mode = mode };
-            uint32_t off = constants(&G.mk, cmd, &c, sizeof c);
-            if (off == ~0u)
-                goto out;
-            rlvk_descriptor_buffer_info bi = { .buffer = G.mk.cb, .offset = off, .range = sizeof c };
-            rlvk_write_descriptor_set wr[4] = { img_write(0, RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &fi),
-                                                img_write(1, RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &ki),
-                                                img_write(2, RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &mi), cb_write(3, &bi) };
-            rlvk_handle set = set_of(&G.mk, &G.splat_pipe, wr, 4);
-            if (!set)
-                goto out;
-            dispatch(cmd, &G.splat_pipe, set, f->w, f->h);
-            rl_ffx_barrier(&G.vk, cmd, RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, RW, RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                           RW);
-        }
-        cb_resolve c = { .size = { (int32_t)cur->width, (int32_t)cur->height },
-                         .fsize = { (int32_t)f->w, (int32_t)f->h },
-                         .rect = { f->rect[0], f->rect[1], f->rect[2], f->rect[3] },
-                         .t = t,
-                         .flags = srgb ? 1 : 0 };
-        uint32_t off = constants(&G.mk, cmd, &c, sizeof c);
-        if (off == ~0u)
-            goto out;
-        rlvk_descriptor_image_info ii[6] = {
-            { .imageView = G.views[0], .imageLayout = RLVK_IMAGE_LAYOUT_GENERAL },
-            { .imageView = G.views[1], .imageLayout = RLVK_IMAGE_LAYOUT_GENERAL },
-            fi,
-            ki,
-            mi,
-            { .imageView = m->view, .imageLayout = RLVK_IMAGE_LAYOUT_GENERAL },
-        };
-        rlvk_descriptor_buffer_info bi = { .buffer = G.mk.cb, .offset = off, .range = sizeof c };
-        rlvk_write_descriptor_set wr[7] = {
-            img_write(1, RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &ii[0]), img_write(2, RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &ii[1]),
-            img_write(3, RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &ii[2]), img_write(4, RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &ii[3]),
-            img_write(5, RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &ii[4]), img_write(6, RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &ii[5]),
-            cb_write(7, &bi),
-        };
-        rlvk_handle set = set_of(&G.mk, &G.resolve_pipe, wr, 7);
-        if (!set)
-            goto out;
-        dispatch(cmd, &G.resolve_pipe, set, cur->width, cur->height);
-        rl_ffx_barrier(&G.vk, cmd, RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, RW,
-                       RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | RLVK_PIPELINE_STAGE_TRANSFER_BIT,
-                       RW | RLVK_ACCESS_TRANSFER_WRITE_BIT);
-        to_layout(cmd, m->image, RLVK_IMAGE_LAYOUT_GENERAL, RLVK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                  RLVK_ACCESS_SHADER_WRITE_BIT, rd);
-        out[k] = m->image;
-    }
-    to_layout(cmd, prev->image, RLVK_IMAGE_LAYOUT_GENERAL, RLVK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-              RLVK_ACCESS_SHADER_READ_BIT, rd);
-    to_layout(cmd, cur->image, RLVK_IMAGE_LAYOUT_GENERAL, RLVK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-              RLVK_ACCESS_SHADER_READ_BIT, rd);
-    ok = true;
-out:
     pthread_mutex_unlock(&g_mu);
     return ok;
 }
@@ -1117,8 +902,6 @@ void rl_fg_reset(void)
         for (uint32_t i = 0; i < RING; i++)
             rl_ffx_image_free(&G.vk, &G.ring[i].im), rl_ffx_image_free(&G.vk, &G.ring[i].hudless);
         dig(true);
-        rl_ffx_image_free(&G.vk, &G.key);
-        rl_ffx_image_free(&G.vk, &G.mid);
         for (uint32_t k = 0; k < RL_FG_MADE_MAX; k++) {
             made_image *m = &G.made[k];
             if (m->view)
@@ -1132,12 +915,7 @@ void rl_fg_reset(void)
             side_free(&G.caps[i]);
             rl_scenein_free(G.scene[i]);
         }
-        side_free(&G.mk);
         rl_ffx_pipeline_free(&G.vk, &G.field_pipe);
-        rl_ffx_pipeline_free(&G.vk, &G.splat_pipe);
-        rl_ffx_pipeline_free(&G.vk, &G.resolve_pipe);
-        rl_ffx_pipeline_free(&G.vk, &G.flow_pipe);
-        rl_ffx_image_free(&G.vk, &G.flow.im);
         rl_ffxfi_free(G.fi);
         rl_ffx_image_free(&G.vk, &G.fi_out);
         rl_ffx_image_free(&G.vk, &G.zero);
@@ -1149,8 +927,6 @@ void rl_fg_reset(void)
             if (G.hl[i].memory)
                 G.vk.vkFreeMemory(G.vk.device, G.hl[i].memory, NULL);
         }
-        if (G.sampler)
-            G.vk.vkDestroySampler(G.vk.device, G.sampler, NULL);
     }
     memset(&G, 0, sizeof G);
     pthread_mutex_unlock(&g_mu);
