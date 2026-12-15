@@ -201,6 +201,26 @@ pub(crate) fn discover_project(
     }
     let programs = dir.join("programs");
     std::fs::create_dir_all(&programs)?;
+    let mut priority = Vec::new();
+    if let Some(value) = project
+        .get("shaders")
+        .and_then(|s| s.get("switch"))
+        .and_then(|s| s.get("priority"))
+    {
+        let path = value
+            .as_str()
+            .ok_or("[shaders.switch] priority needs a key file path")?;
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+        for (i, line) in text.lines().enumerate() {
+            let key = relift_gpu_table::hex_key(&format!("{}.bin", line.trim()))
+                .ok_or_else(|| format!("{path}:{}: expected a SHA-256 key", i + 1))?;
+            priority.extend(key);
+        }
+    }
+    let keys = dir.join("priority.keys");
+    if !priority.is_empty() || keys.exists() {
+        relift_cache::write_if_changed(&keys, &priority)?;
+    }
     let mut source = ImportSource::new(import)?;
     let _extracted = extract(project, import, &dir, &mut source)?;
     let report = scan(
@@ -1047,6 +1067,31 @@ mod tests {
         std::fs::remove_dir_all(&out).unwrap();
     }
 
+    #[test]
+    fn a_project_priority_profile_does_not_add_missing_programs() {
+        let out = scratch("profile");
+        let import = out.join("import");
+        std::fs::create_dir_all(&import).unwrap();
+        let img = relift_switch_formats::romfs::build(&[("arc", &[1, 2, 3])]);
+        relift_cache::write_if_changed(&import.join("romfs.img"), &img).unwrap();
+        let path = out.join("profile.keys");
+        relift_cache::write_if_changed(&path, format!("{}\n", hex(&[8; 32])).as_bytes()).unwrap();
+        let project: toml::Table = format!("[shaders.switch]\npriority = '{}'", path.display())
+            .parse()
+            .unwrap();
+        assert_eq!(
+            discover_project(&import, &out, Arch::Sm86, &project)
+                .unwrap()
+                .programs,
+            0
+        );
+        assert_eq!(
+            Programs::dir(&out.join(DIR)).unwrap().section("priority"),
+            &[8; 32]
+        );
+        std::fs::remove_dir_all(out).unwrap();
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_project_extractor_contributes_unpacked_programs_to_the_pack() {
@@ -1054,9 +1099,9 @@ mod tests {
         let import = out.join("import");
         std::fs::create_dir_all(&import).unwrap();
         let img = relift_switch_formats::romfs::build(&[("arc", &[1, 2, 3])]);
-        std::fs::write(import.join("romfs.img"), img).unwrap();
+        relift_cache::write_if_changed(&import.join("romfs.img"), &img).unwrap();
         let program = words(&[exit(), bra_self()]);
-        std::fs::write(out.join("decoded"), &program).unwrap();
+        relift_cache::write_if_changed(&out.join("decoded"), &program).unwrap();
         let project: toml::Table = r#"[shaders.switch]
 extract = ["sh", "-ec", 'test -f "$1" && cp "${1%/*}/../decoded" "$2/blob"', "extract"]"#
             .parse()

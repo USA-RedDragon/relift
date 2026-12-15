@@ -149,8 +149,8 @@ pub struct Frame {
 }
 
 /// The bytes of a compressed table before its frames (see the module
-/// documentation), for `frames` sorted by key. The frames follow in the
-/// same order, each padded to 4 bytes, so a table can be written a frame
+/// documentation). The index stays sorted by key; frames follow in the
+/// requested warm-up order, padded to 4 bytes, so a table can be written a frame
 /// at a time.
 pub fn compressed_head(frames: &[Frame]) -> Vec<u8> {
     let n = frames.len();
@@ -158,12 +158,17 @@ pub fn compressed_head(frames: &[Frame]) -> Vec<u8> {
     out.extend(b"RLSPV002");
     out.extend((n as u32).to_le_bytes());
     let mut at = (12 + 48 * n) as u64;
+    let mut entries = Vec::with_capacity(n);
     for f in frames {
+        entries.push((f, at));
+        at += u64::from(f.frame_len).next_multiple_of(4);
+    }
+    entries.sort_unstable_by_key(|(f, _)| f.key);
+    for (f, offset) in entries {
         out.extend(f.key);
-        out.extend(at.to_le_bytes());
+        out.extend(offset.to_le_bytes());
         out.extend(f.frame_len.to_le_bytes());
         out.extend(f.words.to_le_bytes());
-        at += u64::from(f.frame_len).next_multiple_of(4);
     }
     out
 }

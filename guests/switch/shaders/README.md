@@ -6,7 +6,28 @@ or with `--sm53` every SM53 (Maxwell, the Switch 1 GPU) program:
 a decrypted `.nup`, an extracted `exefs`/`romfs` tree, or an import folder
 (one with a `modules.toml`; its romfs may be a map, an image or a tree, and
 its DLC and other programs are read too), and writes each unique program once.
-`relift build` runs the same scan on the import of a Switch 2 game.
+`relift build` runs the same scan on Switch imports.
+
+For proprietary containers, a trusted project's `relift.toml` can supply:
+
+```toml
+[shaders.switch]
+extract = ["my-unpacker", "shaders"]
+priority = "warm.sha256"
+```
+
+Both fields are optional. `relift build` and `relift shaders --discover`
+run the command once from the project directory, appending the RomFS path
+and an empty scratch directory. Write unpacked members there; the scanner
+adds them to the ordinary inputs and removes the scratch directory on exit.
+The standalone `relift-shaders scan` does not execute project commands.
+
+The priority file has one 64-digit hex program key per line in preferred
+warm-up order. It only orders discovered programs, never supplies or filters
+one. The pack preserves this preference for device translation. Recorded
+controls take priority over the profile; the runtime still warms the
+player's recorded pipelines before walking the frames in file order.
+The lookup index remains sorted by key.
 
 ```sh
 cargo build --release -p relift-switch-shaders

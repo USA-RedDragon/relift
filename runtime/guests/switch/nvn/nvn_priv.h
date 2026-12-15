@@ -1037,9 +1037,9 @@ void nvn_window_viewport(uint32_t origin, uint32_t height, const float v[4], flo
 int64_t nvn_window_top(uint32_t origin, uint32_t height, int64_t y, int64_t h);
 /** @brief The number of programs in the build's shader table (0 without one). */
 uint32_t nvn_shader_count(void);
-/** @brief Writes the key (hex) of table entry i; false past the end. */
+/** @brief Writes the key (hex) at warm-up position i; false past the end. */
 bool nvn_shader_key_at(uint32_t i, char key[65]);
-/** @brief Finds a registered program in the table already opened by nvn_shader_count. */
+/** @brief Finds a registered program’s warm-up position in the table opened by nvn_shader_count. */
 bool nvn_shader_index(const char *key, uint32_t *index);
 /** @brief The SHA-256 (hex) of the shader table's index, which names its contents; false without a table. */
 bool nvn_shader_table_hash(char hex[65]);

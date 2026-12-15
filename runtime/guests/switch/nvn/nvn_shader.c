@@ -134,6 +134,8 @@ typedef struct table {
      * lengths; each stored offset must equal the sum's low 32 bits.
      */
     uint64_t *at;
+    /** @brief Frame order for warm-up, and its inverse for early registration credits. */
+    uint32_t *order, *rank;
     /** @brief Bytes per entry: 48 for a compressed table, else 40. */
     uint32_t entry;
     bool zstd;
@@ -460,6 +462,45 @@ bool nvn_shader_stamp_check(char *why, size_t why_n)
     return ok;
 }
 
+typedef struct warm_frame {
+    uint64_t offset;
+    uint32_t index;
+} warm_frame;
+
+static int compare_frame(const void *a, const void *b)
+{
+    const warm_frame *x = a, *y = b;
+    return (x->offset > y->offset) - (x->offset < y->offset);
+}
+
+/** @brief The sorted directory remains searchable. Walk its payloads in disk order, which puts the
+ * project's likely programs first. Older tables already store their frames in key order. */
+static void warm_order(table *t, uint32_t n)
+{
+    uint32_t i = 1;
+    while (i < n && t->at[i - 1] <= t->at[i])
+        i++;
+    if (i >= n)
+        return;
+    warm_frame *frames = calloc(n, sizeof *frames);
+    uint32_t *order = calloc(n, 2 * sizeof *order);
+    if (!frames || !order) {
+        free(frames);
+        free(order);
+        return;
+    }
+    for (i = 0; i < n; i++)
+        frames[i] = (warm_frame){ t->at[i], i };
+    qsort(frames, n, sizeof *frames, compare_frame);
+    t->order = order;
+    t->rank = order + n;
+    for (i = 0; i < n; i++) {
+        t->order[i] = frames[i].index;
+        t->rank[frames[i].index] = i;
+    }
+    free(frames);
+}
+
 /** @brief Opens the picked table file with extension ext (magic) once; whole
  * reads all of it into memory. */
 static table *open_table(table *t, const char *ext, const char *magic, bool whole)
@@ -564,6 +605,7 @@ static table *open_table(table *t, const char *ext, const char *magic, bool whol
         }
         for (size_t pos = 0; pos < t->len; pos += 4096)
             (void)((volatile const uint8_t *)t->all)[pos];
+        warm_order(t, n);
     }
     t->n = n;
     return t;
@@ -1517,8 +1559,10 @@ bool nvn_shader_index(const char *key, uint32_t *index)
 {
     pthread_mutex_lock(&g_lock);
     const uint8_t *e = g_spv.head ? table_find(&g_spv, key) : NULL;
-    if (e)
-        *index = (uint32_t)((size_t)(e - (g_spv.head + TABLE_HEAD)) / g_spv.entry);
+    if (e) {
+        uint32_t i = (uint32_t)((size_t)(e - (g_spv.head + TABLE_HEAD)) / g_spv.entry);
+        *index = g_spv.rank ? g_spv.rank[i] : i;
+    }
     pthread_mutex_unlock(&g_lock);
     return e != NULL;
 }
@@ -1532,6 +1576,8 @@ bool nvn_shader_key_at(uint32_t i, char key[65])
     if (!t || i >= t->n)
         return false;
     static const char hex[] = "0123456789abcdef";
+    if (t->order)
+        i = t->order[i];
     const uint8_t *e = t->head + TABLE_HEAD + (size_t)i * t->entry;
     for (int j = 0; j < 32; j++) {
         key[2 * j] = hex[e[j] >> 4];

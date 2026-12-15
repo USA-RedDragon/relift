@@ -47,7 +47,8 @@ pub const XFB: &str = "xfb.json";
 pub const ARCH_FILE: &str = "arch.txt";
 
 /// The sections a build's folder holds as files: section name, file name.
-pub const SECTIONS: [(&str, &str); 4] = [
+pub const SECTIONS: [(&str, &str); 5] = [
+    ("priority", "priority.keys"),
     ("meshes", MESHES),
     ("kernels", KERNELS),
     ("xfb", XFB),
