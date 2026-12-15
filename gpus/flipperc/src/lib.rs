@@ -130,10 +130,53 @@ pub struct Rlfl {
 /// RELIFT_GC_GX_TRACE: one line per draw with what decides its look: the TEV
 /// stages (TREF, colour and alpha words), the texgens' XF words, each map's
 /// registers, address and texel statistics, and the first vertex.
+static XFB_COPIES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn trace_window() -> bool {
+    use std::sync::OnceLock;
+    static W: OnceLock<(u64, u64)> = OnceLock::new();
+    let (lo, hi) = *W.get_or_init(|| {
+        let v = std::env::var("RELIFT_GC_GX_TRACE").unwrap_or_default();
+        let mut it = v.split(',').map(|x| x.parse::<u64>().ok());
+        (
+            it.next().flatten().unwrap_or(0),
+            it.next().flatten().unwrap_or(u64::MAX),
+        )
+    });
+    let n = XFB_COPIES.load(std::sync::atomic::Ordering::Relaxed);
+    (lo..=hi).contains(&n)
+}
+
+fn trace_copy(c: &Copy) {
+    use std::sync::atomic::Ordering::Relaxed;
+    if !c.to_texture {
+        XFB_COPIES.fetch_add(1, Relaxed);
+    }
+    if std::env::var_os("RELIFT_GC_GX_TRACE").is_some() {
+        eprintln!(
+            "gx copy #{} frame {}: to_texture {} dest {:#x} src {:?} clear {} color {:#x} z {:#x} format {} fmt {:#x}",
+            XFB_COPIES.load(Relaxed),
+            c.frame,
+            c.to_texture,
+            c.dest,
+            c.src,
+            c.clear_color,
+            c.clear_rgba,
+            c.clear_z_value,
+            c.format,
+            c.pixel_format
+        );
+    }
+}
+
 fn trace_draw(d: &Draw) {
     use std::sync::OnceLock;
     static ON: OnceLock<bool> = OnceLock::new();
     if !*ON.get_or_init(|| std::env::var_os("RELIFT_GC_GX_TRACE").is_some()) {
+        return;
+    }
+    // RELIFT_GC_GX_TRACE=<from>,<to>: only while the count of XFB copies is in [from, to].
+    if !trace_window() {
         return;
     }
     let bp = |r: usize| d.regs[0x1100 + r];
@@ -180,6 +223,32 @@ fn trace_draw(d: &Draw) {
             sum[2] / cnt,
             sum[3] / cnt,
             mx
+        );
+    }
+    eprintln!(
+        "gx   chan: ambient {:#010x}/{:#010x} material {:#010x}/{:#010x} ctrl {:#x}/{:#x}/{:#x}/{:#x}",
+        xf(0x100A),
+        xf(0x100B),
+        xf(0x100C),
+        xf(0x100D),
+        xf(0x100E),
+        xf(0x100F),
+        xf(0x1010),
+        xf(0x1011)
+    );
+    let used = (0x100E..0x1012).fold(0u32, |m, a| {
+        let v = xf(a);
+        m | (v >> 2 & 0xF) | (v >> 11 & 0xF) << 4
+    });
+    for n in (0..8).filter(|n| used >> n & 1 != 0) {
+        let l = |k: usize| xf(0x600 + 16 * n + k);
+        eprintln!(
+            "gx   light {n}: color {:#010x} cosatt {:?} distatt {:?} pos {:?} dir {:?}",
+            l(3),
+            [4, 5, 6].map(|k| f32::from_bits(l(k))),
+            [7, 8, 9].map(|k| f32::from_bits(l(k))),
+            [10, 11, 12].map(|k| f32::from_bits(l(k))),
+            [13, 14, 15].map(|k| f32::from_bits(l(k)))
         );
     }
     let v = &d.vertices[..relift_gpu_flipper::shader::VERTEX_FLOATS.min(d.vertices.len())];
@@ -420,6 +489,7 @@ pub unsafe extern "C" fn rlfl_write(g: *mut Rlfl, bytes: *const u8, n: usize) ->
                 }
             }
             Event::Copy(c) => {
+                trace_copy(&c);
                 if let Some(f) = sink.copy {
                     let cc = c_copy(&c);
                     // SAFETY: as above, for a copy.
