@@ -1,0 +1,95 @@
+/** @file xess.c
+ * @brief XeSS-SR Vulkan dispatch. The user supplies the library, never an SDK at build time.
+ */
+#include "xess.h"
+#include <stdio.h>
+#include <string.h>
+
+_Static_assert(sizeof(xe_image) == 48 && sizeof(xe_frame) == 360 && sizeof(xe_init) == 64, "XeSS Vulkan ABI");
+
+xe_api rl_xess_api(void)
+{
+    xe_api a;
+#define LOAD(field, name) do { void *p = rl_vendor_sym(RL_VENDOR_XESS, name); memcpy(&a.field, &p, sizeof p); } while (0)
+    LOAD(create, "xessVKCreateContext");
+    LOAD(destroy, "xessDestroyContext");
+    LOAD(init, "xessVKInit");
+    LOAD(execute, "xessVKExecute");
+    LOAD(velocity, "xessSetVelocityScale");
+    LOAD(exposure, "xessSetExposureMultiplier");
+#undef LOAD
+    return a;
+}
+
+static xe_image image(const rl_upscale_image *im)
+{
+    if (!im->handle)
+        return (xe_image){ 0 };
+    return (xe_image){ im->handle, im->image, rl_vendor_range(im), im->format, im->width, im->height };
+}
+
+static void release(rl_vendor *v) { v->xe_destroy(v->context); }
+
+static rl_vendor_result failure(char *why, size_t size, const char *call, int code)
+{
+    snprintf(why, size, "%s failed (%d)", call, code);
+    return RL_VENDOR_FAILED;
+}
+
+rl_vendor_result rl_xess_record(rl_vendor *v, const xe_api *a, uint64_t cmd, const rl_upscale_inputs *in,
+                                char *why, size_t size)
+{
+    enum { high_mv = 1, inverted = 2, exposure = 4, responsive = 8, ldr = 64, jittered = 128, automatic = 256 };
+    uint32_t flags = (in->motion_display_size ? high_mv : 0) | (in->depth_inverted ? inverted : 0) |
+                     (in->motion_jittered ? jittered : 0) | (in->reactive.handle ? responsive : 0) |
+                     (in->hdr ? 0 : ldr) | (in->exposure.handle ? exposure : in->auto_exposure && in->hdr ? automatic : 0);
+    uint32_t w = in->out_rect.width, h = in->out_rect.height;
+    /* Dynamic resolution: keep the model while the input varies in its supported range. */
+    uint32_t quality = in->in.width == w && in->in.height == h ? 106 :
+                       in->in.width * 17 >= w * 10 && in->in.height * 17 >= h * 10 ? 103 :
+                       in->in.width * 2 >= w && in->in.height * 2 >= h ? 102 : 100;
+    if (v->context && (w != v->width || h != v->height || flags != v->flags || quality != v->quality)) {
+        if (v->pending)
+            return RL_VENDOR_RETRY;
+        rl_vendor_drop(v);
+    }
+    int rc;
+    bool fresh = !v->context;
+    if (fresh) {
+        void *ctx = NULL;
+        rc = a->create(v->dev.instance, v->dev.physical_device, v->dev.device, &ctx);
+        if (rc < 0 || !ctx)
+            return failure(why, size, "xessVKCreateContext", rc);
+        xe_init params = { .width = w, .height = h, .quality = quality, .flags = flags };
+        rc = a->init(ctx, &params);
+        if (rc < 0) {
+            a->destroy(ctx);
+            return failure(why, size, "xessVKInit", rc);
+        }
+        v->context = ctx;
+        v->release = release;
+        v->xe_destroy = a->destroy;
+        v->width = w;
+        v->height = h;
+        v->flags = flags;
+        v->quality = quality;
+    }
+    const float *s = in->motion_scale;
+    rc = a->velocity(v->context, s[0] ? s[0] : 1, s[1] ? s[1] : 1);
+    if (rc < 0)
+        return failure(why, size, "xessSetVelocityScale", rc);
+    rc = a->exposure(v->context, in->pre_exposure > 0 ? 1 / in->pre_exposure : 1);
+    if (rc < 0)
+        return failure(why, size, "xessSetExposureMultiplier", rc);
+    xe_xy src = { in->in.x, in->in.y }, dst = { in->out_rect.x, in->out_rect.y };
+    xe_frame frame = { .color = image(&in->color), .velocity = image(&in->motion), .depth = image(&in->depth),
+                       .exposure = image(&in->exposure), .mask = image(&in->reactive), .output = image(&in->out),
+                       .jx = in->jitter[0], .jy = in->jitter[1], .exposure_scale = 1, .reset = fresh || in->reset,
+                       .width = in->in.width, .height = in->in.height, .color_base = src, .depth_base = src,
+                       .mask_base = src, .velocity_base = in->motion_display_size ? dst : src, .output_base = dst };
+    rl_vendor_layout(v, cmd, in, true);
+    rc = a->execute(v->context, cmd, &frame);
+    rl_vendor_layout(v, cmd, in, false);
+    v->pending = true;
+    return rc < 0 ? failure(why, size, "xessVKExecute", rc) : RL_VENDOR_OK;
+}

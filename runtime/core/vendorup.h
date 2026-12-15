@@ -1,13 +1,5 @@
-/**
- * @file vendorup.h
- * @brief Temporal upscalers that live in a vendor library the user puts beside the program (AMD's FSR 4 through the
- * FidelityFX API loader, Intel's XeSS): relift ships neither. This module finds the library, loads it and resolves the
- * entry points the backend needs, and says why when it cannot, so the upscaler stage falls back to FSR 2 with a log
- * line. Private to the core.
- *
- * What is not here: recording a frame through the loaded library (creating its context from the device and
- * dispatching with depth, motion vectors and the colour image). Until that lands rl_vendor_runs is false for every
- * kind and the stage runs the fallback, so choosing fsr4 or xess changes nothing but the log.
+/** @file vendorup.h
+ * @brief Private Vulkan upscaler adapters. Relift ships neither vendor library.
  */
 #ifndef RELIFT_CORE_VENDORUP_H
 #define RELIFT_CORE_VENDORUP_H
@@ -39,7 +31,28 @@ bool rl_vendor_has_all(const char *const *wanted, const char *const *exported, s
 /** @brief Loads the library and resolves its entry points; false (why says) when it cannot. Cached. */
 bool rl_vendor_load(rl_vendor_kind k, char *why, size_t why_size);
 
-/** @brief Whether the backend records frames through the kind's library (false until the dispatch exists). */
-bool rl_vendor_runs(rl_vendor_kind k);
+#include <relift/upscale.h>
+#include "vkmin.h"
+
+typedef enum rl_vendor_result { RL_VENDOR_FAILED, RL_VENDOR_OK, RL_VENDOR_RETRY } rl_vendor_result;
+typedef void(RLVK_CALL *rl_vendor_barrier)(uint64_t, uint32_t, uint32_t, uint32_t, uint32_t,
+                                           const rlvk_memory_barrier *, uint32_t, const void *, uint32_t, const void *);
+
+/** @brief A context belongs to one stage. Never replace it until submitted work has retired. */
+typedef struct rl_vendor {
+    rl_post_device dev;
+    rl_vendor_barrier barrier;
+    void *context;
+    void (*release)(struct rl_vendor *);
+    int (*xe_destroy)(void *);
+    uint32_t flags, width, height, quality;
+    bool pending;
+} rl_vendor;
+
+void rl_vendor_retire(rl_vendor *v);
+void rl_vendor_drop(rl_vendor *v);
+rlvk_image_subresource_range rl_vendor_range(const rl_upscale_image *im);
+void rl_vendor_layout(rl_vendor *v, uint64_t cmd, const rl_upscale_inputs *in, bool before);
+void *rl_vendor_sym(rl_vendor_kind k, const char *name);
 
 #endif

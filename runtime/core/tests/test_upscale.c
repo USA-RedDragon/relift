@@ -353,11 +353,13 @@ TEST(vendor_upscalers_name_their_libraries_and_need_every_symbol)
     const char *all[] = { "ffxCreateContext", "ffxDestroyContext", "ffxConfigure", "ffxQuery", "ffxDispatch" };
     CHECK(rl_vendor_has_all(syms, all, 5));
     CHECK(!rl_vendor_has_all(syms, all, 4));
-    CHECK(rl_vendor_names(RL_VENDOR_XESS)[0] != NULL || 1);
+    const char *xe[] = { "xessVKCreateContext", "xessDestroyContext", "xessVKInit", "xessVKExecute",
+                         "xessSetVelocityScale", "xessSetExposureMultiplier" };
+    CHECK(!rl_vendor_has_all(rl_vendor_symbols(RL_VENDOR_XESS), xe, 4));
+    CHECK(rl_vendor_has_all(rl_vendor_symbols(RL_VENDOR_XESS), xe, 6));
     char found[256], why[256];
     CHECK(!rl_vendor_find(RL_VENDOR_FSR4, "/nonexistent-dir", found, sizeof found, why, sizeof why));
     CHECK(why[0] != 0);
-    CHECK(!rl_vendor_runs(RL_VENDOR_FSR4) && !rl_vendor_runs(RL_VENDOR_XESS));
     CHECK(rl_upscale_temporal(RL_UPSCALE_FSR4) && rl_upscale_temporal(RL_UPSCALE_XESS));
     CHECK(!strcmp(rl_upscale_name(RL_UPSCALE_XESS), "xess"));
 }

@@ -15,6 +15,7 @@
 #include "taa.h"
 #include "dlss.h"
 #include "vendorup.h"
+#include "xess.h"
 #include "scenein.h"
 #include "framegen.h"
 #include "hostlib.h"
@@ -113,6 +114,9 @@ struct rl_upscaler {
     rl_taa *taa;
     /** @brief NVIDIA DLSS, for its choice on images where it starts; frames without its inputs run FSR 1. */
     rl_dlss *dlss;
+    rl_vendor vendor;
+    xe_api xe;
+    uint32_t recorded;
     /** @brief The camera motion and colour decode passes, made the first time a frame asks for them. */
     rl_scenein *scene;
     /** @brief The device, for the passes made later. */
@@ -123,7 +127,7 @@ struct rl_upscaler {
 static bool is_fsr1(const rl_upscaler *u)
 {
     return u->choice == RL_UPSCALE_FSR1 || u->choice == RL_UPSCALE_FSR2 || u->choice == RL_UPSCALE_FSR3 ||
-           u->choice == RL_UPSCALE_DLSS;
+           u->choice == RL_UPSCALE_DLSS || u->choice == RL_UPSCALE_XESS || u->choice == RL_UPSCALE_FSR4;
 }
 
 static const char *const g_names[RL_UPSCALE_CHOICES] = {
@@ -188,6 +192,18 @@ static void device_kind(const rl_post_device *device, int32_t *type, uint32_t *v
 }
 
 static bool g_in_frame;
+static uint32_t g_effective;
+
+uint32_t rl_upscale_effective(void) { return __atomic_load_n(&g_effective, __ATOMIC_ACQUIRE); }
+
+static bool recorded(rl_upscaler *u, uint32_t choice, bool ok)
+{
+    if (ok && u->kind == RL_UPSCALE_IMAGES) {
+        u->recorded = choice;
+        __atomic_store_n(&g_effective, choice, __ATOMIC_RELEASE);
+    }
+    return ok;
+}
 
 void rl_upscale_in_frame(void) { __atomic_store_n(&g_in_frame, true, __ATOMIC_RELEASE); }
 
@@ -379,14 +395,20 @@ rl_upscaler *rl_upscaler_new(const rl_post_device *device, uint32_t choice, uint
         u->choice = RL_UPSCALE_FALLBACK_TEMPORAL;
     }
     if (u->choice == RL_UPSCALE_FSR4 || u->choice == RL_UPSCALE_XESS) {
-        rl_vendor_kind vk = u->choice == RL_UPSCALE_FSR4 ? RL_VENDOR_FSR4 : RL_VENDOR_XESS;
+        rl_vendor_kind k = u->choice == RL_UPSCALE_XESS ? RL_VENDOR_XESS : RL_VENDOR_FSR4;
         char why[400] = "";
-        bool loaded = rl_vendor_load(vk, why, sizeof why);
-        if (loaded && !rl_vendor_runs(vk))
-            snprintf(why, sizeof why, "its library is there, but relift does not record frames through it yet");
-        rl_log(RL_LOG_INFO, "upscale", "%s does not run (%s): the %s upscaler runs %s instead", rl_vendor_label(vk), why,
-               g_names[u->choice], g_names[RL_UPSCALE_FALLBACK_TEMPORAL]);
-        u->choice = RL_UPSCALE_FALLBACK_TEMPORAL;
+        if (rl_vendor_load(k, why, sizeof why)) {
+            if (k == RL_VENDOR_XESS && device->xess_features)
+                u->xe = rl_xess_api();
+            else
+                snprintf(why, sizeof why, "%s", k == RL_VENDOR_XESS ? "Vulkan mutable descriptors or formatless writes unavailable" : "no FSR 4 provider");
+        }
+        if (why[0]) {
+            rl_log(RL_LOG_INFO, "upscale", "%s: %s; using fsr2", rl_vendor_label(k), why);
+            u->choice = RL_UPSCALE_FALLBACK_TEMPORAL;
+        }
+        u->vendor.dev = *device;
+        u->vendor.barrier = u->vkCmdPipelineBarrier;
     }
     if (u->choice == RL_UPSCALE_FSR2 && !(u->fsr2 = rl_fsr2_new(device))) {
         rl_log(RL_LOG_WARN, "upscale", "the fsr2 upscaler runs %s instead", picked ? "taa" : "FSR 1");
@@ -638,14 +660,35 @@ static bool record_choice(rl_upscaler *u, uint64_t cmd, const rl_upscale_inputs 
 {
     if (!rect_inside(&in->out_rect, &in->out) || u->used == SETS)
         return false;
+    if ((u->choice == RL_UPSCALE_XESS || u->choice == RL_UPSCALE_FSR4) && in->depth.handle && in->motion.handle) {
+        char why[256] = "missing Vulkan image or format";
+        rl_vendor_result result = RL_VENDOR_FAILED;
+        const rl_upscale_image *images[] = { &in->color, &in->depth, &in->motion, &in->out, &in->exposure, &in->reactive };
+        bool valid = true;
+        for (size_t i = 0; i < 6; i++)
+            if (images[i]->handle && (!images[i]->image || !images[i]->format || (i != 3 && images[i]->image == in->out.image)))
+                valid = false;
+        if (valid)
+            result = rl_xess_record(&u->vendor, &u->xe, cmd, in, why, sizeof why);
+        if (result == RL_VENDOR_RETRY)
+            return false; /* The caller drains its command buffer, retires the context and retries. */
+        if (result == RL_VENDOR_OK) {
+            if (u->recorded != u->choice)
+                rl_log(RL_LOG_INFO, "upscale", "recorded %s on the game's Vulkan device", g_names[u->choice]);
+            return recorded(u, u->choice, true);
+        }
+        u->fsr2 = rl_fsr2_new(&u->dev);
+        rl_log(RL_LOG_WARN, "upscale", "%s: %s; using %s", g_names[u->choice], why, u->fsr2 ? "fsr2" : "fsr1");
+        u->choice = u->fsr2 ? RL_UPSCALE_FSR2 : RL_UPSCALE_FSR1;
+    }
     if (u->dlss && rl_dlss_takes(in))
-        return rl_dlss_record(u->dlss, cmd, in);
+        return recorded(u, RL_UPSCALE_DLSS, rl_dlss_record(u->dlss, cmd, in));
     if (u->fsr2 && rl_fsr2_takes(in))
-        return rl_fsr2_record(u->fsr2, cmd, in);
+        return recorded(u, RL_UPSCALE_FSR2, rl_fsr2_record(u->fsr2, cmd, in));
     if (u->fsr3 && rl_fsr3_takes(in))
-        return rl_fsr3_record(u->fsr3, cmd, in);
+        return recorded(u, RL_UPSCALE_FSR3, rl_fsr3_record(u->fsr3, cmd, in));
     if (u->taa && rl_taa_takes(in))
-        return rl_taa_record(u->taa, cmd, in);
+        return recorded(u, RL_UPSCALE_TAA, rl_taa_record(u->taa, cmd, in));
     bool fsr = is_fsr1(u);
     if (fsr && !work_fits(u, (rlvk_size)in->out_rect.width * in->out_rect.height * 8))
         return false;
@@ -700,7 +743,7 @@ static bool record_choice(rl_upscaler *u, uint64_t cmd, const rl_upscale_inputs 
         memcpy(pc.dst_pitch, pitch + 2, sizeof pc.dst_pitch);
         u->vkCmdPushConstants(cmd, u->layout, RLVK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, &pc);
         u->vkCmdDispatch(cmd, gx, gy, 1);
-        return true;
+        return recorded(u, rl_upscale_spatial(u->choice), true);
     }
     fsr_params pc = { .stops = in->sharpness > 0.0f ? 2.0f * (1.0f - (in->sharpness < 1.0f ? in->sharpness : 1.0f))
                                                     : FSR1_DEFAULT_STOPS,
@@ -721,7 +764,7 @@ static bool record_choice(rl_upscaler *u, uint64_t cmd, const rl_upscale_inputs 
                                     0, 1, &mb, 0, NULL, 0, NULL);
         }
     }
-    return true;
+    return recorded(u, RL_UPSCALE_FSR1, true);
 }
 
 void rl_upscaler_retire(rl_upscaler *u)
@@ -734,6 +777,7 @@ void rl_upscaler_retire(rl_upscaler *u)
     rl_fsr3_retire(u->fsr3);
     rl_taa_retire(u->taa);
     rl_dlss_retire(u->dlss);
+    rl_vendor_retire(&u->vendor);
     rl_scenein_retire(u->scene);
     rl_fg_capture_retire();
 }
@@ -746,6 +790,7 @@ void rl_upscaler_free(rl_upscaler *u)
     rl_fsr3_free(u->fsr3);
     rl_taa_free(u->taa);
     rl_dlss_free(u->dlss);
+    rl_vendor_drop(&u->vendor);
     rl_scenein_free(u->scene);
     buf_drop(u, &u->old);
     buf_drop(u, &u->work);

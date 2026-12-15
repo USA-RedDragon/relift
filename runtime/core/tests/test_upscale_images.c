@@ -1015,6 +1015,16 @@ TEST(upscale_auto_runs_the_choice_for_its_device_class)
     rl_upscaler_free(u);
 }
 
+TEST(upscale_vendor_fallback_reports_the_recorded_choice)
+{
+    if (!start())
+        return;
+    int a, b;
+    still_pictures(RL_UPSCALE_XESS, "XeSS fallback", &a, &b);
+    CHECK_EQ(rl_upscale_effective(), RL_UPSCALE_FSR2);
+    CHECK_EQ(a, 0);
+}
+
 TEST(upscale_taa_keeps_still_pictures_at_ratio_one)
 {
     if (!start())
