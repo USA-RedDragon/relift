@@ -99,7 +99,7 @@ impl Review {
             })
             .collect::<Vec<_>>()
             .join("\n");
-        let rows = vec![
+        let mut rows = vec![
             (
                 "Source",
                 format!("{} · {}", short_path(path), guest_name(guest)),
@@ -117,10 +117,28 @@ impl Review {
                 .into(),
                 1,
             ),
+            (
+                "Game features",
+                if info.is_project {
+                    "Project settings"
+                } else if guest == "linux" {
+                    "From application metadata"
+                } else {
+                    "On by default"
+                }
+                .into(),
+                1,
+            ),
             ("Output", outputs, 1),
             ("Build tools", tools, 2),
             ("Build resources", budget, 2),
         ];
+        if let Some(packaging) = resources.packaging() {
+            rows.insert(6, ("Packaging tool", packaging.into(), 2));
+            if missing.is_empty() {
+                rows.retain(|r| r.0 != "Build tools");
+            }
+        }
         Self {
             rows,
             request: crate::BuildRequest {
@@ -143,12 +161,12 @@ impl Review {
     }
     pub(super) fn show(&mut self, ui: &mut Ui, phone: bool) -> Option<usize> {
         ui.label(RichText::new("Review your build").font(bold(if phone { 24. } else { 28. })));
-        ui.label(RichText::new("Check your choices before building.").color(MUT));
+        ui.label(RichText::new("No changes have been made.").color(MUT));
         if let Some(error) = &self.error {
             ui.colored_label(ERROR, error);
         }
         ui.add_space(12.);
-        ui.spacing_mut().item_spacing.y = 5.;
+        ui.spacing_mut().item_spacing.y = 7.;
         ui.visuals_mut().hyperlink_color = ACCENT;
         let mut edit = None;
         for (label, value, step) in &self.rows {
@@ -158,7 +176,7 @@ impl Review {
                         let width = (ui.available_width() - 68.).max(1.);
                         ui.set_width(width);
                         ui.spacing_mut().item_spacing.y = 4.;
-                        ui.label(RichText::new(*label).font(bold(15.)));
+                        ui.label(RichText::new(*label).font(bold(16.)));
                         wrapped_value(ui, value);
                     });
                     let response = ui.add_sized(
@@ -183,6 +201,8 @@ impl Review {
                 ui.separator();
             });
         }
+        ui.visuals_mut().widgets.inactive.fg_stroke.color = ACCENT;
+        ui.visuals_mut().widgets.open.fg_stroke.color = ACCENT;
         ui.collapsing(RichText::new("Show CLI commands").color(ACCENT), |ui| {
             for args in &self.request.commands {
                 ui.monospace(format!(

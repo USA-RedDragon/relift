@@ -364,6 +364,7 @@ impl Launcher {
                 if button(ui, back, "Library")
                     || (ui.is_enabled()
                         && ctx.input(|i| i.key_pressed(Key::Escape))
+                        && !self.source.as_ref().is_some_and(|s| s.confirming())
                         && !egui::Popup::is_any_open(ctx))
                 {
                     if let Some(source) = self.source.take().filter(|source| source.submitted()) {
@@ -463,6 +464,13 @@ impl Launcher {
                     egui::Rect::from_min_max(egui::pos2(left, line), viewport.max),
                     queue,
                 );
+                if let Some(new) = source.navigate() {
+                    self.builds
+                        .push_front(self.source.take().expect("current build"));
+                    if new {
+                        self.source = Some(Default::default());
+                    }
+                }
                 return;
             }
             if button(ui, nr, "New build") {

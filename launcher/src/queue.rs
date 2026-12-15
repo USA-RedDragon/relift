@@ -19,6 +19,7 @@ pub trait QueueSink {
     fn job(&self, _id: crate::JobId) -> Option<crate::Job> {
         None
     }
+    fn cancel_job(&mut self, _id: crate::JobId) {}
     fn register_output(&mut self, _path: &std::path::Path) -> Option<(String, Option<String>)> {
         None
     }
