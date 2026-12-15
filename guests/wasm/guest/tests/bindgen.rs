@@ -1840,3 +1840,60 @@ int main(void) {
         "wasm-blob-snapshot-and-revocation",
     );
 }
+#[test]
+fn optional_externref_callback() {
+    run(
+        r#"(module
+      (import "./test_bg.js" "__wbg_0" (func (param i32 i32) (result externref)))
+      (memory 1)
+      (func (export "noop"))
+      (table (export "__wbindgen_externrefs") 8 externref)
+      (func (export "__externref_table_alloc") (result i32) i32.const 6)
+      (func (export "cb") (param i32 i32 i32) (i32.store (i32.const 0) (local.get 2)))
+      (func (export "freecb") (param i32 i32)))"#,
+        r#"function __wbg_get_imports() {
+    const import0 = {
+        __wbg_0: function() {
+            const ret = makeMutClosure(arg0, arg1, callback); return ret;
+        },
+    };
+}
+function addToExternrefTable0(obj) {
+    const idx = wasm.__externref_table_alloc();
+    wasm.__wbindgen_externrefs.set(idx, obj);
+    return idx;
+}
+function callback(arg0, arg1, arg2) {
+    wasm.cb(arg0, arg1, isLikeNone(arg2) ? 0 : addToExternrefTable0(arg2));
+}
+function makeMutClosure(arg0, arg1, f) {
+    real._wbg_cb_unref = () => {
+        wasm.freecb(state.a, state.b);
+    };
+}"#,
+        r#"
+#include <assert.h>
+#include <wasm.h>
+#include "bindgen.h"
+extern const rl_wasm_module t_module;
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module, &mem);
+    rlw_realm *r = rlw_realm_new();
+    rlw_bindgen host = {.realm = r, .global = rlw_object(r)};
+    c->host = &host;
+    assert(!rl_wasm_instantiate(c, mem));
+    uint64_t a[]={1,2},fn;
+    assert(!rl_wasm_call(c,mem,0,a,&fn));
+    rlw_val arg=rlw_instance(r,"Blob");
+    rlw_call(r,fn,0,&arg,1);
+    assert(!c->trap && rl_ld32(mem,0)==6 && c->tables[0].e[6].value==arg);
+    arg=RLW_NULL;
+    rlw_call(r,fn,0,&arg,1);
+    assert(!c->trap && rl_ld32(mem,0)==0);
+    rlw_realm_free(r);
+}
+"#,
+        "wasm-optional-externref-callback",
+    );
+}

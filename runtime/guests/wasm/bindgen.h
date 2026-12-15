@@ -42,7 +42,7 @@ rlw_val rlw_method(rl_ctx *c, rlw_val self, const char *key, const rlw_val *args
 uint64_t rlw_execute_promise(rl_ctx *c, uint8_t *mem, const char *executor);
 uint64_t rlw_seed(rl_ctx *c, uint8_t *mem, uint32_t first);
 uint64_t rlw_unsupported(rl_ctx *c, uint8_t *mem, const char *name);
-rlw_val rlw_closure(rl_ctx *c, uint8_t *mem, const char *call, const char *drop, unsigned argc, int mut, int fallible);
+rlw_val rlw_closure(rl_ctx *c, uint8_t *mem, const char *call, const char *drop, unsigned argc, int mut, int fallible, const char *allocator);
 rlw_val rlw_blob(rl_ctx *c, uint8_t *mem, rlw_val parts, rlw_val options);
 rlw_val rlw_object_url(rlw_bindgen *host, rlw_val blob);
 rlw_val rlw_object_url_lookup(rlw_bindgen *host, rlw_val url);
