@@ -255,23 +255,121 @@ SVC(svc_crt__invalid_parameter_noinfo_noreturn) { embed_fault(c, GUEST); }
 
 enum { PROCESS_HEAP = 0x7ff00000 };
 SVC(svc_kernel32_GetProcessHeap) { RET(PROCESS_HEAP); }
-SVC(svc_kernel32_HeapAlloc)
+/* Separate handle ownership even though all heaps use the image arena.
+ * Keep allocation lengths outside guest memory for checked resize/copy. */
+static struct win_heap *win_heap(rl_ctx *c, uint64_t handle)
 {
-    uint64_t n = A(2);
-    if (A(0) != PROCESS_HEAP) {
-        embed_fault(c, GUEST);
+    uint64_t id = handle - PROCESS_HEAP;
+    embed_image *im = c->thread->image;
+    if (id < COUNT(im->heaps) && (!id || im->heaps[id].live))
+        return &im->heaps[id];
+    return NULL;
+}
+static struct win_block **win_block(struct win_heap *h, uint64_t addr)
+{
+    if (!h || !addr)
+        return NULL;
+    struct win_block **b = &h->blocks;
+    while (*b && (*b)->addr != addr)
+        b = &(*b)->next;
+    return *b ? b : NULL;
+}
+SVC(svc_kernel32_HeapCreate)
+{
+    embed_image *im = c->thread->image;
+    uint64_t limit = A(2) ? A(2) : EMBED_HEAP;
+    if (!(A(0) & ~UINT64_C(1)) && A(1) <= limit && limit <= EMBED_HEAP) {
+        for (unsigned i = 1; i < COUNT(im->heaps); ++i) {
+            if (!im->heaps[i].live) {
+                im->heaps[i] = (struct win_heap){.live = 1, .maximum = limit};
+                RET(PROCESS_HEAP + i);
+                return;
+            }
+        }
+    }
+    set_error(c, mem, 8);
+    RET(0);
+}
+static void win_remove(rl_ctx *c, struct win_heap *h, struct win_block **link)
+{
+    struct win_block *b = *link;
+    *link = b->next;
+    h->used -= b->size;
+    heap_free(c, b->addr);
+    free(b);
+}
+SVC(svc_kernel32_HeapDestroy)
+{
+    struct win_heap *h = win_heap(c, A(0));
+    if (!h || A(0) == PROCESS_HEAP) {
+        set_error(c, mem, 6);
+        RET(0);
         return;
     }
-    RET(A(1) & 8 ? heap_zeroed(c, n) : heap_alloc(c->thread->image, n));
+    while (h->blocks)
+        win_remove(c, h, &h->blocks);
+    h->live = 0;
+    RET(1);
+}
+SVC(svc_kernel32_HeapAlloc)
+{
+    struct win_heap *h = win_heap(c, A(0));
+    uint64_t n = A(2);
+    RET(0);
+    if (!h || (h->maximum && n > h->maximum - h->used))
+        return;
+    struct win_block *b = malloc(sizeof *b);
+    if (!b)
+        return;
+    uint64_t addr = A(1) & 8 ? heap_zeroed(c, n) : heap_alloc(c->thread->image, n);
+    if (!addr) {
+        free(b);
+        return;
+    }
+    *b = (struct win_block){addr, n, h->blocks};
+    h->blocks = b;
+    h->used += n;
+    RET(addr);
 }
 SVC(svc_kernel32_HeapFree)
 {
-    if (A(0) != PROCESS_HEAP) {
-        embed_fault(c, GUEST);
+    struct win_heap *h = win_heap(c, A(0));
+    struct win_block **b = win_block(h, A(2));
+    if (b)
+        win_remove(c, h, b);
+    RET(b != NULL);
+}
+SVC(svc_kernel32_HeapSize)
+{
+    struct win_block **b = win_block(win_heap(c, A(0)), A(2));
+    RET(b ? (*b)->size : UINT64_MAX);
+}
+SVC(svc_kernel32_HeapReAlloc)
+{
+    struct win_heap *h = win_heap(c, A(0));
+    struct win_block **link = win_block(h, A(2));
+    uint64_t n = A(3);
+    RET(0);
+    if (!link)
         return;
+    struct win_block *b = *link;
+    if (h->maximum && n > h->maximum - (h->used - b->size))
+        return;
+    if (n > b->size) {
+        if (A(1) & 16)
+            return;
+        uint64_t p = heap_alloc(c->thread->image, n);
+        if (!p)
+            return;
+        memcpy(mem + p, mem + b->addr, b->size);
+        if (A(1) & 8)
+            memset(mem + p + b->size, 0, n - b->size);
+        heap_free(c, b->addr);
+        b->addr = p;
     }
-    heap_free(c, A(2));
-    RET(1);
+    h->used = h->used - b->size + n;
+    b->size = n;
+    RET(b->addr);
 }
 /* Win32 guarantees at least 64 dynamic slots. The instance serializes
  * activations; thread attachment clears the row when a slot is reused. */

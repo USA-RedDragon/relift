@@ -142,6 +142,10 @@ __declspec(dllimport) int _initterm_e(pi *, pi *);
 __declspec(dllimport) int _initialize_onexit_table(void *);
 __declspec(dllimport) int _register_onexit_function(void *, pi);
 __declspec(dllimport) int _execute_onexit_table(void *);
+__declspec(dllimport) void *HeapCreate(unsigned, word, word);
+__declspec(dllimport) int HeapDestroy(void *);
+__declspec(dllimport) word HeapSize(void *, unsigned, void *);
+__declspec(dllimport) void *HeapReAlloc(void *, unsigned, void *, word);
 __declspec(dllimport) void *GetProcessHeap(void);
 __declspec(dllimport) void *HeapAlloc(void *, unsigned, word);
 __declspec(dllimport) int HeapFree(void *, unsigned, void *);
@@ -289,6 +293,15 @@ __declspec(dllexport) word heap(word n)
     void *h = HeapAlloc(GetProcessHeap(), 8, 64);
     if (!h || ((unsigned char *)h)[63] || !HeapFree(GetProcessHeap(), 0, h))
         return 5;
+    void *private = HeapCreate(0, 4096, 8192);
+    unsigned char *p = HeapAlloc(private, 8, 13);
+    if (!private || !p || p[12] || HeapSize(private, 0, p) != 13 || HeapFree(GetProcessHeap(), 0, p))
+        return 6;
+    p[12] = 9;
+    p = HeapReAlloc(private, 8, p, 128);
+    if (!p || p[12] != 9 || p[13] || p[127] || HeapSize(private, 0, p) != 128 ||
+        HeapAlloc(private, 0, 8192) || !HeapDestroy(private) || HeapDestroy(private))
+        return 7;
     free(a);
     free(c);
     free(0);
