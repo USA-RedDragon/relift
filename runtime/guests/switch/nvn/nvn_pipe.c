@@ -55,6 +55,8 @@ typedef struct entry {
     int state;
     /** @brief A draw needs the handle a cache-only warm-up is building. */
     bool wanted;
+    /** @brief A draw has requested this stage key, regardless of which thread built it. */
+    bool drawn;
 } entry;
 
 typedef struct table {
@@ -185,12 +187,17 @@ static bool add_locked(table *t, entry *e)
  * waits until that one has finished. NULL when memory runs out.
  */
 /** @brief The pipeline made for key in t, or NULL when nobody has, or somebody is making it now; never waits. */
-static VkPipeline peek(table *t, const void *key, size_t len)
+static VkPipeline peek(table *t, const void *key, size_t len, bool *record_draw)
 {
     uint32_t h = hash_bytes(key, len);
     pthread_mutex_lock(&P.lock);
     entry *e = find_locked(t, key, len, h);
     VkPipeline p = e && e->state == 1 ? e->p : NULL;
+    if (record_draw && (!e || !e->drawn)) {
+        *record_draw = true;
+        if (e)
+            e->drawn = true;
+    }
     pthread_mutex_unlock(&P.lock);
     return p;
 }
@@ -319,10 +326,9 @@ static _Thread_local bool t_quiet;
 /** @brief Whether the last create_graphics of this thread was a late compile (for stage_key_log). */
 static _Thread_local bool t_late_last;
 /**
- * @brief The calling thread made a vertex or fragment library of its own (a draw's, not found made by the warm-up) since
- * nvn_pipe_record_graphics last looked: that draw's pipeline key is one the warm-up lacks, and is recorded.
+ * @brief The draw asked for a new stage key. Record demand, not which thread won the race to compile it.
  */
-static _Thread_local bool t_made_stage;
+static _Thread_local bool t_record_draw;
 
 
 const char *nvn_pipe_why(void) { return t_why[0] ? t_why : "no reason was noted"; }
@@ -938,8 +944,6 @@ static VkPipeline library(table *t, const void *key, size_t len, VkGraphicsPipel
         return e->p;
     bool stages = part == VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT ||
                   part == VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT;
-    if (stages && !t_quiet && !t_release)
-        t_made_stage = true;
     nvn_pipe_key blank;
     const nvn_pipe_key *use = k;
     if (!stages) {
@@ -1533,13 +1537,13 @@ VkPipeline nvn_pipe_graphics_packed(const uint8_t *pk, uint32_t len, const char 
     if (!k && !(k = malloc(sizeof *k)))
         return NULL;
     if (t_gfx_memo[i].p && t_gfx_memo[i].gen == gen && t_gfx_memo[i].len == len && !memcmp(t_gfx_memo[i].pk, pk, len)) {
-        /* nvn_pipe_record_graphics returns at once for a pipeline nothing was made for, unless the key has stages
+        /* nvn_pipe_record_graphics returns at once for a repeated draw, unless the key has stages
          * the libraries do not cover: only then does it need the whole key */
         if (P.gpl) {
             nvn_pipe_key head;
             memcpy(&head, pk, offsetof(nvn_pipe_key, attr));
             if (!extra_stages(&head)) {
-                t_made_stage = false;
+                t_record_draw = false;
                 return t_gfx_memo[i].p;
             }
         }
@@ -1586,8 +1590,6 @@ static VkPipeline draw_variant(const nvn_pipe_key *k, uint32_t stage, const stag
     if (ready) {
         if (specialize) {
             exact_job j = { .what = (int)stage, .k = *k };
-            /* The compiler's thread-local made flag cannot record the draw's exact key here. */
-            t_made_stage = true;
             exact_queue(&j);
         }
         return ready;
@@ -1611,8 +1613,6 @@ static VkPipeline draw_variant(const nvn_pipe_key *k, uint32_t stage, const stag
         return stage ? fragment_library(k) : vertex_library(k);
     if (!d.result)
         snprintf(t_why, sizeof t_why, "%s", d.why[0] ? d.why : "the compiler could not make the shader library");
-    else if (!t_quiet)
-        t_made_stage = true;
     return d.result;
 }
 
@@ -1640,7 +1640,7 @@ static VkPipeline graphics_made(const nvn_pipe_key *k)
         part.mods[1 - s] = 0;
         stage_key sk;
         stage_of(&part, s, &sk);
-        VkPipeline have = peek(s ? &P.fs : &P.pr, &sk, sizeof sk);
+        VkPipeline have = peek(s ? &P.fs : &P.pr, &sk, sizeof sk, t_quiet ? NULL : &t_record_draw);
         nvn_pipe_key rt = *k;
         if (!have && !t_quiet && runtime_kinds(rt.nspec[s], rt.spec_map[s], rt.spec[s], true)) {
             libs[1 + s] = draw_variant(k, s, &sk, &rt);
@@ -1764,7 +1764,7 @@ static VkPipeline compute_exact_or_run_time(table *t, VkPipelineLayout layout, n
     sk.nspec = n;
     memcpy(sk.map, map, n * sizeof sk.map[0]);
     memcpy(sk.val, vals, n * sizeof sk.val[0]);
-    VkPipeline have = peek(t, &sk, sizeof sk);
+    VkPipeline have = peek(t, &sk, sizeof sk, NULL);
     if (have)
         return have;
     uint32_t rt[NVN_MAX_SPECS];
@@ -1840,12 +1840,10 @@ bool nvn_pipe_record_program(const char *key, uint32_t stage, const uint32_t wg[
 
 void nvn_pipe_record_graphics(const char *const keys[5], const nvn_pipe_key *k)
 {
-    /* With libraries a draw's pipeline adds nothing the libraries do not hold, except libraries the warm-up did not make
-     * (exact texture kinds, a state of its own): those draws are recorded whole, and the next launch makes their
-     * libraries before the first draw. */
-    bool made = t_made_stage;
-    t_made_stage = false;
-    if (P.gpl && !extra_stages(k) && !made)
+    /* Record a whole draw on first use of either stage, including a cache hit on a worker's variant. */
+    bool first = t_record_draw;
+    t_record_draw = false;
+    if (P.gpl && !extra_stages(k) && !first)
         return;
     nvn_pipe_rec rec;
     memset(&rec, 0, sizeof rec);
