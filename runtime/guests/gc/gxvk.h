@@ -80,6 +80,11 @@ bool rl_gxvk_frame_png(rl_gxvk *g, const char *path);
  */
 bool rl_gxvk_read_efb(rl_gxvk *g, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint8_t *out, float *depth);
 
+/** @brief PE feedback SSBO (binding 11). Updates are queued in draw order; the first read retires outstanding work. */
+#define RL_GXVK_FEEDBACK_WORDS 16u
+void rl_gxvk_feedback_write(rl_gxvk *g, uint32_t first, const uint32_t *words, uint32_t count);
+uint32_t rl_gxvk_feedback_read(rl_gxvk *g, uint32_t index);
+
 /** @brief How the fragment programs reach the EFB (rlfl_pe), chosen when the device was made; the front end makes its
  *  programs for it (rlfl_set_pe). */
 uint32_t rl_gxvk_pe(const rl_gxvk *g);

@@ -232,6 +232,27 @@ TEST(gxvk_cpu_pokes_use_the_pe_registers_and_current_format)
     rl_gxvk_destroy(g);
 }
 
+TEST(gxvk_feedback_updates_are_ordered_and_only_the_first_read_waits)
+{
+    rl_gxvk *g = up();
+    if (!g)
+        return;
+    rl_gxvk_stats before, after;
+    rl_gxvk_get_stats(g, &before);
+    const uint32_t words[] = { 73, 49, 0x87654321 };
+    rl_gxvk_feedback_write(g, 2, words, 3);
+    rl_gxvk_feedback_write(g, 3, words, 1);
+    rl_gxvk_get_stats(g, &after);
+    CHECK_EQ(after.submits, before.submits);
+    CHECK_EQ(rl_gxvk_feedback_read(g, 2), 73);
+    CHECK_EQ(rl_gxvk_feedback_read(g, 3), 73);
+    CHECK_EQ(rl_gxvk_feedback_read(g, 4), 0x87654321);
+    CHECK_EQ(rl_gxvk_feedback_read(g, 1), 0);
+    rl_gxvk_get_stats(g, &after);
+    CHECK_EQ(after.submits, before.submits + 1);
+    rl_gxvk_destroy(g);
+}
+
 TEST(gxvk_draws_a_textured_quad_the_right_way_up)
 {
     rl_gxvk *g = up();
