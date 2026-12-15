@@ -2379,6 +2379,29 @@ static void kept_scene_change(bool revalidates, int64_t *grew)
     *grew = (int64_t)(b1 - b0);
 }
 
+/*
+ * Imported pages are watched by write marks only on a host whose driver checks every page of a userptr import at each
+ * submission (amdgpu, nvn_vk_import_revalidates): elsewhere they keep fault-protected watches, whose collection does
+ * not scan the imports' marks at every draw (Hyrule Field on an RTX 3090: 21 of 38 ms a frame in that scan).
+ */
+TEST(nvn_imported_pool_pages_are_watched_by_marks_only_on_a_revalidating_host)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000), storage = heap + 0x100000;
+    uint64_t n0, b0, n1, b1, w0[3], w1[3];
+    nvn_import_revalidates_force(0);
+    nvn_import_watch_force(-1);
+    nvn_vk_imports_live(&n0, &b0);
+    nvn_watch_import_counts(w0);
+    CHECK(nvn_pool_make(heap, storage, 0x40000, 0x24));
+    nvn_vk_imports_live(&n1, &b1);
+    nvn_watch_import_counts(w1);
+    if (n1 > n0)
+        CHECK_EQ(w1[0], w0[0]);
+    CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, heap, 0, 0, 0), RET);
+    nvn_import_revalidates_force(-1);
+}
+
 TEST(nvn_kept_imports_stay_bounded_across_a_scene_change_on_a_revalidating_host)
 {
     int64_t grew;
