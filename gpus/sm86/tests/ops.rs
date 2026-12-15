@@ -146,6 +146,30 @@ fn movm_plans_the_warp() {
 }
 
 #[test]
+fn many_software_hmmas_bound_the_inlined_step_count() {
+    let one = w(0x0c4f_f000_0000_080a, 0x0000_0008_040c_723c);
+    let p = program(&[one; 768]);
+    for native_f16 in [false, true] {
+        let host = HostProfile {
+            native_f16,
+            ..HostProfile::radv()
+        };
+        let opts = Options {
+            host,
+            ..Options::default()
+        };
+        let s = translate_with(&p, &opts).unwrap();
+        // Drivers that inline even DontInline must see only one fused
+        // step per HMMA, not four outputs times two K steps.
+        let ops = spirv_ops(&s.spirv);
+        let calls = ops.iter().filter(|&&op| op == 57).count();
+        assert_eq!(calls, 768 + 1, "no second site for nonfinite inputs");
+        assert!(!ops.contains(&247), "no divergent special-value branch");
+        assert!(ops.contains(&246), "missing loop over fused steps");
+    }
+}
+
+#[test]
 fn hmma_f16() {
     let words = [
         w(0x0c4f_f000_0000_080a, 0x0000_0008_040c_723c),
