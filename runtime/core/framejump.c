@@ -80,3 +80,37 @@ bool rl_jump_push(rl_jump *j, uint64_t present, const uint8_t sig[RL_JUMP_SIG], 
     j->count++;
     return false;
 }
+
+bool rl_jump_white_cluster(const uint8_t sig[RL_JUMP_SIG], uint32_t min_points)
+{
+    if (!min_points || min_points > RL_JUMP_SIG_POINTS)
+        return false;
+    bool white[RL_JUMP_SIG_POINTS];
+    uint16_t queue[RL_JUMP_SIG_POINTS];
+    for (uint32_t i = 0; i < RL_JUMP_SIG_POINTS; ++i) {
+        uint8_t cb = sig[RL_JUMP_SIG_POINTS + i], cr = sig[2 * RL_JUMP_SIG_POINTS + i];
+        white[i] = sig[i] >= 220 && cb >= 112 && cb <= 144 && cr >= 112 && cr <= 144;
+    }
+    for (uint32_t i = 0; i < RL_JUMP_SIG_POINTS; ++i) {
+        if (!white[i])
+            continue;
+        white[i] = false;
+        queue[0] = (uint16_t)i;
+        uint32_t count = 1;
+        for (uint32_t j = 0; j < count; ++j) {
+            if (count >= min_points)
+                return true;
+            uint32_t p = queue[j], x = p % RL_JUMP_SIG_W;
+            uint32_t neighbors[] = { x ? p - 1 : p, x + 1 < RL_JUMP_SIG_W ? p + 1 : p,
+                                     p - RL_JUMP_SIG_W, p + RL_JUMP_SIG_W };
+            for (unsigned k = 0; k < 4; ++k) {
+                uint32_t n = neighbors[k];
+                if (n < RL_JUMP_SIG_POINTS && white[n]) {
+                    white[n] = false;
+                    queue[count++] = (uint16_t)n;
+                }
+            }
+        }
+    }
+    return false;
+}

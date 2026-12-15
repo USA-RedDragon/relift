@@ -79,4 +79,7 @@ RL_RUNTIME_API bool rl_jump_back(const uint8_t two[RL_JUMP_SIG], const uint8_t o
  */
 RL_RUNTIME_API bool rl_jump_push(rl_jump *j, uint64_t present, const uint8_t sig[RL_JUMP_SIG], uint64_t *outlier);
 
+/** @brief Whether at least min_points edge-connected samples are near-white. Zero disables the detector. */
+RL_RUNTIME_API bool rl_jump_white_cluster(const uint8_t sig[RL_JUMP_SIG], uint32_t min_points);
+
 #endif

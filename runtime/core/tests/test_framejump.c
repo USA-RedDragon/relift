@@ -55,6 +55,25 @@ static bool push(rl_jump *j, uint64_t n, const uint8_t *px, uint64_t *out)
     return rl_jump_push(j, n, sig, out);
 }
 
+TEST(frame_jump_white_cluster_is_connected_and_stops_at_screen_edges)
+{
+    uint8_t px[RL_JUMP_SIG_POINTS][4] = { 0 };
+    uint8_t sig[RL_JUMP_SIG];
+    for (unsigned y = 0; y < 3; ++y)
+        for (unsigned x = 0; x < 2; ++x)
+            for (unsigned k = 0; k < 3; ++k)
+                px[y * RL_JUMP_SIG_W + x][k] = 250;
+    for (unsigned k = 0; k < 3; ++k) {
+        px[RL_JUMP_SIG_W - 1][k] = 255; /* Not adjacent to the next row's first pixel. */
+        px[3 * RL_JUMP_SIG_W + 2][k] = 255; /* Diagonal only. */
+        px[2][k] = k == 2 ? 80 : 255; /* Bright yellow isn't white. */
+    }
+    rl_jump_sig_rgba(&px[0][0], RL_JUMP_SIG_W, RL_JUMP_SIG_H, RL_JUMP_SIG_W * 4, false, sig);
+    CHECK(!rl_jump_white_cluster(sig, 7));
+    CHECK(rl_jump_white_cluster(sig, 6));
+    CHECK(!rl_jump_white_cluster(sig, 0));
+}
+
 TEST(frame_jump_signature_samples_the_center_of_each_cell)
 {
     uint8_t *px = pic();
