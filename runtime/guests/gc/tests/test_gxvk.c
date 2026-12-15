@@ -424,6 +424,12 @@ TEST(gxvk_clears_rgba6_words_by_the_copys_masks)
      * keeps the colour bits and sets A to 0x40 >> 2 = 16, read back (16 << 2) | (16 >> 4) = 0x41. */
     rlfl_copy c = { .to_texture = 1, .src = { 8, 8, 4, 4 }, .clear_alpha = 1, .clear_rgba = 0x00000040u,
                     .pixel_format = 1 };
+    rl_gxvk_stats before, after;
+    rl_gxvk_get_stats(g, &before);
+    CHECK(rl_gxvk_sync(g));
+    CHECK(rl_gxvk_sync(g)); /* No new work between adjacent tokens. */
+    rl_gxvk_get_stats(g, &after);
+    CHECK_EQ(after.submits, before.submits + 1);
     rl_gxvk_copy(g, &c);
     CHECK_EQ(px(g, 9, 9), 0xFFC30041u);
     CHECK_EQ(px(g, 12, 9), 0xFFC30000u);

@@ -1269,12 +1269,17 @@ void rl_gxvk_get_stats(rl_gxvk *g, rl_gxvk_stats *s)
     pthread_mutex_unlock(&g->lock);
 }
 
+bool rl_gxvk_sync(rl_gxvk *g)
+{
+    pthread_mutex_lock(&g->lock);
+    bool good = flush(g);
+    pthread_mutex_unlock(&g->lock);
+    return good;
+}
+
 void rl_gxvk_sink(rl_gxvk *g, rlfl_sink *s)
 {
-    s->user = g;
-    s->draw = rl_gxvk_draw;
-    s->copy = rl_gxvk_copy;
-    s->finish = NULL;
+    *s = (rlfl_sink){ .user = g, .draw = rl_gxvk_draw, .copy = rl_gxvk_copy };
 }
 
 /* ---- create and destroy ---- */

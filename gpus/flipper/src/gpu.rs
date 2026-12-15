@@ -122,6 +122,8 @@ pub enum Event<'a> {
     Draw(&'a Draw),
     /// An EFB copy.
     Copy(Copy),
+    /// PE_TOKEN: latch the low halfword, optionally requesting an interrupt.
+    Token { value: u16, interrupt: bool },
     /// PE_DONE: the stream reached a finish.
     Finish,
 }
@@ -387,7 +389,14 @@ impl Gpu {
                         }
                     }
                 }
-                Command::Bp { reg: 0x45, .. } => sink(Event::Finish),
+                Command::Bp { reg: 0x45, .. } if s.bp[0x45] & 0xff == 2 => sink(Event::Finish),
+                Command::Bp {
+                    reg: reg @ (0x47 | 0x48),
+                    ..
+                } => sink(Event::Token {
+                    value: s.bp[usize::from(*reg)] as u16,
+                    interrupt: *reg == 0x48,
+                }),
                 Command::Bp { reg: 0x52, .. } => {
                     let value = s.bp[0x52];
                     if value >> 14 & 1 != 0 {

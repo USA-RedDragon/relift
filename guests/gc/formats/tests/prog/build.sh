@@ -2,7 +2,8 @@
 # Builds the GameCube test programs with devkitPPC: the freestanding ones
 # (no libogc): uart.dol (text through the debug UART), ps.dol (paired
 # singles, quantized loads and stores, scalar floating point) and sup.dol
-# (the supervisor instructions); and hello.dol, linked with libogc (its
+# (the supervisor instructions), midrun.dol and pe.dol (draw sync); and
+# hello.dol, linked with libogc (its
 # start-up, exception vectors and threads; SYS_STDIO_Report) and
 # pingpong.dol (two threads taking turns through semaphores). Run from
 # anywhere; writes beside this script.
@@ -12,7 +13,7 @@ dkp=${DEVKITPRO:-/opt/devkitpro}
 cc=$dkp/devkitPPC/bin/powerpc-eabi-gcc
 elf2dol=$dkp/tools/bin/elf2dol
 cd "$here"
-for p in uart ps sup midrun; do
+for p in uart ps sup midrun pe; do
 	"$cc" -mcpu=750 -meabi -mhard-float -Wa,-mgekko -O2 -ffreestanding \
 		-nostdlib -nostartfiles -fno-builtin -T uart.ld -Wl,--gc-sections \
 		-o "$p.elf" start.S "$p.c"

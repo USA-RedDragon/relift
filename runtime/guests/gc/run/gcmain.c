@@ -59,10 +59,16 @@ static void gx_bytes(void *user, const uint8_t *bytes, size_t n)
         fprintf(stderr, "relift-gc: gpu: %s\n", rlfl_error(g_fl));
 }
 
+static void gx_token(void *user, uint16_t value, uint32_t interrupt)
+{
+    if (!user || rl_gxvk_sync(user))
+        rl_gc_pe_token(g_mach, value, interrupt != 0);
+}
+
 static void gx_finish(void *user)
 {
-    (void)user;
-    rl_gc_pe_finish(g_mach);
+    if (!user || rl_gxvk_sync(user))
+        rl_gc_pe_finish(g_mach);
 }
 
 static void gx_copy(void *user, const rlfl_copy *c)
@@ -97,22 +103,23 @@ static bool gx_attach(rl_gc *m, bool raw)
         return true;
     g_mach = m;
     g_vk = rl_gxvk_create();
-    if (!g_vk) {
-        fprintf(stderr, "relift-gc: no Vulkan device; the GPU's stream is dropped\n");
-        return true;
-    }
-    rl_gxvk_set_mem1(g_vk, rl_gc_mem1(m), RL_GC_MEM1_SIZE, g_stamps);
-    rlfl_sink sink;
-    rl_gxvk_sink(g_vk, &sink);
-    if (raw) {
-        rl_gxvk_raw_capture(g_vk, true);
-        sink.copy = gx_copy;
+    rlfl_sink sink = { 0 };
+    if (g_vk) {
+        rl_gxvk_set_mem1(g_vk, rl_gc_mem1(m), RL_GC_MEM1_SIZE, g_stamps);
+        rl_gxvk_sink(g_vk, &sink);
+        if (raw) {
+            rl_gxvk_raw_capture(g_vk, true);
+            sink.copy = gx_copy;
+        } else {
+            rl_gc_set_scanout(m, gx_scanout, g_vk);
+        }
     } else {
-        rl_gc_set_scanout(m, gx_scanout, g_vk);
+        fprintf(stderr, "relift-gc: no Vulkan device; draws and copies are dropped\n");
     }
+    sink.token = gx_token;
     sink.finish = gx_finish;
     g_fl = rlfl_new(rl_gc_mem1(m), RL_GC_MEM1_SIZE, &sink);
-    if (!g_fl || rlfl_set_pe(g_fl, rl_gxvk_pe(g_vk)) != 0)
+    if (!g_fl || (g_vk && rlfl_set_pe(g_fl, rl_gxvk_pe(g_vk)) != 0))
         return false;
     const char *f = getenv("RELIFT_GC_FRAMES");
     g_stop_frame = f ? strtoull(f, NULL, 10) : 0;

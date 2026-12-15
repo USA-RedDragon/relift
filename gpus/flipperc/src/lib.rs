@@ -1,6 +1,6 @@
 //! The GameCube/Wii GPU front end (relift-gpu-flipper's [`Gpu`]) behind the
 //! C ABI in `include/rlfl.h`: the runtime feeds it the gather pipe's bytes
-//! and gets draws, EFB copies and finishes through a sink of callbacks.
+//! and gets draws, EFB copies, tokens and finishes through a sink of callbacks.
 //!
 //! Only the glue lives here: every decision is in relift-gpu-flipper. Each
 //! call catches a panic and reports it as an error; none unwinds into C.
@@ -112,6 +112,7 @@ pub struct RlflSink {
     pub draw: Option<unsafe extern "C" fn(*mut c_void, *const RlflDraw)>,
     pub copy: Option<unsafe extern "C" fn(*mut c_void, *const RlflCopy)>,
     pub finish: Option<unsafe extern "C" fn(*mut c_void)>,
+    pub token: Option<unsafe extern "C" fn(*mut c_void, u16, u32)>,
 }
 
 /// `rlfl`: the front end, main memory and the sink.
@@ -282,6 +283,7 @@ pub unsafe extern "C" fn rlfl_new(
             draw: None,
             copy: None,
             finish: None,
+            token: None,
         }
     } else {
         // SAFETY: the caller passes a valid sink.
@@ -416,6 +418,12 @@ pub unsafe extern "C" fn rlfl_write(g: *mut Rlfl, bytes: *const u8, n: usize) ->
                     let cc = c_copy(&c);
                     // SAFETY: as above, for a copy.
                     unsafe { f(sink.user, &cc) };
+                }
+            }
+            Event::Token { value, interrupt } => {
+                if let Some(f) = sink.token {
+                    // SAFETY: the sink's function takes its user and the token by value.
+                    unsafe { f(sink.user, value, u32::from(interrupt)) };
                 }
             }
             Event::Finish => {
