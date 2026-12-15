@@ -120,6 +120,7 @@ pub const SERVICES: &[&str] = &[
     "shell32!SHGetFolderPathW",
     "kernel32!IsProcessorFeaturePresent",
     "kernel32!DisableThreadLibraryCalls",
+    "kernel32!ExitThread",
     "kernel32!LoadLibraryA",
     "kernel32!LoadLibraryW",
     "kernel32!LoadLibraryExA",
