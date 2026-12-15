@@ -1526,3 +1526,101 @@ int main(void) {
         "wasm-optional-numeric-properties",
     );
 }
+#[test]
+fn error_construction_and_logging() {
+    run(
+        r#"(module
+      (import "./test_bg.js" "__wbg_0" (func (param i32 i32) (result externref)))
+      (import "./test_bg.js" "__wbg_1" (func (param externref externref)))
+      (import "./test_bg.js" "__wbg_2" (func (result i32)))
+      (memory 1)
+      (func (export "noop"))
+      )"#,
+        r#"function __wbg_get_imports() {
+    const import0 = {
+        __wbg_0: function() {
+            const ret = new Error(getStringFromWasm0(arg0, arg1)); return ret;
+        },
+        __wbg_1: function() {
+            console.error(arg0, arg1);
+        },
+        __wbg_2: function() {
+            const ret = typeof global === 'undefined' ? undefined : global; return isLikeNone(ret) ? 0 : addToExternrefTable0(ret);
+        },
+    };
+}
+"#,
+        r#"
+#include <assert.h>
+#include <wasm.h>
+#include "bindgen.h"
+extern const rl_wasm_module t_module;
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module, &mem);
+    rlw_realm *r = rlw_realm_new();
+    rlw_bindgen host = {.realm = r, .global = rlw_object(r)};
+    c->host = &host;
+    assert(!rl_wasm_instantiate(c, mem));
+    uint64_t a[]={16,4}, v;
+    memcpy(mem+16,"boom",4);
+    assert(!rl_wasm_call(c,mem,0,a,&v));
+    assert(rlw_instanceof(r,v,"Error"));
+    rlw_val message=rlw_get(r,v,"message");
+    assert(!strcmp(rlw_str(r,message,NULL),"boom"));
+    a[0]=message; a[1]=v;
+    assert(!rl_wasm_call(c,mem,1,a,NULL));
+    assert(!rl_wasm_call(c,mem,2,NULL,&v) && v==0);
+    rlw_realm_free(r);
+}
+"#,
+        "wasm-error-construction-and-logging",
+    );
+}
+#[test]
+fn uncaught_guest_exceptions() {
+    run(
+        r#"(module
+      (import "./test_bg.js" "__wbg_0" (func (param i32 i32)))
+      (import "./test_bg.js" "__wbg_1" (func (param externref)))
+      (memory 1)
+      (func (export "noop"))
+      )"#,
+        r#"function __wbg_get_imports() {
+    const import0 = {
+        __wbg_0: function() {
+            throw new Error(getStringFromWasm0(arg0, arg1));
+        },
+        __wbg_1: function() {
+            throw arg0;
+        },
+    };
+}
+"#,
+        r#"
+#include <assert.h>
+#include <wasm.h>
+#include "bindgen.h"
+extern const rl_wasm_module t_module;
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module, &mem);
+    rlw_realm *r = rlw_realm_new();
+    rlw_bindgen host = {.realm = r, .global = rlw_object(r)};
+    c->host = &host;
+    assert(!rl_wasm_instantiate(c, mem));
+    uint64_t a[]={16,4};
+    memcpy(mem+16,"boom",4);
+    assert(rl_wasm_call(c,mem,0,a,NULL)==RL_WASM_TRAP_EXCEPTION);
+    assert(rlw_instanceof(r,host.exception,"Error"));
+    rlw_val message=rlw_get(r,host.exception,"message");
+    assert(!strcmp(rlw_str(r,message,NULL),"boom"));
+    a[0]=message;
+    assert(rl_wasm_call(c,mem,1,a,NULL)==RL_WASM_TRAP_EXCEPTION);
+    assert(host.exception==message);
+    rlw_realm_free(r);
+}
+"#,
+        "wasm-uncaught-guest-exceptions",
+    );
+}

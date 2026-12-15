@@ -12,6 +12,7 @@ typedef struct rlw_bindgen {
     const char *active_import;
     rlw_worker_init *worker_init;
     void *worker_data;
+    rlw_val exception; /* Owned by the host until caught or replaced. */
 } rlw_bindgen;
 
 
