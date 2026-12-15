@@ -12,9 +12,23 @@ struct rlw_window {
     rlw_val global, doc, canvas, store;
     listener *listeners;
     size_t count;
+    Uint64 start;
 };
 
 static rlw_val text(rlw_realm *r, const char *s) { return rlw_string(r, s, strlen(s)); }
+
+static rlw_val illegal_constructor(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data; (void)self; (void)a; (void)n;
+    return rlw_instance(r,"TypeError");
+}
+
+static rlw_val performance_now(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)self; (void)a; (void)n;
+    rlw_window *w = data;
+    return rlw_number(r,(SDL_GetTicksNS()-w->start)/1e6);
+}
 
 static rlw_val find_element(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
 {
@@ -102,6 +116,14 @@ rlw_window *rlw_window_new(rlw_realm *r, SDL_Window *window, const char *id, con
     w->r = r;
     w->window = window;
     w->global = rlw_instance(r,"Window");
+    rlw_set(r,w->global,"Window",rlw_function(r,illegal_constructor,NULL));
+    w->start = SDL_GetTicksNS();
+    SDL_Time origin;
+    rlw_val performance = rlw_instance(r,"Performance");
+    if (SDL_GetCurrentTime(&origin))
+        rlw_set(r,performance,"timeOrigin",rlw_number(r,origin/1e6));
+    rlw_set(r,performance,"now",rlw_function(r,performance_now,w));
+    rlw_set(r,w->global,"performance",performance);
     w->doc = rlw_instance(r,"Document");
     w->canvas = rlw_instance(r,"HTMLCanvasElement");
     w->store = rlw_object(r);
