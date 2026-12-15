@@ -49,8 +49,8 @@ typedef struct nvn_cmdbuf {
     /** @brief cmd_used when the recording began: the bytes it wrote are what cmd_used grew by. */
     uint64_t used0;
     bool cmd_enabled, ctl_enabled, segment, descriptor;
-    nvn_cmd *cmds;
-    uint32_t n, cap;
+    nvn_cmdset *record;
+    uint32_t n, cap, hint;
     uint8_t *bytes;
     uint32_t nbytes, capbytes;
 } nvn_cmdbuf;
@@ -154,7 +154,26 @@ static bool index_add(nvn_cmdset *s)
  */
 static nvn_cmdset g_empty = { .refs = 1u << 30 };
 
-static size_t set_bytes(const nvn_cmdset *s) { return sizeof *s + (size_t)s->n * sizeof(nvn_cmd) + s->nbytes; }
+/** @brief One returned array per power of two, 1K through 16K commands (under 4.2 MiB total).
+ * The last replay holder may release it on a different thread from the next recorder. */
+#define MOVE_MIN 1024u
+#define MOVE_MAX 16384u
+static _Atomic(nvn_cmdset *) spares[5];
+
+static unsigned spare_index(uint32_t cap)
+{
+    unsigned i = 0;
+    while (cap > MOVE_MIN) {
+        cap >>= 1;
+        i++;
+    }
+    return i;
+}
+
+static size_t set_bytes(const nvn_cmdset *s)
+{
+    return sizeof *s + (size_t)(s->capacity ? s->capacity : s->n) * sizeof(nvn_cmd) + s->nbytes;
+}
 
 void nvn_cmdset_hold(const nvn_cmdset *s)
 {
@@ -165,8 +184,13 @@ void nvn_cmdset_hold(const nvn_cmdset *s)
 void nvn_cmdset_release(const nvn_cmdset *cs)
 {
     nvn_cmdset *s = (nvn_cmdset *)cs;
-    if (s && atomic_fetch_sub(&s->refs, 1) == 1)
-        free(s);
+    if (!s || atomic_fetch_sub(&s->refs, 1) != 1)
+        return;
+    if (s->capacity) {
+        free(s->bytes);
+        s = atomic_exchange(&spares[spare_index(s->capacity)], s);
+    }
+    free(s);
 }
 
 /** @brief Takes the set out of the table (sets.lock held), returning the table's hold for the caller to release. */
@@ -331,9 +355,15 @@ void nvn_cmdset_stats(uint64_t *live, uint64_t *bytes, uint64_t *made, uint64_t 
 
 static nvn_cmdbuf *cb_of(rl_ctx *c) { return (nvn_cmdbuf *)nvn_obj_get(c->x[0], NVN_CMDBUF); }
 
+const nvn_cmd *nvn_recording_storage(uint64_t buffer)
+{
+    nvn_cmdbuf *b = (nvn_cmdbuf *)nvn_obj_get(buffer, NVN_CMDBUF);
+    return b && b->recording && b->record ? b->record->cmds : NULL;
+}
+
 static void cb_drop(nvn_obj *o)
 {
-    free(((nvn_cmdbuf *)o)->cmds);
+    free(((nvn_cmdbuf *)o)->record);
     free(((nvn_cmdbuf *)o)->bytes);
 }
 
@@ -819,7 +849,15 @@ uint64_t nvnh_nvnCommandBufferEndRecording(rl_ctx *c, uint8_t *mem)
     if (rc != RL_OK)
         return (uint64_t)rc;
     bool empty = !b->n && !b->nbytes;
-    nvn_cmdset *s = empty ? &g_empty : malloc(sizeof *s + (size_t)b->n * sizeof(nvn_cmd) + b->nbytes);
+    /* Hand a full recording to the table. Compact small or sparse sets instead of keeping
+     * an entire large recorder alive for the lifetime of a short command handle. */
+    static _Thread_local int enabled = -1;
+    static _Thread_local int8_t is_ab = -1;
+    bool move = b->n >= MOVE_MIN && b->cap <= MOVE_MAX && b->n > b->cap / 2 &&
+                nvn_flag_on("RELIFT_NVN_MOVE_RECORDING", &enabled, &is_ab);
+    nvn_cmdset *s = empty ? &g_empty : b->record;
+    if (!empty && !move)
+        s = malloc(sizeof *s + (size_t)b->n * sizeof(nvn_cmd) + b->nbytes);
     if (!s)
         return (uint64_t)rl_guest_fatal(c, "nvn", "out of memory for a command set of %u commands", b->n);
     if (!empty) {
@@ -837,11 +875,21 @@ uint64_t nvnh_nvnCommandBufferEndRecording(rl_ctx *c, uint8_t *mem)
         s->buffer = c->x[0];
         s->n = b->n;
         s->nbytes = b->nbytes;
-        s->bytes = (uint8_t *)(s->cmds + b->n);
-        if (b->n)
-            memcpy(s->cmds, b->cmds, (size_t)b->n * sizeof(nvn_cmd));
-        if (b->nbytes)
-            memcpy(s->bytes, b->bytes, b->nbytes);
+        s->capacity = move ? b->cap : 0;
+        if (move) {
+            s->bytes = b->bytes;
+            b->bytes = NULL;
+            b->capbytes = 0;
+            b->hint = b->cap;
+            b->record = NULL;
+            b->cap = 0;
+        } else {
+            s->bytes = (uint8_t *)(s->cmds + b->n);
+            if (b->n)
+                memcpy(s->cmds, b->record->cmds, (size_t)b->n * sizeof(nvn_cmd));
+            if (b->nbytes)
+                memcpy(s->bytes, b->bytes, b->nbytes);
+        }
     }
     b->recording = false;
     b->consumed += empty ? 0 : s->span;
@@ -859,7 +907,7 @@ uint64_t nvnh_nvnCommandBufferEndRecording(rl_ctx *c, uint8_t *mem)
         if (!ns || !nt) {
             pthread_mutex_unlock(&sets.lock);
             if (!empty)
-                free(s);
+                nvn_cmdset_release(s);
             return (uint64_t)rl_guest_fatal(c, "nvn", "out of memory for command sets");
         }
         sets.cap = cap;
@@ -870,7 +918,7 @@ uint64_t nvnh_nvnCommandBufferEndRecording(rl_ctx *c, uint8_t *mem)
         if (!nl) {
             pthread_mutex_unlock(&sets.lock);
             if (!empty)
-                free(s);
+                nvn_cmdset_release(s);
             return (uint64_t)rl_guest_fatal(c, "nvn", "out of memory for command sets");
         }
         sets.liv = nl;
@@ -1009,13 +1057,19 @@ uint64_t nvn_cmd_record(rl_ctx *c, uint8_t *mem, uint32_t op)
         return (uint64_t)rc;
     if (b->n == b->cap) {
         uint32_t cap = b->cap ? b->cap * 2 : 64;
-        nvn_cmd *nc = realloc(b->cmds, cap * sizeof *nc);
+        nvn_cmdset *nc = NULL;
+        if (!b->cap && b->hint) {
+            cap = b->hint;
+            nc = atomic_exchange(&spares[spare_index(cap)], NULL);
+        }
+        if (!nc && cap)
+            nc = realloc(b->record, sizeof *nc + (size_t)cap * sizeof(nvn_cmd));
         if (!nc)
             return (uint64_t)rl_guest_fatal(c, "nvn", "out of memory recording %s", nvn_cmd_name(op));
-        b->cmds = nc;
+        b->record = nc;
         b->cap = cap;
     }
-    nvn_cmd *e = &b->cmds[b->n++];
+    nvn_cmd *e = &b->record->cmds[b->n++];
     e->op = op;
     nvn_stats_cmd(op, NVN_STATS_REC);
     for (unsigned i = 0; i < 8; i++) {
@@ -1075,7 +1129,7 @@ void nvn_cmdsets_held(uint32_t *sets_n, uint64_t *cmds, uint64_t *bytes)
         if (sets.sets[i]) {
             (*sets_n)++;
             *cmds += sets.sets[i]->n;
-            *bytes += sizeof(nvn_cmdset) + (uint64_t)sets.sets[i]->n * sizeof(nvn_cmd) + sets.sets[i]->nbytes;
+            *bytes += set_bytes(sets.sets[i]);
         }
     pthread_mutex_unlock(&sets.lock);
 }

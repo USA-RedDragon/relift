@@ -1975,6 +1975,8 @@ typedef struct nvn_cmd {
 /** @brief The commands of one NVNcommandHandle. */
 /** @brief A test's choice (-1: read it again). */
 void nvn_cmdset_index_force(int on);
+/** @brief Test hook: the current recording's storage, valid only until it grows or ends. */
+const nvn_cmd *nvn_recording_storage(uint64_t buffer);
 
 typedef struct nvn_cmdset {
     /**
@@ -1997,6 +1999,8 @@ typedef struct nvn_cmdset {
     /** @brief Guest bytes the commands pointed at, copied when they were recorded. */
     uint32_t nbytes;
     uint8_t *bytes;
+    /** @brief Nonzero for a transferred recording with a separately owned byte arena. */
+    uint32_t capacity;
     nvn_cmd cmds[];
 } nvn_cmdset;
 
