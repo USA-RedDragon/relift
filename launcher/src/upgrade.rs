@@ -281,6 +281,14 @@ impl Updates {
             return false;
         };
         match replace::install(&self.package(), offer) {
+            #[cfg(target_os = "android")]
+            Ok(()) => {
+                // The installer may still be waiting for confirmation. Keep
+                // both the launcher and the verified package available.
+                self.status = "Waiting for Android to install the update".into();
+                false
+            }
+            #[cfg(not(target_os = "android"))]
             Ok(()) => {
                 let _ = fs::remove_file(self.package());
                 true

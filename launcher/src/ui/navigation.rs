@@ -213,6 +213,14 @@ pub(super) fn install(ctx: &Context) {
                 d.insert_temp(stops(), state);
                 (target, ring, hint)
             });
+            // The controller has its own on-screen keyboard. Moving its ring
+            // across a text field must not ask Android to raise the IME.
+            if ctx.data(|d| {
+                d.get_temp::<State>(stops())
+                    .is_some_and(|s| s.pad.is_some())
+            }) {
+                ctx.output_mut(|output| output.ime = None);
+            }
             if let Some(stop) = ring {
                 if let Some(bar) = hint {
                     bar.paint(ctx, stop.role, stop.layer);
