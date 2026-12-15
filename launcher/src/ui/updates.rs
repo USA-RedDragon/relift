@@ -17,6 +17,121 @@ pub(super) struct Updates {
     next: Option<Instant>,
     back_to: Option<String>,
     titles: BTreeMap<String, String>,
+    pub(super) runtime: Option<RuntimeEditor>,
+}
+
+pub(super) struct RuntimeEditor {
+    title: String,
+    receipt: Result<crate::rebuild::Inputs, String>,
+    chosen: Option<String>,
+}
+
+impl RuntimeEditor {
+    fn open(title: String, project: &Path, manager: &crate::Manager) -> Self {
+        let receipt = crate::rebuild::load(project)
+            .map_err(|e| format!("Could not read the build record: {e}"))
+            .and_then(|r| {
+                r.map(|r| r.inputs)
+                    .ok_or_else(|| "No build record found for this game.".to_string())
+            });
+        let chosen = receipt.as_ref().ok().and_then(|inputs| {
+            let id = format!("runtime-{}-{}", inputs.guest, manager.host());
+            manager.pins().get(&title, &id).map(str::to_owned)
+        });
+        Self {
+            title,
+            receipt,
+            chosen,
+        }
+    }
+
+    fn show(&mut self, ui: &mut egui::Ui, manager: &mut crate::Manager) -> bool {
+        ui.spacing_mut().interact_size.y = 44.;
+        ui.label(RichText::new(&self.title).font(bold(21.)));
+        let inputs = match &self.receipt {
+            Ok(inputs) => inputs,
+            Err(message) => {
+                ui.label(message);
+                return ui.button("Done").nav().clicked();
+            }
+        };
+        let guest = crate::releases::guest_label(&inputs.guest);
+        let built = inputs.runtime.as_deref().unwrap_or("built-in");
+        ui.label(RichText::new(format!("{guest} runtime · Built with {built}")).color(tone_mut()));
+        ui.add_space(12.);
+        let id = format!("runtime-{}-{}", inputs.guest, manager.host());
+        let versions = manager.installed().versions(&id);
+        let newest = versions.first().map(|p| p.version.as_str());
+        let follow = format!("Follow stable ({})", newest.unwrap_or("built-in"));
+        let selected = self
+            .chosen
+            .as_ref()
+            .map_or_else(|| follow.clone(), |v| format!("Pin {v}"));
+        preferences::field(
+            ui,
+            ui.available_width() < 700.,
+            "Runtime version",
+            "Pin a version to keep this game on it when you update.",
+            &selected,
+            |ui| {
+                ui.selectable_value(&mut self.chosen, None, follow)
+                    .option(ui);
+                for p in &versions {
+                    ui.selectable_value(
+                        &mut self.chosen,
+                        Some(p.version.clone()),
+                        format!("Pin {}", p.version),
+                    )
+                    .option(ui);
+                }
+            },
+        );
+        ui.label(
+            if self.chosen.as_deref().or(newest) == inputs.runtime.as_deref() {
+                "No rebuild needed."
+            } else {
+                "Rebuild to use this version. You can still launch your current build."
+            },
+        );
+        ui.add_space(8.);
+        ui.horizontal(|ui| {
+            let cancel = ui.button("Cancel").nav().clicked();
+            let save = ui
+                .with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                    addons_view::primary(ui, "Save")
+                })
+                .inner;
+            if save {
+                manager.pin(&self.title, &id, self.chosen.as_deref());
+            }
+            cancel || save
+        })
+        .inner
+    }
+}
+
+impl Launcher {
+    pub(super) fn runtime_settings(&mut self, ui: &mut egui::Ui) {
+        let Some(editor) = &mut self.updates.runtime else {
+            return;
+        };
+        let inset = ((ui.available_width() - 1150.) / 2.).max(0.);
+        let close = ui
+            .horizontal_top(|ui| {
+                ui.add_space(inset);
+                ui.vertical(|ui| {
+                    ui.set_width(ui.available_width().min(1150.));
+                    editor.show(ui, &mut self.components)
+                })
+                .inner
+            })
+            .inner;
+        if close {
+            self.updates.runtime = None;
+            self.updates.next = None;
+            self.preferences_open = false;
+        }
+    }
 }
 
 impl Updates {
@@ -142,8 +257,12 @@ impl Launcher {
             return;
         };
         if matches!(event, QueueEvent::Runtime(_)) {
-            self.queue_open = true;
-            self.queue_view.open_tab(components_view::Tab::Installed);
+            self.updates.runtime = Some(RuntimeEditor::open(
+                self.updates.title(&id).unwrap_or_default().to_owned(),
+                project,
+                &self.components,
+            ));
+            self.preferences_open = true;
             return;
         }
         self.updates.back_to = Some(id.clone());
@@ -165,6 +284,88 @@ impl Launcher {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn runtime_action_explains_missing_receipt_instead_of_opening_all_components() {
+        let project = tempfile::tempdir().unwrap();
+        let mut launcher = Launcher {
+            relift: Some(project.path().join("relift")),
+            ..Default::default()
+        };
+        launcher
+            .updates
+            .projects
+            .insert("a".into(), project.path().into());
+        launcher.updates.titles.insert("a".into(), "Hello".into());
+        let mut queue = crate::queue::Recorder::default();
+        launcher.project_action("a".into(), QueueEvent::Runtime("a".into()), &mut queue);
+        assert!(!launcher.queue_open);
+        let ctx = Context::default();
+        let out = ctx.run_ui(Default::default(), |ui| launcher.show(ui, &(), &mut queue));
+        for label in ["Hello", "No build record found for this game."] {
+            assert!(
+                out.shapes
+                    .iter()
+                    .any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == label)),
+                "{label}"
+            );
+        }
+    }
+
+    #[test]
+    fn runtime_editor_shows_the_built_version_and_current_pin() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path();
+        let cli = project.join("relift");
+        crate::fixture_file(&cli, b"compiler").unwrap();
+        crate::fixture_file(project.join("relift.toml"), b"[game]\nguest='gb'\n").unwrap();
+        let inputs =
+            crate::rebuild::Inputs::new(project, "gb", None, Some("1.0.0".into()), vec![]).unwrap();
+        crate::rebuild::Receipt::capture(&cli, project, inputs)
+            .unwrap()
+            .publish(project)
+            .unwrap();
+        let id = "runtime-gb-linux-x64";
+        for version in ["1.0.0", "1.1.0"] {
+            let installed = project.join(id).join(version);
+            std::fs::create_dir_all(installed.join("runtime/core")).unwrap();
+            crate::fixture_file(installed.join("runtime/core/core.h"), b"header").unwrap();
+            crate::fixture_file(
+                installed.join("component.json"),
+                br#"{"kind":"runtime","title":"Game Boy","size":6}"#,
+            )
+            .unwrap();
+        }
+        let mut components =
+            crate::Manager::new(Some(project.into()), None, Arc::new(crate::FileTransport));
+        components.set_host("linux-x64");
+        components.pin("Hello", id, Some("1.1.0"));
+        let mut launcher = Launcher {
+            relift: Some(cli),
+            components,
+            ..Default::default()
+        };
+        launcher.updates.projects.insert("a".into(), project.into());
+        launcher.updates.titles.insert("a".into(), "Hello".into());
+        let mut queue = crate::queue::Recorder::default();
+        launcher.project_action("a".into(), QueueEvent::Runtime("a".into()), &mut queue);
+        let ctx = Context::default();
+        let out = ctx.run_ui(Default::default(), |ui| launcher.show(ui, &(), &mut queue));
+        for label in [
+            "Game Boy runtime · Built with 1.0.0",
+            "Pin 1.1.0",
+            "Rebuild to use this version. You can still launch your current build.",
+            "Cancel",
+            "Save",
+        ] {
+            assert!(
+                out.shapes
+                    .iter()
+                    .any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == label)),
+                "{label}"
+            );
+        }
+    }
+
     #[test]
     fn a_changed_game_gets_a_badge_and_a_rebuild_action_unless_queued() {
         let mut u = Updates::default();

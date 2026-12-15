@@ -206,7 +206,7 @@ fn identify(name: &str) -> Option<(Kind, Option<&str>, &str)> {
         .then_some((Kind::Runtime, Some(guest), host))
 }
 
-fn guest_label(guest: &str) -> String {
+pub(crate) fn guest_label(guest: &str) -> String {
     match guest {
         "gb" => "Game Boy",
         "switch" => "Nintendo Switch",
