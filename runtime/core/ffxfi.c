@@ -424,8 +424,16 @@ static void dump(rl_ffxfi *f, uint64_t cmd)
 {
     if (!f->dump)
         return;
-    rl_ffx_dump_image im[R_COUNT];
+    rl_ffx_dump_image im[R_COUNT + 3];
     uint32_t n = 0;
+    /* The frame's own images where the caller named them (general layout), first: what FidelityFX took and made; the dump keeps 32 images. */
+    const rl_ffxfi_frame_in *fr = f->frame;
+    const rl_upscale_image *own[3] = { &fr->color, &fr->hudless, &fr->out };
+    static const char *const own_name[3] = { "present", "hudless", "output" };
+    for (uint32_t k = 0; k < 3; k++)
+        if (own[k]->image && own[k]->width == f->display[0] && own[k]->height == f->display[1])
+            im[n++] = (rl_ffx_dump_image){ own_name[k], own[k]->image, own[k]->format, f->display[0], f->display[1],
+                                           false };
     for (uint32_t i = 0; i < R_COUNT; i++) {
         if (!image_name(i))
             continue;
