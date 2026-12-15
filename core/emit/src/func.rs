@@ -242,8 +242,9 @@ impl Ctx<'_> {
                 let to = s.piece_of[&t];
                 if to != k {
                     return format!(
-                        "{}c->pc = UINT64_C({t:#x}); RL_MUSTTAIL return {}(c, mem);",
+                        "{}c->pc = {}; RL_MUSTTAIL return {}(c, mem);",
                         self.lead(),
+                        guest_pc(self.fe, t),
                         s.names[to]
                     );
                 }
@@ -255,16 +256,18 @@ impl Ctx<'_> {
             let name = target.name.clone();
             if self.trampoline {
                 return format!(
-                    "{}c->pc = UINT64_C({t:#x}); RL_MUSTTAIL return {name}(c, mem);",
-                    self.lead()
+                    "{}c->pc = {}; RL_MUSTTAIL return {name}(c, mem);",
+                    self.lead(),
+                    guest_pc(self.fe, t)
                 );
             }
             return self.tail(&name);
         }
         format!(
-            "{}RL_JUMP(UINT64_C({t:#x}), UINT64_C({:#x}));",
+            "{}RL_JUMP({}, {});",
             self.lead(),
-            self.site
+            guest_pc(self.fe, t),
+            guest_pc(self.fe, self.site)
         )
     }
 
@@ -885,9 +888,9 @@ pub(crate) fn emit_function(
     let mut pieces = vec![Piece {
         name: f.name.clone(),
         text: format!(
-            "\nRL_TEXT RL_LIFTED({})\n{{\n    c->pc = UINT64_C({:#x});\n{}    RL_MUSTTAIL return {}(c, mem);\n}}\n",
+            "\nRL_TEXT RL_LIFTED({})\n{{\n    c->pc = {};\n{}    RL_MUSTTAIL return {}(c, mem);\n}}\n",
             f.name,
-            f.entry,
+            guest_pc(fe, f.entry),
             entry_guard(env.guard, "c->pc"),
             split.names[split.piece_of[&f.entry]]
         ),
@@ -916,8 +919,8 @@ pub(crate) fn emit_function(
         pieces.push(Piece {
             name: (*name).clone(),
             text: format!(
-                "\nRL_TEXT RL_LIFTED({name})\n{{\n    c->pc = UINT64_C({pc:#x});\n{}    RL_MUSTTAIL return {}(c, mem);\n}}\n",
-                entry_guard(env.guard, "c->pc"),
+                "\nRL_TEXT RL_LIFTED({name})\n{{\n    c->pc = {};\n{}    RL_MUSTTAIL return {}(c, mem);\n}}\n",
+                guest_pc(fe,*pc),entry_guard(env.guard, "c->pc"),
                 split.names[split.piece_of[pc]]
             ),
             first_pc: None,
@@ -1224,7 +1227,11 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
         }
         _ => {
             let first = entries.first().copied().or(pcs.first().copied());
-            t.push_str("    switch (c->pc) {\n");
+            if let Some(base) = fe.code_base() {
+                let _ = writeln!(t, "    switch (c->pc - {base}) {{");
+            } else {
+                t.push_str("    switch (c->pc) {\n");
+            }
             for e in &entries {
                 let _ = writeln!(t, "    case UINT64_C({e:#x}): goto {};", label(*e));
             }
@@ -1851,18 +1858,19 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
     cx.dirty = cx.plan.dirty_out(key);
     let out_store = cx.store(&cx.dirty);
     let (link, lp_sp) = (cx.link, cx.lp_sp.clone());
+    let fe = cx.fe;
     let returned = |ret: u64| match (link, &lp_sp) {
         (Some(l), Some(sp)) => format!(
-            "    if (RL_UNLIKELY(rc != UINT64_C({:#x}))) {{\n        {}(c, rc, UINT64_C({:#x}));\n        if (c->pend.sp == {sp})\n            goto lp_dispatch;\n        return RL_PENDING;\n    }}",
-            crate::key_pc(ret),
+            "    if (RL_UNLIKELY(rc != {})) {{\n        {}(c, rc, {});\n        if (c->pend.sp == {sp})\n            goto lp_dispatch;\n        return RL_PENDING;\n    }}",
+            guest_pc(fe, crate::key_pc(ret)),
             l.elsewhere,
-            b.pc
+            guest_pc(fe, b.pc)
         ),
         (Some(l), None) => format!(
-            "    if (RL_UNLIKELY(rc != UINT64_C({:#x})))\n        return {}(c, rc, UINT64_C({:#x}));",
-            crate::key_pc(ret),
+            "    if (RL_UNLIKELY(rc != {}))\n        return {}(c, rc, {});",
+            guest_pc(fe, crate::key_pc(ret)),
             l.elsewhere,
-            b.pc
+            guest_pc(fe, b.pc)
         ),
         (None, _) => check.clone(),
     };
@@ -1893,7 +1901,7 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
             // instruction would after its sync point.
             // The next pc as the inline sync point passes it (the exit's
             // target, sign-extended on 32-bit MIPS), not the local key.
-            let next = next_expr(b, &val);
+            let next = next_expr(cx.fe, b, &val);
             let call = cx
                 .fe
                 .sync_call(b, &next)
@@ -1927,7 +1935,13 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
             );
         } else {
             let rl = cx.reload(cx.plan.exit_live(key));
-            s.push_str(&time::sync(cx.fe, b, &next_expr(b, &val), &out_store, &rl));
+            s.push_str(&time::sync(
+                cx.fe,
+                b,
+                &next_expr(cx.fe, b, &val),
+                &out_store,
+                &rl,
+            ));
         }
     }
     // A guessed computed jump leaves before the preemption check when a
@@ -1963,7 +1977,7 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
                 s,
                 "    if (RL_UNLIKELY(rl_time_spent(&{clk}))) {{\n{}        c->pc = {};\n        RL_MUSTTAIL return {}(c, mem);\n    }}\n",
                 Ctx::line(&out_store, "        "),
-                next_expr(b, &val),
+                next_expr(cx.fe, b, &val),
                 cx.fe.preempt_resume_fn()
             );
         } else {
@@ -1985,7 +1999,7 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
         Flow::Return => {
             s.push_str(&Ctx::line(&out_store, "    "));
             let _ = match cx.link {
-                Some(_) => writeln!(s, "    return {};", next_expr(b, &val)),
+                Some(_) => writeln!(s, "    return {};", next_expr(cx.fe, b, &val)),
                 None => writeln!(s, "    return RL_OK;"),
             };
         }
@@ -2007,7 +2021,7 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
                         format!("{}(c, mem)", target.name),
                     )
                 }
-                Next::Const(t) => format!("rl_indirect(c, UINT64_C({t:#x}))(c, mem)"),
+                Next::Const(t) => format!("rl_indirect(c, {})(c, mem)", guest_pc(fe, t)),
                 Next::Dynamic(v) => match cx.guess(b.pc) {
                     Some((t, name, cond)) => {
                         let x = val(v);
@@ -2065,7 +2079,7 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
                 }
                 let _ = writeln!(
                     s,
-                    "{}    {}({}, UINT64_C({:#x}));",
+                    "{}    {}({}, {});",
                     Ctx::line(&out_store, "    "),
                     if matches!(b.exit.flow, Flow::Call { .. }) {
                         "RL_CALL"
@@ -2073,7 +2087,7 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
                         "RL_JUMP"
                     },
                     val(v),
-                    b.pc
+                    guest_pc(fe, b.pc)
                 );
             }
         },
@@ -2081,17 +2095,28 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
     Ok(s)
 }
 
+// Label keys and static maps stay relative. Only materialized addresses
+// (including saved PCs and sync/return destinations) need the load bias.
+fn guest_pc(fe: &dyn Frontend, pc: u64) -> String {
+    match fe.code_base() {
+        Some(base) => format!("({base} + UINT64_C({pc:#x}))"),
+        None => format!("UINT64_C({pc:#x})"),
+    }
+}
+
 /// The C expression of the guest address the exit of `b` goes to.
-fn next_expr(b: &Block, val: &dyn Fn(Value) -> String) -> String {
+fn next_expr(fe: &dyn Frontend, b: &Block, val: &dyn Fn(Value) -> String) -> String {
     match b.exit.next {
-        Next::Const(t) => format!("UINT64_C({t:#x})"),
+        Next::Const(t) => guest_pc(fe, t),
         Next::Select {
             cond,
             taken,
             not_taken,
         } => format!(
-            "({} ? UINT64_C({taken:#x}) : UINT64_C({not_taken:#x}))",
-            val(cond)
+            "({} ? {} : {})",
+            val(cond),
+            guest_pc(fe, taken),
+            guest_pc(fe, not_taken)
         ),
         Next::Dynamic(v) => format!("(uint64_t){}", val(v)),
     }

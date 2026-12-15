@@ -109,6 +109,13 @@ pub enum WasmIntrinsic {
 /// A CPU frontend: decoding and lifting, plus the facts the C emitter needs
 /// about the CPU's half of the runtime ABI.
 pub trait Frontend {
+    /// C expression for a runtime load bias, if PCs in this module are
+    /// offsets. Used for clocked, return-link code with entry ranges. IR
+    /// values (including the link register) must use guest addresses.
+    fn code_base(&self) -> Option<&str> {
+        None
+    }
+
     /// The code granule in bytes: the size and alignment of the smallest
     /// instruction.
     fn granule(&self) -> u64;
