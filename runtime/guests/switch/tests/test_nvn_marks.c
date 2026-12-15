@@ -433,6 +433,47 @@ TEST(nvn_marks_pages_near_a_thread_stack_made_before_stay_on_faults)
     nvn_track_remove(at, 32 * hp);
 }
 
+typedef struct {
+    uint64_t at;
+    int done;
+} add_while_mapping;
+
+static void *add_marks_while_mapping(void *arg)
+{
+    add_while_mapping *a = arg;
+    bool ok = nvn_track_add_marks(a->at, hos.vm.host_page);
+    __atomic_store_n(&a->done, ok ? 1 : -1, __ATOMIC_RELEASE);
+    return NULL;
+}
+
+/** The mapper holds hos.lock and can be waiting for the mirror lock held at a marks add. */
+TEST(nvn_marks_add_does_not_wait_for_the_kernel_during_a_map_change)
+{
+    uint64_t at = marks_setup(), hp = hos.vm.host_page;
+    CHECK(at);
+    add_while_mapping a = { .at = at + 40 * hp };
+    pthread_t th;
+    hos_lock();
+    int rc = pthread_create(&th, NULL, add_marks_while_mapping, &a);
+    for (int i = 0; !rc && !__atomic_load_n(&a.done, __ATOMIC_ACQUIRE) && i < 500; ++i) {
+        struct timespec ts = { 0, 1000000 };
+        nanosleep(&ts, NULL);
+    }
+    int done = __atomic_load_n(&a.done, __ATOMIC_ACQUIRE);
+    hos_unlock();
+    CHECK_EQ(rc, 0);
+    CHECK_EQ(pthread_join(th, NULL), 0);
+    CHECK_EQ(done, 1);
+    collect_pages();
+    uint64_t f0 = marks_faults();
+    CHECK(unmarked_write(a.at + 8, 5));
+    CHECK_EQ(marks_faults(), f0 + 1);
+    CHECK_EQ(collect_pages(), 1u);
+    CHECK_EQ(seen_lo, a.at);
+    nvn_track_remove(a.at, hp);
+    nvn_track_remove(at, 32 * hp);
+}
+
 /** A thread made over pages already tracked by marks moves those near its stack to faults before it can run. */
 TEST(nvn_marks_a_thread_made_over_tracked_pages_moves_them_to_faults)
 {

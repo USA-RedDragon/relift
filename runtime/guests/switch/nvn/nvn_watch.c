@@ -2198,9 +2198,20 @@ static bool track_add(uint64_t addr, uint64_t size, bool marks)
     static uint64_t spans[STACK_SPANS][2];
     uint32_t nspans = 0;
     uint64_t near = 0;
+    /* A mirror add holds mi.lock. A guest map change holds hos.lock while its readback hook takes mi.lock;
+     * an import can also hold g_stack_mu while it waits for hos.lock. Never wait for either here. Without a
+     * stack snapshot every page must use write faults, including unmarked stack stores. The kernel mutex is
+     * recursive, so the successful try covers hos_stack_spans without changing its lock contract. */
+    if (marks && pthread_mutex_trylock(&g_stack_mu) != 0)
+        marks = false;
     if (marks) {
-        pthread_mutex_lock(&g_stack_mu);
-        nspans = hos_stack_spans(spans, STACK_SPANS);
+        if (pthread_mutex_trylock(&hos.lock) == 0) {
+            nspans = hos_stack_spans(spans, STACK_SPANS);
+            pthread_mutex_unlock(&hos.lock);
+        } else {
+            pthread_mutex_unlock(&g_stack_mu);
+            marks = false;
+        }
     }
     bool ok = true;
     /* past the stamp now without moving it (the watches' stamps stay as they are): a sync that starts later sees it */
