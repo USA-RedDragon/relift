@@ -5,6 +5,7 @@ use settings_view::SettingsView;
 use std::path::Path;
 
 pub(super) struct Review {
+    interface: Vec<(String, Vec<String>)>,
     mod_path: String,
     pub(super) reason: Option<String>,
     rows: Vec<(&'static str, String, usize)>,
@@ -18,23 +19,54 @@ impl Review {
     pub(super) fn library(project: crate::addons::Project) -> std::io::Result<Self> {
         let request = project.request()?;
         let rows = vec![
-            ("Source", project.root.display().to_string(), 0),
+            ("Source", short_path(&project.root), 0),
+            ("Project", short_path(&project.path.join("relift.toml")), 0),
             (
-                "Product",
-                format!("Shared and static library · {}", project.namespace),
+                "Build for",
+                format!("{} · Shared and static library", request.targets),
                 0,
             ),
-            ("Interface", project.abi.display().to_string(), 0),
-            ("Target", request.targets.clone(), 0),
-            ("Output", project.output().display().to_string(), 0),
+            ("Output folder", short_path(&project.output()), 0),
         ];
+        // Read once on entering Review, never while painting a frame. Only
+        // describe declared functions; an unreadable interface is not empty.
+        let mut interface = Vec::new();
+        let abi = std::fs::read_to_string(&project.abi)
+            .ok()
+            .and_then(|text| toml::from_str::<toml::Table>(&text).ok());
+        if let Some(abi) = abi {
+            for (key, verb) in [("export", "the library offers"), ("import", "it needs")] {
+                let Some(entries) = abi.get(&format!("{key}s")).and_then(toml::Value::as_table)
+                else {
+                    continue;
+                };
+                let n = entries.len();
+                let s = if n == 1 { "" } else { "s" };
+                let title = format!("{n} {key}{s} · function{s} {verb}");
+                let functions = entries
+                    .iter()
+                    .map(|(name, sig)| {
+                        format!(
+                            "{name} · {}",
+                            sig.as_str()
+                                .map(str::to_owned)
+                                .unwrap_or_else(|| sig.to_string())
+                        )
+                    })
+                    .collect();
+                interface.push((title, functions));
+            }
+        }
         Ok(Self {
+            interface,
             rows,
             targets: request.targets.clone(),
             request,
             missing: vec![],
             error: None,
-            reason: None,
+            reason: project
+                .built()?
+                .map(|_| format!("{} · {} library", project.namespace, project.guest)),
             mod_path: String::new(),
         })
     }
@@ -180,6 +212,7 @@ impl Review {
             rows.insert(6, ("Packaging tool", packaging.into(), 2));
         }
         Self {
+            interface: Vec::new(),
             reason: None,
             rows,
             mod_path: String::new(),
@@ -246,6 +279,18 @@ impl Review {
         }
         self
     }
+    pub(super) fn show_interface(&self, ui: &mut Ui) {
+        for (title, functions) in &self.interface {
+            ui.collapsing(RichText::new(title).color(tone_accent()), |ui| {
+                for function in functions {
+                    wrapped_value(ui, function);
+                }
+            })
+            .header_response
+            .nav();
+            ui.separator();
+        }
+    }
     pub(super) fn rows_output(&self) -> impl Iterator<Item = &str> {
         self.rows
             .iter()
@@ -254,6 +299,7 @@ impl Review {
     }
     pub(super) fn show(&mut self, ui: &mut Ui, phone: bool) -> Option<usize> {
         let (title, detail) = match &self.reason {
+            Some(why) if self.request.library.is_some() => ("Review rebuild", why.clone()),
             Some(why) => (
                 "Review rebuild",
                 format!("{why}. Keep the working build until the replacement succeeds."),
@@ -268,7 +314,14 @@ impl Review {
         if let Some(error) = &self.error {
             ui.colored_label(tone_error(), error);
         }
-        ui.add_space(if phone { 12. } else { 4. });
+        let library = self.request.library.is_some();
+        ui.add_space(if library {
+            24.
+        } else if phone {
+            12.
+        } else {
+            4.
+        });
         ui.spacing_mut().item_spacing.y = if phone { 7. } else { 1. };
         ui.visuals_mut().widgets.noninteractive.bg_stroke.color = tone_soft();
         ui.visuals_mut().hyperlink_color = tone_accent();
@@ -306,7 +359,13 @@ impl Review {
                         response.scroll_to_me(None);
                     }
                 });
-                ui.add(egui::Separator::default().spacing(if phone { 6. } else { 5. }));
+                ui.add(egui::Separator::default().spacing(if library {
+                    22.
+                } else if phone {
+                    6.
+                } else {
+                    5.
+                }));
             });
         }
         if let Some(mut project) = self
@@ -358,6 +417,7 @@ impl Review {
         }
         ui.visuals_mut().widgets.inactive.fg_stroke.color = tone_accent();
         ui.visuals_mut().widgets.open.fg_stroke.color = tone_accent();
+        self.show_interface(ui);
         ui.collapsing(
             RichText::new("Show CLI commands").color(tone_accent()),
             |ui| {
@@ -462,6 +522,45 @@ mod tests {
             version: version.into(),
             pinned,
             dir: format!("/data/components/runtime-gb-linux-x64/{version}").into(),
+        }
+    }
+
+    #[test]
+    fn library_review_describes_input_project_and_interface() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::fixture_file(
+            dir.path().join("relift.toml"),
+            b"[library]\nnamespace='adder'\nguest='linux'\nroot='libadder.so'\nabi='abi.toml'\n",
+        )
+        .unwrap();
+        crate::fixture_file(
+            dir.path().join("abi.toml"),
+            b"[exports]\nadd='u64(u64,u64)'\nsub='u64(u64,u64)'\n[imports]\nnotify='u64(u64)'\n",
+        )
+        .unwrap();
+        let project = crate::addons::Project::open(dir.path()).unwrap();
+        let mut review = Review::library(project).unwrap();
+        let ctx = egui::Context::default();
+        crate::ui::install_fonts(&ctx);
+        let out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            review.show(ui, false);
+        });
+        let text: Vec<_> = out
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) => Some(t.galley.text()),
+                _ => None,
+            })
+            .collect();
+        for label in [
+            "Project",
+            "Build for",
+            "Output folder",
+            "2 exports · functions the library offers",
+            "1 import · function it needs",
+        ] {
+            assert!(text.contains(&label), "{label}: {text:?}");
         }
     }
 
