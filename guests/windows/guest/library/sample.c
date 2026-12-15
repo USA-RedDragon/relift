@@ -17,3 +17,10 @@ __declspec(dllexport) word mix(word a, double b, word c, float d, word e)
 }
 __declspec(dllexport) word peek(word a) { return *(volatile word *)a; }
 int _fltused;
+__declspec(dllimport) word observe(word *, word, word, word, word);
+__declspec(dllimport) word later(word);
+void *__delayLoadHelper2(void *d, void *slot) { __builtin_trap(); }
+__declspec(dllexport) word ask(word x) {
+    word local = x;
+    return later(observe(&local, 2, 3, 4, 5)) + local;
+}

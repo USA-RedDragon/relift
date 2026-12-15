@@ -5,6 +5,9 @@ uint64_t embed_fault(rl_ctx *c, int status)
     return RL_PENDING;
 }
 
+/* No external scheduler owns a synchronous call. */
+RL_COLD_CALL void rl_preempt(rl_ctx *c) { c->time.budget = INT64_MAX; }
+
 int embed_access(rl_ctx *c, uint64_t a, size_t size, int write, size_t align)
 {
     struct rl_thread *t = c->thread;

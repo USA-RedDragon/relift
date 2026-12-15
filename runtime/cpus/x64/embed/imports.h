@@ -1,0 +1,46 @@
+/* Imports are guest PCs, not pointers into an ELF loader or host ICD. */
+typedef struct {
+    EMBED_FRAME frame;
+    rl_ctx *ctx;
+} embed_frame;
+
+static void *map_arg(EMBED_FRAME *f, uint64_t addr, size_t n, int write)
+{
+    rl_ctx *c = ((embed_frame *)f)->ctx;
+    return embed_access(c, addr, n, write, 1) ? c->thread->image->mem + addr : NULL;
+}
+
+static uint64_t gate_address(EMBED_FRAME *f, const char *name)
+{
+    for (size_t i = 0; imports[i].name; ++i)
+        if (!strcmp(imports[i].name, name))
+            return GATE_BASE + 4 * i;
+    return 0;
+}
+
+static uint64_t gate(rl_ctx *c, uint8_t *mem)
+{
+    embed_image *im = c->thread->image;
+    unsigned i = (c->pc - GATE_BASE) / 4;
+    const embed_import *imp = &imports[i];
+    uint64_t sp = c->r[4];
+    if (!embed_access(c, sp, 40 + (imp->count > 4 ? (imp->count - 4) * 8 : 0), 0, 1))
+        return RL_PENDING;
+    embed_frame call = {.ctx = c, .frame = {.map = map_arg, .gate = gate_address}};
+    unsigned regs[] = {1, 2, 8, 9};
+    for (unsigned j = 0; j < imp->count; ++j)
+        call.frame.args[j] = j >= 4 ? rl_ld64(mem, sp + 8 + 8 * j) :
+            (imp->fp & (1u << j)) ? (uint64_t)c->xmm[j] : c->r[regs[j]];
+    uint64_t value = 0;
+    embed_host guest = save_host();
+    restore_host(&c->thread->caller);
+    int rc = im->callbacks[i](im->user, imp->name, &call.frame, &value);
+    restore_host(&guest);
+    if (c->pend.kind != RL_PEND_NONE)
+        return RL_PENDING;
+    if (rc)
+        return embed_fault(c, IMPORT);
+    c->r[0] = value;
+    c->r[4] += 8;
+    return rl_ld64(mem, sp);
+}

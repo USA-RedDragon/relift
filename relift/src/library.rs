@@ -57,14 +57,24 @@ impl Project {
         }
         let mut gates = BTreeMap::new();
         for (i, (name, sig)) in api.imports.iter().enumerate() {
-            if !identifier(name) || sig != "u64(u64)" {
+            if self.guest == "windows" {
+                if name.len() > 512
+                    || !name.contains('!')
+                    || !name
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"_.-!#?@$".contains(&b))
+                {
+                    return Err(format!("invalid PE import {name}").into());
+                }
+                generate::arguments(sig, true)?;
+            } else if !identifier(name) || sig != "u64(u64)" {
                 return Err(format!("unsupported host binding {name}: {sig}").into());
             }
             gates.insert(name.clone(), 0x1000 + 4 * i as u64);
         }
         let bytes = fs::read(&self.root)?;
         let (placed, plan) = if self.guest == "windows" {
-            let (img, p) = relift_windows::library::plan(bytes.clone())?;
+            let (img, p) = relift_windows::library::plan(bytes.clone(), &gates)?;
             (Input::Pe(Box::new(img)), p)
         } else {
             let (img, p) = library::plan(&bytes, &gates)?;
