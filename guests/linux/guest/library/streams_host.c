@@ -2,9 +2,17 @@
 #include <assert.h>
 #include <stdio.h>
 
+#include <string.h>
+static void fault(void *user, int status, uint64_t pc, const char *name)
+{
+    assert(status == STREAMS_IMPORT && pc != 0 && !strcmp(name, "fputs@GLIBC_2.2.5"));
+    ++*(int *)user;
+}
+
 int main(void)
 {
-    streams_config cfg = {.size = sizeof cfg, .version = STREAMS_ABI};
+    int count = 0;
+    streams_config cfg = {.size = sizeof cfg, .version = STREAMS_ABI, .user = &count, .fault = fault};
     streams_instance *instance = NULL;
     assert(!streams_open(&cfg, &instance));
     uint64_t out = 0;
@@ -13,6 +21,6 @@ int main(void)
         assert(out == STREAMS_STDIN + (unsigned)i);
     }
     assert(streams_call_choose(instance, 3, &out) == STREAMS_IMPORT);
-    assert(!streams_close(instance));
+    assert(count == 1 && !streams_close(instance));
     puts("SysV: opaque stdin/out/err tokens and refused import OK");
 }
