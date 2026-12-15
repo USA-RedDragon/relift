@@ -240,6 +240,7 @@ pub fn read(mem: &[u8], addr: u32, n: usize) -> Vec<u8> {
 pub struct Gpu {
     dec: Decoder,
     depth: setup::DepthPlane,
+    normal: [f32; 3],
     st: State,
     pe: shader::Pe,
     programs: HashMap<Config, Result<Arc<Programs>, Unsupported>>,
@@ -301,6 +302,7 @@ impl Default for Gpu {
         Gpu {
             dec: Decoder::default(),
             depth: setup::DepthPlane::default(),
+            normal: [0.0; 3],
             st: State::default(),
             pe: shader::Pe::Interlock,
             programs: HashMap::new(),
@@ -375,6 +377,7 @@ impl Gpu {
         let Gpu {
             dec,
             depth,
+            normal,
             st,
             pe,
             programs,
@@ -396,18 +399,14 @@ impl Gpu {
                     count,
                     data,
                 } => {
-                    let r = draw(
-                        s,
-                        *pe,
-                        *prim,
-                        *vat,
-                        *count,
-                        data,
-                        &mem(),
-                        programs,
-                        textures,
-                        depth,
-                    );
+                    let ram = mem();
+                    let mut verts =
+                        vertex::unpack(&s.cp, *vat, usize::from(*count), data, &mut |a, n| {
+                            read(&ram, a, n)
+                        });
+                    vertex::latch_normal(s.cp[crate::CP_VCD_LO as usize], &mut verts, normal);
+                    let r = draw(s, *pe, *prim, *vat, &verts, &ram, programs, textures, depth);
+                    drop(ram);
                     match r {
                         Ok(d) => sink(Event::Draw(&d)),
                         Err(u) => {
@@ -462,8 +461,7 @@ fn draw(
     pe: shader::Pe,
     prim: crate::Primitive,
     vat: u8,
-    count: u16,
-    data: &[u8],
+    verts: &[f32],
     mem: &[u8],
     programs: &mut HashMap<Config, Result<Arc<Programs>, Unsupported>>,
     textures: &mut Textures,
@@ -480,10 +478,7 @@ fn draw(
             }))
         })
         .clone()?;
-    let verts = vertex::unpack(&s.cp, vat, usize::from(count), data, &mut |a, n| {
-        read(mem, a, n)
-    });
-    let set = setup::setup_with_depth(s, &c, prim, &verts, depth)?;
+    let set = setup::setup_with_depth(s, &c, prim, verts, depth)?;
     let mut maps: [Option<Map>; 8] = Default::default();
     for m in c.maps() {
         if maps[usize::from(m)].is_some() {

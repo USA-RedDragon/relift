@@ -101,26 +101,16 @@ fn byte(x: f32) -> u8 {
     (x * 255.0 + 0.5).floor().clamp(0.0, 255.0) as u8
 }
 
-/// Checks what [`transform`] needs of `c` once a draw: a normal for
-/// diffuse or specular lighting.
+/// Checks the texture-coordinate sources once per draw. The vertex loader
+/// supplies a latched normal when the descriptor omits it.
 pub fn check(c: &Config) -> Result<(), Unsupported> {
-    let has_normal = c.vcd[0] >> 11 & 3 != 0;
-    for (col, alp) in &c.channels {
-        for ch in [col, alp] {
-            if ch.lit && ch.lights != 0 && (ch.diffuse != 0 || ch.attn == 1) && !has_normal {
-                return Err(Unsupported("lighting without a normal".into()));
-            }
-        }
-    }
     for (t, tg) in c.texgens.iter().enumerate() {
         if tg.kind == 1 {
             continue;
         }
         if tg.kind == 0 {
             match tg.source {
-                0 | 3 | 4 => {}
-                1 if has_normal => {}
-                1 => return Err(Unsupported("texgen from an absent normal".into())),
+                0 | 1 | 3 | 4 => {}
                 s @ 5..=12 if c.vcd[1] >> (2 * u32::from(s - 5)) & 3 != 0 => {}
                 s @ 5..=12 => {
                     return Err(Unsupported(format!(
@@ -284,18 +274,13 @@ pub fn transform(st: &State, c: &Config, raw: &[f32]) -> Vert {
             -mv[2],
         ]
     };
-    let has_normal = vcd >> 11 & 3 != 0;
     let vector = |off: usize| [raw[off], raw[off + 1], raw[off + 2]];
     let raw_normal = vector(at(1));
     let transform_vector = |v: V3| {
         let nb = 0x400 + 3 * (idx & 31);
         [0, 1, 2].map(|r| row(st, nb, 3, r, &v))
     };
-    let normal = if has_normal {
-        normalized(transform_vector(raw_normal))
-    } else {
-        [0.0; 3]
-    };
+    let normal = normalized(transform_vector(raw_normal));
     let mut color = [[0u8; 4]; 2];
     for (k, (col, alp)) in c.channels.iter().enumerate() {
         // A colour the vertex descriptor leaves out reads as opaque white.
@@ -449,7 +434,7 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_vertex_colour_is_white_and_lighting_needs_a_normal() {
+    fn a_missing_vertex_colour_is_white_and_lighting_uses_the_latched_normal() {
         let ch = Channel {
             mat_vertex: true,
             lit: false,
@@ -466,13 +451,19 @@ mod tests {
         let v = transform(&state(), &c, &[0.5; RAW_FLOATS]);
         assert_eq!(v.color[0][..3], [128; 3]);
         let lit = Channel {
+            mat_vertex: false,
             lit: true,
             lights: 1,
             diffuse: 1,
             ..ch
         };
         let mut c = config(lit);
+        let mut raw = [0.0; RAW_FLOATS];
+        raw[5] = 1.0;
+        let expected = transform(&state(), &c, &raw).color;
+        assert_eq!(expected[0], [200, 193, 116, 255]);
         c.vcd[0] &= !(3 << 11);
-        assert!(check(&c).is_err());
+        check(&c).expect("a draw can reuse the previous normal");
+        assert_eq!(transform(&state(), &c, &raw).color, expected);
     }
 }
