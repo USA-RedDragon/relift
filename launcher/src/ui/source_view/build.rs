@@ -125,7 +125,8 @@ pub(super) fn download(ui: &mut Ui, phone: bool, review: &Review) {
         ui.add_sized(
             [200., 44.],
             egui::Hyperlink::from_label_and_url("Open download page", url),
-        );
+        )
+        .nav();
     }
 }
 
@@ -345,6 +346,7 @@ pub(super) fn show(ui: &mut Ui, phone: bool, job: &Job, review: &Review, build: 
                         [if new { 112. } else { 78. }, 44.],
                         egui::Button::new(label),
                     )
+                    .nav()
                     .clicked()
                 {
                     build.navigate = Some(new);
@@ -362,7 +364,9 @@ pub(super) fn show(ui: &mut Ui, phone: bool, job: &Job, review: &Review, build: 
                     ui.monospace(line);
                 }
             },
-        );
+        )
+        .header_response
+        .nav();
     }
 }
 

@@ -50,6 +50,9 @@ pub(in crate::ui) mod build;
 pub(super) mod review;
 
 impl SourceView {
+    pub(super) fn can_go_back(&self) -> bool {
+        self.build.is_none() && (self.picker.is_some() || self.settings.is_some())
+    }
     pub(super) fn submitted(&self) -> bool {
         self.build.is_some()
     }
@@ -316,14 +319,17 @@ impl SourceView {
                 LINE
             },
         );
-        if self.settings.is_some() && button(ui, back, "Back") {
+        let escape = ui.is_enabled()
+            && !egui::Popup::is_any_open(ui.ctx())
+            && ui.input(|i| i.key_pressed(Key::Escape));
+        if self.settings.is_some() && (button(ui, back, "Back") || escape) {
             if !std::mem::take(&mut self.download)
                 && self.review.take().is_none()
                 && self.resources.take().is_none()
             {
                 self.settings = None;
             }
-        } else if self.picker.is_some() && button(ui, back, "Back") {
+        } else if self.picker.is_some() && (button(ui, back, "Back") || escape) {
             *self = Self::default();
         }
         p.text(
@@ -524,6 +530,7 @@ impl SourceView {
                 .desired_width(f32::INFINITY)
                 .hint_text("Type a path or drop a file or folder"),
         );
+        let edit = edit.nav_field();
         if std::mem::take(&mut self.focus_input) {
             edit.request_focus();
         }
@@ -561,7 +568,7 @@ impl SourceView {
                         );
                         ui.label(RichText::new(&info.evidence).small().color(MUT));
                     });
-                    change = ui.link("Change…").clicked();
+                    change = ui.link("Change…").nav().clicked();
                 });
             });
         if !info.is_project {
@@ -579,15 +586,21 @@ impl SourceView {
                         .map_or("Choose a system", guest_name),
                 )
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.manual, None, "Automatic");
+                    ui.selectable_value(&mut self.manual, None, "Automatic")
+                        .option(ui);
                     for &guest in SOURCE_GUESTS {
-                        ui.selectable_value(&mut self.manual, Some(guest), guest_name(guest));
+                        ui.selectable_value(&mut self.manual, Some(guest), guest_name(guest))
+                            .option(ui);
                     }
-                });
+                })
+                .response
+                .nav();
         }
         ui.collapsing(RichText::new("Source details").color(ACCENT), |ui| {
             ui.monospace(path.display().to_string());
-        });
+        })
+        .header_response
+        .nav();
         if change {
             *self = Self::default();
         }
@@ -617,7 +630,7 @@ fn action(ui: &mut Ui, label: &str, primary: bool, focus: bool) -> bool {
     if primary {
         b = b.fill(ACCENT).stroke(Stroke::NONE);
     }
-    let response = ui.add(b);
+    let response = ui.add(b).nav();
     if focus {
         response.request_focus();
     }

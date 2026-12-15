@@ -150,6 +150,7 @@ fn link(ui: &mut egui::Ui, label: &str) -> bool {
             .fill(Color32::TRANSPARENT)
             .stroke(Stroke::NONE),
     )
+    .nav()
     .clicked()
 }
 
@@ -176,6 +177,7 @@ pub(super) fn downloads(
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui
                 .add_sized([if phone { 55. } else { 71. }, 44.], outlined("+ Add"))
+                .nav()
                 .clicked()
             {
                 *goto = Some(Tab::Get);
@@ -196,6 +198,7 @@ pub(super) fn downloads(
                 )
                 .fill(ACCENT),
             )
+            .nav()
             .clicked()
         {
             *goto = Some(Tab::Get);
@@ -241,9 +244,11 @@ pub(super) fn downloads(
                 .selected_text(limit.to_string())
                 .show_ui(ui, |ui| {
                     for n in 1..=crate::downloads::MAX_SIMULTANEOUS {
-                        ui.selectable_value(limit, n, n.to_string());
+                        ui.selectable_value(limit, n, n.to_string()).option(ui);
                     }
-                });
+                })
+                .response
+                .nav();
         };
         if phone {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -265,7 +270,7 @@ pub(super) fn downloads(
             } else {
                 84.
             };
-            if ui.add_sized([width, 44.], primary(label)).clicked() {
+            if ui.add_sized([width, 44.], primary(label)).nav().clicked() {
                 if label == "Pause" {
                     mgr.queue().pause_all();
                 } else {
@@ -317,12 +322,15 @@ fn file_row(
                 } else {
                     ("Cancel download", 132.)
                 };
-                if ui.add_sized([width, 36.], outlined(label)).clicked() {
+                if ui.add_sized([width, 36.], outlined(label)).nav().clicked() {
                     *ask = Some(Confirm::Download(v.id));
                 }
             }
             if matches!(v.state, State::Failed(_) | State::Cancelled)
-                && ui.add_sized([88., 36.], outlined("Try again")).clicked()
+                && ui
+                    .add_sized([88., 36.], outlined("Try again"))
+                    .nav()
+                    .clicked()
             {
                 mgr.queue().retry(v.id);
             }
@@ -364,6 +372,7 @@ fn file_row(
 
 fn check_box(ui: &mut egui::Ui, on: &mut bool, label: &str, width: f32) {
     let (rect, response) = ui.allocate_exact_size(vec2(width, 42.), Sense::click());
+    response.register(Role::Toggle);
     if response.clicked() {
         *on = !*on;
     }
@@ -476,7 +485,7 @@ pub(super) fn get(
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("Get components").font(bold(if phone { 24. } else { 28. })));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.add_sized([if phone { 120. } else { 150. }, 44.], outlined("Select everything")).clicked() {
+                        if ui.add_sized([if phone { 120. } else { 150. }, 44.], outlined("Select everything")).nav().clicked() {
                             mgr.selection.guests =
                                 catalog.guests().into_iter().map(|(id, _)| id).collect();
                             mgr.selection.hosts =
@@ -591,6 +600,9 @@ pub(super) fn get(
                 },
             ),
         );
+        if enabled {
+            response.register(Role::Footer);
+        }
         if enabled && response.clicked() {
             mgr.download_selected();
             *goto = Some(Tab::Queue);
@@ -640,6 +652,7 @@ fn cli_well(ui: &mut egui::Ui, phone: bool, mgr: &mut Manager) {
                 let width = if phone { ui.available_width() } else { 190. };
                 if ui
                     .add_sized([width, 44.], outlined("Install relift CLI only"))
+                    .nav()
                     .clicked()
                 {
                     mgr.download_cli_only();
@@ -676,7 +689,11 @@ fn installed_body(
     ui.horizontal(|ui| {
         ui.label(RichText::new("Installed").font(bold(if phone { 24. } else { 28. })));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.add_sized([100., 44.], outlined("Add more")).clicked() {
+            if ui
+                .add_sized([100., 44.], outlined("Add more"))
+                .nav()
+                .clicked()
+            {
                 *goto = Some(Tab::Get);
             }
         });
@@ -705,7 +722,7 @@ fn installed_body(
                 ui.label(RichText::new(line).size(13.).color(MUT));
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add_sized([88., 40.], outlined("Remove")).clicked() {
+                if ui.add_sized([88., 40.], outlined("Remove")).nav().clicked() {
                     *ask = Some(Confirm::Remove {
                         id: p.id.clone(),
                         version: p.version.clone(),
@@ -758,15 +775,19 @@ fn installed_body(
                                 &mut chosen,
                                 None,
                                 format!("Newest ({})", versions[0]),
-                            );
+                            )
+                            .option(ui);
                             for v in &versions {
                                 ui.selectable_value(
                                     &mut chosen,
                                     Some(v.clone()),
                                     format!("Version {v}"),
-                                );
+                                )
+                                .option(ui);
                             }
-                        });
+                        })
+                        .response
+                        .nav();
                 });
             });
             if chosen != current {

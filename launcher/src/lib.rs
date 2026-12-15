@@ -33,5 +33,5 @@ pub use library::{Entry, LibrarySource, LibraryView};
 pub use manager::Manager;
 pub use queue::{QueueEvent, QueueSink, Recorder};
 pub use scan::{inspect, scan, Library};
-pub use ui::{default_components_root, Launcher, NARROW_WIDTH};
+pub use ui::{default_components_root, Gamepads, Launcher, Navigate, NARROW_WIDTH};
 pub use worker::{CliAdapter, Outcome, Report};

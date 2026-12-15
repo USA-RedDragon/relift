@@ -2,6 +2,7 @@
 //! `relift settings --json` prints (the CLI is the source of truth; the
 //! launcher holds no copy of relift's options).
 
+use crate::ui::{Navigate, Register, Role};
 use std::collections::BTreeMap;
 
 /// One setting the schema declares.
@@ -477,6 +478,7 @@ fn folder(ui: &mut egui::Ui, view: &mut SettingsView) {
         });
         if ui
             .add_sized([140., 44.], egui::Button::new("Choose folder…"))
+            .nav()
             .clicked()
         {
             view.folder_input = Some(path);
@@ -489,10 +491,11 @@ fn folder(ui: &mut egui::Ui, view: &mut SettingsView) {
                 .desired_width(f32::INFINITY)
                 .hint_text("Project folder path"),
         );
+        let edit = edit.nav_field();
         let apply = ui
             .horizontal(|ui| {
-                let apply = ui.button("Use folder").clicked();
-                if ui.button("Cancel").clicked() {
+                let apply = ui.button("Use folder").nav().clicked();
+                if ui.button("Cancel").nav().clicked() {
                     view.folder_input = None;
                     view.folder_error = None;
                 }
@@ -598,13 +601,15 @@ fn target_rows(ui: &mut egui::Ui, view: &mut SettingsView) {
                                 for j in options {
                                     if ui
                                         .selectable_label(name(j) == name(current), name(j))
-                                        .clicked()
+                                        .option(ui)
                                         && name(j) != name(current)
                                     {
                                         next = j;
                                     }
                                 }
-                            });
+                            })
+                            .response
+                            .nav();
                     }
                 });
             }
@@ -615,7 +620,7 @@ fn target_rows(ui: &mut egui::Ui, view: &mut SettingsView) {
             if targets[next].id == "host" {
                 note(ui, "This computer");
             }
-            if view.selected.len() > 1 && ui.link("Remove").clicked() {
+            if view.selected.len() > 1 && ui.link("Remove").nav().clicked() {
                 remove = Some(i);
             }
         });
@@ -624,7 +629,7 @@ fn target_rows(ui: &mut egui::Ui, view: &mut SettingsView) {
         view.selected.remove(i);
     }
     if let Some(first) = (0..targets.len()).find(|j| !view.selected.contains(j)) {
-        if ui.link("+ Add target").clicked() {
+        if ui.link("+ Add target").nav().clicked() {
             view.selected.push(first);
         }
     }
@@ -658,6 +663,7 @@ fn row(
             toml::Value::Boolean(on) => {
                 let (hit, mut response) =
                     ui.allocate_exact_size(egui::vec2(44., 44.), egui::Sense::click());
+                response.register(Role::Toggle);
                 if response.clicked() {
                     *on = !*on;
                     response.mark_changed();
@@ -699,9 +705,11 @@ fn row(
                     .width(width)
                     .show_ui(ui, |ui| {
                         for (key, label) in &control.choices {
-                            ui.selectable_value(s, key.clone(), label);
+                            ui.selectable_value(s, key.clone(), label).option(ui);
                         }
-                    });
+                    })
+                    .response
+                    .nav();
             }
             _ => {}
         }

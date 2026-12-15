@@ -1,6 +1,7 @@
 //! Resource choices for a build. All probing happens on entry, never during painting.
 
 use super::{bold, settings_view::SettingsView, ACCENT, INK, MUT, SOFT};
+use crate::ui::{Navigate, Register, Role};
 use egui::{pos2, vec2, Align2, Color32, FontId, Key, RichText, Stroke, Ui};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader};
@@ -308,6 +309,7 @@ impl Resources {
         self.budget = self.budget.clamp(min, max);
         let id = ui.make_persistent_id("ram-budget");
         let response = ui.interact(track, id, egui::Sense::click_and_drag());
+        response.register(Role::Slider);
         if std::mem::take(&mut self.focus) || response.clicked() || response.drag_started() {
             response.request_focus();
         }
@@ -419,9 +421,11 @@ impl Resources {
                     choices.sort_unstable();
                     choices.dedup();
                     for n in choices {
-                        ui.selectable_value(limit, n, label(n));
+                        ui.selectable_value(limit, n, label(n)).option(ui);
                     }
-                });
+                })
+                .response
+                .nav();
         };
         if phone {
             ui.vertical(|ui| content(ui, &mut self.limit));
@@ -474,6 +478,7 @@ impl Resources {
         ui.visuals_mut().hyperlink_color = ACCENT;
         if ui
             .add_sized([218., 44.], egui::Link::new("Use recommended RAM budget"))
+            .nav()
             .clicked()
         {
             self.budget = self.recommended();

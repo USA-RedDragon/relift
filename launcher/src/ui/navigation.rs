@@ -1,0 +1,242 @@
+//! Use last pass's actual layout, including scrolled-off controls. Decorations
+//! such as a tile's overlaid pointer menu are deliberately not extra stops.
+use egui::{Context, Id, Key, Rect, Response, Vec2};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Role {
+    Title(usize),
+    Menu,
+    Header,
+    Footer,
+    Button,
+    Field,
+    Toggle,
+    Slider,
+    Tab(bool),
+    Option,
+}
+
+#[derive(Clone, Copy)]
+struct Stop {
+    id: Id,
+    rect: Rect,
+    role: Role,
+    layer: egui::LayerId,
+}
+
+fn stops() -> Id {
+    Id::new("launcher-navigation")
+}
+
+pub trait Navigate: Sized {
+    fn nav(self) -> Self;
+}
+impl Navigate for Response {
+    fn nav(self) -> Self {
+        self.register(Role::Button);
+        self
+    }
+}
+
+pub(super) trait Register: Sized {
+    fn nav_field(self) -> Self;
+    fn option(self, ui: &mut egui::Ui) -> bool;
+    fn register(&self, role: Role);
+}
+impl Register for Response {
+    fn nav_field(self) -> Self {
+        self.register(Role::Field);
+        self
+    }
+    fn option(self, ui: &mut egui::Ui) -> bool {
+        self.register(Role::Option);
+        if self.clicked() {
+            ui.close();
+            true
+        } else {
+            false
+        }
+    }
+    fn register(&self, role: Role) {
+        if !self.enabled() {
+            return;
+        }
+        self.ctx.data_mut(|d| {
+            d.get_temp_mut_or_default::<Vec<Stop>>(stops()).push(Stop {
+                id: self.id,
+                rect: self.rect,
+                layer: self.layer_id,
+                role,
+            })
+        });
+        if self.has_focus() && !self.interact_rect.contains_rect(self.rect) {
+            self.scroll_to_me(Some(egui::Align::Center));
+        }
+    }
+}
+
+fn distance(from: Rect, to: Rect, dir: Vec2) -> Option<f32> {
+    let delta = to.center() - from.center();
+    let along = delta.dot(dir);
+    let cross = delta.dot(dir.rot90()).abs();
+    let overlaps = if dir.x != 0. {
+        from.y_range().intersects(to.y_range())
+    } else {
+        from.x_range().intersects(to.x_range())
+    };
+    (along >= 3. && (dir.y != 0. || overlaps)).then_some(
+        along
+            + if overlaps {
+                cross * 0.25
+            } else {
+                80. + cross * 2.8
+            },
+    )
+}
+
+#[derive(Clone, Default)]
+struct State {
+    active: bool,
+    tab: bool,
+    selected: usize,
+    parent: Option<Id>,
+}
+
+pub(super) fn focus_tab(ctx: &Context) {
+    ctx.data_mut(|d| d.get_temp_mut_or_default::<State>(stops()).tab = true);
+}
+
+fn default_stop(list: &[Stop], selected: usize) -> Option<&Stop> {
+    list.iter()
+        .find(|s| s.role == Role::Title(selected))
+        .or_else(|| {
+            list.iter().find(|s| {
+                matches!(
+                    s.role,
+                    Role::Button | Role::Toggle | Role::Field | Role::Slider | Role::Option
+                )
+            })
+        })
+        .or_else(|| {
+            list.iter()
+                .find(|s| matches!(s.role, Role::Tab(true) | Role::Footer))
+        })
+        .or_else(|| list.first())
+}
+
+pub(super) fn install(ctx: &Context) {
+    ctx.on_end_pass(
+        "launcher navigation",
+        std::sync::Arc::new(|ctx| {
+            let focus = ctx.memory(|m| m.focused());
+            let target = ctx.data_mut(|d| {
+                let mut state = d.remove_temp::<State>(stops()).unwrap_or_default();
+                let list = d.get_temp_mut_or_default::<Vec<Stop>>(stops());
+                if let Some(top) = list.iter().max_by_key(|s| s.layer.order).map(|s| s.layer) {
+                    list.retain(|s| s.layer == top);
+                }
+                if list.iter().any(|s| s.role == Role::Menu) {
+                    list.retain(|s| s.role == Role::Menu);
+                }
+                let mut target = focus;
+                if state.active {
+                    if list.iter().any(|s| s.role == Role::Option) {
+                        if state.parent.is_none() {
+                            state.parent = focus;
+                        }
+                    } else if let Some(parent) = state.parent.take() {
+                        target = Some(parent);
+                    }
+                    if state.tab {
+                        target = list
+                            .iter()
+                            .find(|s| s.role == Role::Tab(true))
+                            .map(|s| s.id);
+                        state.tab = false;
+                    }
+                    if !list.iter().any(|s| Some(s.id) == target) {
+                        target = default_stop(list, state.selected).map(|s| s.id);
+                    }
+                }
+                d.insert_temp(stops(), state);
+                target
+            });
+            if let Some(id) = target.filter(|_| target != focus) {
+                ctx.memory_mut(|m| m.request_focus(id));
+                ctx.request_repaint();
+            }
+        }),
+    );
+}
+
+pub(super) fn begin(ctx: &Context, selected: usize) -> Option<Role> {
+    let list = ctx
+        .data_mut(|d| d.remove_temp::<Vec<Stop>>(stops()))
+        .unwrap_or_default();
+    if ctx.current_pass_index() != 0 {
+        return None;
+    }
+    let (pointer, keys) = ctx.input(|i| {
+        (
+            i.pointer.any_pressed(),
+            i.events
+                .iter()
+                .any(|e| matches!(e, egui::Event::Key { pressed: true, .. })),
+        )
+    });
+    let active = ctx.data_mut(|d| {
+        let state = d.get_temp_mut_or_default::<State>(stops());
+        state.selected = selected;
+        if pointer {
+            state.active = false;
+        } else if keys {
+            state.active = true;
+        }
+        state.active
+    });
+    if !active {
+        return None;
+    }
+    let focus = ctx.memory(|m| m.focused());
+    let start = list
+        .iter()
+        .find(|s| Some(s.id) == focus)
+        .or_else(|| default_stop(&list, selected))?;
+    let dir = ctx.input(|i| {
+        [
+            (Key::ArrowLeft, Vec2::LEFT),
+            (Key::ArrowRight, Vec2::RIGHT),
+            (Key::ArrowUp, Vec2::UP),
+            (Key::ArrowDown, Vec2::DOWN),
+        ]
+        .into_iter()
+        .find(|(k, _)| i.key_pressed(*k) && !i.modifiers.any())
+        .map(|(_, d)| d)
+    });
+    let mut target = start;
+    if let Some(dir) = dir {
+        ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+        if dir.x == 0. || !matches!(start.role, Role::Slider | Role::Field) {
+            target = list
+                .iter()
+                .filter_map(|s| {
+                    let cost = distance(start.rect, s.rect, dir)?;
+                    let edge = if dir.y != 0.
+                        && matches!(s.role, Role::Header | Role::Footer)
+                        && s.role != start.role
+                    {
+                        10000.
+                    } else {
+                        0.
+                    };
+                    Some((s, cost + edge))
+                })
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map_or(start, |x| x.0);
+        }
+    }
+    if Some(target.id) != focus && !ctx.input(|i| i.key_pressed(Key::Escape)) {
+        ctx.memory_mut(|m| m.request_focus(target.id));
+    }
+    Some(target.role)
+}

@@ -191,6 +191,7 @@ impl Review {
                             egui::StrokeKind::Inside,
                         );
                     }
+                    response.register(Role::Button);
                     if response.clicked() {
                         edit = Some(*step);
                     }
@@ -217,7 +218,9 @@ impl Review {
                         .join(" ")
                 ));
             }
-        });
+        })
+        .header_response
+        .nav();
         ui.add_space(74.);
         edit
     }
