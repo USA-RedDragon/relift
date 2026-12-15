@@ -1,0 +1,23 @@
+[package]
+name = "relift-wasm-formats"
+description = "WebAssembly module format: the binary parser and validator (Wasm 2.0 with SIMD, over wasmparser) and the module as relift reads it: types, imports, functions with their body ranges, tables, memories, globals, exports, start, element and data segments; reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+wasmparser = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

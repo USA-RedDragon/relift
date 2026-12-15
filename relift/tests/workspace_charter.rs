@@ -592,6 +592,13 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
+        member: "relift-wasm-formats",
+        why: "the WebAssembly module format: binary parsing and validation over wasmparser, and the module relift lifts; reads bytes only",
+        normal: &["wasmparser"],
+        dev: &["serde_json"],
+        build: NONE,
+    },
+    Charter {
         member: "relift-wiiu-formats",
         why: "the Wii U executable format: RPX and RPL files, their sections, imports, exports and relocations; reads bytes only",
         normal: &["flate2"],
