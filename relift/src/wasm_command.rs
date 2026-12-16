@@ -11,7 +11,8 @@ use relift_progress::Line;
 pub(crate) fn build(settings: &Settings, ui: &mut Ui) -> Result<(), BoxError> {
     let zig = tool(&settings.toolchain.zig, "zig").ok_or("wasm32-wasip1 needs zig cc")?;
     let bytes = std::fs::read("input.wasm").map_err(|e| format!("input.wasm: {e}"))?;
-    let built = relift_wasm::build(&bytes, "command")?;
+    let library = !relift_wasm::library::is_command(&bytes)?;
+    let built = relift_wasm::build(&bytes, if library { "library" } else { "command" })?;
     if let Some((pc, reason)) = built.failed.first() {
         return Err(format!("input.wasm: lift failed at {pc:#x}: {reason}").into());
     }
@@ -47,13 +48,31 @@ pub(crate) fn build(settings: &Settings, ui: &mut Ui) -> Result<(), BoxError> {
             cc.arg(path);
         }
     }
-    cc.arg(runtime.join("cpus/wasm/wasm.c"))
-        .arg(runtime.join("guests/wasm/command.c"))
-        .args(["-o", "command.wasm"]);
+    cc.arg(runtime.join("cpus/wasm/wasm.c"));
+    let output = if library {
+        let surface = relift_wasm::library::surface(&bytes)?;
+        let gates = dir.join("gates.c");
+        relift_cache::write_if_changed(
+            &gates,
+            relift_wasm::library::gates_c("library_module", &surface).as_bytes(),
+        )?;
+        relift_cache::write_if_changed(
+            Path::new("library.txt"),
+            relift_wasm::library::manifest(&surface).as_bytes(),
+        )?;
+        cc.arg(gates)
+            .arg(runtime.join("guests/wasm/library.c"))
+            .arg("-mexec-model=reactor");
+        "library.wasm"
+    } else {
+        cc.arg(runtime.join("guests/wasm/command.c"));
+        "command.wasm"
+    };
+    cc.args(["-o", output]);
     let status = cc.status()?;
     if !status.success() {
         return Err(format!("zig cc for wasm32-wasip1 failed: {status}").into());
     }
-    ui.summary(&Line::new().text("built command.wasm"));
+    ui.summary(&Line::new().text(format!("built {output}")));
     Ok(())
 }
