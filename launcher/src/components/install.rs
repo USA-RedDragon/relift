@@ -118,7 +118,7 @@ pub(crate) fn publish(
             component.guest.as_deref().unwrap_or_default(),
             stop,
         )?,
-        Kind::Cli => {
+        Kind::Cli | Kind::Toolchain => {
             let binary = stage.path().join(component.file_name());
             std::fs::rename(part, &binary)?;
             executable(&binary)?;
@@ -129,6 +129,7 @@ pub(crate) fn publish(
         kind: component.kind,
         title: component.title(),
         size,
+        abi: component.abi,
     };
     let bytes = serde_json::to_vec_pretty(&record).map_err(io::Error::other)?;
     relift_cache::write_if_changed(&stage.path().join(RECORD), &bytes)?;

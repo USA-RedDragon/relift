@@ -27,6 +27,49 @@ pub enum Kind {
     Cli,
     /// The runtime of one guest for one host.
     Runtime,
+    /// A host-independent build tool, such as the LLVM that runs in the browser.
+    Toolchain,
+}
+
+/// The runtime interface version (`RL_ABI_VERSION`) a CLI or runtime was built for, and the
+/// range of the other side's version it accepts. A CLI and a runtime work together only when
+/// each one's version lies in the other's range.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Abi {
+    pub provides: u32,
+    pub min: u32,
+    pub max: u32,
+}
+
+/// Why `cli` and `runtime` cannot work together, in plain words, or `None` when they can or
+/// when either does not state its interface (an older install).
+pub fn mismatch(
+    (cli_title, cli_version, cli): (&str, &str, Option<Abi>),
+    (rt_title, rt_version, rt): (&str, &str, Option<Abi>),
+) -> Option<String> {
+    let (cli, rt) = (cli?, rt?);
+    let range = |a: &Abi| {
+        if a.min == a.max {
+            a.min.to_string()
+        } else {
+            format!("{} to {}", a.min, a.max)
+        }
+    };
+    if !(cli.min..=cli.max).contains(&rt.provides) {
+        return Some(format!(
+            "{cli_title} {cli_version} needs a runtime with interface version {}, but {rt_title} {rt_version} has version {}. Install a matching runtime or CLI.",
+            range(&cli),
+            rt.provides
+        ));
+    }
+    if !(rt.min..=rt.max).contains(&cli.provides) {
+        return Some(format!(
+            "{rt_title} {rt_version} needs a relift CLI with interface version {}, but {cli_title} {cli_version} has version {}. Install a matching CLI or runtime.",
+            range(&rt),
+            cli.provides
+        ));
+    }
+    None
 }
 
 /// One file in a release.
@@ -41,6 +84,7 @@ pub struct Component {
     pub sha256: Option<String>,
     pub guest_label: Option<String>,
     pub host_label: Option<String>,
+    pub abi: Option<Abi>,
 }
 
 impl Component {
@@ -48,6 +92,7 @@ impl Component {
     pub fn id(&self) -> String {
         match (&self.kind, &self.guest) {
             (Kind::Cli, _) => format!("relift-cli-{}", self.host),
+            (Kind::Toolchain, g) => format!("toolchain-{}", g.as_deref().unwrap_or("any")),
             (Kind::Runtime, g) => {
                 format!("runtime-{}-{}", g.as_deref().unwrap_or("any"), self.host)
             }
@@ -59,6 +104,7 @@ impl Component {
         let host = self.host_label.as_deref().unwrap_or(&self.host);
         match self.kind {
             Kind::Cli => format!("relift CLI · {host}"),
+            Kind::Toolchain => "LLVM for the browser".into(),
             Kind::Runtime => format!(
                 "{} runtime · {host}",
                 self.guest_label
@@ -127,6 +173,8 @@ impl Catalog {
 pub struct Selection {
     /// The relift CLI for this device.
     pub cli: bool,
+    /// The host-independent build toolchain.
+    pub toolchain: bool,
     pub guests: BTreeSet<String>,
     pub hosts: BTreeSet<String>,
 }
@@ -138,6 +186,8 @@ pub struct Plan {
     /// Picked and already installed at this version.
     pub installed: Vec<Component>,
     pub queued: usize,
+    /// Set when the picks cannot work together; nothing may be fetched then.
+    pub refusal: Option<String>,
 }
 
 impl Plan {
@@ -153,6 +203,7 @@ pub fn plan(catalog: &Catalog, selection: &Selection, host: &str, have: &Install
     for c in &catalog.components {
         let wanted = match c.kind {
             Kind::Cli => selection.cli && c.host == host,
+            Kind::Toolchain => selection.toolchain,
             Kind::Runtime => {
                 c.guest
                     .as_ref()
@@ -169,7 +220,30 @@ pub fn plan(catalog: &Catalog, selection: &Selection, host: &str, have: &Install
             plan.fetch.push(c.clone());
         }
     }
+    plan.refusal = refusal(&plan, host, have);
+    if plan.refusal.is_some() {
+        plan.fetch.clear();
+    }
     plan
+}
+
+/// The first CLI and runtime among the picks that cannot work together. The CLI is the one
+/// picked, else the newest installed for `host`.
+fn refusal(plan: &Plan, host: &str, have: &Installed) -> Option<String> {
+    let picked: Vec<&Component> = plan.fetch.iter().chain(&plan.installed).collect();
+    let cli = picked
+        .iter()
+        .find(|c| c.kind == Kind::Cli)
+        .map(|c| (c.title(), c.version.clone(), c.abi))
+        .or_else(|| {
+            let id = format!("relift-cli-{host}");
+            let p = *have.versions(&id).first()?;
+            Some((p.title.clone(), p.version.clone(), p.abi))
+        })?;
+    picked
+        .iter()
+        .filter(|c| c.kind == Kind::Runtime)
+        .find_map(|c| mismatch((&cli.0, &cli.1, cli.2), (&c.title(), &c.version, c.abi)))
 }
 
 /// The queue item for a component.
@@ -190,6 +264,7 @@ pub struct Present {
     pub version: String,
     pub kind: Kind,
     pub title: String,
+    pub abi: Option<Abi>,
     /// Bytes on disk.
     pub size: u64,
 }
@@ -202,6 +277,8 @@ struct Record {
     size: u64,
     kind: Kind,
     title: String,
+    #[serde(default)]
+    abi: Option<Abi>,
 }
 
 const RECORD: &str = "component.json";
@@ -242,6 +319,8 @@ impl Installed {
                 let size = record.size;
                 let ready = match record.kind {
                     Kind::Runtime => dir.join("runtime/core/core.h").is_file(),
+                    Kind::Toolchain => std::fs::read_dir(&dir)
+                        .is_ok_and(|d| d.flatten().any(|e| e.file_name() != RECORD)),
                     Kind::Cli => {
                         let host = id.file_name();
                         let Some(host) =
@@ -260,6 +339,7 @@ impl Installed {
                     version: v.file_name().to_string_lossy().into(),
                     kind: record.kind,
                     title: record.title,
+                    abi: record.abi,
                     size,
                 });
             }
@@ -427,35 +507,37 @@ mod tests {
     use super::*;
 
     fn catalog() -> Catalog {
+        use crate::releases::testing::{entry, manifest};
         let dir = root(&format!("list-{:?}", std::thread::current().id()));
+        let a = "a".repeat(64);
         let mut releases = Vec::new();
-        for (version, files) in [
+        for (tag, targets, files) in [
             (
-                "0.10.0",
-                vec![
-                    ("relift-linux-x64", 38000000),
-                    ("runtime-gb-linux-x64.tar.zst", 18100000),
-                    ("runtime-gb-android-arm64.tar.zst", 19000000),
-                    ("runtime-switch-linux-x64.tar.zst", 60000000),
-                    ("runtime-switch-android-arm64.tar.zst", 61000000),
-                ],
+                "cli-v0.10.0",
+                vec![],
+                vec![("relift-linux-x64", 38_000_000)],
             ),
-            ("0.9.0", vec![("runtime-gb-linux-x64.tar.zst", 17900000)]),
-        ]
-        .into_iter()
-        .rev()
-        {
-            let mut assets = Vec::new();
-            let mut sums = String::new();
-            for (name, size) in files {
-                sums.push_str(&format!("{}  {name}\n", "a".repeat(64)));
-                assets
-                    .push(serde_json::json!({"name":name,"size":size,"browser_download_url":name}));
-            }
-            std::fs::create_dir_all(dir.join(version)).unwrap();
-            crate::fixture_file(dir.join(version).join("SHA256SUMS"), sums).unwrap();
-            assets.push(serde_json::json!({"name":"SHA256SUMS","size":100,"browser_download_url":format!("{version}/SHA256SUMS")}));
-            releases.push(serde_json::json!({"tag_name":version,"assets":assets,"draft":false,"prerelease":false}));
+            (
+                "runtime-gb-v0.10.0",
+                vec!["linux-x64", "android-arm64"],
+                vec![("runtime-gb.tar.zst", 18_100_000)],
+            ),
+            (
+                "runtime-gb-v0.9.0",
+                vec!["linux-x64"],
+                vec![("runtime-gb.tar.zst", 17_900_000)],
+            ),
+            (
+                "runtime-switch-v0.10.0",
+                vec!["linux-x64", "android-arm64"],
+                vec![("runtime-switch.tar.zst", 60_000_000)],
+            ),
+        ] {
+            let files: Vec<_> = files.into_iter().map(|(n, s)| (n, s, a.as_str())).collect();
+            let text = manifest(tag, (20, 20, 20), &targets, &files);
+            std::fs::create_dir_all(dir.join(tag)).unwrap();
+            crate::fixture_file(dir.join(tag).join("manifest.json"), &text).unwrap();
+            releases.push(entry(tag, &format!("{tag}/"), &files, &text));
         }
         let path = dir.join("releases.json");
         crate::fixture_file(&path, serde_json::to_vec(&releases).unwrap()).unwrap();
@@ -472,6 +554,7 @@ mod tests {
                 kind: c.kind,
                 title: c.title(),
                 size,
+                abi: c.abi,
             })
             .unwrap(),
         )
@@ -526,6 +609,7 @@ mod tests {
     fn a_runtime_is_planned_only_for_the_guests_and_hosts_picked() {
         let sel = Selection {
             cli: false,
+            toolchain: false,
             guests: set(&["gb"]),
             hosts: set(&["linux-x64"]),
         };
@@ -543,6 +627,7 @@ mod tests {
     fn picking_two_guests_and_two_hosts_plans_four_runtimes_and_the_cli_only_on_request() {
         let mut sel = Selection {
             cli: false,
+            toolchain: false,
             guests: set(&["gb", "switch"]),
             hosts: set(&["linux-x64", "android-arm64"]),
         };
@@ -670,6 +755,7 @@ mod tests {
                 kind: Kind::Runtime,
                 title: "r".into(),
                 size: 1,
+                abi: None,
             },
             Present {
                 id: "r".into(),
@@ -677,6 +763,7 @@ mod tests {
                 kind: Kind::Runtime,
                 title: "r".into(),
                 size: 1,
+                abi: None,
             },
         ]);
         let mut pins = Pins::default();
@@ -711,6 +798,7 @@ mod tests {
             kind: Kind::Runtime,
             title: "Game Boy runtime · Linux · x86-64".into(),
             size: 1,
+            abi: None,
         };
         let have = Installed(vec![present("0.9.0"), present("0.10.0")]);
         for v in ["0.9.0", "0.10.0"] {

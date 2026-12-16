@@ -976,12 +976,23 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let index = dir.join("releases.json");
-        crate::fixture_file(
-            dir.join("SHA256SUMS"),
-            format!("{}  runtime-gb-linux-x64.tar.zst\n", "a".repeat(64)),
-        )
-        .unwrap();
-        crate::fixture_file(&index,r#"[{"tag_name":"1","draft":false,"prerelease":false,"assets":[{"name":"runtime-gb-linux-x64.tar.zst","browser_download_url":"runtime-gb-linux-x64.tar.zst","size":5000000},{"name":"SHA256SUMS","size":95,"browser_download_url":"SHA256SUMS"}]}]"#).unwrap();
+        let files = [("runtime-gb.tar.zst", 5_000_000, "a".repeat(64))];
+        let files: Vec<_> = files.iter().map(|(n, s, h)| (*n, *s, h.as_str())).collect();
+        let text = crate::releases::testing::manifest(
+            "runtime-gb-v1.0.0",
+            (20, 20, 20),
+            &["linux-x64"],
+            &files,
+        );
+        std::fs::create_dir_all(dir.join("runtime-gb-v1.0.0")).unwrap();
+        crate::fixture_file(dir.join("runtime-gb-v1.0.0/manifest.json"), &text).unwrap();
+        let release = crate::releases::testing::entry(
+            "runtime-gb-v1.0.0",
+            "runtime-gb-v1.0.0/",
+            &files,
+            &text,
+        );
+        crate::fixture_file(&index, serde_json::to_vec(&[release]).unwrap()).unwrap();
         let mut mgr = Manager::new(
             Some(dir.join("root")),
             index.to_str(),
