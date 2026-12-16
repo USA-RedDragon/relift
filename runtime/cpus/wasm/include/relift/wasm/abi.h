@@ -4,10 +4,11 @@
  * and the runtime: the register window, linear memory, globals, tables,
  * traps and the exact floating-point helpers (.work/design/022-wasm-guest.md).
  *
- * A guest address is a module byte offset. Every operand stack slot and local
- * of a lifted function is a 64-bit register homed at c->fp[slot]; a call runs
- * the callee with c->fp moved to the first argument's slot, so arguments and
- * results stay in place. i32 and f32 values are kept zero-extended.
+ * A guest address is a module byte offset. A defined direct call passes
+ * 64-bit value bits as C arguments and returns status and results by value.
+ * Imports and table calls exchange values through c->fp, which advances to
+ * the callee's first argument. Split functions also use that window across
+ * pieces. i32 and f32 values are kept zero-extended.
  */
 #ifndef RELIFT_WASM_ABI_H
 #define RELIFT_WASM_ABI_H

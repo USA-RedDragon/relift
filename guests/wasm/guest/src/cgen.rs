@@ -150,7 +150,11 @@ pub fn module_c(
         let _ = writeln!(t, "    {{{p}, {r}}},");
     }
     t.push_str("};\n\n");
-    let sites: Vec<_> = funcs.iter().flat_map(|f| &f.sites).collect();
+    let sites: Vec<_> = funcs
+        .iter()
+        .flat_map(|f| &f.sites)
+        .filter(|s| !crate::direct::defined(m, s))
+        .collect();
     if sites.len() <= 4096 {
         for site in sites {
             thunk(&mut t, m, prefix, site, &names, &frame);

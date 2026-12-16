@@ -72,6 +72,39 @@ fn a_function_adds_one_as_emitted_c() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn direct_call_passes_values_and_keeps_the_callers_local() {
+    let mut m = b"\0asm\x01\0\0\0".to_vec();
+    m.extend(section(1, &[1, 0x60, 1, 0x7f, 1, 0x7f]));
+    m.extend(section(3, &[2, 0, 0]));
+    m.extend(section(7, &[1, 3, b'i', b'n', b'c', 0, 1]));
+    let mut code = vec![2];
+    for body in [
+        &[0, 0x20, 0, 0x41, 1, 0x6a, 0x0b][..],
+        &[0, 0x20, 0, 0x10, 0, 0x20, 0, 0x6a, 0x0b],
+    ] {
+        code.push(body.len() as u8);
+        code.extend(body);
+    }
+    m.extend(section(10, &code));
+    let built = relift_wasm::build(&m, "t").expect("lifts");
+    let c = &built
+        .files
+        .iter()
+        .find(|f| f.name.starts_with("shard"))
+        .expect("shard")
+        .text;
+    assert!(c.contains("t_F0_direct(c, mem, slots[1])"), "{c}");
+    assert!(!built.module_c.contains("RL_LIFTED(t_T"));
+    if support::have_clang() {
+        let dir = support::scratch("wasm-direct");
+        let exe = support::build(&dir, &built, CALL_MAIN);
+        let out = relift_proc::command(&exe).output().expect("runs");
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "0 83\n0 4294967295\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// For each width return x, x * 1 and x - 0. Only the first result may
 /// still be signaling, even when the optimizer folds both identities.
 #[test]

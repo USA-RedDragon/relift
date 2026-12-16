@@ -1032,6 +1032,11 @@ fn lift_op(
         O::Unreachable => {
             let one = b.konst(Width::W1, 1);
             b.guard(one, trap::UNREACHABLE);
+            // No fallthrough: the next byte may be dead and have no block.
+            exit = Exit {
+                next: Next::Const(0),
+                flow: Flow::Return,
+            };
         }
         O::Call { function_index } => {
             let t = cx.m.func_type(*function_index);
