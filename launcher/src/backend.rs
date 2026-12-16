@@ -335,8 +335,13 @@ fn publish_host(
         .ok_or_else(|| io::Error::other("missing build directory"))?;
     let target = request.project.join("build/host");
     std::fs::create_dir_all(&target)?;
+    let source = source.canonicalize()?;
     let publish = |path: &std::path::Path| -> io::Result<PathBuf> {
-        if path.parent() != Some(source) || !path.symlink_metadata()?.is_file() {
+        let inside = path
+            .parent()
+            .and_then(|parent| parent.canonicalize().ok())
+            .is_some_and(|parent| parent == source);
+        if !inside || !path.symlink_metadata()?.is_file() {
             return Err(io::Error::other("unexpected build output"));
         }
         let dest = target.join(
