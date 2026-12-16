@@ -493,6 +493,15 @@ fn build_for(
         relift_cache::write_if_changed(&path, text.as_bytes())?;
         prog.push(path);
     }
+    if wasi && !crate::wasm_c::can_compile() {
+        ui.summary(&Line::new().text(crate::wasm_c::stopped_at_c(&out)));
+        return Ok(Built {
+            exe: PathBuf::new(),
+            source: p.source,
+            title: name,
+            cross: None,
+        });
+    }
     if wasi {
         let runtime = crate::build::runtime_dir(settings);
         let lib = device_library(settings, &runtime, Some("wasm32-wasip1"))?;

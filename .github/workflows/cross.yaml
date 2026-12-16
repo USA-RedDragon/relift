@@ -44,6 +44,8 @@ jobs:
           python3 scripts/ci/wasm-host.py target/debug/relift "$RUNNER_TEMP/pad"
           sh scripts/test-wasm-linux.sh "$PWD/target/debug/relift" "$RUNNER_TEMP/linux"
           sh scripts/ci/wasm-layout.sh "$RUNNER_TEMP/layout"
+          CC_wasm32_wasip1="$PWD/scripts/ci/zig-cc-wasi.sh" AR_wasm32_wasip1="$PWD/scripts/ci/zig-ar.sh" cargo build --locked --target wasm32-wasip1 -p relift
+          sh scripts/test-wasm-cli.sh "$PWD/target/debug/relift" "$PWD/target/wasm32-wasip1/debug/relift.wasm" "$RUNNER_TEMP/pad/pad.gb" "$RUNNER_TEMP/cli"
           sh scripts/test-wasm-library.sh "$PWD/target/debug/relift" "$RUNNER_TEMP/library"
           python3 scripts/ci/wasm-frames.py "$PWD/target/debug/relift" "$RUNNER_TEMP/gb" "$RUNNER_TEMP/pad/pad.gb" gb 160 144 40 10 24 0
           python3 scripts/ci/wasm-gba-rom.py "$RUNNER_TEMP/pad.gba"

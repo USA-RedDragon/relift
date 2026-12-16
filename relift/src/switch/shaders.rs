@@ -143,10 +143,7 @@ fn extract(
     let romfs = relift_switch_formats::romfs_image::find(import)
         .ok_or("[shaders.switch] extract needs a RomFS")?;
     let path = dir.join(format!("extracted-{}", std::process::id()));
-    let mut builder = std::fs::DirBuilder::new();
-    #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-    builder.create(&path)?;
+    crate::paths::private_dir(&path)?;
     let scratch = Extracted(path);
     let status = relift_proc::command(program)
         .args(args)

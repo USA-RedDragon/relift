@@ -307,7 +307,15 @@ fn build_for(
         prog.push(path);
     }
     if wasi {
-        let exe = compile_wasi(settings, (&out, &files, &prog))?;
+        let Some(exe) = compile_wasi(settings, (&out, &files, &prog))? else {
+            ui.summary(&Line::new().text(crate::wasm_c::stopped_at_c(&out)));
+            return Ok(Built {
+                exe: PathBuf::new(),
+                source: PathBuf::from(rom_path),
+                title,
+                cross: None,
+            });
+        };
         ui.summary(&Line::new().text(format!("output: {}", exe.display())));
         return Ok(Built {
             exe,
@@ -387,10 +395,10 @@ fn build_for(
 fn compile_wasi(
     settings: &Settings,
     (out, lifted, prog): (&Path, &[PathBuf], &[PathBuf]),
-) -> Result<PathBuf, BoxError> {
+) -> Result<Option<PathBuf>, BoxError> {
     let runtime = crate::build::runtime_dir(settings);
     let exe = std::env::current_dir()?.join("program.wasm");
-    crate::wasm_c::compile(
+    let built = crate::wasm_c::compile(
         settings,
         &runtime,
         &crate::wasm_c::Program {
@@ -427,7 +435,7 @@ fn compile_wasi(
             ],
         },
     )?;
-    Ok(exe)
+    Ok(built.then_some(exe))
 }
 
 const GBA_LAYERS: Layers = Layers {

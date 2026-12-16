@@ -102,8 +102,22 @@ fn temp_beside(path: &Path) -> io::Result<PathBuf> {
     // where one shared name let one remove the other's before its rename.
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    name.push(format!(".relift-tmp-{}-{n}", std::process::id()));
+    name.push(format!(".relift-tmp-{}-{n}", process_id()));
     Ok(path.with_file_name(name))
+}
+
+/// This process's id for temporary names. A WebAssembly program is the only
+/// process of its instance and has no id, so the name is made from the
+/// counter alone there.
+pub fn process_id() -> u32 {
+    #[cfg(target_os = "wasi")]
+    {
+        0
+    }
+    #[cfg(not(target_os = "wasi"))]
+    {
+        std::process::id()
+    }
 }
 
 /// Opens a new file at `path`, first removing what is there, so a stale
@@ -288,5 +302,25 @@ impl Write for StreamWriter {
             State::Writing { tmp } => tmp.flush(),
             State::Matching { .. } => Ok(()),
         }
+    }
+}
+
+#[cfg(test)]
+mod temp_name_tests {
+    use super::*;
+
+    #[test]
+    fn two_temporary_names_beside_one_file_differ() {
+        let p = Path::new("/x/y.bin");
+        let (a, b) = (
+            temp_beside(p).expect("a name"),
+            temp_beside(p).expect("a name"),
+        );
+        assert_ne!(a, b);
+        assert_eq!(a.parent(), p.parent());
+        assert!(
+            a.file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with("y.bin.relift-tmp-"))
+        );
     }
 }

@@ -13,6 +13,10 @@ use relift::settings::Settings;
 
 fn main() -> ExitCode {
     relift_proc::arenas::limit();
+    if let Err(e) = relift::paths::enter_pwd() {
+        eprintln!("relift: PWD: {e}");
+        return ExitCode::FAILURE;
+    }
     if let Err(e) = relift::projectfile::refuse_old_file(std::path::Path::new(".")) {
         eprintln!("relift: {e}");
         return ExitCode::FAILURE;

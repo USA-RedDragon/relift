@@ -62,25 +62,35 @@ pub fn read_all(s: &dyn Storage) -> Result<Vec<u8>> {
 ///
 /// The read fails or the file ends first.
 pub fn read_exact_at(file: &File, offset: u64, buf: &mut [u8]) -> std::io::Result<()> {
+    let mut done = 0;
+    while done < buf.len() {
+        let n = read_some_at(file, &mut buf[done..], offset + done as u64)?;
+        if n == 0 {
+            return Err(std::io::ErrorKind::UnexpectedEof.into());
+        }
+        done += n;
+    }
+    Ok(())
+}
+
+/// One positional read: `pread` or `ReadFile` with an offset. WebAssembly
+/// has one thread and std's WASI positional read is unstable, so there the
+/// shared cursor moves (seek, then read).
+fn read_some_at(file: &File, buf: &mut [u8], offset: u64) -> std::io::Result<usize> {
     #[cfg(unix)]
     {
-        std::os::unix::fs::FileExt::read_exact_at(file, buf, offset)
+        std::os::unix::fs::FileExt::read_at(file, buf, offset)
     }
     #[cfg(windows)]
     {
-        let mut done = 0;
-        while done < buf.len() {
-            let n = std::os::windows::fs::FileExt::seek_read(
-                file,
-                &mut buf[done..],
-                offset + done as u64,
-            )?;
-            if n == 0 {
-                return Err(std::io::ErrorKind::UnexpectedEof.into());
-            }
-            done += n;
-        }
-        Ok(())
+        std::os::windows::fs::FileExt::seek_read(file, buf, offset)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        use std::io::{Read, Seek, SeekFrom};
+        let mut file = file;
+        file.seek(SeekFrom::Start(offset))?;
+        file.read(buf)
     }
 }
 
@@ -198,5 +208,32 @@ impl Storage for SubStorage {
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<()> {
         check_range(offset, buf.len(), self.size, "window")?;
         self.base.read_at(self.offset + offset, buf)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn a_positional_read_fills_the_buffer_from_its_offset() {
+        let dir = std::env::temp_dir().join(format!("relift-storage-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a scratch directory");
+        let path = dir.join("f.bin");
+        let mut f = File::create(&path).expect("created");
+        f.write_all(&(0..=255u8).collect::<Vec<_>>())
+            .expect("written");
+        drop(f);
+        let f = File::open(&path).expect("opened");
+        let mut buf = [0u8; 4];
+        read_exact_at(&f, 10, &mut buf).expect("reads");
+        assert_eq!(buf, [10, 11, 12, 13]);
+        let mut again = [0u8; 2];
+        read_exact_at(&f, 0, &mut again).expect("reads again");
+        assert_eq!(again, [0, 1]);
+        let err = read_exact_at(&f, 254, &mut buf).expect_err("the file ends first");
+        assert_eq!(err.kind(), std::io::ErrorKind::UnexpectedEof);
+        std::fs::remove_dir_all(&dir).expect("removed");
     }
 }

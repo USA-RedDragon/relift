@@ -137,7 +137,7 @@ pub(crate) fn unpack(pack: &[u8], dst: &Path) -> std::io::Result<()> {
         dst.file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default(),
-        std::process::id()
+        relift_cache::process_id()
     ));
     let _ = std::fs::remove_dir_all(&tmp);
     for (path, data) in files(pack)? {

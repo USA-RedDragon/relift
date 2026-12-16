@@ -346,7 +346,7 @@ fn build_for(
             "program.c",
             relift_n64::program::program_c(&relift_n64::program::Program {
                 title: &title,
-                rom_path: &rom_path,
+                rom_path: if wasi { "" } else { &rom_path },
                 units: &symbols,
                 code: &lifted.code,
                 cic: relift_n64::program::cic_number(report.boot),
@@ -364,7 +364,15 @@ fn build_for(
         prog.push(path);
     }
     if wasi {
-        let exe = compile_wasi(settings, (&out, &files, &prog))?;
+        let Some(exe) = compile_wasi(settings, (&out, &files, &prog))? else {
+            ui.summary(&Line::new().text(crate::wasm_c::stopped_at_c(&out)));
+            return Ok(Built {
+                exe: PathBuf::new(),
+                source: PathBuf::from(rom_path),
+                title,
+                cross: None,
+            });
+        };
         ui.summary(&Line::new().text(format!("output: {}", exe.display())));
         return Ok(Built {
             exe,
@@ -431,10 +439,10 @@ fn build_for(
 fn compile_wasi(
     settings: &Settings,
     (out, lifted, prog): (&Path, &[PathBuf], &[PathBuf]),
-) -> Result<PathBuf, BoxError> {
+) -> Result<Option<PathBuf>, BoxError> {
     let runtime = crate::build::runtime_dir(settings);
     let exe = std::env::current_dir()?.join("program.wasm");
-    crate::wasm_c::compile(
+    let built = crate::wasm_c::compile(
         settings,
         &runtime,
         &crate::wasm_c::Program {
@@ -474,7 +482,7 @@ fn compile_wasi(
             globs: &["guests/n64/*.c"],
         },
     )?;
-    Ok(exe)
+    Ok(built.then_some(exe))
 }
 
 const N64_LAYERS: Layers = Layers {
