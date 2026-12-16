@@ -169,6 +169,18 @@ impl Manager {
         )
     }
 
+    /// Why a build of `guest` for `target` cannot use the installed CLI and runtime together,
+    /// in plain words, or `None`.
+    pub fn incompatible(&self, guest: &str, target: &str, game: &str) -> Option<String> {
+        components::incompatible(
+            &self.installed,
+            &self.pins,
+            guest,
+            (target, &self.host),
+            game,
+        )
+    }
+
     pub fn pins(&self) -> &Pins {
         &self.pins
     }
@@ -202,6 +214,9 @@ impl Manager {
     /// Queues exactly the files of the current picks. Returns how many were added.
     pub fn download_selected(&mut self) -> usize {
         let plan = self.plan();
+        if plan.refusal.is_some() {
+            return 0;
+        }
         self.queue_all(plan.fetch)
     }
 

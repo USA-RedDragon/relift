@@ -469,6 +469,29 @@ impl RuntimeUse {
     }
 }
 
+/// Why the installed CLI for `cli_host` and the runtime `game` would build with for
+/// `(guest, target)` cannot work together, or `None`. Run before a build starts: a mismatched
+/// pair fails late and obscurely otherwise.
+pub fn incompatible(
+    have: &Installed,
+    pins: &Pins,
+    guest: &str,
+    (target, cli_host): (&str, &str),
+    game: &str,
+) -> Option<String> {
+    let id = format!("runtime-{guest}-{target}");
+    let version = pins.resolve(game, &id, have)?;
+    let rt = have
+        .versions(&id)
+        .into_iter()
+        .find(|p| p.version == version)?;
+    let cli = *have.versions(&format!("relift-cli-{cli_host}")).first()?;
+    mismatch(
+        (&cli.title, &cli.version, cli.abi),
+        (&rt.title, &rt.version, rt.abi),
+    )
+}
+
 /// The installed runtime for `guest` on `host` that `game` should build with: its pin, else the
 /// newest installed. A version is an unpacked source layout (`runtime/` beside `guests/`, `gpus/`
 /// and the rest, as in relift's source tree: the CLI reads its device sources next to the
@@ -834,6 +857,191 @@ mod tests {
         std::fs::remove_dir_all(dir.join("runtime-gb-linux-x64/0.10.0/runtime/core")).unwrap();
         assert_eq!(
             runtime_for(&dir, &have, &Pins::default(), "gb", "linux-x64", "Other"),
+            None
+        );
+    }
+
+    fn abi(provides: u32, min: u32, max: u32) -> Option<Abi> {
+        Some(Abi { provides, min, max })
+    }
+
+    #[test]
+    fn a_cli_and_runtime_fit_only_when_each_accepts_the_others_interface() {
+        let cli = |a| ("relift CLI", "0.2.0", a);
+        let rt = |a| ("Game Boy runtime", "0.3.0", a);
+        assert_eq!(mismatch(cli(abi(20, 20, 20)), rt(abi(20, 20, 20))), None);
+        assert_eq!(mismatch(cli(abi(20, 19, 21)), rt(abi(21, 20, 22))), None);
+        let msg = mismatch(cli(abi(20, 20, 20)), rt(abi(21, 20, 22))).unwrap();
+        assert!(
+            msg.contains("needs a runtime with interface version 20"),
+            "{msg}"
+        );
+        assert!(
+            msg.contains("Game Boy runtime 0.3.0 has version 21"),
+            "{msg}"
+        );
+        let msg = mismatch(cli(abi(23, 20, 25)), rt(abi(21, 20, 22))).unwrap();
+        assert!(
+            msg.contains("needs a relift CLI with interface version 20 to 22"),
+            "{msg}"
+        );
+        assert!(msg.contains("relift CLI 0.2.0 has version 23"), "{msg}");
+        assert_eq!(
+            mismatch(cli(None), rt(abi(21, 20, 22))),
+            None,
+            "an older install states nothing"
+        );
+    }
+
+    fn row(
+        kind: Kind,
+        guest: Option<&str>,
+        host: &str,
+        version: &str,
+        a: Option<Abi>,
+    ) -> Component {
+        Component {
+            kind,
+            guest: guest.map(str::to_owned),
+            host: host.into(),
+            version: version.into(),
+            url: format!("{kind:?}-{version}"),
+            size: 10,
+            sha256: Some("a".repeat(64)),
+            guest_label: guest.map(|g| g.to_owned()),
+            host_label: None,
+            abi: a,
+        }
+    }
+
+    #[test]
+    fn a_plan_that_pairs_unfitting_versions_is_refused_and_fetches_nothing() {
+        let cat = Catalog {
+            components: vec![
+                row(Kind::Cli, None, "linux-x64", "0.2.0", abi(20, 20, 20)),
+                row(
+                    Kind::Runtime,
+                    Some("gb"),
+                    "linux-x64",
+                    "0.3.0",
+                    abi(21, 21, 21),
+                ),
+            ],
+        };
+        let sel = Selection {
+            cli: true,
+            guests: set(&["gb"]),
+            hosts: set(&["linux-x64"]),
+            ..Default::default()
+        };
+        let p = plan(&cat, &sel, "linux-x64", &Installed::default());
+        assert!(p.fetch.is_empty());
+        assert!(p.refusal.unwrap().contains("interface version"));
+        let fits = Catalog {
+            components: vec![
+                row(Kind::Cli, None, "linux-x64", "0.2.0", abi(21, 21, 21)),
+                cat.components[1].clone(),
+            ],
+        };
+        let p = plan(&fits, &sel, "linux-x64", &Installed::default());
+        assert_eq!((p.fetch.len(), p.refusal), (2, None));
+    }
+
+    #[test]
+    fn a_runtime_is_checked_against_the_installed_cli_when_no_cli_is_picked() {
+        let dir = root("refuse-installed");
+        let cli = row(Kind::Cli, None, "linux-x64", "0.1.0", abi(20, 20, 20));
+        let exe = dir.join(cli.id()).join("0.1.0");
+        std::fs::create_dir_all(&exe).unwrap();
+        crate::fixture_file(exe.join("relift-linux-x64"), b"x").unwrap();
+        crate::fixture_file(
+            exe.join(RECORD),
+            serde_json::to_vec(&Record {
+                kind: Kind::Cli,
+                title: cli.title(),
+                size: 1,
+                abi: cli.abi,
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        let have = Installed::scan(&dir);
+        assert_eq!(
+            have.0[0].abi,
+            abi(20, 20, 20),
+            "the record keeps the interface"
+        );
+        let cat = Catalog {
+            components: vec![row(
+                Kind::Runtime,
+                Some("gb"),
+                "linux-x64",
+                "0.3.0",
+                abi(21, 21, 21),
+            )],
+        };
+        let sel = Selection {
+            guests: set(&["gb"]),
+            hosts: set(&["linux-x64"]),
+            ..Default::default()
+        };
+        assert!(plan(&cat, &sel, "linux-x64", &have).refusal.is_some());
+        let ok = Catalog {
+            components: vec![row(
+                Kind::Runtime,
+                Some("gb"),
+                "linux-x64",
+                "0.2.0",
+                abi(20, 20, 20),
+            )],
+        };
+        assert_eq!(plan(&ok, &sel, "linux-x64", &have).refusal, None);
+    }
+
+    #[test]
+    fn a_build_with_an_installed_pair_that_does_not_fit_is_refused() {
+        let dir = root("refuse-build");
+        let gb = row(
+            Kind::Runtime,
+            Some("gb"),
+            "linux-x64",
+            "0.3.0",
+            abi(21, 21, 21),
+        );
+        installed_fixture(&dir, &gb, 100);
+        let cli = row(Kind::Cli, None, "linux-x64", "0.2.0", abi(20, 20, 20));
+        let exe = dir.join(cli.id()).join("0.2.0");
+        std::fs::create_dir_all(&exe).unwrap();
+        crate::fixture_file(exe.join("relift-linux-x64"), b"x").unwrap();
+        crate::fixture_file(
+            exe.join(RECORD),
+            serde_json::to_vec(&Record {
+                kind: Kind::Cli,
+                title: cli.title(),
+                size: 1,
+                abi: cli.abi,
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        let have = Installed::scan(&dir);
+        let msg = incompatible(
+            &have,
+            &Pins::default(),
+            "gb",
+            ("linux-x64", "linux-x64"),
+            "game",
+        )
+        .unwrap();
+        assert!(msg.contains("0.3.0") && msg.contains("0.2.0"), "{msg}");
+        assert_eq!(
+            incompatible(
+                &have,
+                &Pins::default(),
+                "gba",
+                ("linux-x64", "linux-x64"),
+                "game"
+            ),
             None
         );
     }
