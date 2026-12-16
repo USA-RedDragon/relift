@@ -274,7 +274,7 @@ impl Config {
     /// The configuration of a draw of format `vat` with `st`.
     pub fn of(st: &State, vat: u8) -> Result<Config, Unsupported> {
         #[cfg(test)]
-        BUILDS.update(|n| n + 1);
+        BUILDS.set(BUILDS.get() + 1);
         let genmode = st.bp[BP_GENMODE];
         let ntex = (genmode & 0xF) as usize;
         let nchan = (genmode >> 4 & 7) as usize;
