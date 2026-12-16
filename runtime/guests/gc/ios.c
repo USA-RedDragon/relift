@@ -3,17 +3,24 @@
  * Wire format: WiiBrew IPC and libogc ios.c. */
 #include "ios.h"
 #include "wii_nand.h"
+#include "wii_bt.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 enum { NFD=24, QUEUE=64, INVALID=-4, NOENT=-6, FULL=-5 };
-typedef enum { UNUSED, FS, DI, ES, FILE_HANDLE } device;
+typedef enum { UNUSED, FS, DI, ES, FILE_HANDLE, STM, HOOK, SD, USB } device;
+enum { DEFERRED=INT32_MIN };
+typedef struct { uint8_t *data; uint32_t size,addr,fd; uint8_t endpoint; } waiting;
 struct rl_wii_ios {
     rl_ios_bus bus;
     device fd[NFD];
     rl_wii_nand *nand;
     int file[NFD];
+    rl_wii_bt *bt;
+    waiting pending[3];
+    uint32_t power;
+    bool reboot;
     uint32_t replies[QUEUE];
     uint32_t drive_error, version;
     uint64_t title;
@@ -45,6 +52,10 @@ static int open_path(rl_wii_ios *s,uint32_t addr,uint32_t mode)
     if (!strcmp(path,"/dev/di")) type=DI;
     else if (!strcmp(path,"/dev/fs")) type=FS;
     else if (!strcmp(path,"/dev/es")) type=ES;
+    else if(!strcmp(path,"/dev/stm/immediate") || !strcmp(path,"/dev/stm")) type=STM;
+    else if(!strcmp(path,"/dev/stm/eventhook")) type=HOOK;
+    else if(!strcmp(path,"/dev/sdio/slot0") || !strcmp(path,"/dev/sdio")) type=SD;
+    else if(!strcmp(path,"/dev/usb/oh1") || !strcmp(path,"/dev/usb/oh1/57e/305") || !strcmp(path,"/dev/usb/oh1/057e/0305")) type=USB;
     else if(path[0]=='/' && strncmp(path,"/dev/",5)) type=FILE_HANDLE;
     else return NOENT;
     for (int i=0;i<NFD;i++) {
@@ -96,6 +107,9 @@ static void store64(uint8_t *p,uint64_t value)
 static void reload(rl_wii_ios *s,uint32_t version)
 {
     if(s->nand) {rl_wii_nand_free(s->nand);s->nand=NULL;}
+    if(s->bt) {rl_wii_bt_destroy(s->bt);s->bt=NULL;}
+    memset(s->pending,0,sizeof s->pending);
+    s->count=s->head=s->power=0;
     s->version=version;
     memset(s->fd,0,sizeof s->fd);
     s->drive_error=0;
@@ -130,7 +144,8 @@ static int es(rl_wii_ios *s,uint32_t op,buffer *v,unsigned ni,unsigned no)
     switch(op) {
     case 8:
         if(ni!=2 || no || v[1].n<TICKET_VIEW) return INVALID;
-        reload(s,system?(uint32_t)title:s->version);return 0;
+        reload(s,system?(uint32_t)title:s->version);
+        s->reboot=s->bus.ack!=NULL;return 0;
     case 0x21:return 0;
     case 0x0d:case 0x0f:case 0x20:
         if(out.n<8) return INVALID;
@@ -215,7 +230,21 @@ static int directory(rl_wii_nand *nand,uint32_t op,buffer *v,unsigned ni,unsigne
     if(!result) store(v[ni+no-1].p,count);
     return result;
 }
-static int vectors(rl_wii_ios *s,device type,const uint8_t *args)
+static int usb(rl_wii_ios *s,uint32_t fd,uint32_t addr,uint32_t op,buffer *v,unsigned ni,unsigned no)
+{
+    if(op>2 || ni!=(op?2u:6u) || no!=1 || !v[0].n || !v[ni].n) return INVALID;
+    uint8_t ep=op?v[0].p[0]:0;
+    if((op==2 && ep!=0x81) || (op==1 && ep!=2 && ep!=0x82)) return INVALID;
+    if(!s->bt) s->bt=rl_wii_bt_create();
+    if(!s->bt) return FULL;
+    waiting *w=&s->pending[ep==0x81?1:2];
+    if(ep>=0x80 && w->data) return -8;
+    int result=rl_wii_bt_transfer(s->bt,ep,v[ni].p,v[ni].n);
+    if(result || ep<0x80) return result;
+    *w=(waiting){v[ni].p,v[ni].n,addr,fd,ep};
+    return DEFERRED;
+}
+static int vectors(rl_wii_ios *s,uint32_t fd,uint32_t addr,const uint8_t *args)
 {
     uint32_t op=word(args),ni=word(args+4),no=word(args+8);
     buffer v[16]={0};
@@ -227,6 +256,8 @@ static int vectors(rl_wii_ios *s,device type,const uint8_t *args)
         v[i].p=span(s,word(table+i*8),v[i].n);
         if(v[i].n && !v[i].p) return INVALID;
     }
+    device type=s->fd[fd];
+    if(type==USB) return usb(s,fd,addr,op,v,ni,no);
     if(type==FS) return directory(storage(s),op,v,ni,no);
     if(type==ES) return es(s,op,v,ni,no);
     if(type==DI && op==0x8b && ni==3 && no==2 && v[4].n>=4) {
@@ -235,12 +266,50 @@ static int vectors(rl_wii_ios *s,device type,const uint8_t *args)
     }
     return INVALID;
 }
-static int dispatch(rl_wii_ios *s,uint32_t cmd,uint32_t fd,const uint8_t *args)
+static void complete(rl_wii_ios *s,uint32_t addr,uint32_t cmd,int result)
+{
+    uint8_t *p=span(s,addr,32);
+    store(p,8); store(p+4,(uint32_t)result); store(p+8,cmd);
+    s->replies[(s->head+s->count++)%QUEUE]=addr;
+}
+static void finish(rl_wii_ios *s,waiting *w,int result)
+{
+    complete(s,w->addr,w->endpoint?7:6,result);
+    *w=(waiting){0};
+}
+void rl_ios_event(rl_wii_ios *s,uint32_t event)
+{
+    waiting *w=&s->pending[0];
+    if(!w->data || s->count==QUEUE) return;
+    store(w->data,event);finish(s,w,0);rl_ios_poll(s);
+}
+uint32_t rl_ios_power_request(const rl_wii_ios *s) {return s->power;}
+static int stm(rl_wii_ios *s,uint32_t fd,uint32_t addr,uint32_t op,buffer out)
+{
+    waiting *w=&s->pending[0];
+    if(s->fd[fd]==HOOK) {
+        if(op!=0x1000 || out.n<4) return INVALID;
+        if(w->data) return -8;
+        *w=(waiting){out.p,out.n,addr,fd,0};return DEFERRED;
+    }
+    switch(op) {
+    case 0x2001:case 0x2002:case 0x2003:case 0x2004:s->power=op;return 0;
+    case 0x3002:
+        if(!w->data) return NOENT;
+        store(w->data,0);finish(s,w,0);return 0;
+    case 0x3001:case 0x7001:if(out.n<4) return INVALID;store(out.p,0);return 0;
+    case 0x5001:case 0x6001:case 0x6002:return 0;
+    default:return INVALID;
+    }
+}
+static int dispatch(rl_wii_ios *s,uint32_t addr,uint32_t cmd,uint32_t fd,const uint8_t *args)
 {
     if (cmd==1) return open_path(s,word(args),word(args+4));
     if (fd>=NFD || !s->fd[fd]) return INVALID;
     bool file=s->fd[fd]==FILE_HANDLE;
-    if (cmd==2) {s->fd[fd]=UNUSED; return file?rl_wii_nand_close(s->nand,s->file[fd]):0;}
+    if (cmd==2) {
+        for(unsigned i=0;i<3;i++) if(s->pending[i].data && s->pending[i].fd==fd) finish(s,&s->pending[i],-4);
+        s->fd[fd]=UNUSED; return file?rl_wii_nand_close(s->nand,s->file[fd]):0;}
     if(file && cmd==5) return rl_wii_nand_seek(s->nand,s->file[fd],(int32_t)word(args),(int)word(args+4));
     if(file && (cmd==3 || cmd==4)) {
         uint32_t n=word(args+4);
@@ -248,11 +317,13 @@ static int dispatch(rl_wii_ios *s,uint32_t cmd,uint32_t fd,const uint8_t *args)
         if(!p) return INVALID;
         return cmd==3?rl_wii_nand_read(s->nand,s->file[fd],p,n):rl_wii_nand_write(s->nand,s->file[fd],p,n);
     }
-    if(cmd==7) return vectors(s,s->fd[fd],args);
+    if(cmd==7) return vectors(s,fd,addr,args);
     if(cmd==6) {
         uint32_t a=word(args+8),b=word(args+16);
         buffer in={span(s,word(args+4),a),a},out={span(s,word(args+12),b),b};
         if ((a&&!in.p)||(b&&!out.p)) return INVALID;
+        if(s->fd[fd]==STM || s->fd[fd]==HOOK) return stm(s,fd,addr,word(args),out);
+        if(s->fd[fd]==SD && word(args)==11 && out.n>=4) {store(out.p,0);return 0;}
         if(s->fd[fd]==DI) return disc(s,word(args),in,out);
         if(s->fd[fd]==FS) return isfs(storage(s),word(args),in,out);
         if(file && word(args)==11 && out.n>=8) {
@@ -275,10 +346,20 @@ rl_wii_ios *rl_ios_create(rl_ios_bus bus)
     }
     return s;
 }
-void rl_ios_free(rl_wii_ios *s) {if(s && s->nand) rl_wii_nand_free(s->nand);free(s);}
+void rl_ios_free(rl_wii_ios *s) {if(s && s->nand) rl_wii_nand_free(s->nand);if(s && s->bt) rl_wii_bt_destroy(s->bt);free(s);}
 void rl_ios_poll(void *user)
 {
     rl_wii_ios *s=user;
+    if(s->reboot) {s->reboot=!s->bus.ack(s->bus.ctx);return;}
+    if(s->bt) {
+        if(s->bus.milliseconds) rl_wii_bt_tick(s->bt,s->bus.milliseconds(s->bus.ctx));
+        for(unsigned i=1;i<3 && s->count<QUEUE;i++) {
+            waiting *w=&s->pending[i];
+            if(!w->data) continue;
+            int result=rl_wii_bt_transfer(s->bt,w->endpoint,w->data,w->size);
+            if(result) finish(s,w,result);
+        }
+    }
     if (s->count && s->bus.reply(s->bus.ctx,s->replies[s->head])) {
         s->head=(s->head+1)%QUEUE;
         s->count--;
@@ -288,10 +369,9 @@ void rl_ios_request(void *user,uint32_t addr)
 {
     rl_wii_ios *s=user;
     uint8_t *p=span(s,addr,32);
-    if(!p || s->count==QUEUE) return;
+    if(!p || s->count>QUEUE-4) return;
     uint32_t cmd=word(p);
-    int result=dispatch(s,cmd,word(p+8),p+12);
-    store(p,8); store(p+4,(uint32_t)result); store(p+8,cmd);
-    s->replies[(s->head+s->count++)%QUEUE]=addr;
+    int result=dispatch(s,addr,cmd,word(p+8),p+12);
+    if(result!=DEFERRED && !s->reboot) complete(s,addr,cmd,result);
     rl_ios_poll(s);
 }
