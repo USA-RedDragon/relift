@@ -147,6 +147,12 @@ typedef struct rl_upscale_inputs {
      * camera_motion; ignored when reset is set.
      */
     float reproject[16];
+    /**
+     * @brief This frame's row major view-projection with its jitter taken off, when the layer knows it (the camera it
+     * found); frame generation hands it, with reproject, to a vendor generator that wants the real camera.
+     */
+    bool has_view_proj;
+    float view_proj[16];
     /** @brief The game's clip y points up the picture (OpenGL's and NVN's), for camera_motion. */
     bool clip_y_up;
     /** @brief The game's clip depth runs from -1 to 1 for the depth image's 0 to 1 (NVN's default), for camera_motion. */
