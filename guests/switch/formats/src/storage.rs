@@ -214,17 +214,13 @@ impl Storage for SubStorage {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
 
     #[test]
     fn a_positional_read_fills_the_buffer_from_its_offset() {
         let dir = std::env::temp_dir().join(format!("relift-storage-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("a scratch directory");
         let path = dir.join("f.bin");
-        let mut f = File::create(&path).expect("created");
-        f.write_all(&(0..=255u8).collect::<Vec<_>>())
-            .expect("written");
-        drop(f);
+        relift_cache::write_if_changed(&path, &(0..=255u8).collect::<Vec<_>>()).expect("written");
         let f = File::open(&path).expect("opened");
         let mut buf = [0u8; 4];
         read_exact_at(&f, 10, &mut buf).expect("reads");
