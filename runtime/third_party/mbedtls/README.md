@@ -25,7 +25,7 @@ To generate a local copy of the library documentation in HTML format, tailored t
 1. Run `make apidoc`.
 1. Browse `apidoc/index.html` or `apidoc/modules.html`.
 
-For other sources of documentation, see the [SUPPORT](SUPPORT.md) document.
+For other sources of documentation, see the [SUPPORT](https://github.com/Mbed-TLS/mbedtls/blob/mbedtls-3.6.8/SUPPORT.md) document.
 
 Compiling
 ---------
@@ -238,7 +238,7 @@ In the development branch of Mbed TLS, the Visual Studio solution files need to 
 Example programs
 ----------------
 
-We've included example programs for a lot of different features and uses in [`programs/`](programs/README.md).
+We've included example programs for a lot of different features and uses in [`programs/`](https://github.com/Mbed-TLS/mbedtls/blob/mbedtls-3.6.8/programs/README.md).
 Please note that the goal of these sample programs is to demonstrate specific features of the library, and the code may need to be adapted to build a real-world application.
 
 Tests
@@ -304,7 +304,7 @@ The X.509 and TLS code can use PSA cryptography for most operations. To enable t
 
 Mbed TLS supports drivers for cryptographic accelerators, secure elements and random generators. This is work in progress. Please note that the driver interfaces are not fully stable yet and may change without notice. We intend to preserve backward compatibility for application code (using the PSA Crypto API), but the code of the drivers may have to change in future minor releases of Mbed TLS.
 
-Please see the [PSA driver example and guide](docs/psa-driver-example-and-guide.md) for information on writing a driver.
+Please see the [PSA driver example and guide](https://github.com/Mbed-TLS/mbedtls/blob/mbedtls-3.6.8/docs/psa-driver-example-and-guide.md) for information on writing a driver.
 
 When using drivers, you will generally want to enable two compilation options (see the reference manual for more information):
 
@@ -314,7 +314,7 @@ When using drivers, you will generally want to enable two compilation options (s
 License
 -------
 
-Unless specifically indicated otherwise in a file, Mbed TLS files are provided under a dual [Apache-2.0](https://spdx.org/licenses/Apache-2.0.html) OR [GPL-2.0-or-later](https://spdx.org/licenses/GPL-2.0-or-later.html) license. See the [LICENSE](LICENSE) file for the full text of these licenses, and [the 'License and Copyright' section in the contributing guidelines](CONTRIBUTING.md#License-and-Copyright) for more information.
+Unless specifically indicated otherwise in a file, Mbed TLS files are provided under a dual [Apache-2.0](https://spdx.org/licenses/Apache-2.0.html) OR [GPL-2.0-or-later](https://spdx.org/licenses/GPL-2.0-or-later.html) license. See the [LICENSE](LICENSE) file for the full text of these licenses, and [the 'License and Copyright' section in the contributing guidelines](https://github.com/Mbed-TLS/mbedtls/blob/mbedtls-3.6.8/CONTRIBUTING.md#License-and-Copyright) for more information.
 
 ### Third-party code included in Mbed TLS
 
@@ -326,11 +326,11 @@ This project contains code from other projects. This code is located within the 
 Contributing
 ------------
 
-We gratefully accept bug reports and contributions from the community. Please see the [contributing guidelines](CONTRIBUTING.md) for details on how to do this.
+We gratefully accept bug reports and contributions from the community. Please see the [contributing guidelines](https://github.com/Mbed-TLS/mbedtls/blob/mbedtls-3.6.8/CONTRIBUTING.md) for details on how to do this.
 
 Contact
 -------
 
-* To report a security vulnerability in Mbed TLS, please email <mbed-tls-security@lists.trustedfirmware.org>. For more information, see [`SECURITY.md`](SECURITY.md).
+* To report a security vulnerability in Mbed TLS, please email <mbed-tls-security@lists.trustedfirmware.org>. For more information, see [`SECURITY.md`](https://github.com/Mbed-TLS/mbedtls/blob/mbedtls-3.6.8/SECURITY.md).
 * To report a bug or request a feature in Mbed TLS, please [file an issue on GitHub](https://github.com/Mbed-TLS/mbedtls/issues/new/choose).
-* Please see [`SUPPORT.md`](SUPPORT.md) for other channels for discussion and support about Mbed TLS.
+* Please see [`SUPPORT.md`](https://github.com/Mbed-TLS/mbedtls/blob/mbedtls-3.6.8/SUPPORT.md) for other channels for discussion and support about Mbed TLS.
