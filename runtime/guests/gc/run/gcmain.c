@@ -5,6 +5,7 @@
  * from the DOL's entry to its halt. No interrupts, video or audio yet.
  */
 #include "gcmain.h"
+#include "ios.h"
 
 #include <stdlib.h>
 #include "ppc.h"
@@ -262,7 +263,14 @@ int rl_gc_main(const rl_gc_program *p, int argc, char **argv)
             return 1;
         }
     }
+    if (p->model == RL_GC_WII && !rl_wii_ios_init(m)) {
+        fprintf(stderr, "relift-gc: cannot initialize IOS\n");
+        rl_sched_destroy(s);
+        rl_gc_destroy(m);
+        return 1;
+    }
     int r = rl_call_guest(c, vm.base, entry);
+    rl_wii_ios_destroy(m);
     if (getenv("RELIFT_GC_STATS")) {
         const rl_gc_run_stats *g = rl_gc_run_get_stats();
         const rl_ppc_stats *a = rl_ppc_get_stats();
