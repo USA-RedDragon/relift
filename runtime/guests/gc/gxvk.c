@@ -1740,7 +1740,7 @@ static bool setup(rl_gxvk *g)
                     RLVK_IMAGE_USAGE_TRANSFER_DST_BIT | RLVK_IMAGE_USAGE_SAMPLED_BIT, RLVK_IMAGE_ASPECT_COLOR_BIT,
                     &g->dummy.img, &g->dummy.mem, &g->dummy.view))
         return false;
-    g->dummy.w = g->dummy.h = 1;
+    g->dummy.w = g->dummy.h = g->dummy.levels = 1;
 
     /* Framebuffer fetch: the EFB's words are colour attachments 0 and 1 and input attachments 0 and 1 of the one
      * subpass, read in rasterization order. The storage-image accesses have no attachments; the ordered one waits on
