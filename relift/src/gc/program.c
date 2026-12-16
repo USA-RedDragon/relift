@@ -1,4 +1,5 @@
 #include "gcmain.h"
+#include "dol/rels.h"
 #include "rlfl.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,6 +25,7 @@ int main(int argc, char **argv)
     memcpy(regions, rl_gc_traced, rl_gc_traced_count * sizeof *regions);
     regions[rl_gc_traced_count] = (rl_gc_code_region){0x81200000, APP_LEN, loader};
     rl_gc_program p = {units, 2, dol, DOL_LEN, regions, rl_gc_traced_count + 1, MODEL};
+    rl_gc_register_rels();
     args[0] = argv[0];
     args[1] = "--disc";
     args[2] = DISC;
