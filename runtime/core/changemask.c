@@ -11,6 +11,7 @@
 
 #include "core.h"
 #include "post_data.h"
+#include "slotpool.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -47,6 +48,7 @@ struct rl_changemask {
     rl_ffx_vk vk;
     rl_ffx_pipeline pipe;
     rlvk_handle pool, cb, cb_memory;
+    rl_slot_pools slots;
     rl_ffx_image depth[2], hold[2], reference[2], mask;
     uint32_t size[2], render[2], used, parity, since_reference;
     bool fresh, valid, pending, reference_valid;
@@ -60,6 +62,20 @@ static rl_changemask *failed(rl_changemask *m, const char *what, rlvk_result r)
     return NULL;
 }
 
+/** @brief Makes the current slot's descriptor pool. */
+static rlvk_result new_pool(rl_changemask *m)
+{
+    rlvk_descriptor_pool_size ps[3] = {
+        { RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, RECORDS * 5 },
+        { RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE, RECORDS * 4 },
+        { RLVK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, RECORDS },
+    };
+    rlvk_descriptor_pool_create_info dp = {
+        .sType = RLVK_ST_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = RECORDS, .poolSizeCount = 3, .pPoolSizes = ps
+    };
+    return m->vk.vkCreateDescriptorPool(m->vk.device, &dp, NULL, &m->pool);
+}
+
 rl_changemask *rl_changemask_new(const rl_ffx_vk *vk)
 {
     if (!vk || !vk->device)
@@ -71,16 +87,8 @@ rl_changemask *rl_changemask_new(const rl_ffx_vk *vk)
     if (!rl_ffx_pipeline_new(&m->vk, rl_post_spv_changemask, sizeof rl_post_spv_changemask, g_binds, NBINDS, 0, NULL,
                              0, 0, &m->pipe))
         return failed(m, "the pipeline", 0);
-    rlvk_descriptor_pool_size ps[3] = {
-        { RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, RECORDS * 5 },
-        { RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE, RECORDS * 4 },
-        { RLVK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, RECORDS },
-    };
-    rlvk_descriptor_pool_create_info dp = {
-        .sType = RLVK_ST_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = RECORDS, .poolSizeCount = 3, .pPoolSizes = ps
-    };
     rlvk_result r;
-    if ((r = m->vk.vkCreateDescriptorPool(m->vk.device, &dp, NULL, &m->pool)) != RLVK_SUCCESS)
+    if ((r = new_pool(m)) != RLVK_SUCCESS)
         return failed(m, "vkCreateDescriptorPool", r);
     rlvk_buffer_create_info bi = { .sType = RLVK_ST_BUFFER_CREATE_INFO,
                                    .size = CB_STRIDE * RECORDS,
@@ -126,7 +134,7 @@ static bool make_images(rl_changemask *m, uint32_t w, uint32_t h)
 bool rl_changemask_record(rl_changemask *m, uint64_t cmd, const rl_upscale_inputs *in,
                           const rl_changemask_camera *cam, bool reset, rlvk_handle *mask, rlvk_handle *image)
 {
-    if (!m || !cmd || !in->depth.handle || !in->motion.handle || m->used == RECORDS)
+    if (!m || !cmd || !in->depth.handle || !in->motion.handle || !m->pool || m->used == RECORDS)
         return false;
     uint32_t rw = in->in.width, rh = in->in.height;
     if (!rw || !rh)
@@ -247,13 +255,32 @@ bool rl_changemask_record(rl_changemask *m, uint64_t cmd, const rl_upscale_input
     return true;
 }
 
+void rl_changemask_slot(rl_changemask *m, uint32_t slot)
+{
+    if (!m)
+        return;
+    rl_slot_pools_select(&m->slots, slot, &m->pool, &m->used);
+    if (!m->pool)
+        new_pool(m);
+}
+
+void rl_changemask_retire_slot(rl_changemask *m, uint32_t slot)
+{
+    if (!m)
+        return;
+    bool idle;
+    uint64_t pool = rl_slot_pools_reap(&m->slots, slot, &m->pool, &m->used, &idle);
+    if (pool)
+        m->vk.vkResetDescriptorPool(m->vk.device, pool, 0);
+    if (idle) {
+        m->pending = false;
+    }
+}
+
 void rl_changemask_retire(rl_changemask *m)
 {
-    if (!m || !m->pool)
-        return;
-    m->vk.vkResetDescriptorPool(m->vk.device, m->pool, 0);
-    m->used = 0;
-    m->pending = false;
+    for (uint32_t slot = 0; slot < RL_SLOT_POOLS; slot++)
+        rl_changemask_retire_slot(m, slot);
 }
 
 void rl_changemask_free(rl_changemask *m)
@@ -267,8 +294,8 @@ void rl_changemask_free(rl_changemask *m)
             m->vk.vkDestroyBuffer(m->vk.device, m->cb, NULL);
         if (m->cb_memory)
             m->vk.vkFreeMemory(m->vk.device, m->cb_memory, NULL);
-        if (m->pool)
-            m->vk.vkDestroyDescriptorPool(m->vk.device, m->pool, NULL);
+        for (uint64_t pool; (pool = rl_slot_pools_drain(&m->slots, &m->pool)) != 0;)
+            m->vk.vkDestroyDescriptorPool(m->vk.device, pool, NULL);
     }
     free(m);
 }

@@ -15,6 +15,7 @@
 #include "core.h"
 #include "ffx.h"
 #include "fsr2_data.h"
+#include "slotpool.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -193,7 +194,8 @@ typedef struct cb_spd {
 
 struct rl_fsr2 {
     rl_ffx_vk vk;
-    rlvk_handle sampler, set0_layout, set0, pool, cb, cb_memory;
+    rlvk_handle sampler, set0_layout, set0[RL_SLOT_POOLS], pool, cb, cb_memory;
+    rl_slot_pools slots;
     uint8_t name_what[RL_FSR2_NAMES], name_image[RL_FSR2_NAMES];
     rl_ffx_pipeline modules[RL_FSR2_MODULES];
     rl_ffx_image images[R_COUNT];
@@ -217,6 +219,22 @@ static bool failed(rl_fsr2 *f, const char *what, rlvk_result r)
     rl_log(RL_LOG_WARN, "upscale", "FSR 2 did not start: %s failed (VkResult %d)", what, (int)r);
     rl_fsr2_free(f);
     return false;
+}
+
+/** @brief Makes the current slot's descriptor pool. */
+static rlvk_result new_pool(rl_fsr2 *f)
+{
+    rlvk_descriptor_pool_size ps[5] = {
+        { RLVK_DESCRIPTOR_TYPE_SAMPLER, 1 },
+        { RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, SETS * 16 },
+        { RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE, SETS * 16 },
+        { RLVK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, SETS * 2 },
+        { RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1 },
+    };
+    rlvk_descriptor_pool_create_info dp = {
+        .sType = RLVK_ST_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = SETS + 1, .poolSizeCount = 5, .pPoolSizes = ps
+    };
+    return f->vk.vkCreateDescriptorPool(f->vk.device, &dp, NULL, &f->pool);
 }
 
 rl_fsr2 *rl_fsr2_new(const rl_post_device *d)
@@ -269,17 +287,7 @@ rl_fsr2 *rl_fsr2_new(const rl_post_device *d)
     };
     if ((r = f->vk.vkCreateDescriptorSetLayout(f->vk.device, &sl, NULL, &f->set0_layout)) != RLVK_SUCCESS)
         return failed(f, "vkCreateDescriptorSetLayout", r), NULL;
-    rlvk_descriptor_pool_size ps[5] = {
-        { RLVK_DESCRIPTOR_TYPE_SAMPLER, 1 },
-        { RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, SETS * 16 },
-        { RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE, SETS * 16 },
-        { RLVK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, SETS * 2 },
-        { RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1 },
-    };
-    rlvk_descriptor_pool_create_info dp = {
-        .sType = RLVK_ST_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = SETS + 1, .poolSizeCount = 5, .pPoolSizes = ps
-    };
-    if ((r = f->vk.vkCreateDescriptorPool(f->vk.device, &dp, NULL, &f->pool)) != RLVK_SUCCESS)
+    if ((r = new_pool(f)) != RLVK_SUCCESS)
         return failed(f, "vkCreateDescriptorPool", r), NULL;
     rlvk_buffer_create_info bi = { .sType = RLVK_ST_BUFFER_CREATE_INFO,
                                    .size = CB_BYTES,
@@ -468,19 +476,22 @@ static rlvk_handle pass_set(rl_fsr2 *f, uint32_t m, const rl_upscale_inputs *in)
     return set;
 }
 
+/** @brief The sampler set of the current slot's pool. */
+static rlvk_handle *set0_of(rl_fsr2 *f) { return &f->set0[f->slots.cur]; }
+
 static bool start_sets(rl_fsr2 *f)
 {
-    if (f->set0)
+    if (*set0_of(f))
         return true;
     rlvk_descriptor_set_allocate_info da = { .sType = RLVK_ST_DESCRIPTOR_SET_ALLOCATE_INFO,
                                              .descriptorPool = f->pool,
                                              .descriptorSetCount = 1,
                                              .pSetLayouts = &f->set0_layout };
-    if (f->vk.vkAllocateDescriptorSets(f->vk.device, &da, &f->set0) != RLVK_SUCCESS)
+    if (f->vk.vkAllocateDescriptorSets(f->vk.device, &da, set0_of(f)) != RLVK_SUCCESS)
         return false;
     rlvk_descriptor_image_info ii = { .sampler = f->sampler };
     rlvk_write_descriptor_set wr = { .sType = RLVK_ST_WRITE_DESCRIPTOR_SET,
-                                     .dstSet = f->set0,
+                                     .dstSet = *set0_of(f),
                                      .dstBinding = 1,
                                      .descriptorCount = 1,
                                      .descriptorType = RLVK_DESCRIPTOR_TYPE_SAMPLER,
@@ -581,7 +592,7 @@ bool rl_fsr2_record(rl_fsr2 *f, uint64_t cmd, const rl_upscale_inputs *in)
             return false;
         }
     }
-    if (f->used + RL_FSR2_PASSES > SETS || !start_sets(f))
+    if (!f->pool || f->used + RL_FSR2_PASSES > SETS || !start_sets(f))
         return false;
     uint32_t opts = (in->hdr ? 1u : 0u) | (in->motion_display_size ? 0u : 2u) | (in->depth_inverted ? 4u : 0u) |
                     (in->sharpness > 0.0f ? 8u : 0u);
@@ -660,7 +671,7 @@ bool rl_fsr2_record(rl_fsr2 *f, uint64_t cmd, const rl_upscale_inputs *in)
     };
     for (uint32_t p = 0; p < npasses; p++) {
         const rl_ffx_pipeline *md = &f->modules[mods[p]];
-        rlvk_handle both[2] = { f->set0, sets[p] };
+        rlvk_handle both[2] = { *set0_of(f), sets[p] };
         f->vk.vkCmdBindPipeline(cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, md->pipe);
         f->vk.vkCmdBindDescriptorSets(cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, md->layout, 0, 2, both, 0, NULL);
         f->vk.vkCmdDispatch(cmd, groups[p][0], groups[p][1], 1);
@@ -672,16 +683,36 @@ bool rl_fsr2_record(rl_fsr2 *f, uint64_t cmd, const rl_upscale_inputs *in)
     return true;
 }
 
+void rl_fsr2_slot(rl_fsr2 *f, uint32_t slot)
+{
+    if (!f)
+        return;
+    rl_slot_pools_select(&f->slots, slot, &f->pool, &f->used);
+    if (!f->pool)
+        new_pool(f);
+    rl_changemask_slot(f->moved, slot);
+}
+
+void rl_fsr2_retire_slot(rl_fsr2 *f, uint32_t slot)
+{
+    if (!f)
+        return;
+    bool idle;
+    uint64_t pool = rl_slot_pools_reap(&f->slots, slot, &f->pool, &f->used, &idle);
+    if (pool)
+        f->vk.vkResetDescriptorPool(f->vk.device, pool, 0);
+    f->set0[slot % RL_SLOT_POOLS] = 0;
+    rl_changemask_retire_slot(f->moved, slot);
+    if (idle) {
+        rl_ffx_dump_retire(f->dump, &f->vk);
+        f->pending = false;
+    }
+}
+
 void rl_fsr2_retire(rl_fsr2 *f)
 {
-    if (!f || !f->pool)
-        return;
-    f->vk.vkResetDescriptorPool(f->vk.device, f->pool, 0);
-    rl_changemask_retire(f->moved);
-    rl_ffx_dump_retire(f->dump, &f->vk);
-    f->set0 = 0;
-    f->used = 0;
-    f->pending = false;
+    for (uint32_t slot = 0; slot < RL_SLOT_POOLS; slot++)
+        rl_fsr2_retire_slot(f, slot);
 }
 
 void rl_fsr2_free(rl_fsr2 *f)
@@ -697,8 +728,8 @@ void rl_fsr2_free(rl_fsr2 *f)
         f->vk.vkDestroyBuffer(f->vk.device, f->cb, NULL);
     if (f->cb_memory)
         f->vk.vkFreeMemory(f->vk.device, f->cb_memory, NULL);
-    if (f->pool)
-        f->vk.vkDestroyDescriptorPool(f->vk.device, f->pool, NULL);
+    for (uint64_t pool; (pool = rl_slot_pools_drain(&f->slots, &f->pool)) != 0;)
+        f->vk.vkDestroyDescriptorPool(f->vk.device, pool, NULL);
     if (f->set0_layout)
         f->vk.vkDestroyDescriptorSetLayout(f->vk.device, f->set0_layout, NULL);
     if (f->sampler)

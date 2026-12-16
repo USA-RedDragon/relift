@@ -1240,7 +1240,9 @@ void nvn_motion_shift_viewports(VkViewport *vp, uint32_t n, const float px[2], b
 bool nvn_motion_jitter_depth(const nvn_gfx *st, const vimg *last, const vimg *current);
 /** @brief Jitter scene draws that test the main depth image, including later colour passes sharing it. */
 void nvn_motion_jitter_viewports(const nvn_gfx *st, VkViewport *vp, uint32_t n, bool depth_test);
-/** @brief Slot slot's batch finished: the scene upscaler may reuse what its records held (as nvn_dlss_reset). */
+/** @brief Makes slot the one the scene upscaler's and frame generation's records go into (as nvn_dlss_slot). */
+void nvn_motion_slot(uint32_t slot);
+/** @brief Slot slot's batch finished: the scene upscaler may reuse what that batch's records held, and only that. */
 void nvn_motion_reset(uint32_t slot);
 /** @brief Whether the open pass is native; *guest gets the scene target's own extent its viewports are given in. */
 bool nvn_motion_native_area(VkRect2D *guest);

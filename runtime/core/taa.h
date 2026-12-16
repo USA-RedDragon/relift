@@ -30,6 +30,12 @@ bool rl_taa_record(rl_taa *t, uint64_t cmd, const rl_upscale_inputs *in);
 /** @brief Says the GPU has finished everything recorded so far. */
 void rl_taa_retire(rl_taa *t);
 
+/** @brief The records that follow go into batch slot's descriptor pool (made on first use). */
+void rl_taa_slot(rl_taa *t, uint32_t slot);
+
+/** @brief The GPU has finished the batch of slot: resets only that slot's pool. */
+void rl_taa_retire_slot(rl_taa *t, uint32_t slot);
+
 /** @brief Frees t (the device must be idle for it); NULL does nothing. */
 void rl_taa_free(rl_taa *t);
 

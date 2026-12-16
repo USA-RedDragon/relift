@@ -950,7 +950,7 @@ void nvn_dlss_reset(uint32_t slot)
     for (uint32_t i = 0; i < *n; i++)
         VK(vkDestroyImageView)(g.dev, h[i], NULL);
     *n = 0;
-    rl_upscaler_retire(st.u);
+    rl_upscaler_retire_slot(st.u, slot);
 }
 
 void nvn_dlss_slot(uint32_t slot)
@@ -958,6 +958,7 @@ void nvn_dlss_slot(uint32_t slot)
     st.nheld_of[st.slot] = st.nheld;
     st.slot = slot;
     st.held = st.held_of[slot];
+    rl_upscaler_slot(st.u, slot);
     st.nheld = st.nheld_of[slot];
 }
 
@@ -983,6 +984,7 @@ static rl_upscaler *stage_for(replay *r, uint32_t choice)
     memcpy(&d.get_device_proc_addr, &raw, sizeof raw);
     rl_upscale_in_frame();
     st.u = rl_upscaler_new(&d, choice, RL_UPSCALE_IMAGES);
+    rl_upscaler_slot(st.u, st.slot);
     st.choice = choice;
     if (st.u)
         rl_log(RL_LOG_INFO, "nvn",

@@ -33,6 +33,12 @@ bool rl_fsr3_record(rl_fsr3 *f, uint64_t cmd, const rl_upscale_inputs *in);
 /** @brief Says the GPU has finished everything recorded so far. */
 void rl_fsr3_retire(rl_fsr3 *f);
 
+/** @brief The records that follow go into batch slot's descriptor pool (made on first use). */
+void rl_fsr3_slot(rl_fsr3 *f, uint32_t slot);
+
+/** @brief The GPU has finished the batch of slot: resets only that slot's pool. */
+void rl_fsr3_retire_slot(rl_fsr3 *f, uint32_t slot);
+
 /** @brief Frees f (the device must be idle for it); NULL does nothing. */
 void rl_fsr3_free(rl_fsr3 *f);
 

@@ -8,6 +8,7 @@
 
 #include "core.h"
 #include "post_data.h"
+#include "slotpool.h"
 
 #include <relift/framegen.h>
 
@@ -64,6 +65,7 @@ struct rl_scenein {
     rl_upscale_rect crop;
     rlvk_handle saved_guest;
     rlvk_handle pool, cb, cb_memory;
+    rl_slot_pools slots;
     rl_ffx_image motion, picture, color, depth;
     uint32_t motion_size[2], picture_size[2], color_size[2], depth_size[2], used;
     bool pending, motion_fresh, picture_fresh, color_fresh, depth_fresh;
@@ -74,6 +76,20 @@ static rl_scenein *failed(rl_scenein *s, const char *what, rlvk_result r)
     rl_log(RL_LOG_WARN, "upscale", "the camera motion pass did not start: %s failed (VkResult %d)", what, (int)r);
     rl_scenein_free(s);
     return NULL;
+}
+
+/** @brief Makes the current slot's descriptor pool. */
+static rlvk_result new_pool(rl_scenein *s)
+{
+    rlvk_descriptor_pool_size ps[3] = {
+        { RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, RECORDS * 2 },
+        { RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE, RECORDS * 2 },
+        { RLVK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, RECORDS },
+    };
+    rlvk_descriptor_pool_create_info dp = {
+        .sType = RLVK_ST_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = RECORDS, .poolSizeCount = 3, .pPoolSizes = ps
+    };
+    return s->vk.vkCreateDescriptorPool(s->vk.device, &dp, NULL, &s->pool);
 }
 
 rl_scenein *rl_scenein_new(const rl_post_device *d)
@@ -91,16 +107,8 @@ rl_scenein *rl_scenein_new(const rl_post_device *d)
     if (!rl_ffx_pipeline_new(&s->vk, rl_post_spv_decode, sizeof rl_post_spv_decode, g_decode_binds, 3, 0, NULL, 0, 0,
                              &s->decode_pipe))
         return failed(s, "the decode pipeline", 0);
-    rlvk_descriptor_pool_size ps[3] = {
-        { RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, RECORDS * 2 },
-        { RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE, RECORDS * 2 },
-        { RLVK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, RECORDS },
-    };
-    rlvk_descriptor_pool_create_info dp = {
-        .sType = RLVK_ST_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = RECORDS, .poolSizeCount = 3, .pPoolSizes = ps
-    };
     rlvk_result r;
-    if ((r = s->vk.vkCreateDescriptorPool(s->vk.device, &dp, NULL, &s->pool)) != RLVK_SUCCESS)
+    if ((r = new_pool(s)) != RLVK_SUCCESS)
         return failed(s, "vkCreateDescriptorPool", r);
     rlvk_buffer_create_info bi = { .sType = RLVK_ST_BUFFER_CREATE_INFO,
                                    .size = CB_STRIDE * RECORDS,
@@ -218,7 +226,7 @@ bool rl_scenein_before(rl_scenein *s, uint64_t cmd, const rl_upscale_inputs *in,
     if (!s || !cmd || (!motion && !expand && !rl_scenein_decodes(in)))
         return s != NULL && cmd != 0;
     uint32_t rw = in->in.width, rh = in->in.height, ow = in->out_rect.width, oh = in->out_rect.height;
-    if (!rw || !rh || !ow || !oh || s->used + motion + expand + rl_scenein_decodes(in) > RECORDS)
+    if (!s->pool || !rw || !rh || !ow || !oh || s->used + motion + expand + rl_scenein_decodes(in) > RECORDS)
         return false;
     if (expand && !fit(s, &s->color, s->color_size, RLVK_FORMAT_R16G16B16A16_SFLOAT,
                        in->color.width, in->color.height, &s->color_fresh, false))
@@ -328,7 +336,7 @@ bool rl_scenein_after(rl_scenein *s, uint64_t cmd, const rl_upscale_inputs *in)
 {
     if (!rl_scenein_decodes(in))
         return true;
-    if (!s || !cmd || s->used == RECORDS || !s->picture.image)
+    if (!s || !cmd || !s->pool || s->used == RECORDS || !s->picture.image)
         return false;
     /* decode.comp: the sRGB return pass encodes rather than decodes. */
     enum { TO_SRGB = 3 };
@@ -381,7 +389,7 @@ bool rl_scenein_save_ui(rl_scenein *s, uint64_t cmd, const rl_upscale_image *gue
 
 bool rl_scenein_finish(rl_scenein *s, uint64_t cmd, const rl_upscale_image *native, const rl_upscale_image *guest)
 {
-    if (s->used == RECORDS || (guest && (!s->saved_guest || guest->handle != s->saved_guest)))
+    if (!s->pool || s->used == RECORDS || (guest && (!s->saved_guest || guest->handle != s->saved_guest)))
         return false;
     static const rl_ffx_bind binds[] = {
         { 0, 1, RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE },
@@ -413,13 +421,31 @@ bool rl_scenein_finish(rl_scenein *s, uint64_t cmd, const rl_upscale_image *nati
     return true;
 }
 
+void rl_scenein_slot(rl_scenein *s, uint32_t slot)
+{
+    if (!s)
+        return;
+    rl_slot_pools_select(&s->slots, slot, &s->pool, &s->used);
+    if (!s->pool)
+        new_pool(s);
+}
+
+void rl_scenein_retire_slot(rl_scenein *s, uint32_t slot)
+{
+    if (!s)
+        return;
+    bool idle;
+    uint64_t pool = rl_slot_pools_reap(&s->slots, slot, &s->pool, &s->used, &idle);
+    if (pool)
+        s->vk.vkResetDescriptorPool(s->vk.device, pool, 0);
+    if (idle)
+        s->pending = false;
+}
+
 void rl_scenein_retire(rl_scenein *s)
 {
-    if (!s || !s->pool)
-        return;
-    s->vk.vkResetDescriptorPool(s->vk.device, s->pool, 0);
-    s->used = 0;
-    s->pending = false;
+    for (uint32_t slot = 0; slot < RL_SLOT_POOLS; slot++)
+        rl_scenein_retire_slot(s, slot);
 }
 
 void rl_scenein_free(rl_scenein *s)
@@ -440,8 +466,8 @@ void rl_scenein_free(rl_scenein *s)
             s->vk.vkDestroyBuffer(s->vk.device, s->cb, NULL);
         if (s->cb_memory)
             s->vk.vkFreeMemory(s->vk.device, s->cb_memory, NULL);
-        if (s->pool)
-            s->vk.vkDestroyDescriptorPool(s->vk.device, s->pool, NULL);
+        for (uint64_t pool; (pool = rl_slot_pools_drain(&s->slots, &s->pool)) != 0;)
+            s->vk.vkDestroyDescriptorPool(s->vk.device, pool, NULL);
     }
     free(s);
 }
