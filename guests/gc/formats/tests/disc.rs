@@ -6,6 +6,52 @@ fn set(b: &mut [u8], i: usize, n: usize) {
     b[i..i + 4].copy_from_slice(&(n as u32).to_be_bytes());
 }
 #[test]
+fn identifies_gamecube_not_wii() {
+    use relift_gc_formats::disc::is_gamecube;
+    let mut header = [0; 32];
+    set(&mut header, 0x1c, 0xc233_9f3d);
+    assert!(is_gamecube(&header));
+    assert!(!is_gamecube(&header[..31]));
+    set(&mut header, 0x18, 0x5d1c_9ea3);
+    assert!(!is_gamecube(&header));
+    assert!(!is_gamecube(&[0; 32]));
+}
+
+fn image() -> Vec<u8> {
+    let mut d = vec![0; 0x3000];
+    d[..6].copy_from_slice(b"TEST01");
+    d[7] = 2;
+    d[32..37].copy_from_slice(b"Title");
+    set(&mut d, 0x1c, 0xc233_9f3d);
+    set(&mut d, 0x420, 0x2800);
+    set(&mut d, 0x2450, 0x8120_0000);
+    set(&mut d, 0x2454, 4);
+    set(&mut d, 0x2458, 8);
+    d[0x2460..0x246c].copy_from_slice(b"body+trailer");
+    let dol = &mut d[0x2800..];
+    set(dol, 0, 0x100);
+    set(dol, 0x48, 0x8000_4000);
+    set(dol, 0x90, 4);
+    set(dol, 0xe0, 0x8000_4000);
+    set(dol, 0x44, 0x120);
+    set(dol, 0x8c, 0x8000_5000);
+    set(dol, 0xd4, 4);
+    set(dol, 0x120, 42);
+    d
+}
+
+#[test]
+fn reads_apploader_header() {
+    use relift_gc_formats::disc::Apploader;
+    let d = image();
+    let loader = Apploader::parse(&d[0x2440..0x2460]).unwrap();
+    assert_eq!(loader.entry, 0x8120_0000);
+    assert_eq!(loader.body_size, 4);
+    assert_eq!(loader.trailer_size, 8);
+    assert!(Apploader::parse(&d[0x2440..0x245f]).is_err());
+}
+
+#[test]
 fn finds_all_modules() {
     let mut d = vec![0; 0x800];
     set(&mut d, 0x424, 0x440);

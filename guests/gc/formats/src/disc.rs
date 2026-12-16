@@ -3,6 +3,34 @@ use crate::rel::Rel;
 use std::collections::BTreeMap;
 use std::io::{self, Read, Result, Seek, SeekFrom};
 
+/// A raw GCM has the GameCube signature and no Wii signature.
+#[must_use]
+pub fn is_gamecube(header: &[u8]) -> bool {
+    word(header, 0x1c).ok() == Some(0xc233_9f3d) && word(header, 0x18).ok() != Some(0x5d1c_9ea3)
+}
+
+/// The three big-endian words after the apploader date and padding.
+pub struct Apploader {
+    pub entry: u32,
+    pub body_size: usize,
+    pub trailer_size: usize,
+}
+
+impl Apploader {
+    /// Read just the header, without requiring the payload to be present.
+    ///
+    /// # Errors
+    /// The header is shorter than 32 bytes.
+    pub fn parse(bytes: &[u8]) -> Result<Self> {
+        let header = slice(bytes, 0, 32)?;
+        Ok(Self {
+            entry: u32::from_be_bytes(header[16..20].try_into().map_err(|_| bad())?),
+            body_size: word(header, 20)?,
+            trailer_size: word(header, 24)?,
+        })
+    }
+}
+
 type Modules = BTreeMap<u32, Vec<u8>>;
 const MAX: usize = 64 << 20;
 fn bad() -> io::Error {
