@@ -11,6 +11,19 @@ rm -rf "$tree"
 mkdir -p "$tree/scripts/ci" "$tree/work" "$tree/.github"
 cp -r .github/workflows "$tree/.github/"
 cp scripts/ci/all.sh scripts/ci/lib.sh scripts/ci/cross-image.sh "$tree/scripts/ci/"
+# One admission slot must not force one corpus worker or merge the workflow's timeouts.
+cat >"$tree/scripts/ci/gb-corpus.sh" <<'EOF'
+#!/usr/bin/env bash
+set -eu
+[ -z "${CI_JOBS+x}" ] || exit 1
+mkdir "$CI_WORK"
+printf '%s\n' "$1" >>"$PARTS"
+EOF
+chmod +x "$tree/scripts/ci/gb-corpus.sh"
+PARTS="$tree/parts" CI_JOBS=1 CI_WORK="$tree/work" CI_MAC= CI_MIN_FREE_GB=0 \
+  "$tree/scripts/ci/all.sh" gb-corpus
+printf '%s\n' 1/3 2/3 3/3 gdb | diff -u - <(LC_ALL=C sort "$tree/parts")
+
 marks="$tree/pids"
 : >"$marks"
 cat >"$tree/scripts/ci/lint.sh" <<'EOF'
