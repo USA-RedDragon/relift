@@ -59,6 +59,10 @@ impl Family {
     }
 }
 
+/// Keep the cadence in sync with runtime/core/menu_input.h.
+const REPEAT_DELAY: Duration = Duration::from_millis(385);
+const REPEAT_INTERVAL: Duration = Duration::from_millis(75);
+
 #[derive(Default)]
 struct Buttons {
     family: Family,
@@ -111,7 +115,7 @@ impl Buttons {
     }
     fn press(&mut self, b: Button, now: Duration) -> Option<Key> {
         let key = self.family.key(b)?;
-        self.held = b.is_dpad().then_some((b, now + Duration::from_millis(385)));
+        self.held = b.is_dpad().then_some((b, now + REPEAT_DELAY));
         Some(key)
     }
     fn repeat(&mut self, now: Duration) -> Option<Key> {
@@ -119,7 +123,7 @@ impl Buttons {
         if now < at {
             return None;
         }
-        self.held = Some((b, now + Duration::from_millis(125)));
+        self.held = Some((b, now + REPEAT_INTERVAL));
         self.family.key(b)
     }
 }
@@ -483,7 +487,8 @@ mod tests {
         );
         assert_eq!(buttons.repeat(ms(790)), None);
         assert_eq!(buttons.repeat(ms(795)), Some(Key::ArrowDown));
-        assert_eq!(buttons.repeat(ms(920)), Some(Key::ArrowDown));
+        assert_eq!(buttons.repeat(ms(869)), None);
+        assert_eq!(buttons.repeat(ms(870)), Some(Key::ArrowDown));
         buttons.event(
             EventType::ButtonReleased(Button::DPadDown, Button::DPadDown.to_nec().unwrap()),
             ms(930),
