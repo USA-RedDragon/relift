@@ -3,10 +3,17 @@ import {spawn} from 'node:child_process';
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {resolve} from 'node:path';
+import {createServer} from 'node:http';
 import {once} from 'node:events';
 import assert from 'node:assert/strict';
 
-const [, , browser, command, pad, linux] = process.argv;
+const [, , browser, command, pad, linux, gba] = process.argv;
+const page = readFileSync(new URL('../../runtime/host/wasm/index.html', import.meta.url));
+const server = createServer((req, res) => {
+    res.writeHead(200, {'content-type': 'text/html', 'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp'});
+    res.end(page);
+}).listen(0, '127.0.0.1');
+await once(server, 'listening');
 const profile = mkdtempSync(`${tmpdir()}/relift-browser-`);
 const chrome = spawn(browser, ['--headless', '--remote-debugging-pipe', '--no-first-run',
     `--user-data-dir=${profile}`, '--disable-background-networking', 'about:blank'],
@@ -47,8 +54,7 @@ async function pick(file) {
 try {
     const {targetId} = await send('Target.createTarget', {url:'about:blank'});
     ({sessionId} = await send('Target.attachToTarget', {targetId, flatten:true}));
-    const url = new URL('../../runtime/host/wasm/index.html', import.meta.url);
-    await send('Page.navigate', {url:url.href});
+    await send('Page.navigate', {url:`http://127.0.0.1:${server.address().port}/`});
     await evaluate(`new Promise(resolve => { if(document.readyState==='complete') resolve(); else addEventListener('load',()=>resolve()); })`);
     await evaluate(`document.querySelector('#args').value='a b'`);
     await pick(command);
@@ -74,7 +80,29 @@ try {
             console.log(`Chromium: ${label} matches Wasmtime`);
         }
     }
+    if (gba) {
+        await pick(`${gba}/program.wasm`);
+        assert.equal(await evaluate('crossOriginIsolated'), true);
+        const same = (a, b, what) => assert.ok(a.equals(b), `${what}: first difference at byte ${a.findIndex((v, i) => v !== b[i])}: ${a.subarray(0, 8).toString('hex')} vs ${b.subarray(0, 8).toString('hex')}, ${a.length} vs ${b.length}`);
+        const rgb = n => readFileSync(`${gba}/wasm-${String(n).padStart(2,'0')}.rgb`);
+        const shown = async frames => {
+            await evaluate(`new Promise(done=>{const from=relift.frames;(function wait(){if(relift.frames>=from+${frames})done();else setTimeout(wait,10)})()})`);
+            const {n, px} = JSON.parse(await evaluate(`JSON.stringify({n:relift.frames,px:Array.from(document.querySelector('canvas').getContext('2d').getImageData(0,0,240,160).data.filter((_,i)=>i%4!==3))})`));
+            return {n, px: Buffer.from(px)};
+        };
+        const matches = async (reference, what) => {
+            const {px} = await shown(20);
+            same(px, rgb(reference), what);
+        };
+        await matches(40, 'idle');
+        await send('Input.dispatchKeyEvent',{type:'keyDown',code:'KeyZ',key:'z'});
+        await matches(24, 'pressed');
+        await send('Input.dispatchKeyEvent',{type:'keyUp',code:'KeyZ',key:'z'});
+        await matches(40, 'released');
+        console.log('Chromium: GBA frames match Wasmtime (idle, pressed, released)');
+    }
 } finally {
+    server.close();
     clearTimeout(timeout);
     const closed = once(chrome,'exit');
     chrome.kill();
