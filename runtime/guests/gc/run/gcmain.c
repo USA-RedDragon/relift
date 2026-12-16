@@ -22,6 +22,7 @@ extern void rlfl_free(rlfl *g) __attribute__((weak));
 extern int rlfl_write(rlfl *g, const uint8_t *bytes, size_t n) __attribute__((weak));
 extern const char *rlfl_error(const rlfl *g) __attribute__((weak));
 extern int rlfl_set_pe(rlfl *g, uint32_t mode) __attribute__((weak));
+extern int rlfl_set_empty_sink(rlfl *g, void (*empty)(void *, uint32_t, uint32_t)) __attribute__((weak));
 extern uint32_t rlfl_zcontrol(const rlfl *g) __attribute__((weak));
 extern int rlfl_set_stamps(rlfl *g, uint64_t (*stamp)(void *user, uint32_t addr, uint32_t len), void *user)
     __attribute__((weak));
@@ -120,6 +121,9 @@ static bool gx_attach(rl_gc *m, bool raw)
     g_fl = rlfl_new(rl_gc_mem1(m), RL_GC_MEM1_SIZE, &sink);
     if (!g_fl || (g_vk && rlfl_set_pe(g_fl, rl_gxvk_pe(g_vk)) != 0))
         return false;
+    /* The trace inspects full register images even for zero output vertices. */
+    if (g_vk && rlfl_set_empty_sink && !getenv("RELIFT_GC_GX_TRACE"))
+        rlfl_set_empty_sink(g_fl, rl_gxvk_empty);
     const char *f = getenv("RELIFT_GC_FRAMES");
     g_stop_frame = f ? strtoull(f, NULL, 10) : 0;
     rl_gc_set_gx(m, gx_bytes, NULL);

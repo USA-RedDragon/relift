@@ -97,6 +97,33 @@ fn cpu_efb_access_sees_complete_bp_writes_without_a_draw() {
 }
 
 #[test]
+fn empty_callback_is_optional_and_observes_pe_control() {
+    unsafe extern "C" fn empty(user: *mut c_void, mode: u32, pe: u32) {
+        // SAFETY: the test supplies a live pair through the sink.
+        unsafe { *user.cast::<[u32; 2]>() = [mode, pe] };
+    }
+    let mut seen = [u32::MAX; 2];
+    let sink = RlflSink {
+        user: seen.as_mut_ptr().cast(),
+        draw: None,
+        copy: None,
+        finish: None,
+        token: None,
+        feedback: None,
+    };
+    let cmd = [0x61, 0x43, 0, 0, 0x1a, 0x90, 0, 0];
+    // SAFETY: seen and cmd outlive the front end. No memory fetch is needed.
+    unsafe {
+        let g = rlfl_new(std::ptr::null(), 0, &sink);
+        assert_eq!(rlfl_set_empty_sink(g, Some(empty)), 0);
+        assert_eq!(rlfl_write(g, cmd.as_ptr(), cmd.len()), 0);
+        assert_eq!(seen, [0, 0x1a]);
+        assert_eq!(rlfl_set_empty_sink(g, None), 0);
+        rlfl_free(g);
+    }
+}
+
+#[test]
 fn the_abi_hands_lesson8s_frame_to_the_sink() {
     assert_eq!(rlfl_abi(), 4);
     let mem = mem1();

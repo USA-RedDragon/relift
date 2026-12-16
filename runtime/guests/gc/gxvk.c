@@ -793,13 +793,26 @@ static void dropped(rl_gxvk *g, const rlfl_draw *dr, const char *reason)
     rl_log(RL_LOG_ERROR, "gc-gx", "draw %016" PRIx64 " dropped: %s", dr->key, reason);
 }
 
+static void draw_format(rl_gxvk *g, uint32_t gen_mode, uint32_t pe_control)
+{
+    g->fmt = pe_control & 7;
+    g->zfmt = (pe_control >> 3) & 7;
+    g->aa = g->fmt == 2 && (gen_mode & (1u << 9));
+}
+
+void rl_gxvk_empty(void *user, uint32_t gen_mode, uint32_t pe_control)
+{
+    rl_gxvk *g = user;
+    pthread_mutex_lock(&g->lock);
+    draw_format(g, gen_mode, pe_control);
+    pthread_mutex_unlock(&g->lock);
+}
+
 /** @brief Upload a consecutive range of set-up triangles. Only the fixed register prefix is shared. */
 static void draw_part(rl_gxvk *g, const rlfl_draw *dr, size_t record_offset)
 {
     const rlvk_dev *d = g->d;
-    g->fmt = bp(dr, 0x43) & 7;
-    g->zfmt = (bp(dr, 0x43) >> 3) & 7;
-    g->aa = g->fmt == 2 && (bp(dr, 0) & (1u << 9));
+    draw_format(g, bp(dr, 0), bp(dr, 0x43));
     if (!dr->vertex_count || !dr->vertices || !dr->regs || !dr->regs_words)
         return;
     int32_t sx0 = (int32_t)(dr->scissor[0] < RL_GXVK_EFB_W ? dr->scissor[0] : RL_GXVK_EFB_W);

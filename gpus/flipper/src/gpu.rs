@@ -422,6 +422,20 @@ impl Gpu {
         mem: impl Fn() -> M,
         sink: &mut dyn FnMut(Event),
     ) -> Result<(), Fault> {
+        self.write_scoped_empty(bytes, mem, None, sink)
+    }
+
+    /// As [`Self::write_scoped`], with an optional sink for draws with no
+    /// output vertices. It receives GEN_MODE and PE_CONTROL in place of a
+    /// full draw. Setup still updates depth and the normal latch; there is
+    /// no texture fetch, texture validation or register buffer for that draw.
+    pub fn write_scoped_empty<M: std::ops::Deref<Target = [u8]>>(
+        &mut self,
+        bytes: &[u8],
+        mem: impl Fn() -> M,
+        mut empty: Option<&mut dyn FnMut(u32, u32)>,
+        sink: &mut dyn FnMut(Event),
+    ) -> Result<(), Fault> {
         let mut first = None;
         let Gpu {
             dec,
@@ -452,10 +466,24 @@ impl Gpu {
                     let ram = mem();
                     let verts = loader.unpack(&s.cp, *vat, usize::from(*count), data, &ram);
                     vertex::latch_normal(s.cp[crate::CP_VCD_LO as usize], verts, normal);
-                    let r = draw(s, *pe, *prim, *vat, verts, &ram, programs, textures, depth);
+                    let r = draw(
+                        s,
+                        *pe,
+                        *prim,
+                        *vat,
+                        verts,
+                        &ram,
+                        programs,
+                        textures,
+                        depth,
+                        empty.is_some(),
+                    );
                     drop(ram);
                     match r {
-                        Ok(d) => sink(Event::Draw(&d)),
+                        Ok(Some(d)) => sink(Event::Draw(&d)),
+                        Ok(None) => {
+                            empty.as_mut().expect("empty sink requested")(s.bp[0], s.bp[0x43])
+                        }
                         Err(u) => {
                             first.get_or_insert(Fault::Draw(u));
                         }
@@ -513,10 +541,14 @@ fn draw(
     programs: &mut ProgramCache,
     textures: &mut Textures,
     depth: &mut setup::DepthPlane,
-) -> Result<Draw, Unsupported> {
+    compact: bool,
+) -> Result<Option<Draw>, Unsupported> {
     let c = Config::of(s, vat)?;
     let p = programs.get(&c, pe)?;
     let set = setup::setup_with_depth(s, &c, prim, verts, depth)?;
+    if compact && set.vertices.is_empty() {
+        return Ok(None);
+    }
     let mut maps: [Option<Map>; 8] = Default::default();
     for m in c.maps() {
         if maps[usize::from(m)].is_some() {
@@ -609,7 +641,7 @@ fn draw(
         });
     }
     let regs = s.regs_with_records(&set.records);
-    Ok(Draw {
+    Ok(Some(Draw {
         programs: p,
         topology: Topology::Triangles,
         vertices: set.vertices,
@@ -617,7 +649,7 @@ fn draw(
         maps,
         viewport: setup::VIEWPORT,
         scissor: scissor(s),
-    })
+    }))
 }
 
 #[cfg(test)]

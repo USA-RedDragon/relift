@@ -124,6 +124,7 @@ pub struct Rlfl {
     mem: *const u8,
     mem_len: usize,
     sink: RlflSink,
+    empty: Option<RlflEmptyFn>,
     error: CString,
 }
 
@@ -369,8 +370,28 @@ pub unsafe extern "C" fn rlfl_new(
         mem: mem1,
         mem_len: mem1_len,
         sink,
+        empty: None,
         error: CString::default(),
     }))
+}
+
+/// Callback for a draw without output vertices (user, GEN_MODE, PE_CONTROL).
+pub type RlflEmptyFn = unsafe extern "C" fn(*mut c_void, u32, u32);
+
+/// Opt in to compact empty events instead of full draw callbacks.
+///
+/// # Safety
+///
+/// `g` is NULL or a live front end. `empty` must accept the sink user
+/// pointer until replaced or the front end is freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rlfl_set_empty_sink(g: *mut Rlfl, empty: Option<RlflEmptyFn>) -> c_int {
+    // SAFETY: the caller passes a live front end or NULL.
+    let Some(g) = (unsafe { g.as_mut() }) else {
+        return -1;
+    };
+    g.empty = empty;
+    0
 }
 
 /// Chooses how the fragment programs made from now on reach the EFB
@@ -479,7 +500,14 @@ pub unsafe extern "C" fn rlfl_write(g: *mut Rlfl, bytes: *const u8, n: usize) ->
     let sink = g.sink;
     let gpu = &mut g.gpu;
     let r = catch_unwind(AssertUnwindSafe(|| {
-        gpu.write_scoped(bytes, mem, &mut |e| match e {
+        let mut callback = g.empty.map(|f| {
+            move |mode, pe| {
+                // SAFETY: the callback accepts its sink user and two scalars.
+                unsafe { f(sink.user, mode, pe) };
+            }
+        });
+        let empty = callback.as_mut().map(|f| f as &mut dyn FnMut(u32, u32));
+        gpu.write_scoped_empty(bytes, mem, empty, &mut |e| match e {
             Event::Draw(d) => {
                 trace_draw(d);
                 if let Some(f) = sink.draw {

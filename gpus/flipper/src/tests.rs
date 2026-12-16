@@ -901,6 +901,42 @@ fn consecutive_equal_programs_skip_the_hash_and_pe_changes_invalidate() {
 }
 
 #[test]
+fn compact_empty_draw_keeps_pe_state_without_reading_textures() {
+    let mut gpu = Gpu::default();
+    let mem = vec![0; 0x18_0000];
+    gpu.write(LESSON8_FIFO, &mem, &mut |_| {}).unwrap();
+    let mut bytes = bp(0x43, 0x1a);
+    bytes.extend([0x90, 0, 0]);
+    let mut expected = None;
+    gpu.write(&bytes, &mem, &mut |event| {
+        if let Event::Draw(d) = event {
+            assert!(d.vertices.is_empty() && d.maps[0].is_some());
+            expected = Some((d.regs[0x1100], d.regs[0x1143]));
+        }
+    })
+    .unwrap();
+    assert_eq!(expected.unwrap().1, 0x1a);
+    let before = gpu.texture_bytes_compared();
+    let mut compact = Vec::new();
+    let ram = std::cell::RefCell::new(mem);
+    gpu.write_scoped_empty(
+        &bytes,
+        || std::cell::Ref::map(ram.borrow(), Vec::as_slice),
+        Some(&mut |mode, pe| {
+            compact.push((mode, pe));
+            ram.borrow_mut()[0xE86 << 5] ^= 1;
+        }),
+        &mut |_| panic!("unexpected full event"),
+    )
+    .unwrap();
+    assert_eq!(compact, [expected.unwrap()]);
+    assert_eq!(gpu.texture_bytes_compared(), before);
+    let hashed = gpu.texture_bytes_hashed();
+    gpu.write(LESSON8_FIFO, &ram.borrow(), &mut |_| {}).unwrap();
+    assert!(gpu.texture_bytes_hashed() > hashed);
+}
+
+#[test]
 fn a_texture_drawn_again_unchanged_is_not_hashed_again() {
     // lesson 8's frame over a memory with its texture's bytes set.
     let mut mem = vec![0u8; 0x18_0000];
