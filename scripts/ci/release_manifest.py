@@ -60,7 +60,7 @@ def entry(path):
     return {"name": path.name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
 
 
-def build(tag, directory, abi, targets=(), require_all=False):
+def build(tag, directory, abi, targets=(), require_all=False, github_base=None, mirror_base=None):
     component, guest, version = parse_tag(tag)
     manifest = {"schema": 1, "component": component, "tag": tag, "version": version,
                 "abi": abi, "requires": {"abi": {"min": abi, "max": abi}}}
@@ -83,6 +83,16 @@ def build(tag, directory, abi, targets=(), require_all=False):
             raise ValueError(f"runtime targets missing or unknown: {unknown or 'none given'}")
         manifest["targets"] = sorted(set(targets))
         assets = [entry(p) for p in paths]
+    if mirror_base is not None and not github_base:
+        raise ValueError("a mirror needs the GitHub base too")
+    if mirror_base is not None and (not re.fullmatch(r"https://[^\s/]+(/[^\s]*)?", mirror_base)):
+        raise ValueError(f"the mirror must be an https address: {mirror_base!r}")
+    if github_base:
+        for a in assets:
+            urls = [f"{github_base.rstrip('/')}/{tag}/{a['name']}"]
+            if mirror_base:
+                urls.append(f"{mirror_base.rstrip('/')}/{tag}/{a['name']}")
+            a["urls"] = urls
     manifest["assets"] = assets
     return manifest
 
@@ -94,9 +104,11 @@ def main(argv=None):
     ap.add_argument("--abi-header", required=True)
     ap.add_argument("--target", action="append", default=[])
     ap.add_argument("--require-all-hosts", action="store_true")
+    ap.add_argument("--github-base")
+    ap.add_argument("--mirror-base")
     a = ap.parse_args(argv)
     abi = abi_version(Path(a.abi_header).read_text())
-    m = build(a.tag, a.dir, abi, a.target, a.require_all_hosts)
+    m = build(a.tag, a.dir, abi, a.target, a.require_all_hosts, a.github_base, a.mirror_base)
     out = Path(a.dir)
     (out / "manifest.json").write_text(json.dumps(m, indent=2) + "\n")
     (out / "SHA256SUMS").write_text("".join(f"{e['sha256']}  {e['name']}\n" for e in m["assets"]))
