@@ -879,6 +879,15 @@ static int self_test(opts *o)
     for (uint32_t i = 0; i < N; i++)
         fwrite(mods[i], 4, words[i], f);
     fclose(f);
+    /* These standalone modules need no interface overrides, but the table ABI is mandatory. */
+    snprintf(path, sizeof path, "%s/table.rlspi", dir);
+    f = fopen(path, "wb");
+    if (!f)
+        return 2;
+    static const uint8_t empty_iface[12] = "RLSPI006";
+    size_t written = fwrite(empty_iface, 1, sizeof empty_iface, f);
+    if (fclose(f) != 0 || written != sizeof empty_iface)
+        return 2;
     o->dir = dir;
     o->chunk = N;
     o->jobs = 2;
