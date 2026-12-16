@@ -4,6 +4,37 @@
 #include "runner.h"
 #include "wii_bt.h"
 #include <string.h>
+#include <relift/mouse.h>
+#include <relift/ports.h>
+#include <relift/pad_audio.h>
+#include <relift/settings.h>
+#include "wii_input.h"
+
+TEST(wii_bindings_and_motion_are_per_player)
+{
+    rl_wii_controls controls = {0};
+    rl_wii_controls_init(&controls);
+    rl_input_snapshot s = {0};
+    s.keys[0] = 1ull << 27; /* X */
+    s.pads[1].connected = true;
+    s.pads[1].buttons = (1u << RL_BTN_EAST) | (1u << RL_BTN_LEFT_SHOULDER);
+    s.pads[1].lx = 32767;
+    s.pads[1].accel_valid = true;
+    s.pads[1].accel[0] = 9.80665f;
+    s.pads[1].gyro_valid = true;
+    s.pads[1].gyro[1] = 1.0f;
+    rl_mouse_script_point(0.25f, 0.5f, 0, 0, 0);
+    rl_wii_input a = {0}, b = {0};
+    rl_wii_controls_sample(&controls, 0, &s, 5, &a);
+    rl_wii_controls_sample(&controls, 1, &s, 5, &b);
+    CHECK(a.buttons == 8 && a.visible && a.x == 767 && a.y == 383);
+    CHECK(b.buttons == 4 && b.cz == 2 && b.lx == 255);
+    CHECK(b.accel[0] == 616 && b.visible && b.x > 512);
+    CHECK(rl_ports_find("p4", "wii_shake") != RL_PORT_NONE);
+    CHECK(rl_wii_controls_extension(0) == RL_WII_NUNCHUK);
+    rl_settings_set("wii.p1.extension", "classic");
+    CHECK(rl_wii_controls_extension(0) == RL_WII_CLASSIC);
+}
 
 TEST(wii_bt_reset_scan_and_incoming_link)
 {
@@ -49,5 +80,21 @@ TEST(wii_bt_outgoing_link_l2cap_hid_and_flow_control)
     CHECK(p[6] == 0x88 && p[8] == 0xa1 && p[9] == 0x20);
     CHECK(rl_wii_bt_transfer(bt, 2, status, 10) < 0);
     CHECK(rl_wii_bt_transfer(bt, 0, connect, 4) < 0);
+    uint8_t cfg[] = {2, 32, 12, 0, 8, 0, 1, 0, 4, 8, 4, 0, 65, 0, 0, 0};
+    uint8_t ok[] = {2, 32, 14, 0, 10, 0, 1, 0, 5, 1, 6, 0, 65, 0, 0, 0, 0, 0};
+    CHECK(rl_wii_bt_transfer(bt, 2, cfg, sizeof cfg) == 16);
+    CHECK(rl_wii_bt_transfer(bt, 2, ok, sizeof ok) == 18);
+    CHECK(rl_wii_bt_transfer(bt, 0x82, p, sizeof p) == 18 && p[8] == 5);
+    rl_input_snapshot s = {0};
+    s.pads[1].connected = true;
+    s.pads[1].buttons = 1u << RL_BTN_SOUTH;
+    rl_input_publish(&s);
+    rl_wii_bt_tick(bt, 5);
+    CHECK(rl_wii_bt_transfer(bt, 0x82, p, sizeof p) == 12 && p[9] == 0x30 && p[11] == 8);
+    status[9] = 0x10;
+    status[10] = 1;
+    CHECK(rl_wii_bt_transfer(bt, 2, status, sizeof status) == 11);
+    CHECK(rl_pad_haptics_get(1, 0).low_amp == 1);
     rl_wii_bt_destroy(bt);
+    CHECK(rl_pad_haptics_get(1, 0).low_amp == 0);
 }

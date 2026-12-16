@@ -4,6 +4,7 @@
  */
 #include "wii_bt.h"
 #include "wii_remote.h"
+#include "wii_input.h"
 #include <relift/audio.h>
 #include <relift/pad_audio.h>
 #include <stdlib.h>
@@ -30,6 +31,7 @@ typedef struct link_state {
 struct rl_wii_bt {
     queue events, acl;
     link_state links[SLOTS];
+    rl_wii_controls controls;
     bool scan;
     uint64_t now, next, discover;
 };
@@ -86,8 +88,10 @@ static void reset(rl_wii_bt *bt)
 rl_wii_bt *rl_wii_bt_create(void)
 {
     rl_wii_bt *bt = calloc(1, sizeof *bt);
-    if (bt)
+    if (bt) {
+        rl_wii_controls_init(&bt->controls);
         reset(bt);
+    }
     return bt;
 }
 void rl_wii_bt_destroy(rl_wii_bt *bt)
@@ -399,6 +403,8 @@ void rl_wii_bt_tick(rl_wii_bt *bt, uint64_t milliseconds)
         return;
     bt->now = milliseconds;
     bt->next = milliseconds + 5;
+    rl_input_snapshot snapshot;
+    rl_input_sample(&snapshot);
     for (unsigned i = 0; i < SLOTS; i++) {
         link_state *l = bt->links + i;
         if (!l->connected) {
@@ -419,6 +425,19 @@ void rl_wii_bt_tick(rl_wii_bt *bt, uint64_t milliseconds)
         }
         if (l->configured[1] && l->accepted[1]) {
             uint8_t b[23];
+            enum rl_wii_extension ext = rl_wii_controls_extension(i);
+            if (ext != l->remote.extension) {
+                rl_wii_remote fresh;
+                rl_wii_remote_init(&fresh, ext);
+                memcpy(l->remote.ext, fresh.ext, sizeof fresh.ext);
+                l->remote.extension = ext;
+                l->remote.legacy = false;
+                l->remote.mode = 0;
+                uint8_t request[] = {0x15, l->remote.rumble};
+                unsigned count = rl_wii_remote_output(&l->remote, request, 2, b + 1);
+                report(bt, l, b, count);
+            }
+            rl_wii_controls_sample(&bt->controls, i, &snapshot, milliseconds, &l->remote.input);
             unsigned n = rl_wii_remote_poll(&l->remote, b + 1);
             report(bt, l, b, n);
         }

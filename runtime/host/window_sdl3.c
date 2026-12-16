@@ -1089,6 +1089,16 @@ static void publish(void)
         p->connected = true;
         p->family = pad_family(g);
         p->model = pad_model(g);
+        if (SDL_GamepadHasSensor(g, SDL_SENSOR_ACCEL)) {
+            if (!SDL_GamepadSensorEnabled(g, SDL_SENSOR_ACCEL))
+                SDL_SetGamepadSensorEnabled(g, SDL_SENSOR_ACCEL, true);
+            p->accel_valid = SDL_GetGamepadSensorData(g, SDL_SENSOR_ACCEL, p->accel, 3);
+        }
+        if (SDL_GamepadHasSensor(g, SDL_SENSOR_GYRO)) {
+            if (!SDL_GamepadSensorEnabled(g, SDL_SENSOR_GYRO))
+                SDL_SetGamepadSensorEnabled(g, SDL_SENSOR_GYRO, true);
+            p->gyro_valid = SDL_GetGamepadSensorData(g, SDL_SENSOR_GYRO, p->gyro, 3);
+        }
         for (size_t b = 0; b < sizeof g_buttons / sizeof g_buttons[0]; b++)
             if (SDL_GetGamepadButton(g, g_buttons[b].sdl))
                 p->buttons |= 1u << g_buttons[b].rl;

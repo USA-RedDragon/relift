@@ -89,6 +89,9 @@ typedef struct rl_input_pad {
     uint8_t model;
     /** @brief Trigger pressure (0 to 255); digital-only sources may leave these zero. */
     uint8_t lt, rt;
+    /** @brief Motion in SDL's controller frame: m/s^2 and radians/s. */
+    float accel[3], gyro[3];
+    bool accel_valid, gyro_valid;
 } rl_input_pad;
 
 /** @brief One touch point: x and y run from 0 to 65535 across the view. */
