@@ -134,6 +134,114 @@ int64_t rl_fg_smooth(int64_t avg, int64_t sample)
     return avg <= 0 ? sample : avg + (sample - avg) / 8;
 }
 
+/* ------------------------------------------------------------------------------------------------ camera */
+
+/** @brief Inverts the row major 4x4 m into out (Gauss-Jordan, partial pivoting); false when singular or not finite. */
+static bool invert4(const double m[16], double out[16])
+{
+    double a[4][8];
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 4; c++) {
+            a[r][c] = m[r * 4 + c];
+            a[r][4 + c] = r == c;
+        }
+    for (int col = 0; col < 4; col++) {
+        int best = col;
+        for (int r = col + 1; r < 4; r++)
+            if (fabs(a[r][col]) > fabs(a[best][col]))
+                best = r;
+        if (!(fabs(a[best][col]) > 1e-30))
+            return false;
+        for (int c = 0; c < 8; c++) {
+            double t = a[col][c];
+            a[col][c] = a[best][c];
+            a[best][c] = t;
+        }
+        double d = 1.0 / a[col][col];
+        for (int c = 0; c < 8; c++)
+            a[col][c] *= d;
+        for (int r = 0; r < 4; r++)
+            if (r != col) {
+                double k = a[r][col];
+                for (int c = 0; c < 8; c++)
+                    a[r][c] -= k * a[col][c];
+            }
+    }
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 4; c++) {
+            out[r * 4 + c] = a[r][4 + c];
+            if (!isfinite(out[r * 4 + c]))
+                return false;
+        }
+    return true;
+}
+
+static void mul4(const double a[16], const double b[16], double out[16])
+{
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 4; c++) {
+            out[r * 4 + c] = 0;
+            for (int k = 0; k < 4; k++)
+                out[r * 4 + c] += a[r * 4 + k] * b[k * 4 + c];
+        }
+}
+
+static void to_float(const double *in, float *out)
+{
+    for (int i = 0; i < 16; i++)
+        out[i] = (float)in[i];
+}
+
+bool rl_fg_camera_from(const float vp[16], const float reproject[16], bool depth_minus_one, rl_fg_camera *out)
+{
+    double m[16], re[16];
+    for (int i = 0; i < 16; i++) {
+        m[i] = vp[i];
+        re[i] = reproject[i];
+        if (!isfinite(m[i]) || !isfinite(re[i]))
+            return false;
+    }
+    /* clip = proj * view * p, where proj has w = view depth: the w row is the view's depth axis (unit length). */
+    const double *r0 = m, *r1 = m + 4, *r2 = m + 8, *r3 = m + 12;
+    double g2 = r3[0] * r3[0] + r3[1] * r3[1] + r3[2] * r3[2];
+    if (!(g2 > 1e-12) || (m[12] == 0 && m[13] == 0 && m[14] == 0))
+        return false;
+    double cx = (r0[0] * r3[0] + r0[1] * r3[1] + r0[2] * r3[2]) / g2;
+    double cy = (r1[0] * r3[0] + r1[1] * r3[1] + r1[2] * r3[2]) / g2;
+    double ex[3] = { r0[0] - cx * r3[0], r0[1] - cx * r3[1], r0[2] - cx * r3[2] };
+    double ey[3] = { r1[0] - cy * r3[0], r1[1] - cy * r3[1], r1[2] - cy * r3[2] };
+    double fx = sqrt(ex[0] * ex[0] + ex[1] * ex[1] + ex[2] * ex[2]), fy = sqrt(ey[0] * ey[0] + ey[1] * ey[1] + ey[2] * ey[2]);
+    double a = (r2[0] * r3[0] + r2[1] * r3[1] + r2[2] * r3[2]) / g2, b = r2[3] - a * r3[3];
+    if (!(fx > 1e-9) || !(fy > 1e-9))
+        return false;
+    /* To depth 0 to 1: z' = (z + w) / 2. */
+    const double z01[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.5, 0.5, 0, 0, 0, 1 };
+    const double id[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+    const double *t = depth_minus_one ? z01 : id;
+    if (depth_minus_one) {
+        a = (a + 1.0) * 0.5;
+        b *= 0.5;
+    }
+    double proj[16] = { fx, 0, cx, 0, 0, fy, cy, 0, 0, 0, a, b, 0, 0, 1, 0 }, inv[16], ti[16], tr[16], prev[16], back[16];
+    if (!invert4(proj, inv) || !invert4(t, ti))
+        return false;
+    mul4(t, re, tr);
+    mul4(tr, ti, prev);
+    if (!invert4(prev, back))
+        return false;
+    to_float(proj, out->view_to_clip);
+    to_float(inv, out->clip_to_view);
+    to_float(prev, out->clip_to_prev);
+    to_float(back, out->prev_to_clip);
+    /* Depth 0 and 1 are where view depth is -b / a and b / (1 - a); zero or negative: not on that side. */
+    double d0 = fabs(a) > 1e-12 ? -b / a : -1.0, d1 = fabs(1.0 - a) > 1e-12 ? b / (1.0 - a) : -1.0;
+    double lo = d0 > 0 && d1 > 0 ? fmin(d0, d1) : d1 > 0 ? d1 : d0, hi = d0 > 0 && d1 > 0 ? fmax(d0, d1) : 1e10;
+    out->near_plane = (float)(lo > 0 ? lo : 0.1);
+    out->far_plane = (float)(hi > lo ? hi : 1e10);
+    out->fov_y = (float)(2.0 * atan(1.0 / fy));
+    return true;
+}
+
 /* ------------------------------------------------------------------------------------------------ stats */
 
 #define STATS_NS 5000000000ll
