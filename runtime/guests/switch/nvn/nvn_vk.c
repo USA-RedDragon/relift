@@ -14779,14 +14779,35 @@ static bool sched_defer(void *user, uint32_t *word, uint32_t value, bool add)
 static const nvn_sched_ops sched_ops = { sched_exec,     sched_flush,    sched_word,  sched_note,
                                          sched_signaled, sched_finished, sched_settled, sched_defer, NULL };
 
+/**
+ * @brief The observers of single commands that stay as they are for a run once read (kind and op times from the
+ * environment, the stats, debug labels), answered from a cache instead of three calls into other files per packet.
+ * Their writers call nvn_vk_packet_observers_changed, which bumps the generation the cache was made in; the
+ * observers that switch at any time (attribution, call counts, trace, watch) are plain loads, read every packet.
+ */
+static uint64_t packet_gen = 1, packet_cache;
+
+void nvn_vk_packet_observers_changed(void) { __atomic_add_fetch(&packet_gen, 1, __ATOMIC_ACQ_REL); }
+
+static inline __attribute__((always_inline)) bool packet_observed(void)
+{
+    uint64_t gen = __atomic_load_n(&packet_gen, __ATOMIC_ACQUIRE), c = __atomic_load_n(&packet_cache, __ATOMIC_ACQUIRE);
+    if (__builtin_expect(c >> 1 != gen, 0)) {
+        c = gen << 1 | (uint64_t)(kind_on() || op_times_on() || nvn_stats_on() || nvn_label_on());
+        __atomic_store_n(&packet_cache, c, __ATOMIC_RELEASE);
+    }
+    return (c & 1) || NVN_ATTR_ON() || nvn_vk_count_on || nvn_trace_active || nvn_trace_watching;
+}
+
+bool nvn_vk_packet_observed(void) { return packet_observed(); }
+
 /** @brief A leading fast store paid the UBO barrier and established this queue's pools and replay context.
  * Batch the rest until the existing yield boundary. A full command still pays the owed chunk check. */
 static int sched_packet(nvn_sched_run *run)
 {
     if (!pump_gate.run || pump_gate.run >= NVN_STORE_FAST_RUN_MAX || !op_store_only(run->items[run->pos + 1].e->op))
         return RL_OK;
-    if (NVN_ATTR_ON() || kind_on() || op_times_on() || nvn_stats_on() || nvn_label_on() || nvn_vk_count_on ||
-        nvn_trace_active || nvn_trace_watching || nvn_pool_migrations_due())
+    if (packet_observed() || nvn_pool_migrations_due())
         return RL_OK;
     uint32_t left = run->n - run->pos - 1;
     uint32_t room = NVN_STORE_FAST_RUN_MAX - pump_gate.run;

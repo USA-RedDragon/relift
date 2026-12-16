@@ -59,6 +59,7 @@ bool nvn_stats_on(void)
         __atomic_store_n(&st.on, st.path != NULL, __ATOMIC_RELEASE);
     }
     pthread_mutex_unlock(&st.lock);
+    nvn_vk_packet_observers_changed();
     return st.on;
 }
 
@@ -79,6 +80,7 @@ void nvn_stats_reset(const char *path, bool on)
     hook();
     __atomic_store_n(&st.on, on, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&st.lock);
+    nvn_vk_packet_observers_changed();
 }
 
 void nvn_stats_lookup(const char *name, nvn_stats_kind kind, uint32_t slot)
