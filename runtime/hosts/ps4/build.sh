@@ -11,7 +11,7 @@ base=(-std=c11 -Wall -Wextra -Werror -D_GNU_SOURCE -DRL_NO_DEBUG_STUB -DRL_BUILD
       -Iruntime/guests/gc -Iruntime/guests/gc/run -Iruntime/guests/gc/run/include
       -Igpus/flipperc/include -I"$host")
 core=(runtime/core/{desc,dispatch,fiber,log,place,sched,thread,sync,settings,report,appinfo,devload,ws_floor,crash,crash_posix}.c
-      runtime/cpus/ppc/{ppc,fpcore}.c runtime/guests/gc/{exi,machine,disc,si,dsp,ax,audio,zelda,zelda_mail,run/run,run/bs2,run/rel}.c)
+      runtime/cpus/ppc/{ppc,fpcore}.c runtime/guests/gc/{exi,machine,hollywood,disc,si,dsp,ax,audio,zelda,zelda_mail,run/run,run/bs2,run/rel}.c)
 asm=runtime/core/fiber_x86_64_sysv.S
 native() {
   local name=$1
