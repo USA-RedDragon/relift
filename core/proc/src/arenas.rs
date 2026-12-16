@@ -15,6 +15,7 @@ pub(crate) const MARK: &str = "RELIFT_ARENA_LIMIT";
 
 /// The arenas glibc may make: few enough that threads share the memory
 /// one of them freed, enough that they do not queue on one lock.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
 const ARENAS: &str = "2";
 
 /// Restarts this process with glibc's arenas limited, unless the user set

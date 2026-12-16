@@ -45,11 +45,30 @@ fn expand(runtime: &Path, pattern: &str) -> Result<Vec<PathBuf>, BoxError> {
     Ok(files)
 }
 
+/// Whether this build of relift can start a C compiler. WebAssembly cannot
+/// start processes: there relift stops once the C is written and says so.
+pub(crate) fn can_compile() -> bool {
+    !cfg!(target_os = "wasi")
+}
+
+/// The line a build prints where it stopped with the C written.
+pub(crate) fn stopped_at_c(out: &Path) -> String {
+    format!(
+        "C written to {}; compile it with zig cc on a host that can run one",
+        out.join("c").display()
+    )
+}
+
+/// Compiles and links the program; `false` when this host cannot run a C
+/// compiler and nothing was built.
 pub(crate) fn compile(
     settings: &Settings,
     runtime: &Path,
     p: &Program<'_>,
-) -> Result<(), BoxError> {
+) -> Result<bool, BoxError> {
+    if !can_compile() {
+        return Ok(false);
+    }
     let zig = tool(&settings.toolchain.zig, "zig").ok_or("wasm32-wasip1 needs zig cc")?;
     let mut cc = relift_proc::command(zig);
     cc.args([
@@ -88,5 +107,5 @@ pub(crate) fn compile(
     if !status.success() {
         return Err(format!("zig cc for wasm32-wasip1 failed: {status}").into());
     }
-    Ok(())
+    Ok(true)
 }

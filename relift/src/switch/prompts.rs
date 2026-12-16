@@ -114,10 +114,7 @@ struct Scratch(std::path::PathBuf);
 
 impl Scratch {
     fn create(path: &Path) -> std::io::Result<Self> {
-        let mut builder = std::fs::DirBuilder::new();
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-        builder.create(path)?;
+        crate::paths::private_dir(path)?;
         Ok(Self(path.to_owned()))
     }
 }
