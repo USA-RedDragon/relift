@@ -24,6 +24,21 @@ env:
   APPIMAGE_RUNTIME_SHA256: 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
 
 jobs:
+  launcher-components:
+    name: launcher runtime archive round trip
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install archive and gamepad build tools
+        run: sudo apt-get update && sudo apt-get install -y libarchive-tools libudev-dev zstd
+      - name: Pack a runtime and test the launcher reader
+        run: scripts/ci/tests-launcher-components.sh
+
   workflows:
     name: workflow files parse and lint
     runs-on: ubuntu-latest

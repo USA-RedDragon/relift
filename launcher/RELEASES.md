@@ -124,7 +124,9 @@ CLI hosts: `linux-x64`, `linux-arm64`, `windows-x64`, `windows-arm64`,
 `macos-x64`, `macos-arm64`. All nine launcher guest families (`gb`, `gba`,
 `nds`, `n64`, `sms`, `switch`, `linux`, `macos`, `windows`) get those source
 packages. The first six also get `android-arm64`, `android-x64`, `ios-arm64` and
-`ios-sim-arm64` targets.
+`ios-sim-arm64` targets. The desktop `gc` source packages also include the
+GameCube runtime Makefile and Flipper renderer. They are for the standalone
+GameCube tools; installing one does not add disc import to the main CLI.
 These are source kits: host copies have identical bytes, and installing one
 does not install a compiler, SDK, Rust dependencies or target support.
 `scripts/ci/release-components.sh` selects the guest layer and common C tree,

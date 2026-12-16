@@ -4,6 +4,9 @@ use std::io::{self, Read};
 use std::path::{Component as Part, Path};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+#[cfg(test)]
+mod tests;
+
 fn check(stop: &AtomicBool) -> io::Result<()> {
     if stop.load(Ordering::Relaxed) {
         return Err(io::ErrorKind::Interrupted.into());
@@ -16,7 +19,7 @@ fn unpack(file: &Path, dir: &Path, guest: &str, stop: &AtomicBool) -> io::Result
     decoder.window_log_max(27)?;
     let mut tar = tar::Archive::new(decoder.take(512 * 1024 * 1024));
     let mut total = 0u64;
-    for (i, member) in tar.entries()?.raw(true).enumerate() {
+    for (i, member) in tar.entries()?.enumerate() {
         check(stop)?;
         let mut member = member?;
         let path = member.path()?.into_owned();
@@ -27,6 +30,7 @@ fn unpack(file: &Path, dir: &Path, guest: &str, stop: &AtomicBool) -> io::Result
         let kind = member.header().entry_type();
         if i >= 20000
             || member.size() > 128 * 1024 * 1024
+            || member.link_name()?.is_some()
             || !(kind.is_file() || (kind.is_dir() && member.size() == 0))
             || name.contains([':', '\\'])
             || !path.components().all(|p| matches!(p, Part::Normal(_)))
