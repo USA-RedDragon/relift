@@ -2098,7 +2098,7 @@ TEST(nvn_pipe_new_registration_handles_are_bounded)
     nvn_pipe_held(&before, &graphics, &compute);
     for (unsigned i = 0; i < 130; i++) {
         k.spec[1][0] = i;
-        CHECK(nvn_pipe_warm_fragment(&k));
+        CHECK(nvn_pipe_cache_fragment(&k));
     }
     nvn_pipe_held(&after, &graphics, &compute);
     CHECK_EQ(after, before);
