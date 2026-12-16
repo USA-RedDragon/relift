@@ -1656,10 +1656,34 @@ impl Ctx {
         let u = self.u32t();
         let var = self.texture_dims_var();
         let id = self.and_k(h, 0xfffff);
+        let id = self.clamp_texture_id(id);
         let z = self.m.c_u32(0);
         let pu = self.m.t_ptr(STORAGE_BUFFER, u);
         let p = self.m.emit(op::ACCESS_CHAIN, pu, &[var, z, id]);
         self.m.emit(op::LOAD, u, &[p])
+    }
+
+    /// The id of a descriptor array slot for texture id `id` (the handle's
+    /// low 20 bits): the id itself, or the last slot when it is past the
+    /// arrays, which hold as many slots as the table of texture words
+    /// ([`TEXTURE_DIMS_BINDING`]) has words. A handle may name any of the
+    /// 2^20 ids, and an index past a descriptor array reads whatever the
+    /// host has after it. On the console an id outside the pool reads a
+    /// header nothing was written to, and the runtime keeps the last slot
+    /// null (zeros) for the same read.
+    fn clamp_texture_id(&mut self, id: u32) -> u32 {
+        let key = vec![u32::MAX - 2, id];
+        if let Some(v) = self.m.recall(&key) {
+            return v;
+        }
+        let u = self.u32t();
+        let dims = self.texture_dims_var();
+        let len = self.m.emit(OP_ARRAY_LENGTH, u, &[dims, 0]);
+        let one = self.m.c_u32(1);
+        let last = self.m.emit(op::I_SUB, u, &[len, one]);
+        let v = self.ext(u, glsl::U_MIN, &[id, last]);
+        self.m.remember(key, v);
+        v
     }
 
     /// The runtime's table of texture words ([`TEXTURE_DIMS_BINDING`]).
@@ -1781,6 +1805,7 @@ impl Ctx {
     fn texture(&mut self, k: Kind, d: Dim, h: u32, nonuniform: bool) -> u32 {
         let ty = self.texture_type(k, d);
         let idx = self.tx_opk(op::BITWISE_AND, h, 0xf_ffff);
+        let idx = self.clamp_texture_id(idx);
         if nonuniform {
             self.cap(5307);
         }
@@ -3065,6 +3090,7 @@ fn surface(c: &mut Ctx, i: &Inst) -> Res<()> {
         c.cap(5309);
     }
     let idx = c.tx_opk(op::BITWISE_AND, h, 0xf_ffff);
+    let idx = c.clamp_texture_id(idx);
     if !store && !red {
         c.no_fault();
     }
