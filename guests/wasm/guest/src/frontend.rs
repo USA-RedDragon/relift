@@ -9,8 +9,9 @@ use relift_ir::{Block, FpOp, FpRound, Reg, RegDecl, RegFile, Width};
 
 /// The frontend of one module: the memory size, `globals` globals, then
 /// `frame` window slots.
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 pub struct Wasm {
+    pub(crate) abi: Option<crate::direct::Abi>,
     regs: RegFile,
     globals: u16,
 }
@@ -55,6 +56,7 @@ impl Wasm {
         Wasm {
             regs,
             globals: globals as u16,
+            abi: None,
         }
     }
 
@@ -106,12 +108,26 @@ impl Frontend for Wasm {
         &["relift/wasm/abi.h"]
     }
 
+    fn function_frame(
+        &self,
+        entry: u64,
+        name: &str,
+        piece: Option<usize>,
+    ) -> Option<(String, String)> {
+        Some(self.abi.as_ref()?.frame(entry, name, piece))
+    }
+
+    fn call_statement(&self, target: u64) -> Option<String> {
+        Some(self.abi.as_ref()?.call(target))
+    }
+
     fn home(&self, reg: Reg) -> Home {
         let i = u32::from(reg.0);
         let g = u32::from(self.globals);
         Home::Field(match i {
             0 => "c->mem_size".into(),
             _ if i <= g => format!("c->g[{}]", i - 1),
+            _ if self.abi.is_some() => format!("slots[{}]", i - 1 - g),
             _ => format!("c->fp[{}]", i - 1 - g),
         })
     }

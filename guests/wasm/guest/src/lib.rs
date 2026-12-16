@@ -5,6 +5,7 @@
 
 pub mod bindgen;
 pub mod cgen;
+mod direct;
 pub mod frontend;
 pub mod lift;
 pub mod wasi;
@@ -35,7 +36,8 @@ pub struct Built {
 /// shape in stage 1.
 pub fn build(bytes: &[u8], prefix: &str) -> Result<Built, String> {
     let m = relift_wasm_formats::parse(bytes).map_err(|e| format!("{e:?}"))?;
-    let (fe, lifted) = lift::lift_module(&m, bytes)?;
+    let (mut fe, lifted) = lift::lift_module(&m, bytes)?;
+    fe.abi = Some(direct::Abi::new(&m, &lifted, prefix));
     let mut failed = Vec::new();
     for f in &lifted {
         for (pc, b) in &f.blocks {
@@ -73,6 +75,7 @@ pub fn build(bytes: &[u8], prefix: &str) -> Result<Built, String> {
     let overrides: Vec<Override> = lifted
         .iter()
         .flat_map(|f| f.sites.iter())
+        .filter(|s| !direct::defined(&m, s))
         .map(|s| Override {
             entry: lift::thunk_addr(s.pc),
             host_fn: cgen::thunk_name(prefix, s.pc),
@@ -94,6 +97,9 @@ pub fn build(bytes: &[u8], prefix: &str) -> Result<Built, String> {
             ..Options::default()
         },
     );
+    if let Some(abi) = &fe.abi {
+        abi.result_types(&mut out.files);
+    }
     let module_c = cgen::module_c(&m, &lifted, prefix, &mut out.files);
     Ok(Built {
         files: out.files,

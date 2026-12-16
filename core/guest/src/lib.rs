@@ -206,6 +206,24 @@ pub trait Frontend {
     /// The runtime headers lifted C includes, such as `relift/arm64/abi.h`.
     fn abi_headers(&self) -> &'static [&'static str];
 
+    /// A custom C function opening (through the opening brace and local
+    /// declarations) and closing, for a frontend with a private call ABI.
+    /// Split pieces must retain the normal tail-call signature.
+    fn function_frame(
+        &self,
+        _entry: u64,
+        _name: &str,
+        _piece: Option<usize>,
+    ) -> Option<(String, String)> {
+        None
+    }
+
+    /// Statements for a known call in a private ABI. The caller has saved
+    /// dirty registers to their homes. Assign `rc` and update result homes.
+    fn call_statement(&self, _target: u64) -> Option<String> {
+        None
+    }
+
     /// Where `reg` lives in the context.
     fn home(&self, reg: Reg) -> Home;
 

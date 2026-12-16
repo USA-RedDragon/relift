@@ -1112,7 +1112,12 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
         load.union(plan.live_at(e));
     }
     let mut t = String::new();
-    let _ = writeln!(t, "\nRL_TEXT RL_LIFTED({name})\n{{");
+    let frame = fe.function_frame(f.entry, name, split.map(|(_, i)| i));
+    if let Some((start, _)) = &frame {
+        t.push_str(start);
+    } else {
+        let _ = writeln!(t, "\nRL_TEXT RL_LIFTED({name})\n{{");
+    }
     // A piece that makes host calls starts again from the host entry when
     // the host stack is deep, so stack switches that never return cannot
     // grow it without bound.
@@ -1389,7 +1394,7 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
     for &r in used.iter().filter(|_| in_context) {
         let _ = writeln!(t, "#undef {}", reg(r));
     }
-    t.push_str("}\n");
+    t.push_str(frame.as_ref().map_or("}\n", |(_, end)| end.as_str()));
     // The text grew by doubling: keep only what it holds, as every piece of a
     // group waits in memory until the sink takes it.
     t.shrink_to_fit();
@@ -1909,9 +1914,14 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
     };
     let after = |cx: &mut Ctx<'_>, s: &mut String, call: String, to: u64, check: &str| {
         let rl = cx.reload(&cx.plan.live_at(to).without(cx.plan.kept(key)));
+        let statement = match (b.exit.flow, b.exit.next) {
+            (Flow::Call { .. }, Next::Const(target)) => cx.fe.call_statement(target),
+            _ => None,
+        }
+        .unwrap_or_else(|| format!("    rc = {call};"));
         let _ = writeln!(
             s,
-            "{}    rc = {call};\n{check}\n{}",
+            "{}{statement}\n{check}\n{}",
             Ctx::line(&out_store, "    "),
             Ctx::line(&rl, "    ").trim_end_matches('\n')
         );

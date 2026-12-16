@@ -57,7 +57,7 @@ fn terminal_guards_do_not_replicate_wide_windows() {
 #[test]
 fn bulk_call_sites_are_not_compiled_in_the_module_table() {
     let wat = format!(
-        "(module (func $f) (func (export \"call\") {}))",
+        "(module (import \"env\" \"f\" (func $f)) (func (export \"call\") {}))",
         "(call $f)".repeat(4097)
     );
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"));
