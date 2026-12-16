@@ -17,6 +17,33 @@ static void fill(rl_gxvk *g, unsigned x, unsigned y, unsigned w, unsigned h, uin
     rl_gxvk_copy(g, &c);
 }
 
+TEST(gx_full_tiles_match_filtered_rows_including_partial_height)
+{
+    uint32_t words[5][8];
+    for (unsigned i = 0; i < 40; i++)
+        words[i / 8][i % 8] = i * 0x9e3779b9u;
+    rlfl_copy c = { .filter = { 6, 52, 6 }, .stride = 72 };
+    gx_source s = { (const uint8_t *)words, 8, 5, 0, 0, &c };
+    for (unsigned z = 0; z < 2; z++) {
+        c.format = z ? 11 : 4;
+        c.pixel_format = z ? 3 : 1;
+        uint8_t out[144];
+        memset(out, 0xcd, sizeof out);
+        gx_texture_copy((gx_memory){out, sizeof out, NULL}, &s);
+        for (unsigned y = 0; y < 8; y++) {
+            uint8_t p[8][4];
+            gx_filter_row(&s, y, p);
+            for (unsigned x = 0; x < 8; x++) {
+                unsigned i = (y / 4) * 72 + (x / 4) * 32 + (y % 4) * 8 + 2 * (x % 4);
+                unsigned r = p[x][0], g = p[x][1], b = p[x][2];
+                unsigned word = z ? (g << 8 | r) : ((r >> 3) << 11 | (g >> 2) << 5 | (b >> 3));
+                CHECK_EQ(out[i] * 256u + out[i + 1], word);
+            }
+            CHECK_EQ(out[64 + y], 0xcd);
+        }
+    }
+}
+
 TEST(gx_filter_row_matches_per_pixel_taps_and_preserves_center_alpha)
 {
     enum { width = 37 };
