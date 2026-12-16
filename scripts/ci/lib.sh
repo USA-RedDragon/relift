@@ -13,6 +13,20 @@ export RELIFT_REPORT_DIR=${RELIFT_REPORT_DIR:-$CI_WORK/reports}
 DOCKER_CPUS=()
 [ -z "${CI_CPUSET:-}" ] || DOCKER_CPUS=(--cpuset-cpus "$CI_CPUSET")
 
+# meta_jq FILTER...: `cargo metadata` through jq, one line per result. It fails (so a
+# script under set -e stops) when cargo or jq fails, as a jq that cannot load does, and
+# when the list is empty: a process substitution hides both, and an empty test list
+# meant "run everything".
+meta_jq() {
+  local out
+  out=$(cargo metadata --no-deps --format-version 1 --locked | jq -r "$@") || {
+    echo "meta_jq: cargo metadata or jq failed" >&2
+    return 1
+  }
+  [ -n "$out" ] || { echo "meta_jq: an empty list from: $*" >&2; return 1; }
+  printf '%s\n' "$out"
+}
+
 ACTIONLINT_VERSION=1.7.12
 ACTIONLINT_SHA256=8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
 CARGO_DENY_VERSION=0.20.2

@@ -13,13 +13,13 @@ case $part in 1 | 2 | all) ;; *) echo "usage: tests-relift.sh [1|2]" >&2; exit 2
 args=()
 [ "$part" = 2 ] || args+=(--lib)
 i=0
+list=$(meta_jq '.packages[] | select(.name == "relift") | .targets[] | select(.kind | index("test")) | .name' | LC_ALL=C sort)
 while read -r name; do
   # e2e*: tests-relift-e2e.sh; emit_x86*, emit_x64: tests-x86.sh.
   case $name in e2e* | emit_x86* | emit_x64) continue ;; esac
   i=$((i + 1))
   [ "$part" = all ] || [ $(((i - 1) % 2 + 1)) = "$part" ] || continue
   args+=(--test "$name")
-done < <(cargo metadata --no-deps --format-version 1 --locked |
-  jq -r '.packages[] | select(.name == "relift") | .targets[] | select(.kind | index("test")) | .name' | LC_ALL=C sort)
+done <<<"$list"
 cargo test -p relift --locked --no-run "${args[@]}"
 (ulimit -n 256 && cargo test -p relift --locked "${args[@]}")

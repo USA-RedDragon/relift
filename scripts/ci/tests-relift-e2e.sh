@@ -29,10 +29,10 @@ tiny=(e2e e2e_eh e2e_ret e2e_spin)
 wasm=(e2e_wasm)
 
 all=()
+list=$(meta_jq '.packages[] | select(.name == "relift") | .targets[] | select(.kind | index("test")) | .name | select(startswith("e2e"))')
 while read -r name; do
   all+=("$name")
-done < <(cargo metadata --no-deps --format-version 1 --locked |
-  jq -r '.packages[] | select(.name == "relift") | .targets[] | select(.kind | index("test")) | .name | select(startswith("e2e"))')
+done <<<"$list"
 
 for name in "${slow[@]}" "${gb[@]}" "${n64[@]}" "${linux[@]}" "${mods[@]}" "${tools[@]}" "${tiny[@]}" "${wasm[@]}"; do
   case " ${all[*]} " in
