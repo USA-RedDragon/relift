@@ -852,6 +852,17 @@ mod tests {
                     view.show(ui, rect, &mut crate::queue::Recorder::default(), mgr, &[]);
                 },
             );
+            if tab == Tab::Get {
+                let y = |label| {
+                    out.shapes.iter().find_map(|shape| match &shape.shape {
+                        egui::Shape::Text(t) if t.galley.text() == label => Some(t.pos.y),
+                        _ => None,
+                    })
+                };
+                if let Some(files) = y("Files to download") {
+                    assert!(y("Download").unwrap() < files, "summary precedes file list");
+                }
+            }
             text = text_of(&out);
         }
         text

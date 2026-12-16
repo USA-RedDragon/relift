@@ -469,7 +469,7 @@ fn section(ui: &mut egui::Ui, title: &str, all: &mut bool, clear: &mut bool) {
     });
 }
 
-/// Get components: pick what to fetch; the Download bar stays at the bottom.
+/// Get components: pick what to fetch; review the total before expanding the file list.
 pub(super) fn get(
     ui: &mut egui::Ui,
     rect: Rect,
@@ -479,9 +479,7 @@ pub(super) fn get(
 ) {
     mgr.discover();
     let catalog = mgr.catalog().cloned().map_err(str::to_string);
-    let bar_height = if catalog.is_ok() { 72. } else { 0. };
-    let body = Rect::from_min_max(rect.min, pos2(rect.max.x, rect.max.y - bar_height));
-    ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
+    ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
         ui.style_mut().spacing.scroll = egui::style::ScrollStyle::solid();
         egui::ScrollArea::vertical()
             .id_salt("get-components")
@@ -541,7 +539,8 @@ pub(super) fn get(
                 }
                 ui.add_space(8.);
                 let plan = mgr.plan();
-                egui::CollapsingHeader::new(RichText::new("Files to download").font(bold(14.)))
+                download_bar(ui, mgr, goto, &plan);
+                egui::CollapsingHeader::new(RichText::new("Files to download").font(bold(14.)).color(tone_accent()))
                     .id_salt("files-to-download")
                     .show(ui, |ui| {
                         if plan.fetch.is_empty() {
@@ -562,72 +561,76 @@ pub(super) fn get(
                 ui.add_space(12.);
             });
     });
-    if catalog.is_ok() {
-        let plan = mgr.plan();
-        let sel = &mgr.selection;
-        let strip = Rect::from_min_max(pos2(rect.min.x, rect.max.y - bar_height), rect.max);
-        ui.painter().rect_filled(strip, 0, tone_paper());
-        ui.painter()
-            .hline(strip.x_range(), strip.top(), Stroke::new(1., tone_line()));
-        let picked = sel.cli || (!sel.guests.is_empty() && !sel.hosts.is_empty());
-        let headline = if !picked {
-            "Select a source and target".to_string()
-        } else if plan.fetch.is_empty() && plan.installed.is_empty() && plan.queued == 0 {
-            "No matching release".to_string()
-        } else if plan.fetch.is_empty() {
-            "Already installed or queued".to_string()
+}
+
+fn download_bar(
+    ui: &mut egui::Ui,
+    mgr: &mut Manager,
+    goto: &mut Option<Tab>,
+    plan: &crate::components::Plan,
+) {
+    let sel = &mgr.selection;
+    let (_, strip) = ui.allocate_space(vec2(ui.available_width(), 64.));
+    ui.painter().rect_filled(strip, 0, tone_paper());
+    ui.painter()
+        .hline(strip.x_range(), strip.top(), Stroke::new(1., tone_line()));
+    let picked = sel.cli || (!sel.guests.is_empty() && !sel.hosts.is_empty());
+    let headline = if !picked {
+        "Select a source and target".to_string()
+    } else if plan.fetch.is_empty() && plan.installed.is_empty() && plan.queued == 0 {
+        "No matching release".to_string()
+    } else if plan.fetch.is_empty() {
+        "Already installed or queued".to_string()
+    } else {
+        format!(
+            "{} file{} · {}",
+            plan.fetch.len(),
+            if plan.fetch.len() == 1 { "" } else { "s" },
+            bytes(plan.bytes())
+        )
+    };
+    let sub = format!(
+        "{} source{} · {} target{}",
+        sel.guests.len(),
+        if sel.guests.len() == 1 { "" } else { "s" },
+        sel.hosts.len(),
+        if sel.hosts.len() == 1 { "" } else { "s" }
+    );
+    ui.painter().text(
+        pos2(strip.left() + 2., strip.top() + 24.),
+        egui::Align2::LEFT_CENTER,
+        headline,
+        bold(15.),
+        tone_ink(),
+    );
+    ui.painter().text(
+        pos2(strip.left() + 2., strip.top() + 48.),
+        egui::Align2::LEFT_CENTER,
+        sub,
+        egui::FontId::proportional(13.),
+        tone_mut(),
+    );
+    let go = Rect::from_center_size(pos2(strip.right() - 56., strip.center().y), vec2(104., 44.));
+    let enabled = !plan.fetch.is_empty();
+    let response = ui.put(
+        go,
+        egui::Button::new(
+            RichText::new("Download")
+                .font(bold(14.))
+                .color(tone_paper()),
+        )
+        .fill(if enabled {
+            tone_accent()
         } else {
-            format!(
-                "{} file{} · {}",
-                plan.fetch.len(),
-                if plan.fetch.len() == 1 { "" } else { "s" },
-                bytes(plan.bytes())
-            )
-        };
-        let sub = format!(
-            "{} source{} · {} target{}",
-            sel.guests.len(),
-            if sel.guests.len() == 1 { "" } else { "s" },
-            sel.hosts.len(),
-            if sel.hosts.len() == 1 { "" } else { "s" }
-        );
-        ui.painter().text(
-            pos2(strip.left() + 2., strip.top() + 24.),
-            egui::Align2::LEFT_CENTER,
-            headline,
-            bold(15.),
-            tone_ink(),
-        );
-        ui.painter().text(
-            pos2(strip.left() + 2., strip.top() + 48.),
-            egui::Align2::LEFT_CENTER,
-            sub,
-            egui::FontId::proportional(13.),
-            tone_mut(),
-        );
-        let go =
-            Rect::from_center_size(pos2(strip.right() - 56., strip.center().y), vec2(104., 44.));
-        let enabled = !plan.fetch.is_empty();
-        let response = ui.put(
-            go,
-            egui::Button::new(
-                RichText::new("Download")
-                    .font(bold(14.))
-                    .color(tone_paper()),
-            )
-            .fill(if enabled {
-                tone_accent()
-            } else {
-                tone_accent().gamma_multiply(0.4)
-            }),
-        );
-        if enabled {
-            response.register(Role::Footer(0));
-        }
-        if enabled && response.clicked() {
-            mgr.download_selected();
-            *goto = Some(Tab::Queue);
-        }
+            tone_accent().gamma_multiply(0.4)
+        }),
+    );
+    if enabled {
+        response.register(Role::Footer(0));
+    }
+    if enabled && response.clicked() {
+        mgr.download_selected();
+        *goto = Some(Tab::Queue);
     }
 }
 
