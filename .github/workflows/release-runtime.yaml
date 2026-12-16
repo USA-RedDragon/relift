@@ -1,0 +1,73 @@
+name: Release runtime
+
+on:
+  push:
+    tags: ["runtime-*-v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release-runtime.yaml
+      - scripts/ci/release-components.sh
+      - scripts/ci/release_manifest.py
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Runtime tag to rehearse (packages and checks it, publishes nothing)
+        required: true
+        default: runtime-gb-v0.0.0
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  TAG: ${{ inputs.tag || (github.event_name == 'push' && github.ref_name) || 'runtime-gb-v0.0.0' }}
+
+jobs:
+  package:
+    name: Package the runtime of ${{ github.event_name == 'push' && github.ref_name || 'a rehearsal' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the tag
+        run: |
+          [[ $TAG =~ ^runtime-[a-z0-9]+-v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]] || { echo "::error::$TAG is not runtime-<guest>-vX.Y.Z"; exit 1; }
+      - run: python3 -I scripts/ci/test_release_manifest.py
+      - name: Assemble one archive, its manifest and checksums
+        run: scripts/ci/release-components.sh runtime "$TAG" "$RUNNER_TEMP/dist"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runtime-release
+          path: ${{ runner.temp }}/dist/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/runtime-')
+    needs: package
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: runtime-release
+          path: dist
+      - name: Attach the verified runtime to the existing tag
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ $GITHUB_REF_NAME =~ ^runtime-[a-z0-9]+-v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]] || exit 1
+          sha256sum --check --quiet SHA256SUMS
+          flags=()
+          if [[ $GITHUB_REF_NAME == *-v*-* ]]; then flags+=(--prerelease --latest=false); fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --generate-notes "${flags[@]}" manifest.json SHA256SUMS runtime-*.tar.zst
