@@ -960,6 +960,18 @@ static rlw_val host_error(rl_ctx *c, uint8_t *mem, const char *reason)
     return RLW_UNDEFINED;
 }
 
+rlw_val rlw_video_new(rl_ctx *c, uint8_t *mem, const char *name, const rlw_val *args, unsigned count)
+{
+    rlw_bindgen *host = c->host;
+    rlw_realm *r = host->realm;
+    rlw_val ctor = rlw_get(r, host->global, name);
+    rlw_val value = rlw_kind(r, ctor) == RLW_K_FUNCTION
+        ? rlw_call(r, ctor, host->global, args, count)
+        : host_error(c, mem, "NotSupportedError");
+    rlw_release(r, ctor);
+    return value;
+}
+
 rlw_val rlw_blob(rl_ctx *c, uint8_t *mem, rlw_val parts, rlw_val options)
 {
     rlw_realm *r = ((rlw_bindgen *)c->host)->realm;
