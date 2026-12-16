@@ -1070,7 +1070,8 @@ static bool plain_fit(made_image *m, uint32_t w, uint32_t h, int32_t format, boo
     memset(m, 0, sizeof *m);
     rlvk_image_create_info ci = {
         .sType = RLVK_ST_IMAGE_CREATE_INFO,
-        .flags = encode ? RLVK_IMAGE_CREATE_MUTABLE_FORMAT_BIT : 0,
+        /* Mutable: a vendor generator views it as the UNORM sibling of the presented format, as it does the output. */
+        .flags = RLVK_IMAGE_CREATE_MUTABLE_FORMAT_BIT,
         .imageType = RLVK_IMAGE_TYPE_2D,
         .format = encode ? RLVK_FORMAT_R8G8B8A8_SRGB : format,
         .extent = { w, h, 1 },
