@@ -1,0 +1,89 @@
+/** @file hollywood.c
+ * @brief Broadway-facing Hollywood register file (WiiBrew hardware registers).
+ */
+#include "gc_int.h"
+
+#define IPC_IRQ 0x40000000u
+#define GPIO_OWNER 0xc3a0u
+
+enum { MSG, CTRL, REPLY, ARM, TIMER, ALARM, FLAGS = 12, MASK };
+
+void rl_gc_ipc_bind(rl_gc *m, void *user, void (*request)(void *, uint32_t), void (*poll)(void *))
+{
+    m->hw.user = user;
+    m->hw.request = request;
+    m->hw.poll = poll;
+}
+
+static void latch(rl_gc *m, uint32_t events)
+{
+    uint32_t ctrl = m->hw.reg[CTRL];
+    if (((events & 2) && (ctrl & 32)) || ((events & 4) && (ctrl & 16)))
+        m->hw.reg[FLAGS] |= IPC_IRQ;
+}
+
+bool rl_gc_ipc_reply(rl_gc *m, uint32_t physical)
+{
+    uint32_t *r = m->hw.reg;
+    if (m->model != RL_GC_WII || (r[CTRL] & 6) || (r[FLAGS] & IPC_IRQ))
+        return false;
+    r[REPLY] = physical;
+    r[CTRL] |= 4;
+    latch(m, 4);
+    return true;
+}
+
+static uint64_t timer(uint64_t ticks) { return ticks / 32; }
+
+void rl_gc_hw_update(rl_gc *m, uint64_t before)
+{
+    uint32_t start = (uint32_t)timer(before) + m->hw.timer_bias;
+    uint32_t distance = m->hw.reg[ALARM] - start;
+    if (m->hw.armed && m->now >= before && timer(m->now) - timer(before) >= (distance ? distance : 1ull << 32)) {
+        m->hw.reg[FLAGS] |= 1;
+        m->hw.armed = false;
+    }
+    if (m->hw.poll)
+        m->hw.poll(m->hw.user);
+}
+
+uint32_t rl_gc_hw_read(rl_gc *m, uint32_t offset)
+{
+    uint32_t *r = m->hw.reg;
+    switch (offset) {
+    case 0x10: return (uint32_t)timer(m->now) + m->hw.timer_bias;
+    case 0x64: return UINT32_MAX;
+    case 0xc0: case 0xc4: case 0xc8: return r[(offset + 32) / 4] & GPIO_OWNER;
+    case 0xfc: return GPIO_OWNER;
+    default: return r[offset / 4];
+    }
+}
+
+void rl_gc_hw_write(rl_gc *m, uint32_t offset, uint32_t value)
+{
+    uint32_t *r = m->hw.reg;
+    switch (offset) {
+    case 0x04:
+        r[CTRL] = (r[CTRL] & 6 & ~value) | (value & 0x38);
+        if (value & 1) {
+            r[CTRL] |= 2;
+            if (m->hw.request)
+                m->hw.request(m->hw.user, r[MSG]);
+        }
+        latch(m, r[CTRL] | value);
+        break;
+    case 0x08: case 0xc8: case 0xe8: case 0xfc: return;
+    case 0x10: m->hw.timer_bias = value - (uint32_t)timer(m->now); return;
+    case 0x14: m->hw.armed = true; r[ALARM] = value; return;
+    case 0x30:
+        r[FLAGS] &= ~value;
+        latch(m, r[CTRL]);
+        break;
+    case 0xc0: case 0xc4:
+        r[(offset + 32) / 4] = (r[(offset + 32) / 4] & ~GPIO_OWNER) | (value & GPIO_OWNER);
+        return;
+    default: r[offset / 4] = value; return;
+    }
+    if (m->hw.poll && !(r[CTRL] & 6) && !(r[FLAGS] & IPC_IRQ))
+        m->hw.poll(m->hw.user);
+}

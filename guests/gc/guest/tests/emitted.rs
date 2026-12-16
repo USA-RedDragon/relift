@@ -144,7 +144,7 @@ extern const uint32_t rl_gc_traced_count;
 int main(int argc, char **argv)
 {
     const rl_unit *units[] = {&rl_gc_unit};
-    rl_gc_program p = {units, 1, rl_gc_dol, rl_gc_dol_len, rl_gc_traced, rl_gc_traced_count};
+    rl_gc_program p = {units, 1, rl_gc_dol, rl_gc_dol_len, rl_gc_traced, rl_gc_traced_count, RL_GC_GAMECUBE};
     return rl_gc_main(&p, argc, argv);
 }
 "#;

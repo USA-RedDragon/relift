@@ -97,6 +97,16 @@
 /** @brief The machine; opaque. */
 typedef struct rl_gc rl_gc;
 
+typedef enum rl_gc_model { RL_GC_GAMECUBE, RL_GC_WII } rl_gc_model;
+#define RL_GC_MEM2_SIZE 0x4000000u
+#define RL_GC_MEM2_CACHED 0x90000000u
+#define RL_WII_CPU_HZ 729000000u
+#define RL_WII_BUS_HZ 243000000u
+#define RL_GC_PI_IPC (1u << 14)
+
+rl_gc *rl_gc_create_model(rl_gc_model model);
+rl_gc *rl_gc_create_model_on(rl_gc_model model, uint8_t *mem1);
+
 /** @brief Why rl_gc_boot_dol refused a file. */
 typedef enum rl_gc_boot_err {
     RL_GC_BOOT_OK = 0,
