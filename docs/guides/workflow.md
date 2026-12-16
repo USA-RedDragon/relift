@@ -22,6 +22,7 @@ relift is in early development. A game that builds and runs is a good result, an
 | Game Boy and Game Boy Color | [guests/gb](../../guests/gb/README.md) |
 | Game Boy Advance | [guests/gba](../../guests/gba/README.md) |
 | WebAssembly | [guests/wasm](../../guests/wasm/README.md) |
+| GameCube | [guests/gc](../../guests/gc/README.md) |
 | Nintendo 64 | [guests/n64](../../guests/n64/README.md) |
 | Master System, Game Gear and SG-1000 | [guests/sms](../../guests/sms/README.md) |
 | Nintendo DS | the README table only; `import` and `build` take a decrypted `.nds` |
@@ -41,6 +42,7 @@ If your console is not in the table, relift cannot recompile it, and no setting 
 | Game Boy, Game Boy Color | a `.gb` or `.gbc` ROM | as dumped; IPS, UPS and BPS patches apply with `--mods` |
 | Game Boy Advance | a `.gba` ROM | as dumped; no BIOS image is needed |
 | WebAssembly | a binary `.wasm` core module | WASI Preview 1 for commands; wasm-bindgen packages use a separate Servo embedder |
+| GameCube | a [disc image](../../guests/gc/README.md) | an unencrypted GameCube disc, not a Wii disc; no IPL dump needed |
 | Nintendo 64 | a ROM (`.z64`, `.v64`) | any byte order ([guests/n64](../../guests/n64/README.md)) |
 | Nintendo DS | a `.nds` ROM | decrypted, with a valid header CRC |
 
