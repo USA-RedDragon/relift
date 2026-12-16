@@ -87,13 +87,19 @@ def build(tag, directory, abi, targets=(), require_all=False, github_base=None, 
     else:
         manifest["guest"] = guest
         want = f"runtime-{guest}.tar.zst"
-        if [p.name for p in paths] != [want]:
-            raise ValueError(f"a runtime release carries exactly {want}")
+        wasm = f"runtime-{guest}-wasm32.tar.zst"
+        if [p.name for p in paths if p.name != wasm] != [want]:
+            raise ValueError(f"a runtime release carries {want} and optionally {wasm}")
         unknown = sorted(set(targets) - set(RUNTIME_TARGETS))
         if not targets or unknown:
             raise ValueError(f"runtime targets missing or unknown: {unknown or 'none given'}")
         manifest["targets"] = sorted(set(targets))
-        assets = [entry(p) for p in paths]
+        assets = []
+        for p in sorted(paths, key=lambda p: (p.name != wasm, p.name)):
+            e = entry(p)
+            if p.name == wasm:
+                e["target"] = "wasm32-wasip1"
+            assets.append(e)
     if mirror_base is not None and not github_base:
         raise ValueError("a mirror needs the GitHub base too")
     if mirror_base is not None and (not re.fullmatch(r"https://[^\s/]+(/[^\s]*)?", mirror_base)):
