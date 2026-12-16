@@ -203,7 +203,7 @@ static inline void filtered_tiles(uint8_t *out, const gx_source *s, unsigned y, 
     }
 }
 
-void gx_texture_copy(gx_memory mem, const gx_source *s)
+static void texture_generic(gx_memory mem, const gx_source *s)
 {
     const rlfl_copy *c = s->copy;
     unsigned fmt = c->format;
@@ -219,17 +219,6 @@ void gx_texture_copy(gx_memory mem, const gx_source *s)
     for (unsigned y = 0; y < rows; y++) {
         for (unsigned line = 0; line < th; line++) {
             unsigned sy = (y * th + line) * factor;
-            if (!c->half_scale && !c->gamma && !c->intensity && !(s->width & 3) &&
-                (uint64_t)c->filter[0] + c->filter[1] + c->filter[2] <= 64) {
-                if (fmt == 4 && c->pixel_format == 1) {
-                    filtered_tiles(row + line * 8, s, sy, true);
-                    continue;
-                }
-                if (fmt == 11 && c->pixel_format == 3) {
-                    filtered_tiles(row + line * 8, s, sy, false);
-                    continue;
-                }
-            }
             gx_filter_row(s, sy, a);
             if (c->half_scale)
                 gx_filter_row(s, sy + 1, b);
@@ -251,4 +240,22 @@ void gx_texture_copy(gx_memory mem, const gx_source *s)
         if (!gx_store(mem, c->dest + (uint64_t)c->stride * y, row, cols * bytes))
             break;
     }
+}
+void gx_texture_copy(gx_memory mem, const gx_source *s)
+{
+    const rlfl_copy *c = s->copy;
+    bool rgb565 = c->format == 4 && c->pixel_format == 1;
+    bool z16 = c->format == 11 && c->pixel_format == 3;
+    if (!c->half_scale && !c->gamma && !c->intensity && !(s->width & 3) && (rgb565 || z16) &&
+        (uint64_t)c->filter[0] + c->filter[1] + c->filter[2] <= 64) {
+        uint8_t row[RL_GXVK_EFB_W * 8];
+        for (unsigned y = 0; y < s->height; y += 4) {
+            for (unsigned line = 0; line < 4; line++)
+                filtered_tiles(row + line * 8, s, y + line, rgb565);
+            if (!gx_store(mem, c->dest + (uint64_t)c->stride * (y / 4), row, s->width * 8))
+                break;
+        }
+        return;
+    }
+    texture_generic(mem, s);
 }
