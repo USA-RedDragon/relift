@@ -15,6 +15,36 @@ static void mark(char tag)
     }
 }
 
+/* The test provider checks the public host contract, not vendor-specific implementation details. */
+int reliftFgPrepareDevice(uint64_t instance, uint64_t gpu, rlvk_gipa_fn get, const void **chain,
+                          const char **extensions, uint32_t capacity, uint32_t *count, uint32_t *want)
+{
+    mark('G');
+    return !instance || !gpu || !get || !chain || !extensions || !capacity || !count || !want;
+}
+
+struct fg_device { uint64_t instance, gpu, device; uint32_t w, h, inverted; };
+struct fg_frame {
+    uint64_t cmd, color, depth, motion, output, id;
+    uint32_t reset;
+    float jitter_x, jitter_y, scale_x, scale_y, ms, near_plane, far_plane, fov;
+};
+
+int fsrfgCreate(const struct fg_device *d)
+{
+    mark('C');
+    return !d->instance || !d->gpu || !d->device || d->w != 128 || d->h != 64 || !d->inverted;
+}
+
+int reliftFgRecord(const struct fg_frame *f)
+{
+    mark(f->reset ? 'S' : 'M');
+    return !f->cmd || !f->color || !f->depth || f->depth != f->motion || !f->output || f->output == f->color ||
+           f->id != (f->reset ? 1u : 2u) || f->scale_x != 128 || f->scale_y != 64 || f->ms <= 0;
+}
+
+int fsrfgDestroy(void) { mark('D'); return 0; }
+
 int reliftVkPrepareDevice(uint64_t instance, uint64_t gpu, rlvk_gipa_fn gipa, const void **chain, const char **ext)
 {
     if (!instance || !gpu || !gipa || !chain)

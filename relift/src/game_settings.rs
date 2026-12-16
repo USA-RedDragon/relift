@@ -368,6 +368,7 @@ pub fn runtime_ui(key: &str) -> SettingUi {
                 "FSR 3 Frame Generation",
                 "DLSS Frame Generation",
                 "Snapdragon frame extrapolation",
+                "FSR 4 Frame Generation",
             ],
             &[],
         ),
@@ -1526,7 +1527,9 @@ pub fn runtime_settings() -> Vec<Setting> {
                 "Select the interpolation or extrapolation algorithm separately from the frame multiplier",
                 Value::String("auto".into()),
                 SettingKind::Enum {
-                    choices: ["auto", "fsr3", "dlssg", "adreno"].map(String::from).into(),
+                    choices: ["auto", "fsr3", "dlssg", "adreno", "fsr4"]
+                        .map(String::from)
+                        .into(),
                 },
             )
         },

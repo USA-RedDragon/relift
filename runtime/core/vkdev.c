@@ -48,6 +48,8 @@ static bool g_xe_enabled;
 static char g_xe_why[256];
 static bool g_f4_enabled;
 static char g_f4_why[256];
+static bool g_fg_enabled;
+static char g_fg_why[256];
 
 #define MAX_REQUIRES 8
 #define MAX_DEVICE_EXTS 160
@@ -281,6 +283,7 @@ static void profile_gpu(rlvk_dev *d)
     }
     char why[1600];
     g.dlss_installed = p.vendorID == RL_HW_NVIDIA && rl_hw_dlss_installed(why, sizeof why);
+    rl_vendor_status(RL_VENDOR_FSR4FG, g_fg_enabled ? d->device : 0, g_fg_why);
     g.xess_ready = g_xe_enabled;
     rl_vendor_status(RL_VENDOR_XESS, g.xess_ready ? d->device : 0, g_xe_why);
     if (g_f4_enabled) {
@@ -469,6 +472,33 @@ static bool prepare_fsr4(rlvk_dev *d, rl_vkdev_build *b)
     return true;
 }
 
+/** @brief Negotiate the optional frame interpolator independently of the upscaler, for live selection. */
+static bool prepare_fg(rlvk_dev *d, rl_vkdev_build *b)
+{
+    if (!rl_vendor_load(RL_VENDOR_FSR4FG, g_fg_why, sizeof g_fg_why))
+        return false;
+    int (*prepare)(uint64_t, uint64_t, rlvk_gipa_fn, const void **, const char **, uint32_t, uint32_t *, uint32_t *);
+    void *sym = rl_vendor_sym(RL_VENDOR_FSR4FG, "reliftFgPrepareDevice");
+    memcpy(&prepare, &sym, sizeof sym);
+    const char *exts[16];
+    uint32_t n = 0, want[55];
+    memcpy(want, b->want, sizeof want);
+    rl_vkdev_build next = *b;
+    int rc = prepare(d->instance, d->phys, d->gipa, &next.pnext, exts, 16, &n, want);
+    if (rc || n > 16) {
+        snprintf(g_fg_why, sizeof g_fg_why, "frame generation device requirements not met (%d)", rc);
+        return false;
+    }
+    for (uint32_t i = 0; i < n; i++)
+        if (!has_device_ext(d, d->phys, exts[i]) || !rl_vkdev_add_ext(&next, exts[i])) {
+            snprintf(g_fg_why, sizeof g_fg_why, "cannot enable %s", exts[i]);
+            return false;
+        }
+    memcpy(b->want, want, sizeof want);
+    *b = next;
+    return true;
+}
+
 static bool make_device(rlvk_dev *d)
 {
     float prio[2] = { 1.0f, 1.0f };
@@ -508,8 +538,16 @@ static bool make_device(rlvk_dev *d)
     rl_gpu_floor_build(d, &b);
     rl_lowlat_build(d, &b);
     const rl_vkdev_build core = b;
+    uint32_t core_want[55];
+    memcpy(core_want, want, sizeof want);
     g_f4_enabled = prepare_fsr4(d, &b);
+    const rl_vkdev_build without_fg = b;
+    uint32_t without_fg_want[55];
+    memcpy(without_fg_want, want, sizeof want);
+    g_fg_enabled = prepare_fg(d, &b);
     const rl_vkdev_build without_xess = b;
+    uint32_t without_xess_want[55];
+    memcpy(without_xess_want, want, sizeof want);
     if (g_xe_enabled)
         g_xe_enabled = rl_xess_device(&g_xe, &b, g_xe_why, sizeof g_xe_why);
     rlvk_device_create_info ci = {
@@ -523,16 +561,25 @@ static bool make_device(rlvk_dev *d)
     };
     rl_vkdev_merge_features(&ci);
     rlvk_result r = d->vkCreateDevice(d->phys, &ci, NULL, &d->device);
-    while (r != RLVK_SUCCESS && (g_xe_enabled || (g_f4_enabled && (b.pnext != core.pnext || b.nexts != core.nexts)))) {
-        /* Auto probes both providers. Drop the lower-ranked request first, preserving a working FSR 4. */
+    while (r != RLVK_SUCCESS &&
+           (g_xe_enabled || g_fg_enabled || (g_f4_enabled && (b.pnext != core.pnext || b.nexts != core.nexts)))) {
+        /* Optional SDK requirements must not stop the game opening a device. Drop the lowest-ranked request first
+         * (XeSS, then frame generation), preserving a working FSR 4. */
         if (g_xe_enabled) {
             snprintf(g_xe_why, sizeof g_xe_why, "vkCreateDevice rejected XeSS requirements (%d)", r);
             g_xe_enabled = false;
             b = without_xess;
+            memcpy(want, without_xess_want, sizeof want);
+        } else if (g_fg_enabled) {
+            snprintf(g_fg_why, sizeof g_fg_why, "vkCreateDevice rejected frame generation requirements (%d)", r);
+            g_fg_enabled = false;
+            b = without_fg;
+            memcpy(want, without_fg_want, sizeof want);
         } else {
             snprintf(g_f4_why, sizeof g_f4_why, "vkCreateDevice rejected FSR 4 requirements (%d)", r);
             g_f4_enabled = false;
             b = core;
+            memcpy(want, core_want, sizeof want);
         }
         ci.pNext = b.pnext;
         ci.pEnabledFeatures = want;

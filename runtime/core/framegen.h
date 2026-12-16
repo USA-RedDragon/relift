@@ -49,9 +49,11 @@ rl_fg_break rl_fg_history_begin(rl_fg_history *h, uint64_t previous, bool flow);
 void rl_fg_history_end(rl_fg_history *h, uint64_t current, bool flow);
 /** @brief Keep the first cause of a gap until interpolation resumes. */
 void rl_fg_history_skip(rl_fg_history *h, rl_fg_break why);
+/** @brief Advance single-dispatch history; true when only the real frame should be presented. */
+bool rl_fg_vendor_seed(rl_fg_history *h, uint64_t previous, uint64_t current, bool flow);
 
 /** @brief video.frame_generation_method, independent of the cadence. */
-enum { RL_FG_METHOD_AUTO, RL_FG_METHOD_FSR3, RL_FG_METHOD_DLSSG };
+enum { RL_FG_METHOD_AUTO, RL_FG_METHOD_FSR3, RL_FG_METHOD_DLSSG, RL_FG_METHOD_ADRENO, RL_FG_METHOD_FSR4 };
 
 /** @brief FSR 3's presenter samples ten consecutive interpolation completion intervals, in ns. */
 typedef struct rl_fg_pacer {

@@ -296,6 +296,7 @@ TEST(menu_picture_availability_tracks_the_renderer)
     const rl_setting_def *up = rl_settings_def("picture.upscaler");
     CHECK(up);
     const rl_setting_def *fg = rl_settings_def("video.frame_generation_method");
+    CHECK(rl_menu_choice_unavailable(fg, 4, why, sizeof why));
     char title[128];
     rl_menu_choice_title(fg, 0, title, sizeof title);
     CHECK(!strcmp(title, "Auto (Off)"));

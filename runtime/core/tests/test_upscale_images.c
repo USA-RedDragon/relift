@@ -11,6 +11,7 @@
 #include "changemask.h"
 #include "core.h"
 #include "framegen.h"
+#include "vendorup.h"
 #include "ffx.h"
 #include "ffxfi.h"
 #include "hostlib.h"
@@ -2065,6 +2066,47 @@ static bool fg_flow_run(uint32_t (*p)(int, int), int w, int h, int step, int fra
     image_free(&fr[0]);
     image_free(&fr[1]);
     return ok;
+}
+
+TEST(framegen_external_library_contract)
+{
+    if (!getenv("RELIFT_TEST_VENDOR_LOG") || !start())
+        return;
+    fg_fresh("2x");
+    CHECK(rl_settings_set("video.frame_generation_method", "fsr4") == RL_SETTING_OK);
+    char why[256];
+    if (!rl_vendor_load(RL_VENDOR_FSR4FG, why, sizeof why)) {
+        fprintf(stderr, "%s\n", why);
+        CHECK(false);
+        return;
+    }
+    rl_post_device dev = device();
+    rl_vendor_status(RL_VENDOR_FSR4FG, dev.device, NULL);
+    enum { W = 128, H = 64 };
+    uint32_t pixels[W * H] = { 0 };
+    img images[2];
+    rl_fg_frame frames[2];
+    for (int i = 0; i < 2; i++) {
+        images[i] = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4);
+        fill(&images[i], pixels);
+        to_transfer_src(images[i].image);
+        frames[i] = (rl_fg_frame){ (uint64_t)(uintptr_t)images[i].image, VK_FORMAT_R8G8B8A8_UNORM, W, H };
+    }
+    for (int i = 0; i < 2; i++) {
+        uint64_t out[RL_FG_MADE_MAX] = { 0 };
+        begin();
+        bool made = rl_fg_make(&dev, (uint64_t)(uintptr_t)T.cb, RL_FG_FLOW, &frames[i], &frames[1 - i], 1, NULL, out);
+        submit();
+        CHECK(made == (i == 1));
+        if (!made)
+            rl_fg_note_skip(RL_FG_FAILED);
+        else
+            CHECK(out[0] && out[0] != frames[0].image && out[0] != frames[1].image);
+    }
+    rl_fg_reset();
+    rl_vendor_status(RL_VENDOR_FSR4FG, 0, NULL);
+    image_free(&images[0]);
+    image_free(&images[1]);
 }
 
 TEST(framegen_optical_flow_follows_a_pan_past_32_px)

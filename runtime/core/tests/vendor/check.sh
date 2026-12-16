@@ -25,3 +25,9 @@ RELIFT_TEST_XESS_REJECT=1 check auto IPDFQQ
 export RELIFT_TEST_VENDOR_REJECT=1
 check xess IDF
 check fsr4 P
+unset RELIFT_TEST_VENDOR_REJECT
+ln "$dir/libxess.so" "$dir/libfsr4fg.so"
+export RELIFT_FSR4FG_DIR=$dir
+: > "$dir/log"
+"$build/core_tests" framegen_external_library_contract
+[ "$(cat "$dir/log")" = 'CSMD' ]
