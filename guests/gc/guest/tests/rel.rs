@@ -1,5 +1,5 @@
 //! Load-bias independent REL and DOL import discovery.
-use relift_gc::program::{lift_rel, lift_with_rels};
+use relift_gc::program::{lift_rel, lift_wii, lift_with_rels};
 
 #[test]
 fn dol_code_only_referenced_from_a_rel_is_an_entry() {
@@ -60,4 +60,21 @@ fn emits_position_independent_module() {
     assert!(c.contains("rl_gc_m7_base"));
     assert!(c.contains("rl_gc_rel_imm"));
     assert!(c.contains("switch (c->pc - RL_GC_REL_BASE)"));
+}
+
+#[test]
+fn a_wii_dol_lifts_with_the_broadway_profile() {
+    let mut d = vec![0; 0x108];
+    for (at, n) in [
+        (0, 0x100u32),
+        (0x48, 0x80003100),
+        (0x90, 8),
+        (0xe0, 0x80003100),
+        (0x100, 0x48000000),
+        (0x104, 0x4e800020),
+    ] {
+        d[at..at + 4].copy_from_slice(&n.to_be_bytes());
+    }
+    let lifted = lift_wii(&d).expect("wii dol");
+    assert_eq!(lifted.functions, 1);
 }

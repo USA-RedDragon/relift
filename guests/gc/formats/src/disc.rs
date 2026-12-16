@@ -41,7 +41,9 @@ pub fn is_disc(path: &Path) -> bool {
     tree::root(path).is_some() || probe(path).is_ok()
 }
 
-fn is_wii(h: &[u8]) -> bool {
+/// Wii magic marks word offsets in the disc header and FST.
+#[must_use]
+pub fn is_wii(h: &[u8]) -> bool {
     word(h, 0x18).ok() == Some(0x5d1c_9ea3)
 }
 
