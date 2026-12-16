@@ -1,4 +1,5 @@
-//! Build-time GameCube FST / RARC walk. Only read the selected file extents.
+//! GameCube boot images and FST / RARC walk. Only read selected extents.
+use crate::dol::{Dol, HEADER_SIZE};
 use crate::rel::Rel;
 use std::collections::BTreeMap;
 use std::io::{self, Read, Result, Seek, SeekFrom};
@@ -7,6 +8,12 @@ use std::io::{self, Read, Result, Seek, SeekFrom};
 #[must_use]
 pub fn is_gamecube(header: &[u8]) -> bool {
     word(header, 0x1c).ok() == Some(0xc233_9f3d) && word(header, 0x18).ok() != Some(0x5d1c_9ea3)
+}
+
+/// Recognize unsupported containers so import can explain what to supply.
+#[must_use]
+pub fn is_compressed(header: &[u8]) -> bool {
+    header.starts_with(b"RVZ\x01") || header.starts_with(b"CISO")
 }
 
 /// The three big-endian words after the apploader date and padding.
@@ -29,6 +36,62 @@ impl Apploader {
             trailer_size: word(header, 24)?,
         })
     }
+}
+
+/// Disc identity and executable files needed at build time.
+pub struct Boot {
+    pub title_id: String,
+    pub title: String,
+    pub version: u8,
+    pub dol: Vec<u8>,
+    pub apploader: Vec<u8>,
+}
+
+/// Extract the DOL and the complete apploader (header, body and trailer).
+///
+/// # Errors
+/// Not a GameCube image, invalid DOL, unreadable or oversized extents.
+pub fn boot(d: &mut (impl Read + Seek)) -> Result<Boot> {
+    const LOADER: usize = 0x2440;
+    if is_compressed(&read(d, 0, 4)?) {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "RVZ/CISO images are unsupported; supply a raw GameCube ISO/GCM image",
+        ));
+    }
+    let header = read(d, 0, 0x424)?;
+    if !is_gamecube(&header) {
+        return Err(bad());
+    }
+    let loader = Apploader::parse(&read(d, LOADER, 32)?)?;
+    let size = 32usize
+        .checked_add(loader.body_size)
+        .and_then(|n| n.checked_add(loader.trailer_size))
+        .ok_or_else(bad)?;
+    let offset = word(&header, 0x420)?;
+    if loader.body_size == 0 || offset < LOADER.checked_add(size).ok_or_else(bad)? {
+        return Err(bad());
+    }
+    let dol_header = read(d, offset, HEADER_SIZE)?;
+    let dol = Dol::parse_header(&dol_header, MAX)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let len = dol
+        .sections
+        .iter()
+        .map(|s| (s.offset + s.size) as usize)
+        .max()
+        .ok_or_else(bad)?;
+    let text = |bytes: &[u8]| {
+        let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+        String::from_utf8_lossy(&bytes[..end]).trim().to_owned()
+    };
+    Ok(Boot {
+        title_id: text(&header[..6]),
+        title: text(&header[0x20..0x400]),
+        version: header[7],
+        dol: read(d, offset, len)?,
+        apploader: read(d, LOADER, size)?,
+    })
 }
 
 type Modules = BTreeMap<u32, Vec<u8>>;

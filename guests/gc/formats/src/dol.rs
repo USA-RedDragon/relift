@@ -87,6 +87,12 @@ impl Dol {
     /// Parses the header of `file` and checks that every section lies in
     /// the file, no two overlap, and the entry is in a text section.
     pub fn parse(file: &[u8]) -> Result<Dol, Error> {
+        Self::parse_header(file, file.len())
+    }
+
+    /// The disc only records a start offset, so check the header against
+    /// the available extent before reading through the last section.
+    pub(crate) fn parse_header(file: &[u8], available: usize) -> Result<Dol, Error> {
         if file.len() < HEADER_SIZE {
             return Err(Error::Short(file.len()));
         }
@@ -105,7 +111,7 @@ impl Dol {
                     continue;
                 }
                 let end = u64::from(s.offset) + u64::from(s.size);
-                if (s.offset as usize) < HEADER_SIZE || end > file.len() as u64 {
+                if (s.offset as usize) < HEADER_SIZE || end > available as u64 {
                     return Err(Error::SectionOutside { text, slot });
                 }
                 sections.push(s);
