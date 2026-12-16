@@ -46,7 +46,7 @@ if (e->key.scancode == SDL_SCANCODE_F12 && e->key.down && !e->key.repeat)
 ```c
 /* The diagnostic snapshot's chord: Minus held, then a click of the right stick. */
 bool chord = SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_BACK) && SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_RIGHT_STICK);
-if (chord && !g_chord[i])
+if (chord && !g_chord[i] && rl_menu_input_owner() == RL_OWNER_GAME)
     rl_snapshot_request();
 g_chord[i] = chord;
 ```
