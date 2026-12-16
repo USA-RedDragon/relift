@@ -205,7 +205,7 @@ Open `runtime/host/wasm/index.html` locally in Chromium and select the
 trusted **compiled module**. The page reads it with the file picker and
 never fetches inputs. Commands take space-separated arguments and print
 output and exit status. Game Boy uses arrows, Z and X for A and B, right
-Shift for Select and Enter for Start. Game Boy and Game Boy Advance
+Shift for Select and Enter for Start. Game Boy, Game Boy Advance and Nintendo 64
 programs stream RGB frames to the page and block for the next key mask over
 the host channel (`runtime/host/wasm/channel.h`).
 
@@ -215,10 +215,20 @@ and read the video messages from `out` (see `scripts/ci/wasm-frames.py`). Key bi
 from low to high: A, B, Select, Start, Right, Left, Up, Down. The end of `in` stops
 the program.
 
-This experimental target covers the synthetic cartridge and simple
-single-threaded commands, not general desktop or graphics APIs. The lifted
-WASI command supports arguments, writing, descriptor status/seek/close and
-exit, with a 64 MiB guest memory limit. No filesystem grants, audio,
+A WASI module with no `_start` is a library: `relift build --target wasm32-wasip1`
+writes `library.wasm`, a reactor whose scalar exports (i32, i64, f32, f64) have
+the original names and types, and `library.txt` listing them. Other code links
+against it like against the original; pass buffers through the library's own
+allocator and check pointer and length pairs with `relift_memory_check`.
+
+`relift` itself builds for `wasm32-wasip1` (see `scripts/ci/zig-cc-wasi.sh`) and
+runs in Wasmtime: it imports and lifts a ROM and writes the C, then stops,
+because WebAssembly cannot start the C compiler.
+
+This experimental target covers the synthetic cartridges and simple
+single-threaded commands and libraries, not general desktop or graphics APIs.
+The lifted WASI command supports arguments, writing, descriptor status/seek/close
+and exit, with a 64 MiB guest memory limit. No filesystem grants, audio,
 persistent saves, hot loading or GPU support yet.
 
 ## Android: APK
