@@ -212,6 +212,12 @@ static struct {
      * wait for each readback instead of handing the whole batch to the landing thread. */
     segment *seg;
     uint32_t nseg, capseg;
+    /** @brief Older of two in-flight readbacks: prefixes of seg and kind in the same append-only bank. */
+    struct {
+        uint64_t gen, stamp, up;
+        uint32_t nseg, nkind;
+        VkFence fence;
+    } older;
     uint64_t stat_up, stat_down, stat_syncs;
     /** @brief A mirror is tracked by write marks: its pages are found written at the takes (nvn_mirror_take). */
     bool marks;
@@ -1634,19 +1640,19 @@ static int chain_or_land(mirror *m, uint64_t off, uint64_t n, uint64_t rb)
 
 static void record_bases(void)
 {
-    mi.nkind = 0;
+    mi.nkind = mi.older.nkind;
     mi.rec_stamp = nvn_track_stamp();
     mi.rec_up = mi.up_seq;
     if (!mi.base && !mi.ondemand)
         mi.base = malloc(READBACK);
     uint8_t *bases = mi.ondemand ? (mi.rec_bank >= 0 ? mi.banks[mi.rec_bank].base : NULL) : mi.base;
     const uint8_t *host = rl_mem_base();
-    for (uint32_t i = 0; i < mi.nseg; i++) {
+    for (uint32_t i = mi.older.nseg; i < mi.nseg; i++) {
         segment *s = &mi.seg[i];
         for (uint64_t done = 0; done < s->len;) {
             uint64_t n = piece_len(s, done), off = s->off + done, guest = s->m->guest + off;
             if (!grow((void **)&mi.kind, mi.nkind, &mi.capkind, 1)) {
-                mi.nkind = 0;
+                mi.nkind = mi.older.nkind;
                 return;
             }
             if (mi.ondemand && chain_or_land(s->m, off, n, s->rb + done) == BASE_CHAINED) {
@@ -1736,6 +1742,45 @@ static int bank_pick(void)
     return (int)best;
 }
 
+/** @brief Append when the second batch needs neither the first batch's base bytes nor its staging space.
+ * Bitmap chains use a single host bitmap and must still serialize. Under mi.lock. */
+static bool appendable(void)
+{
+    if (!mi.ondemand || mi.older.gen || !mi.gen_sent || !mi.rec_fence || !mi.nseg || mi.rec_bank < 0 ||
+        mi.owe_from || mi.marked_sent || mi.marked || mi.cursor_off || mi.cursor >= mi.npending)
+        return false;
+    uint64_t room = BANK - mi.banks[mi.rec_bank].used;
+    if (room < PAGE)
+        return false;
+    uint64_t unit = hos.vm.host_page > PAGE ? hos.vm.host_page : PAGE;
+    for (uint32_t i = mi.cursor; i < mi.npending; i++) {
+        const span *s = &mi.pending[i];
+        uint64_t a = s->m->guest + s->off, n = (s->len + 15) & ~15ull;
+        if (n > room || (a / unit <= (mi.rec_hi - 1) / unit && (a + s->len - 1) / unit >= mi.rec_lo / unit))
+            return false;
+        room -= n;
+    }
+    return true;
+}
+
+bool nvn_mirror_append_readback(VkCommandBuffer cb)
+{
+    pthread_once(&mi_once, mi_init);
+    pthread_mutex_lock(&mi.lock);
+    bool ok = appendable();
+    if (ok) {
+        mi.older.gen = mi.live_gen;
+        mi.older.stamp = mi.rec_stamp;
+        mi.older.up = mi.rec_up;
+        mi.older.nseg = mi.nseg;
+        mi.older.nkind = mi.nkind;
+        mi.older.fence = mi.rec_fence;
+        ok = nvn_mirror_record_readback(cb);
+    }
+    pthread_mutex_unlock(&mi.lock);
+    return ok;
+}
+
 bool nvn_mirror_record_readback(VkCommandBuffer cb)
 {
     pthread_once(&mi_once, mi_init);
@@ -1743,7 +1788,7 @@ bool nvn_mirror_record_readback(VkCommandBuffer cb)
     if (mi.cursor == 0 && mi.cursor_off == 0)
         coalesce();
     bool ok = true;
-    mi.nseg = 0;
+    mi.nseg = mi.older.nseg;
     if (mi.all_now) {
         mi.stat_all_batches++;
         mi.all_now = false;
@@ -1838,6 +1883,8 @@ bool nvn_mirror_record_readback(VkCommandBuffer cb)
     return ok;
 }
 
+static void apply_older(void);
+
 void nvn_mirror_readback_sent(VkFence fence)
 {
     pthread_once(&mi_once, mi_init);
@@ -1849,6 +1896,10 @@ void nvn_mirror_readback_sent(VkFence fence)
         mi.gen_sent = mi.landed_gen < mi.live_gen;
     }
     if (!fence) {
+        /* A failed submission does not cancel its predecessor. */
+        if (mi.older.gen && VK(vkWaitForFences)(g.dev, 1, &mi.older.fence, VK_TRUE, UINT64_MAX) == VK_SUCCESS)
+            apply_older();
+        memset(&mi.older, 0, sizeof mi.older);
         mi.nseg = 0;
         mi.nkind = 0;
         __atomic_store_n(&mi.rec_live, 0, __ATOMIC_RELEASE);
@@ -1863,7 +1914,7 @@ bool nvn_mirror_batch_writes(void (*note)(uint64_t guest, uint64_t size))
 {
     pthread_once(&mi_once, mi_init);
     pthread_mutex_lock(&mi.lock);
-    for (uint32_t i = 0; i < mi.nseg; i++)
+    for (uint32_t i = mi.older.nseg; i < mi.nseg; i++)
         note(mi.seg[i].m->guest + mi.seg[i].off, mi.seg[i].len);
     /* Pages marked by stores through built addresses are known only when the batch that sent them completes. */
     bool bitmap = mi.marked_sent;
@@ -2275,15 +2326,15 @@ bool nvn_mirror_spans_pending(void)
     return more;
 }
 
-/** @brief nvn_mirror_apply_readback under mi.lock. */
-static void apply_locked(void)
+/** @brief Publish the first count segments under mi.lock. */
+static void apply_segments(uint32_t count)
 {
     /* the readback is the layer's own write: an exactly watched page it opens is armed again after it */
     bool was = nvn_watch_internal(true);
     uint64_t faults0, starts;
     nvn_watch_stats(&faults0, &starts);
     uint32_t piece = 0;
-    for (uint32_t i = 0; i < mi.nseg; i++) {
+    for (uint32_t i = 0; i < count; i++) {
         segment *s = &mi.seg[i];
         uint8_t *dst = rl_mem_base() + s->m->guest + s->off;
         const uint8_t *src = mi.ondemand ? mi.banks[mi.rec_bank].rb.map + s->rb : mi.rb.map + s->rb;
@@ -2317,6 +2368,35 @@ static void apply_locked(void)
     mi.why.land_faults += faults1 - faults0;
     nvn_watch_rearm_layer_opened();
     nvn_watch_internal(was);
+}
+
+/** @brief Publish the older generation before any later bytes or event signals. */
+static void apply_older(void)
+{
+    uint64_t stamp = mi.rec_stamp, up = mi.rec_up;
+    mi.rec_stamp = mi.older.stamp;
+    mi.rec_up = mi.older.up;
+    apply_segments(mi.older.nseg);
+    mi.rec_stamp = stamp;
+    mi.rec_up = up;
+    mi.nseg -= mi.older.nseg;
+    mi.nkind -= mi.older.nkind;
+    memmove(mi.seg, mi.seg + mi.older.nseg, mi.nseg * sizeof *mi.seg);
+    if (mi.nkind)
+        memmove(mi.kind, mi.kind + mi.older.nkind, mi.nkind);
+    uint64_t gen = mi.older.gen;
+    memset(&mi.older, 0, sizeof mi.older);
+    __atomic_store_n(&mi.settled_gen, gen, __ATOMIC_RELEASE);
+    nvn_vk_land_fire_now();
+    __atomic_store_n(&mi.landed_gen, gen, __ATOMIC_RELEASE);
+}
+
+/** @brief Queue completion covers both generations in order. Under mi.lock. */
+static void apply_locked(void)
+{
+    if (mi.older.gen)
+        apply_older();
+    apply_segments(mi.nseg);
     mi.nseg = 0;
     mi.nkind = 0;
     if (mi.cursor >= mi.npending) {
@@ -2349,7 +2429,10 @@ bool nvn_mirror_land_gen(uint64_t gen)
         mi.apply_hook();
     pthread_mutex_lock(&mi.lock);
     bool landed = false;
-    if (mi.gen_sent && mi.live_gen == gen && mi.landed_gen < gen) {
+    if (gen && mi.older.gen == gen) {
+        apply_older();
+        landed = true;
+    } else if (mi.gen_sent && mi.live_gen == gen && mi.landed_gen < gen) {
         apply_locked();
         landed = true;
     }
@@ -2363,7 +2446,9 @@ void nvn_mirror_apply_readback_gen(uint64_t gen)
     if (mi.apply_hook)
         mi.apply_hook();
     pthread_mutex_lock(&mi.lock);
-    if (mi.live_gen == gen && mi.landed_gen < gen)
+    if (gen && mi.older.gen == gen)
+        apply_older();
+    else if (mi.live_gen == gen && mi.landed_gen < gen)
         apply_locked();
     pthread_mutex_unlock(&mi.lock);
 }
@@ -2458,6 +2543,7 @@ void nvn_mirror_drop_readback(void)
 {
     pthread_once(&mi_once, mi_init);
     pthread_mutex_lock(&mi.lock);
+    memset(&mi.older, 0, sizeof mi.older);
     mi.rec_fence = NULL;
     __atomic_store_n(&mi.rec_live, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&mi.landed_gen, mi.live_gen, __ATOMIC_RELEASE);

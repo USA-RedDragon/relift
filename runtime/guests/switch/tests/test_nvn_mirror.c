@@ -508,6 +508,38 @@ TEST(nvn_land_a_read_of_a_page_whose_landing_was_handed_off_waits_and_sees_the_d
     land_down();
 }
 
+TEST(nvn_land_two_disjoint_batches_hand_off_and_land_in_order)
+{
+    land_env e;
+    bool up = land_up(&e);
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    uint32_t *w = (uint32_t *)(void *)(e.m + e.heap + 0x10000);
+    *w = 0;
+    nvn_vk_land_hold(1);
+    uint64_t waits = nvn_vk_land_count(NVN_LANDRULE_BATCH_END);
+    CHECK(run_copy(&e.r, e.gpu, e.gpu + 8 * e.hp, 64));
+    uint64_t first = nvn_mirror_recorded_gen();
+    CHECK(nvn_vk_land_defer(w, 7, false));
+    CHECK(run_copy(&e.r, e.gpu, e.gpu + 16 * e.hp, 64));
+    uint64_t second = nvn_mirror_recorded_gen();
+    /* If the GPU already finished the first slot, next_slot retires it without blocking. Otherwise
+     * both readbacks are still queued. Neither case should drain at batch end on an append-only bank. */
+    bool queued = first < second && nvn_mirror_landed_gen() < second &&
+                  (!nvn_mirror_on_demand() || nvn_vk_land_count(NVN_LANDRULE_BATCH_END) == waits);
+    CHECK(nvn_vk_land_defer(w, 9, false));
+    CHECK(nvn_vk_reading_guest(e.at + 8 * e.hp, 4));
+    bool ordered = *w == 7 && nvn_mirror_landed_gen() == first;
+    CHECK(nvn_vk_reading_guest(e.at + 16 * e.hp, 4));
+    land_down();
+    CHECK_EQ(rl_ld32(e.m, e.at + 8 * e.hp), 101u);
+    CHECK_EQ(rl_ld32(e.m, e.at + 16 * e.hp), 101u);
+    CHECK_EQ(*w, 9u);
+    CHECK(queued);
+    CHECK(ordered);
+}
+
 TEST(nvn_land_an_event_wait_on_a_queued_word_lands_first)
 {
     land_env e;

@@ -4343,10 +4343,12 @@ static int landing_slot(void)
 {
     /* a slot whose readback the landing thread landed already is done with it, though not waited for yet */
     uint64_t landed = nvn_mirror_landed_gen();
+    int newest = -1;
     for (uint32_t s = 0; s < NVN_SLOTS; s++)
-        if (pending[s].on && pending[s].lands && pending[s].gen > landed)
-            return (int)s;
-    return -1;
+        if (pending[s].on && pending[s].lands && pending[s].gen > landed &&
+            (newest < 0 || pending[s].gen > pending[newest].gen))
+            newest = (int)s;
+    return newest;
 }
 
 /** @brief The timeline value each recent batch signals, by sequence number (0 when it has none): what a lock-free SyncWait waits for. */
@@ -4889,13 +4891,12 @@ static bool submit_recorded(replay *r)
     if (chunk)
         g_readback_deferred = true;
     bool copies = !chunk && nvn_mirror_readback_pending();
-    /* One readback's state is kept at a time: one still in flight lands before this batch records its own, and a
-     * batch with nothing to read back records none, so the one in flight keeps its state. */
-    if (copies && nvn_vk_land_outstanding())
+    bool appended = copies && landing_slot() >= 0 && nvn_mirror_append_readback(g.cb);
+    if (copies && !appended && nvn_vk_land_outstanding())
         nvn_vk_land_note(NVN_LANDRULE_BATCH_END);
     const char *end_site = nvn_wait_site;
     nvn_wait_site = "batch end: the readback in flight lands first";
-    if (copies && !nvn_vk_land_mirrors())
+    if (copies && !appended && !nvn_vk_land_mirrors())
         rl_log(RL_LOG_ERROR, "nvn", "the host device failed the batch whose mirror readback was in flight");
     nvn_wait_site = end_site;
     /* a readback recorded into this batch already (ahead of an upload, nvn_mirror_sync) goes with it */

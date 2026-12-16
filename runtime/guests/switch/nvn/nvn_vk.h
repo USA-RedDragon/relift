@@ -1835,6 +1835,8 @@ bool nvn_vk_land_mirrors(void);
  * nvn_mirror_apply_readback, except over guest CPU writes made since the bytes were last uploaded (nvn_mirror.c).
  */
 bool nvn_mirror_record_readback(VkCommandBuffer cb);
+/** @brief Record a disjoint readback behind the submitted one if the second slot is free. */
+bool nvn_mirror_append_readback(VkCommandBuffer cb);
 /**
  * @brief The batch that carries the readback just recorded is submitted with fence: a change of the guest map over its
  * pieces before they land waits for it (nvn_mirror.c readback_change). NULL: the batch never reached the
