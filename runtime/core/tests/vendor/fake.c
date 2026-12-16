@@ -31,6 +31,9 @@ struct fg_frame {
     uint64_t real_depth, motion_uv, hudless;
     uint32_t flags;
     float view_to_clip[16], clip_to_view[16], clip_to_prev[16], prev_to_clip[16];
+    int32_t color_format;
+    uint32_t width, height;
+    float mvec_scale_x, mvec_scale_y;
 };
 
 /* What a generator that takes the real inputs (RELIFT_TEST_FG_REAL) must get: depth, pixel-grid motion, the frame
@@ -53,6 +56,15 @@ int fsrfgCreate(const struct fg_device *d)
 int reliftFgRecord(const struct fg_frame *f)
 {
     mark(f->reset ? 'S' : 'M');
+    /* RELIFT_TEST_FG_FRAMES: keep every frame as given, for the test to check (it reads the images itself). */
+    const char *dump = getenv("RELIFT_TEST_FG_FRAMES");
+    if (dump) {
+        FILE *o = fopen(dump, "ab");
+        size_t n = o ? fwrite(f, sizeof *f, 1, o) : 0;
+        if (o)
+            fclose(o);
+        return n != 1;
+    }
     if (getenv("RELIFT_TEST_FG_REAL") && real_inputs_wrong(f))
         return 2;
     return !f->cmd || !f->color || !f->depth || f->depth != f->motion || !f->output || f->output == f->color ||

@@ -103,6 +103,7 @@ PASSES = [
     ("finish_diff", "finish.comp", ["-DRL_UI_DIFF"]),
     ("overlay", "overlay.comp", []),
     ("fg_field", "fg_field.comp", []),
+    ("fg_mvec", "fg_mvec.comp", []),
     ("fg_gate_sum", "fg_gate.comp", []),
     ("fg_gate_apply", "fg_gate.comp", ["-DAPPLY"]),
 ]

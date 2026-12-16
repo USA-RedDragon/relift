@@ -73,6 +73,30 @@ typedef struct rl_fg_camera {
  */
 bool rl_fg_camera_from(const float vp[16], const float reproject[16], bool depth_minus_one, rl_fg_camera *out);
 
+/**
+ * @brief What a vendor frame generator library gets per pair (reliftFgRecord). The first block is the FSR 4
+ * generator's frame; a generator reads only the blocks it knows (appended, never moved).
+ */
+typedef struct rl_fg_vendor_frame {
+    uint64_t cmd, color, depth, motion, output, id;
+    uint32_t reset;
+    float jitter_x, jitter_y, scale_x, scale_y, delta_ms, near_plane, far_plane, fov_y;
+    /** @brief The real inputs: the game's depth as written (R32F), pixel-grid motion (RG16F), the frame before the
+     * game's UI and the camera. */
+    uint64_t real_depth, motion_uv, hudless;
+    uint32_t flags;
+    float view_to_clip[16], clip_to_view[16], clip_to_prev[16], prev_to_clip[16];
+    /**
+     * @brief The presented frame: color, hudless and output share its size and format (color_format, the swapchain
+     * image's own sRGB or UNORM format); motion_uv is in output pixels times mvec_scale (this frame's pixel + xy =
+     * where it was), at the output size like real_depth.
+     */
+    int32_t color_format;
+    uint32_t width, height;
+    float mvec_scale_x, mvec_scale_y;
+} rl_fg_vendor_frame;
+enum { RL_FG_VF_DEPTH_INVERTED = 1, RL_FG_VF_CAMERA = 2, RL_FG_VF_HUDLESS = 4, RL_FG_VF_DEPTH = 8, RL_FG_VF_MOTION = 16 };
+
 /** @brief FSR 3's presenter samples ten consecutive interpolation completion intervals, in ns. */
 typedef struct rl_fg_pacer {
     int64_t last, history[10];
@@ -129,6 +153,11 @@ uint32_t rl_fg_most(void);
 
 /** @brief Whether optical flow may stand in for a missing field (RELIFT_FG_FLOW=0 turns it off for an A/B). */
 bool rl_fg_flow_allowed(void);
+/**
+ * @brief Whether a frame whose field is its scene alone (a still camera: no motion found) is a field for method,
+ * made with zero motion, rather than left to optical flow (or skipped while the game gave motion lately).
+ */
+bool rl_fg_still_is_field(uint32_t method);
 /** @brief A verified pre-UI scene without game or reconstructed vectors. */
 bool rl_fg_scene_only(uint64_t number);
 

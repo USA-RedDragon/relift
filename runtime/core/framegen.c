@@ -384,6 +384,10 @@ typedef struct cb_field {
     int32_t flags, pad[3];
 } cb_field;
 
+static const rl_ffx_bind g_mvec_binds[] = {
+    { 0, 0, RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE },
+    { 0, 1, RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE },
+};
 static const rl_ffx_bind g_field_binds[] = {
     { 0, 0, RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE },
     { 0, 1, RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE },
@@ -431,18 +435,9 @@ typedef struct vendor_device {
     uint32_t width, height, inverted_depth;
 } vendor_device;
 
-/* The first block is the FSR 4 generator's frame; a generator reads only the blocks it knows (appended, never moved). */
-typedef struct vendor_frame {
-    uint64_t cmd, color, depth, motion, output, id;
-    uint32_t reset;
-    float jitter_x, jitter_y, scale_x, scale_y, delta_ms, near_plane, far_plane, fov_y;
-    /** @brief The real inputs: the game's depth as written (R32F), pixel-grid motion (RG16F: xy in UV, times scale
-     * for pixels, this frame's pixel + xy = where it was), the frame before the game's UI (RGBA8) and the camera. */
-    uint64_t real_depth, motion_uv, hudless;
-    uint32_t flags;
-    float view_to_clip[16], clip_to_view[16], clip_to_prev[16], prev_to_clip[16];
-} vendor_frame;
-enum { VF_DEPTH_INVERTED = 1, VF_CAMERA = 2, VF_HUDLESS = 4, VF_DEPTH = 8, VF_MOTION = 16 };
+typedef rl_fg_vendor_frame vendor_frame;
+enum { VF_DEPTH_INVERTED = RL_FG_VF_DEPTH_INVERTED, VF_CAMERA = RL_FG_VF_CAMERA, VF_HUDLESS = RL_FG_VF_HUDLESS,
+       VF_DEPTH = RL_FG_VF_DEPTH, VF_MOTION = RL_FG_VF_MOTION };
 
 typedef struct vendor_fg {
     int (*create)(const vendor_device *);
@@ -453,6 +448,12 @@ typedef struct vendor_fg {
     bool failed, reported;
     rl_ffx_image color, motion, depth, uv;
     made_image hudless;
+    /** @brief The presented frame in its own format (DLSS), and the descriptors of the motion pass. */
+    made_image backbuffer;
+    side mvec;
+    /** @brief The last field's depth and camera, held through the game's still-camera frames (scene only). */
+    bool has_depth, depth_inverted, has_camera;
+    rl_fg_camera camera;
 } vendor_fg;
 
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -463,7 +464,7 @@ static struct {
     bool started, failed;
     rl_post_device dev;
     rl_ffx_vk vk;
-    rl_ffx_pipeline field_pipe;
+    rl_ffx_pipeline field_pipe, mvec_pipe;
     /** @brief The optical flow's field (rl_fg_make with RL_FG_FLOW): none, FidelityFX gets a zero field. */
     field flow;
     field ring[RING];
@@ -549,6 +550,8 @@ static bool start(const rl_post_device *d)
         sides = sides && side_new(&G.caps[i]);
     if (!rl_ffx_pipeline_new(&G.vk, rl_post_spv_fg_field, sizeof rl_post_spv_fg_field, g_field_binds, 5, 0, NULL, 0, 0,
                              &G.field_pipe) ||
+        !rl_ffx_pipeline_new(&G.vk, rl_post_spv_fg_mvec, sizeof rl_post_spv_fg_mvec, g_mvec_binds, 2, 0, NULL, 0, 0,
+                             &G.mvec_pipe) ||
         !sides) {
         rl_log(RL_LOG_WARN, "present", "frame generation did not start: its pipelines or buffers failed");
         return false;
@@ -964,6 +967,8 @@ bool rl_fg_flow_allowed(void)
 
 uint32_t rl_fg_most(void) { return 2; }
 
+bool rl_fg_still_is_field(uint32_t method) { return method == RL_FG_METHOD_DLSSG; }
+
 bool rl_fg_wanted(void)
 {
     static rl_setting_cache generation;
@@ -1282,6 +1287,8 @@ static void vendor_drop(vendor_fg *v)
     rl_ffx_image_free(&G.vk, &v->depth);
     rl_ffx_image_free(&G.vk, &v->uv);
     made_free(&v->hudless);
+    made_free(&v->backbuffer);
+    side_free(&v->mvec);
     *v = (vendor_fg){ 0 };
 }
 
@@ -1310,7 +1317,7 @@ static bool vendor_fit(vendor_fg *v, rl_vendor_kind kind, uint32_t w, uint32_t h
     if (!rl_ffx_image_new(&G.vk, RLVK_FORMAT_R8G8B8A8_UNORM, w, h, 1, &v->color) ||
         !rl_ffx_image_new(&G.vk, RLVK_FORMAT_R16G16B16A16_SFLOAT, w, h, 1, &v->motion) ||
         (real && (!rl_ffx_image_new(&G.vk, RLVK_FORMAT_R32_SFLOAT, w, h, 1, &v->depth) ||
-                  !rl_ffx_image_new(&G.vk, RLVK_FORMAT_R16G16_SFLOAT, w, h, 1, &v->uv))) ||
+                  !rl_ffx_image_new(&G.vk, RLVK_FORMAT_R16G16_SFLOAT, w, h, 1, &v->uv) || !side_new(&v->mvec))) ||
         v->create(&device)) {
         rl_log(RL_LOG_WARN, "present", "%s initialization failed at %ux%u", label, w, h);
         vendor_drop(v);
@@ -1332,10 +1339,32 @@ static void blit_scaled(uint64_t cmd, rlvk_handle src, uint32_t sw, uint32_t sh,
     G.vk.vkCmdBlitImage(cmd, src, RLVK_IMAGE_LAYOUT_GENERAL, dst, RLVK_IMAGE_LAYOUT_GENERAL, 1, &b, RLVK_FILTER_NEAREST);
 }
 
+/** @brief Writes v's motion image (output UV) into v->uv in output pixels, one vector per pixel (MvecScale 1). */
+static bool vendor_pixels(uint64_t cmd, vendor_fg *v)
+{
+    side *s = &v->mvec;
+    s->used = 0;
+    G.vk.vkResetDescriptorPool(G.vk.device, s->pool, 0);
+    rlvk_descriptor_image_info ii[2] = {
+        { .imageView = v->motion.view, .imageLayout = RLVK_IMAGE_LAYOUT_GENERAL },
+        { .imageView = v->uv.view, .imageLayout = RLVK_IMAGE_LAYOUT_GENERAL },
+    };
+    rlvk_write_descriptor_set wr[2] = { img_write(0, RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &ii[0]),
+                                        img_write(1, RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &ii[1]) };
+    rlvk_handle set = set_of(s, &G.mvec_pipe, wr, 2);
+    if (!set)
+        return false;
+    dispatch(cmd, &G.mvec_pipe, set, v->w, v->h);
+    return true;
+}
+
 /**
  * @brief A provider owns history across calls. One dispatch per presenter fence, including the reset frame. The kind
- * that wants the real inputs (DLSS) gets the depth as written, pixel-grid motion, the frame before its UI and the
- * camera; without a camera or depth the pair is not made (the game's frame shows alone).
+ * that wants the real inputs (DLSS) gets the presented frame in its own format as the back buffer, the game's depth
+ * as written at the output size, motion in output pixels with the jitter taken out, the frame before its UI (else
+ * the presented frame) and the camera. A frame of the game's that carries no motion (a still camera: the scene before
+ * its UI only) is handed with zero motion and the last field's depth and camera; it resets nothing. The generator
+ * resets only at its start, at the game's cut and where the pair chain broke.
  */
 static bool vendor_make(rl_vendor_kind kind, uint64_t cmd, const field *f, bool flow, const rl_fg_frame *prev,
                         const rl_fg_frame *cur, uint64_t *out)
@@ -1344,20 +1373,38 @@ static bool vendor_make(rl_vendor_kind kind, uint64_t cmd, const field *f, bool 
     const bool real = kind == RL_VENDOR_DLSSGFG;
     made_image *m = &G.made[0];
     uint32_t w = cur->width, h = cur->height;
-    if (real && (flow || !f->has_depth || !f->w))
+    /* A scene-only field: the game's frame is still. Optical flow alone (no scene) has no motion DLSS can use. */
+    const bool still = real && f->number && !f->w && f->has_hudless;
+    if (real && ((flow && !still) || (!still && (!f->has_depth || !f->w))))
         return false;
     if (!vendor_fit(v, kind, w, h) || !made_fit(m, w, h, cur->format))
         return false;
+    if (still && !v->has_depth)
+        return false;
     enum { sampled = 5, general = RLVK_IMAGE_LAYOUT_GENERAL, write = RLVK_ACCESS_TRANSFER_WRITE_BIT,
            read = RLVK_ACCESS_TRANSFER_READ_BIT, shader = RLVK_ACCESS_SHADER_READ_BIT };
-    /* Preserve encoded bytes even when the presentation slot is sRGB. */
-    to_layout(cmd, v->color.image, RLVK_IMAGE_LAYOUT_UNDEFINED, general, 0, write);
     rlvk_image_copy copy = { .srcSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
                              .dstSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, .extent = { w, h, 1 } };
-    G.vk.vkCmdCopyImage(cmd, cur->image, RLVK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, v->color.image, general, 1, &copy);
-    to_layout(cmd, v->color.image, general, sampled, write, shader);
+    uint64_t color = v->color.image;
+    int32_t color_format = RLVK_FORMAT_R8G8B8A8_UNORM;
+    if (real) {
+        /* The presented frame as it is, in the swapchain image's own format (its sRGB or UNORM view). */
+        if (!plain_fit(&v->backbuffer, w, h, cur->format, false))
+            return false;
+        to_layout(cmd, v->backbuffer.image, RLVK_IMAGE_LAYOUT_UNDEFINED, general, 0, write);
+        G.vk.vkCmdCopyImage(cmd, cur->image, RLVK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, v->backbuffer.image, general, 1,
+                            &copy);
+        to_layout(cmd, v->backbuffer.image, general, sampled, write, shader);
+        color = v->backbuffer.image;
+        color_format = cur->format;
+    } else {
+        /* Preserve encoded bytes even when the presentation slot is sRGB. */
+        to_layout(cmd, v->color.image, RLVK_IMAGE_LAYOUT_UNDEFINED, general, 0, write);
+        G.vk.vkCmdCopyImage(cmd, cur->image, RLVK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, v->color.image, general, 1, &copy);
+        to_layout(cmd, v->color.image, general, sampled, write, shader);
+    }
     to_layout(cmd, v->motion.image, RLVK_IMAGE_LAYOUT_UNDEFINED, general, 0, write);
-    if (flow)
+    if (flow || still)
         rl_ffx_clear(&G.vk, cmd, v->motion.image, 0, 0);
     else {
         /* XY is normalized displacement, B is nearness. Scale the active region, not the ring allocation. */
@@ -1368,18 +1415,39 @@ static bool vendor_make(rl_vendor_kind kind, uint64_t cmd, const field *f, bool 
     uint32_t flags = 0;
     bool hudless = false;
     if (real) {
-        /* The generator's own depth and pixel motion at the output size, and the frame before its UI as RGBA8. */
-        to_layout(cmd, v->depth.image, RLVK_IMAGE_LAYOUT_UNDEFINED, general, 0, write);
-        to_layout(cmd, v->uv.image, RLVK_IMAGE_LAYOUT_UNDEFINED, general, 0, write);
-        to_layout(cmd, f->depth.image, general, general, RW, read);
-        blit_scaled(cmd, f->depth.image, f->w, f->h, v->depth.image, w, h);
-        to_layout(cmd, f->depth.image, general, general, read, RW);
-        blit_scaled(cmd, v->motion.image, w, h, v->uv.image, w, h);
+        if (!still) {
+            /* The game's depth at the output size; kept for the still frames after it. */
+            to_layout(cmd, v->depth.image, RLVK_IMAGE_LAYOUT_UNDEFINED, general, 0, write);
+            to_layout(cmd, f->depth.image, general, general, RW, read);
+            blit_scaled(cmd, f->depth.image, f->w, f->h, v->depth.image, w, h);
+            to_layout(cmd, f->depth.image, general, general, read, RW);
+            v->has_depth = true;
+            v->depth_inverted = f->depth_inverted;
+            v->has_camera = f->has_camera;
+            if (f->has_camera)
+                v->camera = f->camera;
+        } else {
+            to_layout(cmd, v->depth.image, sampled, general, shader, write);
+            if (v->has_camera) {
+                /* The camera did not move since the last field: no reprojection. */
+                static const float id[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+                memcpy(v->camera.clip_to_prev, id, sizeof id);
+                memcpy(v->camera.prev_to_clip, id, sizeof id);
+            }
+        }
+        /* Motion in output pixels (MvecScale 1), per pixel. */
+        to_layout(cmd, v->motion.image, general, general, write, shader);
+        to_layout(cmd, v->uv.image, RLVK_IMAGE_LAYOUT_UNDEFINED, general, 0, RW);
+        if (!vendor_pixels(cmd, v))
+            return false;
+        rl_ffx_barrier(&G.vk, cmd, RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, RW, RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, RW);
         to_layout(cmd, v->depth.image, general, sampled, write, shader);
-        to_layout(cmd, v->uv.image, general, sampled, write, shader);
-        flags = VF_DEPTH | VF_MOTION | (f->depth_inverted ? VF_DEPTH_INVERTED : 0) | (f->has_camera ? VF_CAMERA : 0);
+        to_layout(cmd, v->uv.image, general, sampled, RW, shader);
+        flags = VF_DEPTH | VF_MOTION | (v->depth_inverted ? VF_DEPTH_INVERTED : 0) | (v->has_camera ? VF_CAMERA : 0);
+        /* The upscaled scene before the game's UI, in the presented frame's format. Without that split, none: the
+         * presented frame as the scene would have the generator move the UI with it. */
         hudless = f->has_hudless && f->hl_w == w && f->hl_h == h &&
-                  plain_fit(&v->hudless, w, h, RLVK_FORMAT_R8G8B8A8_UNORM, f->linear_scene);
+                  plain_fit(&v->hudless, w, h, cur->format, f->linear_scene);
         if (hudless) {
             to_layout(cmd, f->hudless.image, general, general, RW, read);
             blit_into(cmd, f->hudless.image, &v->hudless);
@@ -1388,26 +1456,32 @@ static bool vendor_make(rl_vendor_kind kind, uint64_t cmd, const field *f, bool 
             flags |= VF_HUDLESS;
         }
     }
-    to_layout(cmd, v->motion.image, general, sampled, write, shader);
+    if (!real)
+        to_layout(cmd, v->motion.image, general, sampled, write, shader);
+    else
+        to_layout(cmd, v->motion.image, general, sampled, shader, shader);
     to_layout(cmd, m->image, RLVK_IMAGE_LAYOUT_UNDEFINED, general, 0, RW);
     pthread_mutex_lock(&S.mu);
     if (!v->id)
         S.history.last = 0;
-    bool seed = rl_fg_vendor_seed(&S.history, prev->image, cur->image, flow);
+    /* DLSS: a still frame's zero field is no break. A cut's field makes no pair, so the pair after it resets. */
+    bool seed = rl_fg_vendor_seed(&S.history, prev->image, cur->image, real ? false : flow);
     pthread_mutex_unlock(&S.mu);
-    vendor_frame frame = { .cmd = cmd, .color = v->color.image, .depth = v->motion.image, .motion = v->motion.image,
+    vendor_frame frame = { .cmd = cmd, .color = color, .depth = v->motion.image, .motion = v->motion.image,
                            .output = m->image, .id = ++v->id, .reset = seed, .scale_x = (float)w, .scale_y = (float)h,
                            .delta_ms = 1000.0f / 60.0f, .near_plane = 0.1f, .far_plane = 10000.0f, .fov_y = 1.0471976f,
-                           .real_depth = v->depth.image, .motion_uv = v->uv.image,
-                           .hudless = hudless ? v->hudless.image : 0, .flags = flags };
-    if (real && f->has_camera) {
-        memcpy(frame.view_to_clip, f->camera.view_to_clip, sizeof frame.view_to_clip);
-        memcpy(frame.clip_to_view, f->camera.clip_to_view, sizeof frame.clip_to_view);
-        memcpy(frame.clip_to_prev, f->camera.clip_to_prev, sizeof frame.clip_to_prev);
-        memcpy(frame.prev_to_clip, f->camera.prev_to_clip, sizeof frame.prev_to_clip);
-        frame.near_plane = f->camera.near_plane;
-        frame.far_plane = f->camera.far_plane;
-        frame.fov_y = f->camera.fov_y;
+                           .real_depth = real ? v->depth.image : 0, .motion_uv = real ? v->uv.image : 0,
+                           .hudless = hudless ? v->hudless.image : 0, .flags = flags,
+                           .color_format = color_format, .width = w, .height = h,
+                           .mvec_scale_x = real ? 1.0f : (float)w, .mvec_scale_y = real ? 1.0f : (float)h };
+    if (real && v->has_camera) {
+        memcpy(frame.view_to_clip, v->camera.view_to_clip, sizeof frame.view_to_clip);
+        memcpy(frame.clip_to_view, v->camera.clip_to_view, sizeof frame.clip_to_view);
+        memcpy(frame.clip_to_prev, v->camera.clip_to_prev, sizeof frame.clip_to_prev);
+        memcpy(frame.prev_to_clip, v->camera.prev_to_clip, sizeof frame.prev_to_clip);
+        frame.near_plane = v->camera.near_plane;
+        frame.far_plane = v->camera.far_plane;
+        frame.fov_y = v->camera.fov_y;
     }
     int rc = v->record(&frame);
     to_layout(cmd, m->image, general, RLVK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, RW, read);
@@ -1488,6 +1562,7 @@ void rl_fg_reset(void)
             rl_scenein_free(G.scene[i]);
         }
         rl_ffx_pipeline_free(&G.vk, &G.field_pipe);
+        rl_ffx_pipeline_free(&G.vk, &G.mvec_pipe);
         vendor_drop(&G.vendor[0]);
         vendor_drop(&G.vendor[1]);
         rl_ffxfi_free(G.fi);
