@@ -369,6 +369,19 @@ impl Updates {
 }
 
 impl Launcher {
+    /// Opens the Build settings of the project in `project`, as the project
+    /// menu does. Does nothing without a relift CLI.
+    pub fn open_build_settings(&mut self, project: &std::path::Path) {
+        if let Some(cli) = &self.relift {
+            self.source = Some(source_view::SourceView::existing(
+                cli,
+                project,
+                &QueueEvent::BuildSettings(String::new()),
+                &self.components,
+            ));
+        }
+    }
+
     pub(super) fn project_action(
         &mut self,
         id: String,

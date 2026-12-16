@@ -39,7 +39,25 @@ fn sdk(name: &str) -> bool {
 }
 
 impl Tools {
+    /// Names the state for `RELIFT_APPLE_TOOLS`, which screenshots and tests
+    /// use to draw each state of the picker on any host.
+    fn named(name: &str) -> Option<Self> {
+        match name {
+            "other" => Some(Self::OtherHost),
+            "missing" => Some(Self::Missing),
+            "clt" => Some(Self::MacOnly),
+            "xcode" => Some(Self::Xcode),
+            _ => None,
+        }
+    }
+
     pub(super) fn detect() -> Self {
+        if let Some(named) = std::env::var("RELIFT_APPLE_TOOLS")
+            .ok()
+            .and_then(|v| Self::named(&v))
+        {
+            return named;
+        }
         if !cfg!(target_os = "macos") {
             return Self::OtherHost;
         }
@@ -176,6 +194,15 @@ fn launch(program: &str, arg: &str) -> bool {
             .arg(arg)
             .output()
             .is_ok_and(|out| out.status.success())
+}
+
+#[test]
+fn state_names_map_to_every_state_and_reject_others() {
+    assert_eq!(Tools::named("other"), Some(Tools::OtherHost));
+    assert_eq!(Tools::named("missing"), Some(Tools::Missing));
+    assert_eq!(Tools::named("clt"), Some(Tools::MacOnly));
+    assert_eq!(Tools::named("xcode"), Some(Tools::Xcode));
+    assert_eq!(Tools::named("Xcode"), None);
 }
 
 #[test]
