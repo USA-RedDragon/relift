@@ -98,8 +98,14 @@ typedef struct {
 
 bool nvn_crumb_on(void) { return C.mode != MODE_NONE; }
 
+static int forced = -1;
+
+void nvn_crumb_test_force(int on) { forced = on; }
+
 static bool switch_on(void)
 {
+    if (forced >= 0)
+        return forced != 0;
     static int cache = -1;
     static int8_t is_ab = -1;
     return nvn_flag_on("RELIFT_NVN_CRUMBS", &cache, &is_ab) != 0;
