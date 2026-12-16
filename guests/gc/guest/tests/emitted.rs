@@ -30,6 +30,10 @@ const PINGPONG_DOLPHIN: &str = include_str!("../../formats/tests/prog/pingpong-d
 const LESSON08: &[u8] = include_bytes!("../../formats/tests/prog/lesson08.dol");
 /// A Wii homebrew with libogc's full start-up; `build-wii-boot.sh` builds it from `wiiboot.c`.
 const WIIBOOT: &[u8] = include_bytes!("../../formats/tests/prog/wiiboot.dol");
+/// A Wii WPAD probe with libogc's full start-up; `build-wpad.sh` builds it from `wpad.c`.
+const WPAD: &[u8] = include_bytes!("../../formats/tests/prog/wpad.dol");
+/// Held A, the pointer, the Nunchuk stick right with C, then HOME (frames are the guest's vsyncs).
+const WPAD_SCRIPT: &str = "600+30:p1.wii_a,700:mouse.x=0.25,700:mouse.y=0.5,750:mouse.x=0.75,750:mouse.y=0.75,800+60:p1.wii_stick_x=1,800+60:p1.wii_c,1000+30:p1.wii_home";
 /// Dolphin 2609's software renderer, frame dumps 1 and 60 of lesson08 (640x528
 /// RGB: its dump stretches the 480-line XFB to the EFB's 528 lines).
 const LESSON08_DOLPHIN_1: &[u8] =
@@ -284,6 +288,85 @@ fn wii_libogc_boots_through_ios_and_draws_a_frame() {
             );
         }
     }
+}
+
+/// libogc's WPAD stack (wiiuse over libbte on the IOS Bluetooth device) reading
+/// the Wii Remote model (`wpad.c`, built by `build-wpad.sh`): an input script
+/// holds A, points the IR pointer, pushes the Nunchuk stick and C, then
+/// HOME, and the program prints each change through the UART.
+#[test]
+fn wii_wpad_reads_buttons_ir_and_the_nunchuk() {
+    let Some(cc) = relift_build::find_tool("clang") else {
+        eprintln!("skipped: no clang on PATH");
+        return;
+    };
+    if relift_build::find_tool("make").is_none() || relift_build::find_tool("vulkaninfo").is_none()
+    {
+        eprintln!("skipped: no make or no vulkaninfo (no Vulkan device to render on)");
+        return;
+    }
+    let base = scratch("wii-wpad");
+    let rt = runtime(&base.join("rt"));
+    let lib = flipperc(&base);
+    let dir = base.join("prog");
+    std::fs::create_dir_all(&dir).expect("the program folder is creatable");
+    let main = MAIN_C.replace("RL_GC_GAMECUBE", "RL_GC_WII");
+    let exe = build_with_main(&cc, WPAD, &dir, &rt, &gpu_link(&lib), &main, &[]);
+    let uart = dir.join("uart.txt");
+    let script = std::env::var("RELIFT_GC_WPAD_SCRIPT").unwrap_or_else(|_| WPAD_SCRIPT.into());
+    run_gpu(
+        relift_proc::command(&exe)
+            .env("RELIFT_INPUT_SCRIPT", script)
+            .env("RELIFT_SAVE", dir.join("save"))
+            .env("RELIFT_GC_FRAMES", "1200")
+            .arg("--uart")
+            .arg(&uart),
+        "Wii WPAD probe",
+    );
+    let text = String::from_utf8_lossy(&std::fs::read(&uart).expect("UART")).replace('\r', "\n");
+    let lines: Vec<&str> = text.lines().collect();
+    let pos = |want: &str| {
+        lines
+            .iter()
+            .position(|l| l.starts_with(want))
+            .unwrap_or_else(|| panic!("{want:?} missing from:\n{text}"))
+    };
+    pos("wpad init 0");
+    pos("connected at ");
+    // A (0x0008) held, then released; HOME (0x0080) ends the program.
+    let a = pos("buttons 0008");
+    let home = pos("buttons 0080");
+    assert!(a < home && pos("wpad done") > home, "out of order:\n{text}");
+    // The pointer a quarter across, then three quarters across and lower: wiiuse's 560x420 pointer follows it
+    // (x 24 and 536 about its centre 280; its y is shifted by the sensor bar's place above the screen).
+    let ir: Vec<(i32, i32)> = lines
+        .iter()
+        .filter_map(|l| l.strip_prefix("ir 1 "))
+        .map(|v| {
+            let mut n = v.split(' ').map(|n| n.parse::<i32>().expect("a number"));
+            (n.next().expect("x"), n.next().expect("y"))
+        })
+        .collect();
+    let left = ir
+        .iter()
+        .find(|p| p.0 < 140)
+        .unwrap_or_else(|| panic!("no IR left:\n{text}"));
+    let right = ir
+        .iter()
+        .find(|p| p.0 > 420)
+        .unwrap_or_else(|| panic!("no IR right:\n{text}"));
+    assert!(
+        right.1 > left.1 + 100,
+        "IR {left:?} then {right:?}:\n{text}"
+    );
+    // The Nunchuk stick pushed right (x near 255 from 128) with C (0x02) held.
+    let pushed = lines.iter().any(|l| {
+        let v: Vec<&str> = l
+            .strip_prefix("nunchuk ")
+            .map_or_else(Vec::new, |r| r.split(' ').collect());
+        v.len() == 3 && v[0].parse::<i32>().is_ok_and(|x| x > 220) && v[2] == "02"
+    });
+    assert!(pushed, "no Nunchuk stick right with C:\n{text}");
 }
 
 /// Links the objects an earlier [`build`] left in `dir/obj` again.
