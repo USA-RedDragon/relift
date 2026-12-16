@@ -230,6 +230,69 @@ fn unpack(bytes: Vec<u8>) -> Result<Vec<u8>> {
     }
     Ok(out)
 }
+/// Unpack Nintendo's LZ77 type 0x11 (a `.LZ` file): a type byte, the
+/// unpacked size in 24 bits little-endian (0 then 32 bits for larger), then
+/// groups of a flag byte (most significant bit first) and eight items, each
+/// a literal byte or a reference of 2, 3 or 4 bytes.
+///
+/// # Errors
+/// Another type, a size over 64 MiB, a reference before the start or a
+/// stream that ends early.
+pub fn lz11(bytes: &[u8]) -> Result<Vec<u8>> {
+    if bytes.first() != Some(&0x11) || bytes.len() < 4 {
+        return Err(bad());
+    }
+    let mut n = usize::from(bytes[1]) | usize::from(bytes[2]) << 8 | usize::from(bytes[3]) << 16;
+    let mut at = 4;
+    if n == 0 {
+        let w = bytes.get(4..8).ok_or_else(bad)?;
+        n = u32::from_le_bytes([w[0], w[1], w[2], w[3]]) as usize;
+        at = 8;
+    }
+    if n > MAX {
+        return Err(bad());
+    }
+    let mut it = bytes[at..].iter().copied();
+    let mut next = || it.next().ok_or_else(bad);
+    let mut out = Vec::with_capacity(n);
+    while out.len() < n {
+        let flags = next()?;
+        for bit in (0..8).rev() {
+            if out.len() >= n {
+                break;
+            }
+            if flags >> bit & 1 == 0 {
+                out.push(next()?);
+                continue;
+            }
+            let b1 = usize::from(next()?);
+            let (len, disp) = match b1 >> 4 {
+                0 => {
+                    let (b2, b3) = (usize::from(next()?), usize::from(next()?));
+                    (((b1 & 15) << 4 | b2 >> 4) + 0x11, ((b2 & 15) << 8 | b3) + 1)
+                }
+                1 => {
+                    let (b2, b3, b4) = (
+                        usize::from(next()?),
+                        usize::from(next()?),
+                        usize::from(next()?),
+                    );
+                    (
+                        ((b1 & 15) << 12 | b2 << 4 | b3 >> 4) + 0x111,
+                        ((b3 & 15) << 8 | b4) + 1,
+                    )
+                }
+                l => (l + 1, ((b1 & 15) << 8 | usize::from(next()?)) + 1),
+            };
+            let from = out.len().checked_sub(disp).ok_or_else(bad)?;
+            for i in 0..len.min(n - out.len()) {
+                out.push(out[from + i]);
+            }
+        }
+    }
+    Ok(out)
+}
+
 fn add(out: &mut Modules, b: Vec<u8>) -> Result<()> {
     let data = unpack(b)?;
     let key = Rel::parse(&data)
@@ -269,7 +332,8 @@ fn archive(out: &mut Modules, b: &[u8]) -> Result<()> {
     }
     Ok(())
 }
-/// Collect loose and RARC-contained RELs (optionally Yaz0 packed) by ID.
+/// Collect loose RELs (`.rel`, or LZ11 packed `.rel.LZ` as Wii retail discs ship
+/// them) and RARC-contained RELs (optionally Yaz0 packed) by ID.
 ///
 /// # Errors
 /// Invalid input, conflicting modules, or an extent over 64 MiB.
@@ -289,6 +353,8 @@ pub fn modules(d: &mut (impl Read + Seek)) -> Result<Modules> {
         let len = word(e, 8)?;
         if suffix(n, b".rel") {
             add(&mut out, read(d, off, len)?)?;
+        } else if suffix(n, b".rel.lz") {
+            add(&mut out, lz11(&read(d, off, len)?)?)?;
         } else if suffix(n, b".arc") || suffix(n, b".rarc") {
             let magic = read(d, off, len.min(4))?;
             if magic == b"RARC" || magic == b"Yaz0" {
