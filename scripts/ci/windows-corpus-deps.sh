@@ -58,6 +58,7 @@ echo "deb [signed-by=/usr/share/keyrings/winehq.gpg arch=amd64] https://dl.wineh
   sudo tee /etc/apt/sources.list.d/winehq.list >/dev/null
 "$ROOT/scripts/ci/apt-install.sh" "wine-stable-amd64=$WINEHQ_VERSION"
 if [ ! -f "$launcher" ]; then
-  (cd "$debs" && apt-get download "wine-stable=$WINEHQ_VERSION")
+  ci_apt_sources
+  (cd "$debs" && apt-get "${APT_SOURCE_OPTS[@]}" download "wine-stable=$WINEHQ_VERSION")
 fi
 install_launcher

@@ -18,7 +18,8 @@ if command -v wine >/dev/null || command -v wine64 >/dev/null; then
   exit 0
 fi
 
-apt=(apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+ci_apt_sources
+apt=(apt-get "${APT_SOURCE_OPTS[@]}" -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
 download() {
   rm -rf "$dir"
   mkdir -p "$dir"
