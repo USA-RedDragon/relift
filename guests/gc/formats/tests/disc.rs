@@ -17,6 +17,21 @@ fn identifies_gamecube_not_wii() {
     assert!(!is_gamecube(&[0; 32]));
 }
 
+#[test]
+fn recognizes_compressed_containers_for_diagnostics() {
+    use relift_gc_formats::disc::is_compressed;
+    for magic in [b"RVZ\x01", b"CISO"] {
+        assert!(is_compressed(magic));
+        let err = relift_gc_formats::disc::boot(&mut Cursor::new(magic))
+            .err()
+            .unwrap();
+        assert_eq!(err.kind(), std::io::ErrorKind::Unsupported);
+        assert!(err.to_string().contains("ISO/GCM"));
+    }
+    assert!(!is_compressed(b"RVZ"));
+    assert!(!is_compressed(&image()));
+}
+
 fn image() -> Vec<u8> {
     let mut d = vec![0; 0x3000];
     d[..6].copy_from_slice(b"TEST01");
@@ -49,6 +64,40 @@ fn reads_apploader_header() {
     assert_eq!(loader.body_size, 4);
     assert_eq!(loader.trailer_size, 8);
     assert!(Apploader::parse(&d[0x2440..0x245f]).is_err());
+}
+
+#[test]
+fn extracts_only_boot_extents() {
+    let d = image();
+    let boot = relift_gc_formats::disc::boot(&mut Cursor::new(&d)).unwrap();
+    assert_eq!(boot.title_id, "TEST01");
+    assert_eq!(boot.title, "Title");
+    assert_eq!(boot.version, 2);
+    assert_eq!(boot.apploader, d[0x2440..0x246c]);
+    assert_eq!(boot.dol, d[0x2800..0x2924]);
+}
+
+#[test]
+fn rejects_broken_boot_extents() {
+    use relift_gc_formats::disc::boot;
+    let d = image();
+    assert!(boot(&mut Cursor::new(&d[..0x2923])).is_err());
+    for (offset, value) in [
+        (0x1c, 0),
+        (0x420, 0xffff_ffff),
+        (0x28e0, 0),
+        (0x28d4, 0xffff_ffff),
+        (0x2458, 0xffff_ffff),
+        (0x2454, 0),
+        (0x2458, 0x400),
+    ] {
+        let mut bad = d.clone();
+        set(&mut bad, offset, value);
+        assert!(
+            boot(&mut Cursor::new(bad)).is_err(),
+            "{offset:#x}={value:#x}"
+        );
+    }
 }
 
 #[test]
