@@ -2,6 +2,8 @@
 //! into MEM1, then transfers control to the DOL's halt instruction.
 #[path = "gc/compressed.rs"]
 mod compressed;
+#[path = "gc/no_keys.rs"]
+mod no_keys;
 mod tiny;
 
 fn disc() -> Vec<u8> {
@@ -9,7 +11,7 @@ fn disc() -> Vec<u8> {
     image[..6].copy_from_slice(b"GZZE00");
     image[32..39].copy_from_slice(b"GC test");
     let mut put = |at: usize, words: &[u32]| {
-        for (chunk, word) in image[at..].chunks_exact_mut(4).zip(words) {
+        for (chunk, word) in image[at..].as_chunks_mut::<4>().0.iter_mut().zip(words) {
             chunk.copy_from_slice(&word.to_be_bytes());
         }
     };
@@ -41,6 +43,26 @@ fn disc() -> Vec<u8> {
     put(0x40e0, &[0x80004000]);
     put(0x4100, &[0x48000000]);
     image
+}
+
+#[test]
+fn unknown_disc_lists_inputs() {
+    let root = tiny::scratch("unknown-disc");
+    let image = root.join("other.iso");
+    for magic in [0_u32, 0x5d1c_9ea3] {
+        let mut header = [0; 32];
+        header[24..28].copy_from_slice(&magic.to_be_bytes());
+        relift_cache::write_if_changed(&image, &header).expect("disc");
+        let out = tiny::relift(&root, &["import", &image.display().to_string()]);
+        assert!(!out.status.success());
+        let log = String::from_utf8_lossy(&out.stderr);
+        for name in [
+            "GameCube", "ISO", "GCM", "CISO", "GCZ", "RVZ", "WIA", "WBFS", "TGC", "Wii",
+        ] {
+            assert!(log.contains(name), "{log}");
+        }
+    }
+    std::fs::remove_dir_all(root).expect("cleanup");
 }
 
 #[test]
