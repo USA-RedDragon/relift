@@ -27,6 +27,20 @@ class Tags(unittest.TestCase):
     def test_runtime(self):
         self.assertEqual(rm.parse_tag("runtime-gb-v0.2.0"), ("runtime", "gb", "0.2.0"))
 
+    def test_toolchain(self):
+        self.assertEqual(rm.parse_tag("toolchain-llvm-wasm-22.1.8-r1"),
+                         ("toolchain", None, "22.1.8-r1"))
+        self.assertEqual(rm.parse_tag("toolchain-llvm-wasm-22.1.8-r12"),
+                         ("toolchain", None, "22.1.8-r12"))
+
+    def test_toolchain_rejects(self):
+        for bad in ["toolchain-llvm-wasm-22.1.8", "toolchain-llvm-wasm-22.1.8-r0",
+                    "toolchain-llvm-wasm-22.1.8-r01", "toolchain-llvm-wasm-22.1.8-rc.1-r1",
+                    "toolchain-llvm-wasm-22.1-r1", "toolchain-llvm-wasm-v22.1.8-r1",
+                    "toolchain-llvm-22.1.8-r1", "toolchain-llvm-wasm-22.1.8-r1/../x"]:
+            with self.assertRaises(ValueError, msg=bad):
+                rm.parse_tag(bad)
+
     def test_rejects(self):
         for bad in ["v1.0.0", "cli-1.0.0", "cli-v1.0", "runtime-v1.0.0", "runtime-gb-1.0.0",
                     "runtime-GB-v1.0.0", "launcher-v1.0.0", "cli-v1.0.0/../x", "cli-v01.0.0"]:
@@ -88,6 +102,40 @@ class Build(unittest.TestCase):
                 rm.build("runtime-gb-v1.0.0", d, 20, [])
             with self.assertRaises(ValueError):
                 rm.build("runtime-gb-v1.0.0", d, 20, ["plan9-x64"])
+
+    def test_toolchain_manifest_has_one_asset_and_no_abi(self):
+        with tempfile.TemporaryDirectory() as d:
+            write(d, "relift-llvm-wasm-22.1.8-r1.tar.zst", b"zz")
+            m = rm.build("toolchain-llvm-wasm-22.1.8-r1", d, None)
+        self.assertEqual(m["component"], "toolchain")
+        self.assertEqual(m["version"], "22.1.8-r1")
+        self.assertEqual([a["name"] for a in m["assets"]], ["relift-llvm-wasm-22.1.8-r1.tar.zst"])
+        self.assertEqual(m["assets"][0]["sha256"], hashlib.sha256(b"zz").hexdigest())
+        for key in ("abi", "requires", "guest", "targets"):
+            self.assertNotIn(key, m)
+
+    def test_toolchain_refuses_another_archive_name_or_extra_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            write(d, "relift-llvm-wasm-22.1.7-r1.tar.zst", b"z")
+            with self.assertRaises(ValueError):
+                rm.build("toolchain-llvm-wasm-22.1.8-r1", d, None)
+        with tempfile.TemporaryDirectory() as d:
+            write(d, "relift-llvm-wasm-22.1.8-r1.tar.zst", b"z")
+            write(d, "extra.txt", b"z")
+            with self.assertRaises(ValueError):
+                rm.build("toolchain-llvm-wasm-22.1.8-r1", d, None)
+
+    def test_toolchain_main_needs_no_abi_header(self):
+        with tempfile.TemporaryDirectory() as d:
+            write(d, "relift-llvm-wasm-22.1.8-r1.tar.zst", b"hello")
+            self.assertEqual(rm.main(["--tag", "toolchain-llvm-wasm-22.1.8-r1", "--dir", d]), 0)
+            self.assertIn("relift-llvm-wasm-22.1.8-r1.tar.zst", (Path(d) / "SHA256SUMS").read_text())
+
+    def test_cli_still_needs_an_abi_header(self):
+        with tempfile.TemporaryDirectory() as d:
+            write(d, "relift-linux-x64", b"a")
+            with self.assertRaises(SystemExit):
+                rm.main(["--tag", "cli-v0.1.0", "--dir", d])
 
     def test_cli_needs_all_six_hosts_when_asked(self):
         with tempfile.TemporaryDirectory() as d:
