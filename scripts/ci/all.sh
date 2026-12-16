@@ -29,7 +29,8 @@
 # and its time does not depend on how many jobs share the host. There are as
 # many slots as whole sets fit in the cores this script may use, or CI_JOBS
 # if that is set; a job waits for a free slot, and its time starts when it
-# gets one.
+# gets one. CI_JOBS does not override a job's own worker count. The name
+# gb-corpus selects its three ROM shards and the separate gdb job.
 #
 # A job that takes longer than the timeout-minutes of the workflow job it
 # stands for is killed, with its children, and fails. Each job's processes
@@ -100,7 +101,7 @@ main() {
   mkdir -p "$logs"
   rm -f "$logs"/*.status "$logs"/*.pgid
 
-  jobs=(lint tests-workspace-cpus tests-workspace-switch tests-workspace-core tests-workspace-handhelds tests-workspace-gc tests-workspace-gc-emitted tests-workspace-wiiu-1 tests-workspace-wiiu-2 tests-workspace-wiiu-3 tests-workspace-rest tests-x86 tests-gb-devices tests-gpu-xlate tests-gpu-flipperc tests-gpuapi tests-relift-1 tests-relift-2 tests-relift-e2e-slow tests-relift-e2e-gb-1 tests-relift-e2e-gb-2 tests-relift-e2e-n64 tests-relift-e2e-linux-corpus-1 tests-relift-e2e-linux-corpus-2 tests-relift-e2e-linux-corpus-3 tests-relift-e2e-linux-corpus-4 tests-relift-e2e-linux-corpus-5 tests-relift-e2e-linux-corpus-6 tests-relift-e2e-linux-dynamic tests-relift-e2e-linux-small tests-relift-e2e-mods tests-relift-e2e-tools tests-relift-e2e-tiny tests-relift-e2e-rest tests-i386-corpus-1 tests-i386-corpus-2 tests-i386-corpus-3 tests-i386-corpus-4 tests-i386-corpus-5 tests-i386-corpus-6 tests-i386-corpus-7 tests-i386-corpus-8 tests-i386-corpus-9 tests-i386-corpus-10 tests-i386-corpus-11 tests-i386-corpus-12 tests-i386-corpus-13 tests-i386-corpus-14 tests-i386-corpus-15 tests-i386-corpus-16 tests-i386-corpus-17 tests-i386-corpus-18 tests-i386-corpus-19 tests-i386-corpus-20 tests-i386-corpus-21 tests-i386-corpus-22 tests-i386-corpus-23 tests-i386-corpus-24 tests-x64-corpus-1 tests-x64-corpus-2 tests-x64-corpus-3 tests-x64-corpus-4 tests-x64-corpus-5 tests-x64-corpus-6 tests-x64-corpus-7 tests-x64-corpus-8 i386-corpus-cold mesh-kat windows-lavapipe windows-corpus-1 windows-corpus-2 windows-corpus-3 windows-corpus-4 nds-timing-sdk docs gb-corpus gb-cdev z80-sst z80-zexdoc generated workflows runtime-charter runtime-tests-default runtime-tests-pages16 runtime-tests-bits36 release-guard)
+  jobs=(lint tests-workspace-cpus tests-workspace-switch tests-workspace-core tests-workspace-handhelds tests-workspace-gc tests-workspace-gc-emitted tests-workspace-wiiu-1 tests-workspace-wiiu-2 tests-workspace-wiiu-3 tests-workspace-rest tests-x86 tests-gb-devices tests-gpu-xlate tests-gpu-flipperc tests-gpuapi tests-relift-1 tests-relift-2 tests-relift-e2e-slow tests-relift-e2e-gb-1 tests-relift-e2e-gb-2 tests-relift-e2e-n64 tests-relift-e2e-linux-corpus-1 tests-relift-e2e-linux-corpus-2 tests-relift-e2e-linux-corpus-3 tests-relift-e2e-linux-corpus-4 tests-relift-e2e-linux-corpus-5 tests-relift-e2e-linux-corpus-6 tests-relift-e2e-linux-dynamic tests-relift-e2e-linux-small tests-relift-e2e-mods tests-relift-e2e-tools tests-relift-e2e-tiny tests-relift-e2e-rest tests-i386-corpus-1 tests-i386-corpus-2 tests-i386-corpus-3 tests-i386-corpus-4 tests-i386-corpus-5 tests-i386-corpus-6 tests-i386-corpus-7 tests-i386-corpus-8 tests-i386-corpus-9 tests-i386-corpus-10 tests-i386-corpus-11 tests-i386-corpus-12 tests-i386-corpus-13 tests-i386-corpus-14 tests-i386-corpus-15 tests-i386-corpus-16 tests-i386-corpus-17 tests-i386-corpus-18 tests-i386-corpus-19 tests-i386-corpus-20 tests-i386-corpus-21 tests-i386-corpus-22 tests-i386-corpus-23 tests-i386-corpus-24 tests-x64-corpus-1 tests-x64-corpus-2 tests-x64-corpus-3 tests-x64-corpus-4 tests-x64-corpus-5 tests-x64-corpus-6 tests-x64-corpus-7 tests-x64-corpus-8 i386-corpus-cold mesh-kat windows-lavapipe windows-corpus-1 windows-corpus-2 windows-corpus-3 windows-corpus-4 nds-timing-sdk docs gb-corpus-1 gb-corpus-2 gb-corpus-3 gb-corpus-gdb gb-cdev z80-sst z80-zexdoc generated workflows runtime-charter runtime-tests-default runtime-tests-pages16 runtime-tests-bits36 release-guard)
   image_targets=(x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-pc-windows-gnullvm aarch64-pc-windows-gnullvm)
   if [ "$(uname -s)" = Linux ]; then
     jobs+=(appimage cross-windows-x64 cross-windows-arm64 cross-android-arm64)
@@ -118,6 +119,7 @@ main() {
   if [ $# -gt 0 ]; then
     picked=()
     for pat in "$@"; do
+      [ "$pat" != gb-corpus ] || pat='gb-corpus-*'
       found=
       for j in "${jobs[@]}"; do
         case $j in $pat) found=1 ;; *) continue ;; esac
@@ -203,8 +205,9 @@ main() {
       tests-i386-corpus-*) wf=ci.yaml:tests-i386-corpus ;;
       tests-x64-corpus-*) wf=ci.yaml:tests-x64-corpus ;;
       tests-workspace-*) wf=ci.yaml:tests-workspace ;;
+      gb-corpus-*) wf=ci.yaml:gb-corpus ;;
       windows-corpus-*) wf=ci.yaml:windows-corpus ;;
-      lint | tests-x86 | tests-gb-devices | tests-gpu-xlate | tests-gpu-flipperc | tests-gpuapi | tests-relift | mesh-kat | windows-lavapipe | windows-corpus | nds-timing-sdk | docs | gb-corpus | gb-cdev | z80-sst | z80-zexdoc | generated | workflows | appimage) wf=ci.yaml:$1 ;;
+      lint | tests-x86 | tests-gb-devices | tests-gpu-xlate | tests-gpu-flipperc | tests-gpuapi | tests-relift | mesh-kat | windows-lavapipe | windows-corpus | nds-timing-sdk | docs | gb-cdev | z80-sst | z80-zexdoc | generated | workflows | appimage) wf=ci.yaml:$1 ;;
       mac-runtime-tests) wf=runtime.yaml:c-tests ;;
       mac-tests-workspace-*) wf=ci.yaml:macos-workspace ;;
       mac-tests-relift-[12]) wf=ci.yaml:macos-relift ;;
@@ -295,6 +298,12 @@ main() {
       tests-x64-corpus-*) "$ROOT/scripts/ci/tests-i386-corpus.sh" "${1#tests-x64-corpus-}" 8 x86_64 ;;
       # Local only: every i386 program in the cold mode, one part (no hosted job: it takes longer than 15 minutes).
       i386-corpus-cold) I386_MODES=cold "$ROOT/scripts/ci/tests-i386-corpus.sh" 1 1 ;;
+      gb-corpus-*)
+        # Match the hosted matrix. Concurrent shards must not share ROM downloads or builds.
+        local part=${1#gb-corpus-}
+        [ "$part" = gdb ] || part=$part/3
+        CI_WORK="$CI_WORK/$1" "$ROOT/scripts/ci/gb-corpus.sh" "$part"
+        ;;
       windows-lavapipe) "$ROOT/scripts/ci/windows-corpus-docker.sh" lavapipe ;;
       windows-corpus-*) "$ROOT/scripts/ci/windows-corpus-docker.sh" corpus "${1#windows-corpus-}/4" ;;
       cross-gba-*) "$ROOT/scripts/ci/gbcross.sh" "${1#cross-gba-}" --guest gba --jobs 4 ;;
@@ -346,6 +355,8 @@ main() {
   [ "$n" -ge 1 ] || n=1
   [ "$n" -le 26 ] || n=26
   [ -z "${CI_JOBS:-}" ] || [ "$CI_JOBS" -ge "$n" ] || n=$CI_JOBS
+  # CI_JOBS limits admission, not the worker count inside each pinned job.
+  unset CI_JOBS
   for ((i = 0; i < n; i++)); do
     local set=("${cpus[@]:i*per:per}")
     [ "${#set[@]}" -gt 0 ] || set=("${cpus[@]}")
