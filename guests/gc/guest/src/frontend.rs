@@ -53,6 +53,17 @@ pub struct Gekko {
     pub(crate) relocatable: bool,
 }
 
+impl Gekko {
+    /// The Wii uses the same 32-bit supervisor frontend with Broadway's PVR.
+    #[must_use]
+    pub fn broadway() -> Self {
+        Self {
+            cpu: Ppc::new(Profile::Broadway, false).supervisor(),
+            relocatable: false,
+        }
+    }
+}
+
 impl Default for Gekko {
     fn default() -> Gekko {
         Gekko {

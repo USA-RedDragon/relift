@@ -67,9 +67,12 @@ void rl_gc_hw_write(rl_gc *m, uint32_t offset, uint32_t value);
 uint32_t rl_gc_hw_read(rl_gc *m, uint32_t offset);
 void rl_gc_hw_update(rl_gc *m, uint64_t before);
 
+void rl_gc_boot_globals(rl_gc *m);
+
 struct rl_gc {
     rl_gc_model model;
     uint8_t *mem2;
+    bool owns_mem2;
     struct rl_wii_ios *ios;
     struct {
         uint32_t reg[128];
@@ -180,5 +183,11 @@ uint32_t rl_gc_exi_read(rl_gc *m, uint32_t a);
 void rl_gc_exi_write(rl_gc *m, uint32_t a, uint32_t v);
 /** @brief Appends a byte to the UART. */
 void rl_gc_uart_put(rl_gc *m, uint8_t b);
+
+/** @brief Convert a duration measured in Flipper time-base ticks. */
+static inline uint64_t rl_gc_ticks(const rl_gc *m, uint64_t ticks)
+{
+    return m->model == RL_GC_WII ? ticks * 3 / 2 : ticks;
+}
 
 #endif

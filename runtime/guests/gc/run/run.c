@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "gcmain.h"
+#include "gc_int.h"
 #include "ppc.h"
 
 #include <stdlib.h>
@@ -44,7 +45,7 @@ static uint64_t tb_raw(void)
     if (g_k)
         return rl_sched_cycles(g_k) / TB_CYCLES;
     uint64_t elapsed = rl_guest_clock_ns() - g_boot_ns;
-    return (uint64_t)((unsigned __int128)elapsed * (RL_GC_BUS_HZ / 4u) / 1000000000u);
+    return (uint64_t)((unsigned __int128)elapsed * (g_m && g_m->model == RL_GC_WII ? RL_WII_BUS_HZ / 4u : RL_GC_TB_HZ) / 1000000000u);
 }
 
 static uint64_t timebase(rl_ctx *c)
@@ -321,9 +322,8 @@ uint64_t rl_gc_cpu_read(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size)
     rl_gc_set_now(g_m, tb_raw());
     (void)mem;
     uint32_t a = (uint32_t)addr;
-    int64_t off = rl_gc_mem1_offset(a, size);
-    if (off >= 0) {
-        const uint8_t *p = rl_gc_mem1(g_m) + off;
+    const uint8_t *p = rl_gc_ram(g_m, a, size);
+    if (p) {
         uint64_t v = 0;
         for (uint32_t i = 0; i < size; i++)
             v |= (uint64_t)p[i] << (8 * i);
@@ -349,9 +349,8 @@ void rl_gc_cpu_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size, uint
         rl_gc_gather(g_m, size, (uint32_t)value);
         return;
     }
-    int64_t off = rl_gc_mem1_offset(a, size);
-    if (off >= 0) {
-        uint8_t *p = rl_gc_mem1(g_m) + off;
+    uint8_t *p = rl_gc_ram(g_m, a, size);
+    if (p) {
         for (uint32_t i = 0; i < size; i++)
             p[i] = (uint8_t)(value >> (8 * i));
         return;
@@ -418,7 +417,7 @@ int rl_gc_halt(rl_ctx *c, uint8_t *mem)
                     wake = d;
             }
             if (wake == UINT64_MAX)
-                wake = now + RL_GC_VI_FIELD;
+                wake = now + rl_gc_ticks(g_m, RL_GC_VI_FIELD);
             rl_sched_stall(g_k, (wake - now) * TB_CYCLES);
             rl_gc_set_now(g_m, tb_raw());
         }
@@ -482,6 +481,13 @@ void rl_gc_boot_cpu(rl_ctx *c)
         {538, 0xC0001FFFu},  /* DBAT1U */
         {539, 0x0000002Au},  /* DBAT1L */
     };
+    if (g_m && g_m->model == RL_GC_WII) {
+        c->spr[spr_slot(1011)] |= 0x82000000u; /* HID4: extended BATs */
+        c->spr[spr_slot(560)] = c->spr[spr_slot(568)] = 0x90001fffu;
+        c->spr[spr_slot(561)] = c->spr[spr_slot(569)] = 0x10000002u;
+        c->spr[spr_slot(570)] = 0xd0001fffu;
+        c->spr[spr_slot(571)] = 0x1000002au;
+    }
     c->msr = 0x2032u;
     c->hid2 = 0xE0000000u;
     for (size_t i = 0; i < sizeof boot / sizeof boot[0]; i++)
