@@ -950,15 +950,15 @@ static void pc_clean(void)
 static uint64_t g_fg_now;
 static uint64_t fg_clock(void) { return __atomic_load_n(&g_fg_now, __ATOMIC_ACQUIRE); }
 
-/** @brief Wait on the real clock for the presenter to consume a test frame before posting another. */
+/** @brief Synchronize on completed draws, not the speed of a cold driver's first shader compile.
+ * The guest clock controls the intervals under test. The runner's watchdog bounds a missing draw. */
 static uint64_t wait_for_draws(rl_present *p, unsigned count)
 {
-    uint64_t until = rl_clock_ns() + 2000000000;
     rl_present_stats stats = { 0 };
     do {
         rl_sleep_ns(1000000);
         rl_present_stats_get(p, &stats);
-    } while (stats.presented < count && rl_clock_ns() < until);
+    } while (stats.presented < count);
     return stats.presented;
 }
 
