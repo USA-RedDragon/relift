@@ -129,3 +129,59 @@ fn the_hello_leaves_only_unreached_library_code_uncovered() {
         ]
     );
 }
+
+/// libogc's Wii `PPCEarlyInit` builds the physical address with `lis`/`ori`
+/// (not one `li`) before its `mtsrr0`/`rfi`: the two-instruction constant
+/// still makes the cached alias a root.
+#[test]
+fn a_physical_entry_built_by_lis_and_ori_is_lifted() {
+    use relift_guest::{Module, Root, RootKind, Section, SectionKind};
+    let words: [u32; 8] = [
+        0x3c60_0001, // lis r3,1
+        0x6063_0010, // ori r3,r3,0x10
+        0x7c7a_03a6, // mtsrr0 r3
+        0x3860_3002, // li r3,0x3002
+        0x7c7b_03a6, // mtsrr1 r3
+        0x4c00_0064, // rfi
+        0x4e80_0020, // blr (padding)
+        0x4e80_0020, // blr
+    ];
+    let mut image = vec![0u8; 0x20];
+    for (i, w) in words.iter().enumerate() {
+        image[i * 4..][..4].copy_from_slice(&w.to_be_bytes());
+    }
+    // The target 0x10010 is 0x10 into a 0x20-byte-long second section.
+    let base = 0x8000_0000u64;
+    let mut image2 = vec![0u8; 0x10010 + 8];
+    image2[..0x20].copy_from_slice(&image);
+    image2[0x10010..][..4].copy_from_slice(&0x3860_0001u32.to_be_bytes());
+    image2[0x10014..][..4].copy_from_slice(&0x4e80_0020u32.to_be_bytes());
+    let m = Module {
+        name: "t".into(),
+        base,
+        image: image2,
+        sections: vec![Section {
+            addr: base,
+            size: 0x10018,
+            kind: SectionKind::Code,
+        }],
+        roots: vec![Root {
+            addr: base,
+            kind: RootKind::Entry,
+            name: None,
+        }],
+        pads: Vec::new(),
+    };
+    let fe = relift_gc::frontend::Gekko::default();
+    assert!(
+        !relift_analyze::discover(&fe, &m)
+            .functions
+            .contains_key(&0x8001_0010)
+    );
+    let m = relift_gc::program::with_physical_roots(&fe, m);
+    assert!(
+        relift_analyze::discover(&fe, &m)
+            .functions
+            .contains_key(&0x8001_0010)
+    );
+}

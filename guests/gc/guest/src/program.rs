@@ -155,15 +155,36 @@ pub fn with_physical_roots(fe: &Gekko, mut m: Module) -> Module {
         let a = relift_analyze::discover(fe, &m);
         let mut added = false;
         for f in a.functions.values() {
+            // Constants built over several instructions (`lis`/`ori`) count
+            // too: registers set to a known constant carry to the next
+            // instruction in address order (a heuristic, never wrong code).
+            let mut known: BTreeMap<u16, u64> = BTreeMap::new();
             for i in f.insts.values() {
                 let Insn::Lifted(b) = i else { continue };
+                let mut vals: Vec<Option<u64>> = Vec::with_capacity(b.insts.len());
                 for inst in &b.insts {
-                    let relift_ir::Op::Const(k) = &inst.op else {
-                        continue;
+                    use relift_ir::{BinOp, Op};
+                    let v = match &inst.op {
+                        Op::Const(k) => u64::try_from(k.get()).ok(),
+                        Op::Get(r) => known.get(&r.0).copied(),
+                        Op::Bin(op, x, y) => {
+                            let at = |v: &relift_ir::Value| vals.get(v.index()).copied().flatten();
+                            match (op, at(x), at(y)) {
+                                (BinOp::Or, Some(x), Some(y)) => Some(x | y),
+                                (BinOp::Add, Some(x), Some(y)) => Some(x.wrapping_add(y)),
+                                _ => None,
+                            }
+                        }
+                        _ => None,
                     };
-                    let Ok(k) = u64::try_from(k.get()) else {
-                        continue;
-                    };
+                    if let Op::Set(r, x) = &inst.op {
+                        match vals.get(x.index()).copied().flatten() {
+                            Some(k) => known.insert(r.0, k),
+                            None => known.remove(&r.0),
+                        };
+                    }
+                    vals.push(v);
+                    let Some(k) = v else { continue };
                     if k == 0 || k >= u64::from(crate::boot::MEM1_SIZE as u32) || k % 4 != 0 {
                         continue;
                     }
