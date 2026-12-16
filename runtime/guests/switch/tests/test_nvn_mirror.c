@@ -5725,6 +5725,35 @@ static void marks_done(void)
     rl_settings_set("nvn.memory", "auto");
 }
 
+TEST(nvn_mirror_glyph_written_after_submit_reaches_the_image_before_the_next_take)
+{
+    if (!have_device()) {
+        CHECK(!getenv("RELIFT_VK_REQUIRE"));
+        return;
+    }
+    rl_ctx *c;
+    uint8_t *m;
+    uint64_t at, gpu;
+    replay r;
+    CHECK(marks_pool(&c, &m, &at, &gpu, &r, 0x200));
+    uint64_t heap = t_heap(c, 0x400000), tex = heap + 0x500;
+    nvn_tex_desc d = { .target = 1, .format = 1, .width = 128, .height = 128, .depth = 1, .levels = 1,
+                       .swizzle = { 2, 3, 4, 5 }, .pool = heap + 0x200 };
+    CHECK(nvn_tex_layout(&d) && nvn_texture_record(tex, &d, NULL));
+    vimg *v = nvn_vk_image(&r, tex);
+    CHECK(v && nvn_vk_refresh(&r, v) && nvn_vk_flush(&r));
+    /* Replay sees a later CPU store while processing an earlier submit. The watch and the guest hash
+     * see the new glyph, but the submit's mirror take predates it. */
+    nvn_mirror_take();
+    CHECK(!t_write(at + 200, 0x57).faulted);
+    CHECK(nvn_vk_refresh(&r, v) && nvn_vk_flush(&r));
+    nvn_mirror_take();
+    g.presents++;
+    CHECK(nvn_vk_refresh(&r, v) && nvn_vk_store_plain(&r, v) && nvn_vk_flush(&r));
+    CHECK_EQ(m[at + 200], 0x57u);
+    marks_done();
+}
+
 /** A discarded kept mirror leaves the lookup table immediately, but an upload to it in the open batch still runs. */
 TEST(nvn_a_kept_mirror_discarded_under_a_recorded_upload_goes_after_the_batch)
 {

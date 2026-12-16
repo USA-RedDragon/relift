@@ -216,6 +216,8 @@ void nvn_track_collect_at(uint64_t take, void (*run)(void *user, uint64_t addr, 
 void nvn_track_collect_taken(void (*run)(void *user, uint64_t addr, uint64_t size, bool fresh), void *user);
 /** @brief Takes the write marks of the pages tracked by marks and dirties those written, as a collect first does. */
 void nvn_track_harvest(void);
+/** @brief Takes only the marks of pages overlapping [addr, addr + size) for a mirror read of live guest bytes. */
+void nvn_track_harvest_range(uint64_t addr, uint64_t size);
 /** @brief Whether nvn_track_add_marks tracks by marks now (the guest space keeps them and no test forced faults). */
 bool nvn_track_marks_on(void);
 /** @brief The bytes of the pages tracked for captures now (a walk of every page: for reports). */
