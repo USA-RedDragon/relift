@@ -174,10 +174,21 @@ impl Manager {
     }
 
     pub fn plan(&self) -> Plan {
-        match &self.catalog {
-            Ok(c) => components::plan(c, &self.selection, &self.host, &self.installed),
-            Err(_) => Plan::default(),
-        }
+        use crate::downloads::State;
+        let Ok(catalog) = &self.catalog else {
+            return Plan::default();
+        };
+        let mut plan = components::plan(catalog, &self.selection, &self.host, &self.installed);
+        let views = self.views();
+        let before = plan.fetch.len();
+        plan.fetch.retain(|component| {
+            !views.iter().any(|v| {
+                matches!(v.state, State::Queued | State::Active | State::Paused)
+                    && self.wanted.get(&v.id) == Some(component)
+            })
+        });
+        plan.queued = before - plan.fetch.len();
+        plan
     }
 
     pub fn limit(&self) -> usize {
@@ -513,6 +524,7 @@ pub(crate) mod tests {
             1,
             "the Game Boy runtime, not the CLI or Switch"
         );
+        assert!(m.plan().fetch.is_empty(), "already queued");
         settle(&mut m);
         assert_eq!(m.views()[0].state, State::Done);
         let ids: Vec<_> = m.installed().0.iter().map(|p| p.id.clone()).collect();

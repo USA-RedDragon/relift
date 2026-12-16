@@ -475,6 +475,7 @@ fn parse(
     list.sort_by_cached_key(|r| std::cmp::Reverse(version_key(&r.tag_name)));
     let mut components = Vec::new();
     let mut seen = BTreeSet::new();
+    let mut prereleases = BTreeSet::new();
     for release in list {
         let tag = &release.tag_name;
         if tag.starts_with("launcher-")
@@ -491,6 +492,9 @@ fn parse(
         let Some(sums) = release.assets.iter().find(|a| a.name == "SHA256SUMS") else {
             continue;
         };
+        if release.prerelease {
+            prereleases.insert(tag.clone());
+        }
         let manifest = address(source, sums)?;
         for a in &release.assets {
             let Some((kind, guest, host)) = identify(&a.name) else {
@@ -519,5 +523,8 @@ fn parse(
             });
         }
     }
-    Ok(Catalog { components })
+    Ok(Catalog {
+        components,
+        prereleases,
+    })
 }

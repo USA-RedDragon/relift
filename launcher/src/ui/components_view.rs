@@ -535,6 +535,10 @@ pub(super) fn get(
                     mgr.selection.hosts.clear();
                 }
                 choices(ui, phone, &hosts, &mut mgr.selection.hosts);
+                if hosts.iter().any(|(id, _)| id.starts_with("ios-") || id.starts_with("macos-")) {
+                    ui.add_space(8.);
+                    ui.label(RichText::new("Apple SDKs and signing tools require a Mac and are not included.").size(13.).color(tone_mut()));
+                }
                 ui.add_space(8.);
                 let plan = mgr.plan();
                 egui::CollapsingHeader::new(RichText::new("Files to download").font(bold(14.)))
@@ -565,9 +569,11 @@ pub(super) fn get(
         ui.painter().rect_filled(strip, 0, tone_paper());
         ui.painter()
             .hline(strip.x_range(), strip.top(), Stroke::new(1., tone_line()));
-        let picked = sel.guests.len() + sel.hosts.len() + usize::from(sel.cli) > 0;
+        let picked = sel.cli || (!sel.guests.is_empty() && !sel.hosts.is_empty());
         let headline = if !picked {
             "Select a source and target".to_string()
+        } else if plan.fetch.is_empty() && plan.installed.is_empty() && plan.queued == 0 {
+            "No matching release".to_string()
         } else if plan.fetch.is_empty() {
             "Already installed or queued".to_string()
         } else {
@@ -653,8 +659,28 @@ fn cli_well(ui: &mut egui::Ui, phone: bool, mgr: &mut Manager) {
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 6.;
-            ui.label(RichText::new("relift CLI").font(bold(15.)));
+            let title = match &cli {
+                None => "relift CLI",
+                Some(c)
+                    if mgr
+                        .catalog()
+                        .is_ok_and(|catalog| catalog.prereleases.contains(&c.version)) =>
+                {
+                    "relift CLI · Preview"
+                }
+                Some(_) => "relift CLI · Stable",
+            };
+            ui.label(RichText::new(title).font(bold(15.)));
             ui.label(RichText::new(status).size(13.).color(tone_mut()));
+            ui.visuals_mut().hyperlink_color = tone_accent();
+            ui.add_sized(
+                [if phone { ui.available_width() } else { 180. }, 44.],
+                egui::Hyperlink::from_label_and_url(
+                    "Get launcher releases…",
+                    "https://github.com/USA-RedDragon/relift/releases",
+                ),
+            )
+            .nav();
             if cli.is_some() && !installed && !queued {
                 let mut on = mgr.selection.cli;
                 check_box(

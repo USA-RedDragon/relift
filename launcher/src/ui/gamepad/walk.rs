@@ -239,6 +239,8 @@ fn library_activity_and_preferences() {
         w.press(RightTrigger);
         w.check("get", "Get components");
         w.press(DPadDown);
+        w.check("releases", "Get launcher releases");
+        w.press(DPadDown);
         w.check("cli", "relift CLI");
         if width == 390 {
             w.press(DPadDown);
