@@ -41,19 +41,28 @@ VULKAN_HEADERS_VERSION=1.4.363
 VULKAN_HEADERS_SHA256=cbaf687d3c59b9666fe080e7f8396b6b4f4d344a768ee6b337c59852f4526b68
 
 # fetch URL SHA256 OUT [MAX_SECONDS [RETRIES]]: download once into the work dir and check the hash.
+# When CI_MIRROR_BASE (an https address of our own mirror) is set, the same bytes are also tried
+# at $CI_MIRROR_BASE/<sha256> after URL fails: files there are named by their hash, so a
+# mirror can never hand out different bytes than the pin.
 fetch() {
-  local url=$1 sum=$2 out=$3
+  local url=$1 sum=$2 out=$3 src
   if [ ! -f "$out" ] || ! echo "$sum  $out" | sha256sum -c - >/dev/null 2>&1; then
     mkdir -p "$(dirname "$out")" || return 1
-    # Callers trying mirrors use fetch in an if, which disables errexit
-    # throughout the function. Never publish a partial or unverified file.
-    if ! curl -fsSL --connect-timeout 20 --max-time "${4:-180}" --speed-limit 200000 --speed-time 20 \
-      --retry "${5:-3}" --retry-all-errors -o "$out.part" "$url" ||
-      ! echo "$sum  $out.part" | sha256sum -c -; then
+    local sources=("$url")
+    if [ -n "${CI_MIRROR_BASE:-}" ]; then sources+=("${CI_MIRROR_BASE%/}/$sum"); fi
+    for src in "${sources[@]}"; do
+      # Callers trying mirrors use fetch in an if, which disables errexit
+      # throughout the function. Never publish a partial or unverified file.
+      if curl -fsSL --connect-timeout 20 --max-time "${4:-180}" --speed-limit 200000 --speed-time 20 \
+        --retry "${5:-3}" --retry-all-errors -o "$out.part" "$src" &&
+        echo "$sum  $out.part" | sha256sum -c - >/dev/null; then
+        mv "$out.part" "$out"
+        return 0
+      fi
       rm -f "$out.part"
-      return 1
-    fi
-    mv "$out.part" "$out"
+      echo "fetch: $src failed or did not match its pinned sha256" >&2
+    done
+    return 1
   fi
 }
 
@@ -69,6 +78,17 @@ wgpu_native_lib() {
     python3 -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$dir.zip" "$dir"
   fi
   echo "$dir/lib/libwgpu_native.a"
+}
+
+# fetch_any SHA256 OUT URL...: the same pinned bytes from the first of several sources that
+# serves them.
+fetch_any() {
+  local sum=$1 out=$2 url
+  shift 2
+  for url in "$@"; do
+    if fetch "$url" "$sum" "$out"; then return 0; fi
+  done
+  return 1
 }
 
 # vulkan_include_dir: unpack the pinned Vulkan-Headers once into the work dir
