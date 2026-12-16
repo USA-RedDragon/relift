@@ -7,8 +7,8 @@ use relift_wasm::Built;
 mod scratch;
 pub use scratch::{have_clang, scratch};
 
-/// libuv's sources for Linux, as its CMakeLists.txt lists them.
-const UV_LINUX: &[&str] = &[
+/// libuv's common Unix sources and host backends from its CMakeLists.txt.
+const UV_COMMON: &[&str] = &[
     "fs-poll",
     "idna",
     "inet",
@@ -40,6 +40,19 @@ const UV_LINUX: &[&str] = &[
     "unix/tty",
     "unix/udp",
     "unix/proctitle",
+];
+
+#[cfg(target_os = "macos")]
+const UV_HOST: &[&str] = &[
+    "unix/bsd-ifaddrs",
+    "unix/kqueue",
+    "unix/random-getentropy",
+    "unix/darwin-proctitle",
+    "unix/darwin",
+    "unix/fsevents",
+];
+#[cfg(not(target_os = "macos"))]
+const UV_HOST: &[&str] = &[
     "unix/linux",
     "unix/procfs-exepath",
     "unix/random-getrandom",
@@ -68,18 +81,21 @@ fn wasi_lib() -> PathBuf {
             let dir = scratch("wasm-uvwasi");
             let mut jobs: Vec<(PathBuf, Vec<String>)> = Vec::new();
             let uv_inc = format!("-I{}", tp.join("tests/libuv/include").display());
-            for s in UV_LINUX {
-                jobs.push((
-                    tp.join(format!("tests/libuv/src/{s}.c")),
-                    vec![
-                        uv_inc.clone(),
-                        format!("-I{}", tp.join("tests/libuv/src").display()),
-                        "-D_GNU_SOURCE".into(),
-                        "-D_POSIX_C_SOURCE=200112".into(),
-                        "-D_FILE_OFFSET_BITS=64".into(),
-                        "-D_LARGEFILE_SOURCE".into(),
-                    ],
-                ));
+            let mut uv_flags = vec![
+                uv_inc.clone(),
+                format!("-I{}", tp.join("tests/libuv/src").display()),
+                "-D_FILE_OFFSET_BITS=64".into(),
+                "-D_LARGEFILE_SOURCE".into(),
+            ];
+            if cfg!(target_os = "macos") {
+                uv_flags.push("-D_DARWIN_UNLIMITED_SELECT=1".into());
+                uv_flags.push("-D_DARWIN_USE_64_BIT_INODE=1".into());
+            } else {
+                uv_flags.push("-D_GNU_SOURCE".into());
+                uv_flags.push("-D_POSIX_C_SOURCE=200112".into());
+            }
+            for s in UV_COMMON.iter().chain(UV_HOST) {
+                jobs.push((tp.join(format!("tests/libuv/src/{s}.c")), uv_flags.clone()));
             }
             for s in UVWASI {
                 jobs.push((
@@ -202,6 +218,10 @@ pub fn build_with(dir: &Path, built: &Built, extra: &[(&str, &Built)], main: &st
     cmd.arg(format!(
         "-I{}",
         rt.join("third_party/uvwasi/include").display()
+    ));
+    cmd.arg(format!(
+        "-I{}",
+        rt.join("third_party/tests/libuv/include").display()
     ));
     cmd.arg(format!("-I{}", dir.display()));
     cmd.args(&sources);
