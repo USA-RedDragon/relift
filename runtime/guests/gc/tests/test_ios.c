@@ -57,6 +57,37 @@ static int device(rl_wii_ios *ios, const char *path)
     memcpy(ram+0x200,path,strlen(path)+1);
     return call(ios,1,0,0x200,0,0,0,0);
 }
+static void vec(unsigned i,uint32_t addr,uint32_t n)
+{
+    put(0x300+i*8,addr);put(0x304+i*8,n);
+}
+TEST(wii_ios_es_metadata_reload)
+{
+    rl_wii_ios *s=start();
+    int fd=device(s,"/dev/es");
+    CHECK(fd>=0);
+    CHECK_EQ(get(0x3140)>>16,58);
+    vec(0,0x400,8);
+    CHECK_EQ(call(s,7,fd,0x20,0,1,0x300,0),0);
+    CHECK_EQ(get(0x400),0x10000);CHECK(!memcmp(ram+0x404,"TEST",4));
+    vec(1,0x500,4);
+    CHECK_EQ(call(s,7,fd,0x12,1,1,0x300,0),0);
+    CHECK_EQ(get(0x500),1);
+    vec(2,0x600,0xd8);
+    CHECK_EQ(call(s,7,fd,0x13,2,1,0x300,0),0);
+    CHECK_EQ(get(0x610),0x10000);
+    CHECK_EQ(call(s,7,fd,0x34,1,1,0x300,0),0);
+    CHECK_EQ(get(0x500),0x1e4);
+    vec(2,0x600,0x1e4);
+    CHECK_EQ(call(s,7,fd,0x35,2,1,0x300,0),0);
+    CHECK_EQ(get(0x788),58);CHECK(!memcmp(ram+0x790,"TEST",4));
+    CHECK_EQ(call(s,7,fd,0x35,UINT32_MAX,3,0x300,0),-4);
+    put(0x400,1);put(0x404,36);vec(1,0x600,0xd8);
+    CHECK_EQ(call(s,7,fd,8,2,0,0x300,0),0);
+    CHECK_EQ(get(0x3140)>>16,36);
+    CHECK_EQ(call(s,2,fd,0,0,0,0,0),-4);
+    rl_ios_free(s);
+}
 TEST(wii_ios_di)
 {
     rl_wii_ios *s=start();
