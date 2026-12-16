@@ -195,7 +195,7 @@ uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *mem)
     rl_fn h = g_miss ? g_miss(c, c->pc) : NULL;
     if (h)
         RL_MUSTTAIL return h(c, mem);
-    rl_miss_info m = rl_core_miss_classify(c, c->pc, (uintptr_t)__builtin_return_address(0));
+    rl_miss_info m = rl_core_miss_classify(c, c->pc, RL_HOST_RETURN_ADDRESS());
     rl_fn f = rl_core_miss_load(c, &m, c->mxcsr);
     if (f)
         RL_MUSTTAIL return f(c, mem);

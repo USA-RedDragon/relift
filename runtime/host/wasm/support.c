@@ -1,5 +1,5 @@
 /** @file support.c
- * @brief Single-threaded WASI: propagate exit through the lifted ABI, report stops on stderr.
+ * @brief Single-threaded WASI: report stops and log on stderr (exit and the thread object come from core/thread.c).
  */
 #include "core.h"
 #include <stdlib.h>
@@ -45,10 +45,21 @@ void rl_log(int level, const char *tag, const char *fmt, ...)
     va_end(ap);
 }
 
-int rl_pend_exit_process(rl_ctx *c, uint32_t code)
+void rl_fault_thread_init(void) {}
+
+void rl_place_guest_thread(void) {}
+
+#include <relift/ports.h>
+
+rl_control_ref rl_ports_find(const char *port, const char *control)
 {
-    rl_common(c)->pend = (rl_pending){.kind = RL_PEND_EXIT_PROCESS, .code = code, .sp = RL_SP_NONE};
-    return RL_PENDING;
+    (void)port;
+    (void)control;
+    return RL_PORT_NONE;
 }
 
-void rl_process_exit(uint32_t code) { exit((int)code); }
+float rl_ports_read(rl_control_ref ref)
+{
+    (void)ref;
+    return 0.0f;
+}

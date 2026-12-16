@@ -159,9 +159,29 @@ pub fn build(
     target: Option<cross::Target>,
     ui: &mut Ui,
 ) -> Result<Built, BoxError> {
+    build_for(settings, mods, release, target, false, ui)
+}
+
+pub(crate) fn build_wasi(settings: &Settings, ui: &mut Ui) -> Result<(), BoxError> {
+    build_for(settings, &[], true, None, true, ui).map(|_| ())
+}
+
+fn build_for(
+    settings: &Settings,
+    mods: &[PathBuf],
+    release: bool,
+    target: Option<cross::Target>,
+    wasi: bool,
+    ui: &mut Ui,
+) -> Result<Built, BoxError> {
     let (rom, project_title, rom_path) = project_rom()?;
     let (rom, hack, mods_section) = crate::mods::rom::patched(rom, mods, true, ui, false)?;
     let (name, host_out) = crate::build::project_out(settings)?;
+    let host_out = if wasi {
+        host_out.with_file_name("wasm32-wasip1")
+    } else {
+        host_out
+    };
     let cross = target
         .map(|t| cross::Build::prepare(settings, t, &name, 0))
         .transpose()?;
@@ -176,7 +196,11 @@ pub fn build(
         title(&rom),
         rom.len() / 1024,
         cross.as_ref().map_or_else(
-            || format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
+            || if wasi {
+                "wasm32-wasip1".to_string()
+            } else {
+                format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH)
+            },
             |c| c.name().to_string()
         )
     ));
@@ -257,7 +281,9 @@ pub fn build(
     let entry = cross
         .as_ref()
         .map_or(relift_guest::Entry::Main, cross::Build::entry);
-    let (rom_path, save) = if cross.is_some() {
+    let (rom_path, save) = if wasi {
+        ("", "")
+    } else if cross.is_some() {
         ("", "battery.sav")
     } else {
         (rom_path.as_str(), "")
@@ -279,6 +305,16 @@ pub fn build(
         let path = cdir.join(n);
         relift_cache::write_if_changed(&path, text.as_bytes())?;
         prog.push(path);
+    }
+    if wasi {
+        let exe = compile_wasi(settings, (&out, &files, &prog))?;
+        ui.summary(&Line::new().text(format!("output: {}", exe.display())));
+        return Ok(Built {
+            exe,
+            source: PathBuf::from(rom_path),
+            title,
+            cross: None,
+        });
     }
     let mut ports = relift_input::native_ports("gba")?;
     if cross.is_some()
@@ -343,6 +379,55 @@ pub fn build(
         title: label,
         cross,
     })
+}
+
+/// The program for `wasm32-wasip1`: the lifted units, the Game Boy Advance
+/// machine and the ARM32 layer with the single-CPU WASI frame host in place
+/// of the window, audio and settings layers.
+fn compile_wasi(
+    settings: &Settings,
+    (out, lifted, prog): (&Path, &[PathBuf], &[PathBuf]),
+) -> Result<PathBuf, BoxError> {
+    let runtime = crate::build::runtime_dir(settings);
+    let exe = std::env::current_dir()?.join("program.wasm");
+    crate::wasm_c::compile(
+        settings,
+        &runtime,
+        &crate::wasm_c::Program {
+            out,
+            exe: &exe,
+            lifted,
+            prog,
+            include: &[
+                "core",
+                "core/include",
+                "cpus/arm32",
+                "cpus/arm32/include",
+                "guests/gba",
+                "guests/gba/ppu",
+                "guests/gba/run",
+                "guests/gba/run/include",
+            ],
+            sources: &[
+                "core/desc.c",
+                "core/dispatch.c",
+                "core/crash.c",
+                "core/sched.c",
+                "core/sync.c",
+                "core/thread.c",
+                "cpus/arm32/arm32.c",
+                "cpus/arm32/cp15.c",
+                "guests/gba/run/cpu.c",
+                "host/wasm/gba.c",
+            ],
+            globs: &[
+                "guests/gba/*.c",
+                "guests/gba/ppu/*.c",
+                "guests/gba/bios/*.c",
+            ],
+        },
+    )?;
+    Ok(exe)
 }
 
 const GBA_LAYERS: Layers = Layers {

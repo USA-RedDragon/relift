@@ -97,6 +97,17 @@ enum rl_pending_kind {
 /** @brief 128-bit unsigned integer (clang and gcc extension; zig cc supports it on every target). */
 __extension__ typedef unsigned __int128 rl_u128;
 
+/**
+ * @brief A pointer member of a CPU context, padded to the 8-byte slot it fills
+ * on a 64-bit host so that every offset in rl_ctx (which lifted code and the
+ * layout assertions fix) is the same on wasm32. Read and written as `name`.
+ */
+#define RL_PTR(type, name) \
+    union {                \
+        type name;         \
+        uint64_t name##_slot; \
+    }
+
 /** @brief Pending record: why lifted frames are returning RL_PENDING. */
 typedef struct rl_pending {
     /** @brief RL_PEND_UNWIND: guest address of the landing pad to enter. */
@@ -138,9 +149,9 @@ typedef struct rl_ctx_common {
     /** @brief Pending record, valid while lifted frames return RL_PENDING. */
     rl_pending pend;
     /** @brief Runtime thread object. */
-    struct rl_thread *thread;
+    RL_PTR(struct rl_thread *, thread);
     /** @brief Dispatch table: one entry per code granule of the CPU from disp_lo; NULL means miss. */
-    _Alignas(8) rl_fn *disp_table;
+    RL_PTR(rl_fn *, disp_table);
     /** @brief Lowest guest code address covered by disp_table. */
     uint64_t disp_lo;
     /** @brief Number of entries in disp_table. */
@@ -431,6 +442,15 @@ static inline uint64_t rl_host_floor(uint64_t outer, uint64_t sp)
 }
 /** @brief The host stack address of the calling function's frame. */
 #define RL_HOST_SP() ((uint64_t)(uintptr_t)__builtin_frame_address(0))
+/**
+ * @brief The host return address of the calling function, or 0 where the target has no
+ * such address (WebAssembly: a call site is a guest address, never a host code address).
+ */
+#if defined(__wasm__)
+#define RL_HOST_RETURN_ADDRESS() ((uintptr_t)0)
+#else
+#define RL_HOST_RETURN_ADDRESS() ((uintptr_t)__builtin_return_address(0))
+#endif
 /** @brief The value RL_CALL leaves in c->pend.code for the jump miss path. */
 #define RL_CALL_MARK 0x43414c4cu
 /**

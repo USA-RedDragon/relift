@@ -233,7 +233,7 @@ uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *mem)
     if (f)
         RL_MUSTTAIL return f(c, mem);
     g_stats.misses++;
-    return rl_core_miss(c, mem, c->pc, (uintptr_t)__builtin_return_address(0));
+    return rl_core_miss(c, mem, c->pc, RL_HOST_RETURN_ADDRESS());
 }
 
 uint64_t rl_dispatch_jump_miss(rl_ctx *c, uint8_t *mem)

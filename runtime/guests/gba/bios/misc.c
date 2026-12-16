@@ -100,6 +100,8 @@ static void check(bios_call *c)
 {
     bios_flush(c, true);
     bios_point(c, RL_GBA_BIOS_SLIDE);
+    if (c->left)
+        return;
     c->hi[12] = 0x04000000u;
     bios_st8(c, 0x04000208u, 0, false);
     c->r[2] = bios_ld16(c, 0x03FFFFF8u, false);
@@ -133,18 +135,27 @@ void bios_intr_wait(bios_call *c)
     bios_set_flags(c, bios_nzcv_sub(c->r[0], 0));
     bool discard = c->r[0] != 0;
     bios_tick(c, discard ? BIOS_WAIT_ENTRY + 2 : BIOS_WAIT_ENTRY);
-    if (discard)
+    if (discard) {
         check(c);
-    else
+        if (c->left)
+            return;
+    } else {
         bios_tick(c, BIOS_WAIT_FIRST);
+    }
     for (bool first = !discard;; first = false) {
         if (!first) {
             bios_tick(c, BIOS_WAIT_HALT);
             bios_halt(c, c->r[3]);
+            if (c->left)
+                return;
             bios_tick(c, BIOS_CHECK_WAKE);
             bios_flush(c, false);
+            if (c->left)
+                return;
         }
         check(c);
+        if (c->left)
+            return;
         if (c->r[0])
             break;
         bios_tick(c, BIOS_WAIT_AGAIN);

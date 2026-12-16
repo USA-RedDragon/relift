@@ -221,11 +221,7 @@ bool rl_sm83_last_miss(rl_ctx *c, rl_miss_info *m)
 
 uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *mem)
 {
-#if defined(__wasm__)
-    uintptr_t ret = 0; /* No native return PC; use the guest call site. */
-#else
-    uintptr_t ret = (uintptr_t)__builtin_return_address(0);
-#endif
+    uintptr_t ret = RL_HOST_RETURN_ADDRESS();
     if (g_miss) {
         t_last.target = c->pc;
         t_last.host_ret = ret;

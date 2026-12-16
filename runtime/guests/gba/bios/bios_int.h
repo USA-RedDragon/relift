@@ -9,7 +9,6 @@
 
 #include "bios.h"
 
-#include <setjmp.h>
 #include <stddef.h>
 
 /** @brief The address of the BIOS's source check, which some routines leave in r3. */
@@ -160,8 +159,13 @@ typedef struct bios_call {
     size_t nacc, done;
     /** @brief Interrupts taken inside the call. */
     unsigned irqs;
-    /** @brief Where bios_point leaves the call (RL_GBA_POINT_LEFT); NULL outside a SWI. */
-    jmp_buf *out;
+    /** @brief True inside a SWI: a handler that changed where the exception returns may end the call (RL_GBA_POINT_LEFT). */
+    bool leavable;
+    /**
+     * @brief Set by bios_point when the call was left. Every routine returns at once on seeing it
+     * (after bios_point, bios_flush, bios_halt, or a routine that calls them), and does nothing more.
+     */
+    bool left;
 } bios_call;
 
 uint32_t bios_ld32(bios_call *c, uint32_t a, bool seq);

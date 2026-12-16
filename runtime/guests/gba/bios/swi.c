@@ -5,7 +5,6 @@
  */
 #include "bios_int.h"
 
-#include <setjmp.h>
 #include <stdlib.h>
 
 /**
@@ -97,7 +96,7 @@ void bios_wait_seq(bios_call *c, uint32_t a, unsigned size)
 
 void bios_point(bios_call *c, uint32_t pc)
 {
-    if (!c->timed || (c->psr & 0x80u))
+    if (!c->timed || (c->psr & 0x80u) || c->left)
         return;
     uint32_t regs[16];
     for (unsigned i = 0; i < 4; i++)
@@ -109,8 +108,10 @@ void bios_point(bios_call *c, uint32_t pc)
     regs[15] = c->sp_svc;
     for (;;) {
         int r = c->bus->point(c->bus->user, pc + 4u, c->psr, regs);
-        if (r == RL_GBA_POINT_LEFT && c->out)
-            longjmp(*c->out, 1);
+        if (r == RL_GBA_POINT_LEFT && c->leavable) {
+            c->left = true;
+            return;
+        }
         if (r != RL_GBA_POINT_TAKEN)
             return;
         c->irqs++;
@@ -153,15 +154,18 @@ void bios_flush(bios_call *c, bool open)
         return;
     }
     replay_due(c);
-    while (c->spent < c->cyc) {
+    while (!c->left && c->spent < c->cyc) {
         uint64_t n = c->cyc - c->spent, due = next_due(c);
         bool masked = !open || (c->psr & 0x80u);
         if (!masked)
             n = 1;
         else if (due > c->spent && due - c->spent < n)
             n = due - c->spent;
-        if (!masked)
+        if (!masked) {
             bios_point(c, RL_GBA_BIOS_SLIDE);
+            if (c->left)
+                return;
+        }
         c->spent += n;
         c->bus->idle(c->bus->user, (unsigned)n);
         replay_due(c);
@@ -197,6 +201,8 @@ static void replay_rest(bios_call *c)
 void bios_halt(bios_call *c, uint32_t value)
 {
     bios_flush(c, true);
+    if (c->left)
+        return;
     uint32_t a = 0x04000301u;
     c->cyc += access_cycles(c, a, 1, false);
     c->spent = c->cyc;
@@ -315,6 +321,8 @@ static void halt_write(bios_call *c, unsigned number)
     c->hi[12] = 0x04000000u;
     bios_tick(c, number == 0x02 ? BIOS_HALT_CYCLES + 4 : number == 0x03 ? BIOS_HALT_CYCLES + 1 : BIOS_HALT_CYCLES);
     bios_halt(c, c->r[2]);
+    if (c->left)
+        return;
     bios_tick(c, BIOS_HALT_WAKE_MASKED);
     bios_flush(c, false);
     bios_tick(c, BIOS_HALT_WAKE - BIOS_HALT_WAKE_MASKED);
@@ -449,8 +457,7 @@ static uint64_t return_refill(bios_call *c, uint32_t ret, bool thumb)
 
 rl_gba_swi_status rl_gba_swi(rl_gba_bios *b, const rl_gba_bus *bus, unsigned number, rl_gba_swi_cpu *cpu)
 {
-    jmp_buf out;
-    bios_call c = {.b = b, .bus = bus, .sp = cpu->sp_sys, .sp_svc = cpu->sp_svc, .status = RL_GBA_SWI_OK, .timed = bus_timed(bus), .out = &out};
+    bios_call c = {.b = b, .bus = bus, .sp = cpu->sp_sys, .sp_svc = cpu->sp_svc, .status = RL_GBA_SWI_OK, .timed = bus_timed(bus), .leavable = true};
     for (unsigned i = 0; i < 4; i++)
         c.r[i] = cpu->r[i];
     uint32_t r2 = cpu->r[2];
@@ -459,13 +466,6 @@ rl_gba_swi_status rl_gba_swi(rl_gba_bios *b, const rl_gba_bus *bus, unsigned num
     c.hi[11] = (cpu->cpsr & 0x80u) | 0x1Fu;
     c.lr = cpu->lr_sys;
     c.psr = 0x80u | 0x13u;
-    if (setjmp(out)) {
-        b->open_bus = RL_GBA_BIOS_OPEN_SWI;
-        b->bus_cycles = c.bus_cyc;
-        b->total = c.cyc;
-        b->cycles = 0;
-        return RL_GBA_SWI_LEFT;
-    }
     uint32_t svc[4] = {cpu->cpsr, cpu->r[11], cpu->r[12], cpu->ret};
     for (unsigned i = 0; i < 4; i++)
         bios_st32(&c, cpu->sp_svc - 16 + 4 * i, svc[i], i != 0);
@@ -610,6 +610,8 @@ rl_gba_swi_status rl_gba_swi(rl_gba_bios *b, const rl_gba_bus *bus, unsigned num
         c.status = RL_GBA_SWI_UNKNOWN;
         break;
     }
+    if (c.left)
+        goto left;
     c.psr &= ~0x20u;
     c.sp = cpu->sp_sys - 8;
     c.lr = RL_GBA_BIOS_SWI_RETURN;
@@ -621,6 +623,8 @@ rl_gba_swi_status rl_gba_swi(rl_gba_bios *b, const rl_gba_bus *bus, unsigned num
     fit_accesses(&c, total);
     c.cyc = total > c.spent + BIOS_EXIT_MASKED ? total - BIOS_EXIT_MASKED : c.spent;
     bios_flush(&c, true);
+    if (c.left)
+        goto left;
     c.psr = 0xD3u;
     c.cyc = total > c.spent ? total : c.spent;
     bios_flush(&c, false);
@@ -634,6 +638,8 @@ rl_gba_swi_status rl_gba_swi(rl_gba_bios *b, const rl_gba_bus *bus, unsigned num
     c.lr = in_svc ? cpu->ret : cpu->lr_sys;
     c.sp_svc = cpu->sp_svc;
     bios_point(&c, cpu->ret);
+    if (c.left)
+        goto left;
     cpu->r[0] = c.r[0];
     cpu->r[1] = c.r[1];
     cpu->r[2] = r2;
@@ -645,6 +651,12 @@ rl_gba_swi_status rl_gba_swi(rl_gba_bios *b, const rl_gba_bus *bus, unsigned num
     b->total = total;
     b->cycles = c.timed ? 0 : total;
     return c.status;
+left:
+    b->open_bus = RL_GBA_BIOS_OPEN_SWI;
+    b->bus_cycles = c.bus_cyc;
+    b->total = c.cyc;
+    b->cycles = 0;
+    return RL_GBA_SWI_LEFT;
 }
 
 uint32_t rl_gba_bios_irq_entry(rl_gba_bios *b, const rl_gba_bus *bus, rl_gba_irq_cpu *cpu)

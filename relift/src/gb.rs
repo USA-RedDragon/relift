@@ -526,6 +526,7 @@ fn build_for(
             "core/desc.c",
             "core/dispatch.c",
             "core/crash.c",
+            "core/thread.c",
             "cpus/sm83/sm83.c",
             "guests/gb/exact/exact.c",
             "host/wasm/gb.c",
