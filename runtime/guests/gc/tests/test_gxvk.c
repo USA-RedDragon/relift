@@ -693,3 +693,31 @@ TEST(gxvk_orders_overlapping_triangles_with_barriers)
     CHECK_EQ(px(g, 480, 396), 0xFFFFFFFFu);
     rl_gxvk_destroy(g);
 }
+
+TEST(gxvk_orders_triangles_by_their_pixels_through_the_viewport)
+{
+    rl_gxvk *g = up();
+    if (!g)
+        return;
+    static scene s;
+    scene_init(&s, &FULL);
+    /* Three small triangles in clip space under the whole-EFB viewport: the first and the third cover pixel (100,
+     * 100), the second (500, 400), so under the ordered access only the third waits. */
+    static const float at[3][2] = { { 100, 100 }, { 500, 400 }, { 100, 100 } };
+    float v[9 * RLFL_VERTEX_FLOATS];
+    for (uint32_t t = 0; t < 3; t++)
+        for (uint32_t i = 0; i < 3; i++) {
+            float x = at[t][0] + (i == 1 ? 2.0f : 0.0f), y = at[t][1] + (i == 2 ? 2.0f : 0.0f);
+            vert(v + (3 * t + i) * RLFL_VERTEX_FLOATS, x / 320 - 1, 1 - y / 264, 0.5f, 0, 0, FULL.rgba);
+        }
+    s.d.vertices = v;
+    s.d.vertex_count = 9;
+    rl_gxvk_draw(g, &s.d);
+    rl_gxvk_stats st;
+    rl_gxvk_get_stats(g, &st);
+    CHECK_EQ(st.barriers, rl_gxvk_pe(g) == RLFL_PE_ORDERED ? 1u : 0u);
+    /* Drawn: untouched pixels read 0xFF. */
+    CHECK(px(g, 100, 100) != 0xFFu);
+    CHECK(px(g, 500, 400) != 0xFFu);
+    rl_gxvk_destroy(g);
+}

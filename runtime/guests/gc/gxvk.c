@@ -851,23 +851,29 @@ static rlvk_handle pipe_get(rl_gxvk *g, const rlfl_draw *dr)
 
 /* ---- draws ---- */
 
-/** @brief The 8x8 tiles triangle v (three vertices of RLFL_VERTEX_FLOATS floats, positions in EFB pixels over 2048, y
- * negated) may cover, one pixel of margin: true when one is marked already; marks them all unless only asked (test). */
-static bool ordered_mark(rl_gxvk *g, const float *v, bool test)
+/** @brief The 8x8 tiles triangle v (three vertices of RLFL_VERTEX_FLOATS floats, clip positions with w 1) may cover
+ * under the draw's viewport, one pixel of margin: true when one is marked already; marks them all unless only asked
+ * (test). Setup's draws put EFB pixels over 2048 under a viewport of -2048..2048 on both axes, y negated. */
+static bool ordered_mark(rl_gxvk *g, const rlfl_draw *dr, const float *v, bool test)
 {
     float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
     for (int k = 0; k < 3; k++) {
-        float x = v[k * RLFL_VERTEX_FLOATS] * 2048.0f, y = -v[k * RLFL_VERTEX_FLOATS + 1] * 2048.0f;
+        /* Clip y points up: the viewport's top edge is vp_y + vp_h. */
+        float x = dr->vp_x + (v[k * RLFL_VERTEX_FLOATS] + 1.0f) * 0.5f * dr->vp_w;
+        float y = dr->vp_y + (1.0f - v[k * RLFL_VERTEX_FLOATS + 1]) * 0.5f * dr->vp_h;
         x0 = x < x0 ? x : x0;
         x1 = x > x1 ? x : x1;
         y0 = y < y0 ? y : y0;
         y1 = y > y1 ? y : y1;
     }
-    int tx0 = (int)x0 - 1, ty0 = (int)y0 - 1, tx1 = (int)x1 + 2, ty1 = (int)y1 + 2;
-    tx0 = (tx0 < 0 ? 0 : tx0) / 8;
-    ty0 = (ty0 < 0 ? 0 : ty0) / 8;
-    tx1 = (tx1 >= RL_GXVK_EFB_W ? RL_GXVK_EFB_W - 1 : tx1) / 8;
-    ty1 = (ty1 >= RL_GXVK_EFB_H ? RL_GXVK_EFB_H - 1 : ty1) / 8;
+    /* Whole pixels with the margin, kept to the EFB before any conversion; NaN bounds fail every comparison. */
+    if (!(x1 + 2.0f >= 0.0f && y1 + 2.0f >= 0.0f && x0 - 1.0f < (float)RL_GXVK_EFB_W &&
+          y0 - 1.0f < (float)RL_GXVK_EFB_H))
+        return false;
+    int tx0 = x0 - 1.0f <= 0.0f ? 0 : (int)(x0 - 1.0f) / 8;
+    int ty0 = y0 - 1.0f <= 0.0f ? 0 : (int)(y0 - 1.0f) / 8;
+    int tx1 = (x1 + 2.0f >= (float)(RL_GXVK_EFB_W - 1) ? RL_GXVK_EFB_W - 1 : (int)(x1 + 2.0f)) / 8;
+    int ty1 = (y1 + 2.0f >= (float)(RL_GXVK_EFB_H - 1) ? RL_GXVK_EFB_H - 1 : (int)(y1 + 2.0f)) / 8;
     bool hit = false;
     for (int ty = ty0; ty <= ty1; ty++)
         for (int tx = tx0; tx <= tx1; tx++) {
@@ -1078,12 +1084,12 @@ static void draw_part(rl_gxvk *g, const rlfl_draw *dr, size_t record_offset)
              * barrier waits for it behind a by-region barrier; triangles apart from each other share a draw. */
             uint32_t first = 0, n = dr->vertex_count / 3;
             for (uint32_t t = 0; t < n; t++) {
-                if (!ordered_mark(g, dr->vertices + (size_t)t * 3 * RLFL_VERTEX_FLOATS, false))
+                if (!ordered_mark(g, dr, dr->vertices + (size_t)t * 3 * RLFL_VERTEX_FLOATS, false))
                     continue;
                 if (t > first)
                     g->f.vkCmdDraw(cmd, (t - first) * 3, 1, first * 3, pass);
                 ordered_barrier(g);
-                ordered_mark(g, dr->vertices + (size_t)t * 3 * RLFL_VERTEX_FLOATS, false);
+                ordered_mark(g, dr, dr->vertices + (size_t)t * 3 * RLFL_VERTEX_FLOATS, false);
                 first = t;
             }
             if (n > first)
