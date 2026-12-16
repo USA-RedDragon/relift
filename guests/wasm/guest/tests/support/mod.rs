@@ -18,10 +18,10 @@ fn wasi_lib() -> PathBuf {
             let tp = runtime().join("third_party");
             let dir = scratch("wasm-uvwasi");
             let mut jobs: Vec<(PathBuf, Vec<String>)> = Vec::new();
-            let uv_inc = format!("-I{}", tp.join("tests/libuv/include").display());
+            let uv_inc = format!("-I{}", tp.join("libuv/include").display());
             let mut uv_flags = vec![
                 uv_inc.clone(),
-                format!("-I{}", tp.join("tests/libuv/src").display()),
+                format!("-I{}", tp.join("libuv/src").display()),
                 "-D_FILE_OFFSET_BITS=64".into(),
                 "-D_LARGEFILE_SOURCE".into(),
             ];
@@ -33,7 +33,7 @@ fn wasi_lib() -> PathBuf {
                 uv_flags.push("-D_POSIX_C_SOURCE=200112".into());
             }
             for s in uv(std::env::consts::OS).expect("libuv sources for this host") {
-                jobs.push((tp.join(format!("tests/libuv/src/{s}.c")), uv_flags.clone()));
+                jobs.push((tp.join(format!("libuv/src/{s}.c")), uv_flags.clone()));
             }
             for s in UVWASI {
                 jobs.push((
@@ -163,7 +163,7 @@ pub fn build_with(dir: &Path, built: &Built, extra: &[(&str, &Built)], main: &st
     ));
     cmd.arg(format!(
         "-I{}",
-        rt.join("third_party/tests/libuv/include").display()
+        rt.join("third_party/libuv/include").display()
     ));
     cmd.arg(format!("-I{}", dir.display()));
     cmd.args(&sources);

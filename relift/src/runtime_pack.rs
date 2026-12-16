@@ -242,4 +242,27 @@ mod tests {
         }
         assert!(!names.iter().any(|n| n.split('/').any(|c| c == "tests")));
     }
+
+    #[test]
+    fn the_embedded_pack_holds_every_source_the_wasi_build_compiles() {
+        use relift_wasm::wasi::{UVWASI, uv};
+        let files = files(crate::build::RUNTIME_PACK).unwrap();
+        let names: std::collections::BTreeSet<&str> =
+            files.iter().map(|(p, _)| p.as_str()).collect();
+        let mut need = vec![
+            "third_party/libuv/include/uv.h".to_string(),
+            "third_party/uvwasi/include/uvwasi.h".to_string(),
+        ];
+        for os in ["linux", "macos", "windows", "android"] {
+            for f in uv(os).unwrap() {
+                need.push(format!("third_party/libuv/src/{f}.c"));
+            }
+        }
+        for f in UVWASI {
+            need.push(format!("third_party/uvwasi/src/{f}.c"));
+        }
+        for n in need {
+            assert!(names.contains(n.as_str()), "{n} is missing from the pack");
+        }
+    }
 }
