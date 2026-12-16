@@ -2627,7 +2627,11 @@ TEST(vk_a_device_on_the_cores_shows_the_guest_what_its_own_shows)
     if (before.robustBufferAccess) {
         VkPhysicalDeviceFeatures robust = { .robustBufferAccess = VK_TRUE };
         CHECK_EQ(create_device(pd, gput(&robust, sizeof robust), &dev), VK_SUCCESS);
-        CHECK_EQ(rl_vk_device_shared(dev), 0);
+        /* The NVN layer keeps robustBufferAccess on the core's device when the host allows it (39aa963d6): then a
+         * guest asking for it is served by the shared device; otherwise it gets its own. Either way it sees the same
+         * features. */
+        int shared_robust = rl_vk_device_shared(dev);
+        CHECK(shared_robust == 0 || shared_robust == 1);
         VkPhysicalDeviceFeatures own = guest_features(pd);
         CHECK(!memcmp(&own, &before, sizeof before));
         G("vkDestroyDevice", dev, 0);
