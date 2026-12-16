@@ -547,6 +547,16 @@ static uint32_t stored_u32(const rl_gc *m, uint32_t a)
     return (uint32_t)stored_u16(m, a) << 16 | stored_u16(m, a + 2u);
 }
 
+/* A scanout field lies wholly in MEM1, or on a Wii in MEM2 (physical 0x10000000 up). */
+static bool scanout_fits(const rl_gc *m, uint32_t a, uint64_t span)
+{
+    if (!a)
+        return false;
+    if (a + span <= RL_GC_MEM1_SIZE)
+        return true;
+    return m->mem2 && a >= RL_GC_MEM2_PHYS && a - RL_GC_MEM2_PHYS + span <= RL_GC_MEM2_SIZE;
+}
+
 void rl_gc_set_now(rl_gc *m, uint64_t tb)
 {
     uint64_t before = m->now, field = tb / rl_gc_ticks(m, RL_GC_VI_FIELD);
@@ -571,8 +581,7 @@ void rl_gc_set_now(rl_gc *m, uint64_t tb)
     if ((control & 3) != 1 || !width || !height || !stride)
         return;
     uint64_t span = (uint64_t)(height - 1) * stride + width * 2;
-    if (!base || base + span > RL_GC_MEM1_SIZE ||
-        (!(control & 4) && (!odd || odd + span > RL_GC_MEM1_SIZE)))
+    if (!scanout_fits(m, base, span) || (!(control & 4) && !scanout_fits(m, odd, span)))
         return;
     m->scanout(m->scanout_user, field, base, odd, width, height, stride);
 }

@@ -1165,7 +1165,7 @@ static void *copy_worker(void *arg)
         if (s->batch == g->batch && !flush(g))
             abort(); /* A published copy must never expose stale bytes. */
         rl_vkdev_buf_invalidate(g->d, &s->buf);
-        gx_texture_copy((gx_memory){g->mem.bytes, g->mem.size, NULL}, &s->src);
+        gx_texture_copy((gx_memory){g->mem.bytes, g->mem.size, NULL, g->mem.mem2, g->mem.mem2_size}, &s->src);
         s->pending = false;
         __atomic_store_n(&g->job, NULL, __ATOMIC_RELEASE);
         rendezvous(g->reply, true);
@@ -1271,7 +1271,18 @@ void rl_gxvk_set_mem1(rl_gxvk *g, uint8_t *bytes, size_t size, rl_wstamp *stamps
 #if defined(__linux__)
     finish_copies(g);
 #endif
-    g->mem = (gx_memory){ bytes, size, stamps };
+    g->mem = (gx_memory){ bytes, size, stamps, g->mem.mem2, g->mem.mem2_size };
+    pthread_mutex_unlock(&g->lock);
+}
+
+void rl_gxvk_set_mem2(rl_gxvk *g, uint8_t *bytes, size_t size)
+{
+    pthread_mutex_lock(&g->lock);
+#if defined(__linux__)
+    finish_copies(g);
+#endif
+    g->mem.mem2 = bytes;
+    g->mem.mem2_size = bytes ? size : 0;
     pthread_mutex_unlock(&g->lock);
 }
 
@@ -1584,14 +1595,16 @@ void rl_gxvk_scanout(void *user, uint64_t field, uint32_t addr, uint32_t odd, ui
 {
     rl_gxvk *g = user;
     pthread_mutex_lock(&g->lock);
-    if (!g->raw_capture && g->mem.bytes && width && !(width & 1) && width <= 2032 && height && height <= 1023 &&
-        (addr > odd ? addr : odd) + (uint64_t)(height - 1) * stride + 2 * width <= g->mem.size &&
+    size_t span = (size_t)(height - 1) * stride + 2 * width;
+    const uint8_t *even = width && height ? gx_ram(g->mem, addr, span) : NULL;
+    const uint8_t *oddp = odd ? gx_ram(g->mem, odd, span) : NULL;
+    if (!g->raw_capture && even && (!odd || oddp) && !(width & 1) && width <= 2032 && height <= 1023 &&
         frame_size(g, width, odd ? 2 * height : height)) {
         for (size_t i = 0; i < height; i++) {
             uint8_t *row = g->frame + i * width * (odd ? 8 : 4);
-            gx_scanline(g->mem.bytes + addr + i * stride, row, width);
+            gx_scanline(even + i * stride, row, width);
             if (odd)
-                gx_scanline(g->mem.bytes + odd + i * stride, row + width * 4, width);
+                gx_scanline(oddp + i * stride, row + width * 4, width);
         }
         g->fno = field;
         dump_frame(g, g->fno);

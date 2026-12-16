@@ -15,15 +15,29 @@ typedef struct gx_memory {
     uint8_t *bytes;
     size_t size;
     rl_wstamp *stamps;
+    uint8_t *mem2; /* Wii MEM2 at physical RL_GC_MEM2_PHYS, written synchronously (no stamps); NULL on a GameCube. */
+    size_t mem2_size;
 } gx_memory;
+
+/** @brief The bytes of physical range [addr, addr + n) in MEM1 or MEM2, or NULL when it is in neither. */
+static inline uint8_t *gx_ram(gx_memory mem, uint64_t addr, size_t n)
+{
+    if (mem.bytes && addr <= mem.size && n <= mem.size - addr)
+        return mem.bytes + addr;
+    if (mem.mem2 && addr >= RL_GC_MEM2_PHYS && addr - RL_GC_MEM2_PHYS <= mem.mem2_size &&
+        n <= mem.mem2_size - (addr - RL_GC_MEM2_PHYS))
+        return mem.mem2 + (addr - RL_GC_MEM2_PHYS);
+    return NULL;
+}
 
 /** @brief Store a complete tile row or scanline, excluding any stride padding. */
 static inline bool gx_store(gx_memory mem, uint64_t addr, const uint8_t *src, size_t n)
 {
-    if (!mem.bytes || addr > mem.size || n > mem.size - addr)
+    uint8_t *dst = gx_ram(mem, addr, n);
+    if (!dst)
         return false;
-    memcpy(mem.bytes + addr, src, n);
-    if (mem.stamps)
+    memcpy(dst, src, n);
+    if (mem.stamps && dst == mem.bytes + addr)
         rl_wstamp_wrote(mem.stamps, RL_GC_MEM1_CACHED + addr, n);
     return true;
 }

@@ -7,6 +7,7 @@
 #include "gc.h"
 #include "gxcopy.h"
 #include "gxvk.h"
+#include "hollywood.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -29,7 +30,7 @@ TEST(gx_half_tiles_average_before_packing_and_repeat_the_last_row)
         c.pixel_format = z ? 3 : 0;
         uint8_t out[128];
         memset(out, 0xcd, sizeof out);
-        gx_texture_copy((gx_memory){out, sizeof out, NULL}, &s);
+        gx_texture_copy((gx_memory){out, sizeof out, NULL, NULL, 0}, &s);
         for (unsigned y = 0; y < 4; y++) {
             for (unsigned x = 0; x < 16; x++) {
                 unsigned p[3] = {0};
@@ -64,7 +65,7 @@ TEST(gx_full_tiles_match_filtered_rows_including_partial_height)
         c.pixel_format = z ? 3 : 1;
         uint8_t out[144];
         memset(out, 0xcd, sizeof out);
-        gx_texture_copy((gx_memory){out, sizeof out, NULL}, &s);
+        gx_texture_copy((gx_memory){out, sizeof out, NULL, NULL, 0}, &s);
         for (unsigned y = 0; y < 8; y++) {
             uint8_t p[8][4];
             gx_filter_row(&s, y, p);
@@ -211,5 +212,24 @@ TEST(gx_display_copy_writes_yuyv_and_preserves_partial_rows)
     rl_gc_set_now(machine, RL_GC_VI_FIELD * 6);
     CHECK_EQ(rl_gxvk_frame(g, frame, sizeof frame, &w, &h), 6);
     rl_gc_destroy(machine);
+
+    machine = rl_gc_create_model(RL_GC_WII);
+    CHECK(machine != NULL);
+    uint8_t *mem2 = rl_gc_ram(machine, 0x10000000, 512);
+    CHECK(mem2 != NULL);
+    rl_gxvk_set_mem2(g, mem2, 512);
+    c.dest = 0x10000020;
+    rl_gxvk_copy(g, &c);
+    CHECK_EQ(mem2[32], 235);
+    CHECK_EQ(mem[32], 82);
+    rl_gc_set_scanout(machine, rl_gxvk_scanout, g);
+    rl_gc_write(machine, 0xcc002000u, 2, 1 << 4);
+    rl_gc_write(machine, 0xcc002002u, 2, 5);
+    rl_gc_write(machine, 0xcc002048u, 2, 0x103);
+    rl_gc_write(machine, 0xcc00201cu, 4, 0x10800001);
+    rl_gc_set_now(machine, 1013513);
+    CHECK_EQ(rl_gxvk_frame(g, frame, sizeof frame, &w, &h), 1);
+    CHECK_EQ(frame[0], 254);
     rl_gxvk_destroy(g);
+    rl_gc_destroy(machine);
 }
