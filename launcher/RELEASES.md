@@ -114,7 +114,7 @@ synthetic: no release has to be published to run the tests. Use a private
 `--components-dir` for fixtures.
 ## Tag workflow
 
-The existing `.github/workflows/release-mac.yaml` also assembles components on
+The existing `.github/workflows/release-cli.yaml` also assembles components on
 `vMAJOR.MINOR.PATCH` tags. A dash suffix marks a prerelease. A missing signed,
 notarized Mac CLI fails assembly rather than shipping an unsigned replacement.
 Only the final job has write access. It verifies the assembled checksums again

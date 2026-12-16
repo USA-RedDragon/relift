@@ -220,7 +220,7 @@ main() {
       release-guard) wf=cross.yaml:release-guard ;;
       mac-cross-*) wf=cross.yaml:macos ;;
       cross-*) wf=cross.yaml:linux ;;
-      mac-release-*) wf=release-mac.yaml:relift ;;
+      mac-release-*) wf=release-cli.yaml:relift ;;
     esac
     [ -n "$wf" ] || return 0
     awk -v want="${wf#*:}" '

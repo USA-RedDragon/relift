@@ -1,9 +1,9 @@
-name: Release macOS
+name: Release CLI
 
 on:
   push:
     branches: [main]
-    tags: ["v*"]
+    tags: ["cli-v*"]
   pull_request:
 
 permissions:
@@ -220,7 +220,7 @@ jobs:
           retention-days: 30
 
   desktop:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/cli-v')
     name: CLI for ${{ matrix.host }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -256,7 +256,7 @@ jobs:
           retention-days: 1
 
   components:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/cli-v')
     needs: [relift, desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -278,17 +278,17 @@ jobs:
         run: |
           unzip -p signed/relift-macos-arm64.zip relift-macos-arm64/relift > dist/relift-macos-arm64
           unzip -p signed/relift-macos-x86_64.zip relift-macos-x86_64/relift > dist/relift-macos-x64
-          scripts/ci/release-components.sh dist
+          scripts/ci/release-components.sh cli "$GITHUB_REF_NAME" dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: components
+          name: cli-release
           path: dist/
           compression-level: 0
           if-no-files-found: error
           retention-days: 1
 
   publish:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/cli-v')
     needs: components
     permissions:
       contents: write
@@ -297,16 +297,16 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: components
+          name: cli-release
           path: dist
       - name: Attach verified components to the existing tag
         working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          [[ $GITHUB_REF_NAME =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]] || exit 1
+          [[ $GITHUB_REF_NAME =~ ^cli-v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]] || exit 1
           sha256sum --check --quiet SHA256SUMS
           flags=()
-          if [[ $GITHUB_REF_NAME == *-* ]]; then flags+=(--prerelease --latest=false); fi
+          if [[ $GITHUB_REF_NAME == *-v*-* ]]; then flags+=(--prerelease --latest=false); fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --generate-notes "${flags[@]}" SHA256SUMS relift-* runtime-*.tar.zst
+            --generate-notes "${flags[@]}" manifest.json SHA256SUMS relift-*
