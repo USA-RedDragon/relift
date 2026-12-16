@@ -125,29 +125,44 @@ impl Setup {
             note(ui, "If Xcode is installed, select it in Xcode Settings → Locations → Command Line Tools.");
         }
         ui.add_space(10.);
+        let phone = ui.available_width() < 480.;
+        let mut again = false;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().interact_size.y = 44.;
             if missing {
                 self.install_button(ui);
             }
             self.store_button(ui);
-            let label = match (self.checked, missing) {
-                (false, _) => "Check again",
-                (true, true) => "Checked · SDK missing",
-                (true, false) => "Checked · Xcode missing",
-            };
-            if ui.link(label).nav().clicked() {
-                *tools = Tools::detect();
-                *self = Self {
-                    checked: true,
-                    ..Default::default()
-                };
-                ui.ctx().request_repaint();
+            if !phone {
+                again = self.again_link(ui, missing);
             }
         });
+        if phone {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().interact_size.y = 44.;
+                again = self.again_link(ui, missing);
+            });
+        }
+        if again {
+            *tools = Tools::detect();
+            *self = Self {
+                checked: true,
+                ..Default::default()
+            };
+            ui.ctx().request_repaint();
+        }
         if let Some(error) = self.error {
             ui.colored_label(source_view::tone_error(), error);
         }
+    }
+
+    fn again_link(&self, ui: &mut Ui, missing: bool) -> bool {
+        let label = match (self.checked, missing) {
+            (false, _) => "Check again",
+            (true, true) => "Checked · SDK missing",
+            (true, false) => "Checked · Xcode missing",
+        };
+        ui.link(label).nav().clicked()
     }
 
     fn install_button(&mut self, ui: &mut Ui) {
@@ -247,4 +262,36 @@ fn check_again_refreshes_the_picker_without_changing_the_selection() {
     }
     assert!(setup.checked && !setup.installer && !setup.store);
     assert_eq!(tools, Tools::detect());
+}
+
+#[test]
+fn check_again_sits_on_its_own_line_on_a_phone() {
+    let ctx = egui::Context::default();
+    crate::ui::install_fonts(&ctx);
+    let mut tools = Tools::Missing;
+    let mut setup = Setup::default();
+    let positions = |width: f32, tools: &mut Tools, setup: &mut Setup| {
+        let mut out = std::collections::HashMap::new();
+        let result = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width, 900.),
+                )),
+                ..Default::default()
+            },
+            |ui| tools.show(ui, setup),
+        );
+        for s in &result.shapes {
+            if let egui::Shape::Text(t) = &s.shape {
+                out.insert(t.galley.text().to_owned(), t.visual_bounding_rect());
+            }
+        }
+        out
+    };
+    let phone = positions(358., &mut tools, &mut setup);
+    let (store, check) = (phone["Open Xcode in App Store…"], phone["Check again"]);
+    assert!(check.min.y > store.max.y, "{check:?} {store:?}");
+    let wide = positions(1000., &mut tools, &mut setup);
+    assert!(wide["Check again"].min.y < wide["Open Xcode in App Store…"].max.y);
 }
