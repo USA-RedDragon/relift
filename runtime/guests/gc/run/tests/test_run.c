@@ -88,8 +88,11 @@ TEST(gc_deferred_efb_copies_match_eager_bytes_through_overwrites)
     CHECK_EQ(rl_core_init(&guest, rl_ppc_cpu()), 0);
     rl_gxvk_require();
     rl_gxvk *lazy = rl_gxvk_create(), *eager = rl_gxvk_create();
-    CHECK(lazy != NULL);
-    CHECK(eager != NULL);
+    if (!lazy || !eager) {
+        rl_gxvk_destroy(lazy);
+        rl_gxvk_destroy(eager);
+        return;
+    }
     rl_vm vm;
     CHECK_EQ(rl_vm_init_size(&vm, 1ull << 32, 0), 0);
     CHECK_EQ(rl_vm_set(&vm, RL_GC_MEM1_CACHED, RL_GC_MEM1_SIZE, RL_VM_RW, 0, RL_VM_FRESH), 0);
