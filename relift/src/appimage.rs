@@ -719,10 +719,38 @@ mod tests {
         assert!(t.contains("libfoo.so.1") && t.contains("not known"));
     }
 
+    /// Two test processes of one target folder (a `cargo test` over the lib and over a second part of the
+    /// same job) must not share the layout test's folder: six at once all pass.
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    #[test]
+    fn the_layout_test_runs_in_a_folder_of_its_own_per_process() {
+        if std::env::var_os("RELIFT_LAYOUT_CHILD").is_some() {
+            return;
+        }
+        let exe = std::env::current_exe().unwrap();
+        let mut children: Vec<_> = (0..6)
+            .map(|_| {
+                relift_proc::command(&exe)
+                    .env("RELIFT_LAYOUT_CHILD", "1")
+                    .args(["--exact", "appimage::tests::the_layout_holds_the_program_the_launcher_files_and_the_description"])
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .spawn()
+                    .unwrap()
+            })
+            .collect();
+        for child in &mut children {
+            assert!(child.wait().unwrap().success());
+        }
+    }
+
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     #[test]
     fn the_layout_holds_the_program_the_launcher_files_and_the_description() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/tmp/appimage-layout");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+            "../target/tmp/appimage-layout-{}",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&root);
         let data = root.join("import");
         std::fs::create_dir_all(data.join("romfs")).unwrap();
