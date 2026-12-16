@@ -580,9 +580,9 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-gc-formats",
-        why: "GameCube and Wii executable formats: the DOL; reads bytes only",
-        normal: NONE,
-        dev: NONE,
+        why: "GameCube boot images, DOL, REL and disc containers",
+        normal: &["nod"],
+        dev: &["relift-cache"],
         build: NONE,
     },
     Charter {
@@ -1154,6 +1154,7 @@ const CHARTERS: &[Charter] = &[
             "zstd",
         ],
         dev: &[
+            "nod",
             "relift-cpu-arm32-analyze",
             "relift-cpu-ppc",
             "relift-cpu-x86",

@@ -82,6 +82,7 @@ sha2 = { workspace = true }
 zstd = { workspace = true }
 
 [dev-dependencies]
+nod = { workspace = true }
 relift-testguest = { workspace = true }
 relift-cpu-arm32-analyze = { workspace = true }
 relift-cpu-ppc = { workspace = true }

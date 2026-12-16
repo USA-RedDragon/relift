@@ -1,5 +1,7 @@
 //! Hand-assembled disc. BS2 calls the apploader, which requests one read
 //! into MEM1, then transfers control to the DOL's halt instruction.
+#[path = "gc/compressed.rs"]
+mod compressed;
 mod tiny;
 
 fn disc() -> Vec<u8> {
