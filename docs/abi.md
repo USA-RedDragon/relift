@@ -69,7 +69,8 @@ Prototype names used in the tags:
 
 - 64-bit little-endian hosts only; clang or zig cc (gcc-compatible builtins).
   The header refuses anything else at compile time. Reason: every target in
-  scope (x86-64 and arm64 on Linux, Windows gnullvm, macOS, Android, iOS) is
+  scope (Linux, Windows gnullvm, macOS, Android, iOS and the experimental
+  x86-64 PlayStation 4 host) is
   64-bit little-endian, and the helpers use `__atomic_*`, `__int128` and
   `musttail`. [verified: header compiles for x86_64-linux-gnu,
   aarch64-linux-gnu, x86_64-pc-windows-gnu, Apple clang on arm64]

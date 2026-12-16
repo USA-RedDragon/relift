@@ -11,7 +11,11 @@ launcher-v0.0.0` (substitute the manifest version) for the offline checks.
 
 Linux, Windows and macOS each have x64 and arm64 packages. The Android APK
 is arm64 only. The iOS job verifies that the arm64 executable links; it does
-not provision, sign or distribute an iOS app. The launcher checks for newer
+not provision, sign or distribute an iOS app. The experimental [PlayStation 4
+host](../docs/guides/packaging.md#playstation-4-gamecube-host) is a GameCube
+runtime library, not a launcher target. There is no PS4 package or update feed.
+
+The launcher checks for newer
 stable packages at startup and every six hours unless disabled in Settings.
 Checking never installs anything. Downloads require consent and SHA-256
 verification, then a separate choice of when to install. On Android the

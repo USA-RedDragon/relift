@@ -779,6 +779,8 @@ If you are unsure whether something counts as game data, leave it out ([Data rul
 
 `relift build` also packages the program for the host: an AppImage on Linux, a signed `.app` on macOS, and with `--target` an APK for Android or an app for iOS. [Package a game for each host](packaging.md) has the details. The failures you will meet first are a missing tool or toolchain, and they say what is missing.
 
+The experimental [PlayStation 4 host](packaging.md#playstation-4-gamecube-host) builds separately for GameCube. It is not a `--target` option.
+
 No C compiler:
 
 ```text

@@ -1,0 +1,17 @@
+--- a/src/amd/vulkan/radv_shader.c
++++ b/src/amd/vulkan/radv_shader.c
+@@ -1743 +1743 @@
+-   unsigned inst_pref_size = radv_get_inst_pref_size(&device->compiler_info, shader->exec_size);
++   unsigned inst_pref_size = radv_get_inst_pref_size(device->compiler_info, shader->exec_size);
+@@ -1826 +1826 @@
+-      unsigned inst_pref_size = radv_get_inst_pref_size(&device->compiler_info, shader->exec_size);
++      unsigned inst_pref_size = radv_get_inst_pref_size(device->compiler_info, shader->exec_size);
+@@ -1847 +1847 @@
+-         unsigned inst_pref_size = radv_get_inst_pref_size(&device->compiler_info, shader->exec_size);
++         unsigned inst_pref_size = radv_get_inst_pref_size(device->compiler_info, shader->exec_size);
+@@ -1998 +1998 @@
+-      unsigned inst_pref_size = radv_get_inst_pref_size(&device->compiler_info, shader->exec_size);
++      unsigned inst_pref_size = radv_get_inst_pref_size(device->compiler_info, shader->exec_size);
+@@ -2021 +2021 @@
+-         unsigned inst_pref_size = radv_get_inst_pref_size(&device->compiler_info, shader->exec_size);
++         unsigned inst_pref_size = radv_get_inst_pref_size(device->compiler_info, shader->exec_size);

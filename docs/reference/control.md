@@ -11,6 +11,7 @@ setting `control.socket` (`RELIFT_CONTROL`) names where to listen; the log then 
 |---|---|---|
 | Linux, macOS, Android | A Unix socket path | The socket is mode 0600. Its folder must be yours and closed to group and others (not a shared `/tmp`). A client of another user is refused. A file that is not a socket is never replaced, nor is a socket a live process answers on; a stale socket is removed |
 | Windows | A pipe name (`\\.\pipe\<name>`, a bare name gets the prefix) | The pipe refuses remote clients, claims its name first, and its security descriptor gives the creating user and the system access and no one else |
+| PlayStation 4 | Not available | The experimental GameCube host does not build the control bridge |
 
 The game never waits for a client: all socket work is on the bridge's own thread. At most 8 clients; a request line is at
 most 64 KB (`too_long`); a client that does not read for a second is dropped.
