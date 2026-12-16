@@ -154,3 +154,42 @@ fn wii_containers() {
         fs::remove_dir_all(root).unwrap();
     }
 }
+
+#[test]
+fn wii_build_rel() {
+    let root = tiny::scratch("wii-build");
+    let tree = root.join("tree");
+    let mut d = image();
+    let mut rel = *include_bytes!("../../../guests/gc/formats/tests/prog/module.rel");
+    rel[3] = 1;
+    rel[0x83] = 1;
+    d[0x4828..0x482e].copy_from_slice(b"a.rel\0");
+    d[0x4820..0x4824].copy_from_slice(&(rel.len() as u32).to_be_bytes());
+    d[0x4d00..][..rel.len()].copy_from_slice(&rel);
+    extract(&tree, &d);
+    relift_cache::write_if_changed(&tree.join("files/dir/a.rel"), &rel).unwrap();
+    check(&root, &tree, &d);
+    let cache = root.join("cache");
+    let out = tiny::relift(
+        &root.join("sample"),
+        &["--cache-dir", cache.to_str().unwrap(), "-j", "4", "build"],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let c = cache.join("projects/sample/build/host/c");
+    assert!(
+        fs::read_to_string(c.join("program.c"))
+            .unwrap()
+            .contains("RL_GC_WII")
+    );
+    assert!(
+        fs::read_to_string(c.join("dol/rels.h"))
+            .unwrap()
+            .contains("&rl_gc_m1_unit")
+    );
+    assert!(c.join("rel1/unit.c").is_file());
+    fs::remove_dir_all(root).unwrap();
+}
