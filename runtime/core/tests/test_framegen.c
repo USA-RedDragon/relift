@@ -6,6 +6,7 @@
 #include "runner.h"
 #include "framegen.h"
 
+#include <math.h>
 #include <stdlib.h>
 
 #define MS 1000000ll
@@ -183,4 +184,73 @@ TEST(framegen_makes_one_frame_per_game_frame_with_no_other_interpolator_left)
     CHECK_EQ(rl_fg_most(), 2u);
     unsetenv("RELIFT_FG_LEGACY");
     CHECK_EQ(rl_fg_most(), 2u);
+}
+
+/* A row major view-projection: projection (focal lengths, depth row a, b, w = view z) times a view that turns about
+ * y by 30 degrees and moves. */
+static void view_projection(float fx, float fy, float a, float b, float out[16])
+{
+    const float c = cosf(0.5235988f), s = sinf(0.5235988f);
+    const float view[16] = { c, 0, s, 3, 0, 1, 0, -2, -s, 0, c, 7, 0, 0, 0, 1 };
+    const float proj[16] = { fx, 0, 0, 0, 0, fy, 0, 0, 0, 0, a, b, 0, 0, 1, 0 };
+    for (int r = 0; r < 4; r++)
+        for (int k = 0; k < 4; k++) {
+            out[r * 4 + k] = 0;
+            for (int j = 0; j < 4; j++)
+                out[r * 4 + k] += proj[r * 4 + j] * view[j * 4 + k];
+        }
+}
+
+static bool near4(const float *a, const float *b, float tol)
+{
+    for (int i = 0; i < 16; i++)
+        if (fabsf(a[i] - b[i]) > tol)
+            return false;
+    return true;
+}
+
+TEST(framegen_camera_takes_the_projection_out_of_a_view_projection)
+{
+    const float id[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+    float vp[16];
+    rl_fg_camera cam;
+    /* Reversed infinite depth, 0 to 1, a pure rotation and move in the view. */
+    view_projection(1.5f, 2.0f, 0.0f, 0.1f, vp);
+    CHECK(rl_fg_camera_from(vp, id, false, &cam));
+    const float want[16] = { 1.5f, 0, 0, 0, 0, 2.0f, 0, 0, 0, 0, 0, 0.1f, 0, 0, 1, 0 };
+    CHECK(near4(cam.view_to_clip, want, 1e-5f));
+    CHECK(near4(cam.clip_to_prev, id, 1e-6f));
+    CHECK(near4(cam.prev_to_clip, id, 1e-6f));
+    CHECK(fabsf(cam.near_plane - 0.1f) < 1e-5f);
+    CHECK(cam.far_plane >= 1e6f);
+    CHECK(fabsf(cam.fov_y - 2.0f * atanf(0.5f)) < 1e-5f);
+    float prod[16] = { 0 };
+    for (int r = 0; r < 4; r++)
+        for (int k = 0; k < 4; k++)
+            for (int j = 0; j < 4; j++)
+                prod[r * 4 + k] += cam.view_to_clip[r * 4 + j] * cam.clip_to_view[j * 4 + k];
+    CHECK(near4(prod, id, 1e-4f));
+    /* A game whose clip depth runs from -1 to 1 (NVN's default): the depth row is read as 0 to 1. */
+    const float n = 0.5f, f = 200.0f;
+    view_projection(1.0f, 1.0f, (f + n) / (f - n), -2.0f * f * n / (f - n), vp);
+    CHECK(rl_fg_camera_from(vp, id, true, &cam));
+    CHECK(fabsf(cam.view_to_clip[10] - f / (f - n)) < 1e-4f);
+    CHECK(fabsf(cam.view_to_clip[11] + f * n / (f - n)) < 1e-4f);
+    CHECK(fabsf(cam.near_plane - n) < 1e-3f);
+    CHECK(fabsf(cam.far_plane - f) < 0.1f);
+    /* The reprojection of a clip space that is -1 to 1 deep is carried into the 0 to 1 one. */
+    float re[16] = { 1, 0, 0, 0.1f, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+    CHECK(rl_fg_camera_from(vp, re, true, &cam));
+    float back[16] = { 0 };
+    for (int r = 0; r < 4; r++)
+        for (int k = 0; k < 4; k++)
+            for (int j = 0; j < 4; j++)
+                back[r * 4 + k] += cam.clip_to_prev[r * 4 + j] * cam.prev_to_clip[j * 4 + k];
+    CHECK(near4(back, id, 1e-4f));
+    CHECK(fabsf(cam.clip_to_prev[3] - 0.1f) < 1e-5f);
+    /* Not a perspective, or a singular reprojection: no camera. */
+    CHECK(!rl_fg_camera_from(id, id, false, &cam));
+    const float zero[16] = { 0 };
+    view_projection(1.5f, 2.0f, 0.0f, 0.1f, vp);
+    CHECK(!rl_fg_camera_from(vp, zero, false, &cam));
 }
