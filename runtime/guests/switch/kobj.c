@@ -486,6 +486,21 @@ bool hos_read_u64(uint64_t addr, uint64_t *v)
     return true;
 }
 
+size_t hos_frame_chain(uint64_t fp, uint64_t *lrs, size_t max)
+{
+    size_t n = 0;
+    while (n < max && fp) {
+        uint64_t next, lr;
+        if (!hos_read_u64(fp, &next) || !hos_read_u64(fp + 8, &lr))
+            break;
+        lrs[n++] = lr;
+        if (next <= fp)
+            break;
+        fp = next;
+    }
+    return n;
+}
+
 bool hos_writable_u32(uint64_t addr)
 {
     if ((addr & 3) || !rl_vm_contains(&hos.vm, addr, 4))

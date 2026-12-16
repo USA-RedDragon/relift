@@ -869,6 +869,11 @@ rl_result hos_signal_to_address(uint64_t addr, uint32_t type, int32_t value, int
 bool hos_read_u32(uint64_t addr, uint32_t *v);
 /** @brief As hos_read_u32, an aligned 64-bit word read at once. */
 bool hos_read_u64(uint64_t addr, uint64_t *v);
+/**
+ * @brief Return addresses of the guest's frame records from fp (x29): each record is the caller's frame pointer, then
+ * its return address. Stops at a null, misaligned, unreadable or non-ascending record, or after max. The count found.
+ */
+size_t hos_frame_chain(uint64_t fp, uint64_t *lrs, size_t max);
 /** @brief True when the guest word at addr is mapped and user-writable. */
 bool hos_writable_u32(uint64_t addr);
 /** @brief Atomic 32-bit store into guest memory. */
