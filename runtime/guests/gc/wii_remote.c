@@ -190,8 +190,48 @@ size_t rl_wii_remote_poll(rl_wii_remote *r, uint8_t b[22])
     return n;
 }
 
+static int decode(rl_wii_remote *r, unsigned code)
+{
+    static const int scales[] = {230, 230, 230, 230, 307, 409, 512, 614};
+    if (!r->step)
+        r->step = 127;
+    int delta = (2 * (int)(code & 7) + 1) * r->step / 8;
+    r->predictor += (code & 8) ? -delta : delta;
+    if (r->predictor > 32767)
+        r->predictor = 32767;
+    if (r->predictor < -32768)
+        r->predictor = -32768;
+    r->step = r->step * scales[code & 7] / 256;
+    if (r->step < 127)
+        r->step = 127;
+    if (r->step > 24576)
+        r->step = 24576;
+    return r->predictor;
+}
+
+static void speaker(rl_wii_remote *r, const uint8_t *p, size_t n)
+{
+    unsigned bytes = p[1] >> 3;
+    unsigned divisor = r->sound[3] + 256u * r->sound[4];
+    bool pcm = r->sound[2] == 0x40;
+    if (!r->speaker || r->muted || !divisor || bytes > 20 || bytes + 2 > n || (!pcm && r->sound[2]))
+        return;
+    r->rate = (pcm ? 12000000u : 6000000u) / divisor;
+    if (r->rate < 1000 || r->rate > 48000)
+        return;
+    int max = pcm ? 255 : 127, volume = r->sound[5];
+    if (volume > max)
+        volume = max;
+    r->frames = pcm ? bytes : bytes * 2;
+    for (unsigned i = 0; i < r->frames; i++) {
+        int sample = pcm ? (int8_t)p[2 + i] * 256 : decode(r, p[2 + i / 2] >> (i % 2 ? 0 : 4));
+        r->samples[i] = (int16_t)(sample * volume / max);
+    }
+}
+
 size_t rl_wii_remote_output(rl_wii_remote *r, const uint8_t *p, size_t n, uint8_t b[22])
 {
+    r->frames = 0;
     if (n < 2)
         return 0;
     r->rumble = p[1] & 1;
@@ -216,7 +256,12 @@ size_t rl_wii_remote_output(rl_wii_remote *r, const uint8_t *p, size_t n, uint8_
         break;
     case 0x14:
         r->speaker = p[1] & 4;
+        if (!r->speaker)
+            r->predictor = r->step = 0;
         break;
+    case 0x18:
+        speaker(r, p, n);
+        return 0;
     case 0x19:
         r->muted = p[1] & 4;
         break;

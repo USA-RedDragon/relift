@@ -41,6 +41,26 @@ TEST(wii_remote_extensions_and_memory)
     CHECK(!memcmp(b + 3, (uint8_t[]){0xa0, 0x20, 0x10, 0, 0xff, 0xef}, 6));
 }
 
+TEST(wii_remote_speaker_pcm_adpcm_and_mute)
+{
+    rl_wii_remote r;
+    rl_wii_remote_init(&r, RL_WII_BARE);
+    uint8_t b[22];
+    rl_wii_remote_output(&r, (uint8_t[]){0x14, 4}, 2, b);
+    uint8_t config[] = {0x16, 4, 0xa2, 0, 1, 7, 0, 0, 0xd0, 7, 0x7f, 12, 14};
+    rl_wii_remote_output(&r, config, sizeof config, b);
+    rl_wii_remote_output(&r, (uint8_t[]){0x18, 8, 0x08}, 3, b);
+    CHECK(r.frames == 2 && r.rate == 3000 && r.samples[0] == 15 && r.samples[1] == 0);
+    config[7] = 0x40;
+    config[10] = 0xff;
+    rl_wii_remote_output(&r, config, sizeof config, b);
+    rl_wii_remote_output(&r, (uint8_t[]){0x18, 16, 0x80, 0x7f}, 4, b);
+    CHECK(r.frames == 2 && r.rate == 6000 && r.samples[0] == -32768 && r.samples[1] == 32512);
+    rl_wii_remote_output(&r, (uint8_t[]){0x19, 4}, 2, b);
+    rl_wii_remote_output(&r, (uint8_t[]){0x18, 8, 0x80}, 3, b);
+    CHECK(!r.frames);
+}
+
 TEST(wii_remote_sensor_bar_and_modes)
 {
     rl_wii_remote r;

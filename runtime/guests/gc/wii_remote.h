@@ -24,6 +24,9 @@ typedef struct rl_wii_remote {
     uint8_t eeprom[0x1700], ext[256], camera[256], sound[256];
     uint16_t address, remaining;
     uint8_t bank;
+    int predictor, step;
+    unsigned rate, frames;
+    int16_t samples[40];
 } rl_wii_remote;
 
 void rl_wii_remote_init(rl_wii_remote *r, enum rl_wii_extension ext);
