@@ -2962,6 +2962,27 @@ pub fn run_build(
     ui: &mut Ui,
 ) -> Result<(), BoxError> {
     let guest = crate::guests::of_project();
+    if targets == ["wasm32-wasip1"] {
+        if dev || !mods.is_empty() {
+            return Err("wasm32-wasip1 supports release builds without mods".into());
+        }
+        if guest.is_none()
+            && !Path::new("relift.toml").exists()
+            && Path::new("input.wasm").is_file()
+        {
+            return crate::wasm_command::build(settings, ui);
+        }
+        if guest.is_some_and(|g| g.key == "gb") {
+            return crate::gb::build_wasi(settings, ui);
+        }
+        if guest.is_some_and(|g| g.key == "linux") {
+            return crate::wasm_linux::build(settings, ui);
+        }
+        return Err(
+            "wasm32-wasip1 needs a Game Boy project, a static x86_64 Linux project or input.wasm"
+                .into(),
+        );
+    }
     check_fp_mxcsr(settings, guest)?;
     check_toolchain(settings)?;
     for (name, dir) in

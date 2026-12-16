@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'">
+<title>relift | WebAssembly</title>
+<style>
+body { max-width: 42rem; margin: 8vh auto; padding: 1rem; background:#101920; color:#e5edf0; font:1rem/1.5 system-ui }
+input,output { display:block; margin: .5rem 0 1rem; font:inherit }
+input { max-width:95%; padding:.4rem; color:inherit; background:#20333f; border:1px solid #55727e }
+canvas { width:min(100%,480px); image-rendering:pixelated }
+output { color:#8ae7bf } pre { white-space:pre-wrap; overflow-wrap:anywhere }
+</style>
+<h1>relift · WebAssembly</h1>
+<p>Choose a trusted local module built by relift. No files are uploaded.</p>
+<label>Command arguments (space-separated)<input id="args"></label>
+<label>Program<input id="file" type="file" accept=".wasm"></label>
+<output>Waiting for a module</output>
+<canvas hidden width="160" height="144"></canvas>
+<pre></pre>
+<script>
+'use strict';
+const canvas = document.querySelector('canvas'), statusLine = document.querySelector('output');
+const log = document.querySelector('pre'), picker = document.querySelector('#file');
+const keys = ['KeyZ','KeyX','ShiftRight','Enter','ArrowRight','ArrowLeft','ArrowUp','ArrowDown'];
+let loaded, pad = 0, animation;
+function key(event) {
+    const bit = keys.indexOf(event.code);
+    if (canvas.hidden || bit < 0) return;
+    event.preventDefault();
+    if (event.type === 'keydown') pad |= 1 << bit;
+    else pad &= ~(1 << bit);
+}
+addEventListener('keydown', key);
+addEventListener('keyup', key);
+addEventListener('blur', () => pad = 0);
+async function run(file) {
+    cancelAnimationFrame(animation);
+    canvas.hidden = true;
+    pad = 0;
+    log.textContent = '';
+    statusLine.textContent = 'Loading';
+    const args = [file.name, ...document.querySelector('#args').value.split(/\s+/).filter(Boolean)]
+        .map(s => new TextEncoder().encode(s+'\0'));
+    let memory;
+    const bytes = () => new Uint8Array(memory.buffer);
+    const get = p => new DataView(memory.buffer).getUint32(p,true);
+    const put = (p,v) => new DataView(memory.buffer).setUint32(p,v,true);
+    const decoder = new TextDecoder();
+    const exit = {};
+    const wasi = {
+        args_sizes_get(n,len) { put(n,args.length); put(len,args.reduce((n,s)=>n+s.length,0)); return 0; },
+        args_get(p,b) { for (const s of args) { put(p,b); bytes().set(s,b); b+=s.length; p+=4; } return 0; },
+        environ_sizes_get(n,len) { put(n,0); put(len,0); return 0; },
+        clock_time_get(id,precision,p) {
+            if (id!==0 && id!==1) return 28;
+            const ms=id===0 ? Date.now() : performance.now();
+            new DataView(memory.buffer).setBigUint64(p,BigInt(Math.floor(ms*1e6)),true);
+            return 0;
+        },
+        random_get(p,n) {
+            for (let i=0;i<n;i+=65536) crypto.getRandomValues(new Uint8Array(memory.buffer,p+i,Math.min(n-i,65536)));
+            return 0;
+        },
+        environ_get() { return 0; },
+        fd_fdstat_get(fd,p) { if (fd>2) return 8; bytes().fill(0,p,p+24); bytes()[p]=2; return 0; },
+        fd_close(fd) { return fd<=2 ? 0 : 8; },
+        fd_seek() { return 70; },
+        fd_read(fd,i,n,count) { if (fd!==0) return 8; put(count,0); return 0; },
+        fd_write(fd,i,n,count) {
+            if (fd!==1 && fd!==2) return 8;
+            let total=0;
+            for (;n--;i+=8) {
+                const len=get(i+4);
+                log.textContent+=decoder.decode(new Uint8Array(memory.buffer,get(i),len),{stream:true});
+                total+=len;
+            }
+            put(count,total); return 0;
+        },
+        proc_exit(code) { exit.code=code; throw exit; }
+    };
+    const {instance} = await WebAssembly.instantiate(await file.arrayBuffer(),{wasi_snapshot_preview1:wasi});
+    memory=instance.exports.memory;
+    if (!instance.exports.relift_frame) {
+        try { instance.exports._start(); } catch (e) { if (e!==exit) throw e; }
+        log.textContent+=decoder.decode();
+        statusLine.textContent=`Exit ${exit.code ?? 0}`;
+        return;
+    }
+    canvas.hidden=false;
+    statusLine.textContent='Arrows · Z / X for A / B · Right Shift for Select · Enter for Start';
+    const ctx=canvas.getContext('2d'), image=ctx.createImageData(160,144);
+    const interval = 1000*70224/4194304;
+    let next=performance.now();
+    function frame(t) {
+        if (t>=next) {
+            next=Math.max(t,next+interval);
+            const p=instance.exports.relift_frame(pad);
+            if (!p) {statusLine.textContent='Program stopped'; return;}
+            const rgb=new Uint8Array(memory.buffer,p,160*144*3);
+            for (let i=0,j=0;i<rgb.length;) {
+                image.data[j++]=rgb[i++]; image.data[j++]=rgb[i++]; image.data[j++]=rgb[i++]; image.data[j++]=255;
+            }
+            ctx.putImageData(image,0,0);
+        }
+        animation=requestAnimationFrame(frame);
+    }
+    frame(performance.now());
+}
+picker.onchange=()=>{
+    if (!picker.files.length) return;
+    picker.disabled=true;
+    loaded=run(picker.files[0]).catch(e=>{statusLine.textContent=String(e); throw e;}).finally(()=>picker.disabled=false);
+};
+</script>
+</html>

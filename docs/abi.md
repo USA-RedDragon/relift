@@ -67,11 +67,12 @@ Prototype names used in the tags:
 
 ## 1. Hosts and compilers
 
-- 64-bit little-endian hosts only; clang or zig cc (gcc-compatible builtins).
-  The header refuses anything else at compile time. Reason: every target in
-  scope (Linux, Windows gnullvm, macOS, Android, iOS and the experimental
-  x86-64 PlayStation 4 host) is
-  64-bit little-endian, and the helpers use `__atomic_*`, `__int128` and
+- Little-endian hosts, clang or zig cc (gcc-compatible builtins). Native hosts
+  are 64-bit. The experimental wasm32-wasip1 port keeps the common context
+  offsets by aligning the dispatch pointer to eight bytes. Function metadata
+  has host-local ILP32 sizes; a wasm function index is not a code address.
+  Wasm builds enable tail calls and cannot use OS fault catchers. The helpers
+  use `__atomic_*`, `__int128` and
   `musttail`. [verified: header compiles for x86_64-linux-gnu,
   aarch64-linux-gnu, x86_64-pc-windows-gnu, Apple clang on arm64]
 - Lifted C is built with `-std=c11 -O2 -ffp-contract=off` (the dev builds of

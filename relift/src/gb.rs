@@ -292,8 +292,28 @@ pub fn build(
     target: Option<cross::Target>,
     ui: &mut Ui,
 ) -> Result<Built, BoxError> {
+    build_for(settings, mods, release, target, false, ui)
+}
+
+pub(crate) fn build_wasi(settings: &Settings, ui: &mut Ui) -> Result<(), BoxError> {
+    build_for(settings, &[], true, None, true, ui).map(|_| ())
+}
+
+fn build_for(
+    settings: &Settings,
+    mods: &[PathBuf],
+    release: bool,
+    target: Option<cross::Target>,
+    wasi: bool,
+    ui: &mut Ui,
+) -> Result<Built, BoxError> {
     let p = project(settings)?;
     let (name, host_out) = crate::build::project_out(settings)?;
+    let host_out = if wasi {
+        host_out.with_file_name("wasm32-wasip1")
+    } else {
+        host_out
+    };
     let cross = target
         .map(|t| cross::Build::prepare(settings, t, &name, 0))
         .transpose()?;
@@ -309,7 +329,11 @@ pub fn build(
         title(&rom),
         rom.len() / 1024,
         cross.as_ref().map_or_else(
-            || format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
+            || if wasi {
+                "wasm32-wasip1".to_string()
+            } else {
+                format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH)
+            },
             |c| c.name().to_string()
         )
     ));
@@ -428,7 +452,9 @@ pub fn build(
     );
     let unlifted_file = out.join("unlifted.txt");
     relift_cache::write_if_changed(&unlifted_file, unlifted_list.as_bytes())?;
-    let save = if cross.is_some() {
+    let save = if wasi {
+        String::new()
+    } else if cross.is_some() {
         "battery.sav".to_string()
     } else if p.source.as_os_str().is_empty() {
         String::new()
@@ -454,7 +480,11 @@ pub fn build(
                     entry: cross
                         .as_ref()
                         .map_or(relift_guest::Entry::Main, cross::Build::entry),
-                    learn: &learn.display().to_string(),
+                    learn: &if wasi {
+                        String::new()
+                    } else {
+                        learn.display().to_string()
+                    },
                 },
             ),
         ),
@@ -462,6 +492,65 @@ pub fn build(
         let path = cdir.join(n);
         relift_cache::write_if_changed(&path, text.as_bytes())?;
         prog.push(path);
+    }
+    if wasi {
+        let runtime = crate::build::runtime_dir(settings);
+        let lib = device_library(settings, &runtime, Some("wasm32-wasip1"))?;
+        let zig = crate::build::tool(&settings.toolchain.zig, "zig")
+            .ok_or("wasm32-wasip1 needs zig cc")?;
+        let exe = std::env::current_dir()?.join("program.wasm");
+        let mut cc = relift_proc::command(zig);
+        cc.args([
+            "cc",
+            "-target",
+            "wasm32-wasi",
+            "-mtail-call",
+            "-std=gnu11",
+            "-O2",
+            "-ffp-contract=off",
+            "-DRL_GB_LIFTED_ONLY",
+            "-I.",
+        ]);
+        for inc in [
+            "core",
+            "core/include",
+            "cpus/sm83",
+            "cpus/sm83/include",
+            "guests/gb",
+            "guests/gb/exact",
+            "guests/gb/exact/include",
+        ] {
+            cc.arg("-I").arg(runtime.join(inc));
+        }
+        for src in [
+            "core/desc.c",
+            "core/dispatch.c",
+            "core/crash.c",
+            "cpus/sm83/sm83.c",
+            "guests/gb/exact/exact.c",
+            "host/wasm/gb.c",
+            "host/wasm/support.c",
+        ] {
+            cc.arg(runtime.join(src));
+        }
+        let status = cc
+            .current_dir(&out)
+            .args(files)
+            .args(prog)
+            .arg(lib)
+            .arg("-o")
+            .arg(&exe)
+            .status()?;
+        if !status.success() {
+            return Err(format!("zig cc for wasm32-wasip1 failed: {status}").into());
+        }
+        ui.summary(&Line::new().text(format!("output: {}", exe.display())));
+        return Ok(Built {
+            exe,
+            source: p.source,
+            title: name,
+            cross: None,
+        });
     }
     let platform = if is_color(&rom) { "gbc" } else { "gb" };
     let mut ports = relift_input::native_ports(platform)?;

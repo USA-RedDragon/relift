@@ -1344,7 +1344,7 @@ pub fn program_c(
             "rl_ios_documents_dir",
         ),
         Entry::Main => t.push_str(
-            "int main(int argc, char **argv)\n{\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return relift_info_main();\n",
+            "#if defined(__wasi__)\nint rl_wasi_boot(void)\n{\n    int argc = 0;\n    char **argv = NULL;\n#else\nint main(int argc, char **argv)\n{\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return relift_info_main();\n#endif\n",
         ),
     }
     let _ = write!(

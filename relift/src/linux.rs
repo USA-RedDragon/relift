@@ -404,19 +404,19 @@ pub fn import(
     Ok(())
 }
 
-struct Project {
+pub(crate) struct Project {
     wrapped: Vec<String>,
-    inputs: Vec<Input>,
+    pub(crate) inputs: Vec<Input>,
     data: Vec<program::Data>,
     exec_path: String,
     title: String,
     /// The import's sysroot, the guest's root file system.
     root: Option<String>,
     /// `game.cpu`: the CPU the program is lifted for.
-    cpu: relift_linux::cpu::GuestCpu,
+    pub(crate) cpu: relift_linux::cpu::GuestCpu,
 }
 
-fn project() -> Result<Project, BoxError> {
+pub(crate) fn project() -> Result<Project, BoxError> {
     let g = project_table().ok_or("relift.toml has no [game]")?;
     let s = |k: &str| g.get(k).and_then(|v| v.as_str()).map(String::from);
     let dir = PathBuf::from(s("import_dir").ok_or("relift.toml has no game.import_dir")?);

@@ -1,0 +1,36 @@
+"""Build the synthetic GB cartridge; verify its P1-driven palette in Wasmtime."""
+
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+
+root = Path(__file__).resolve().parents[2]
+gen = runpy.run_path(str(root / 'runtime/guests/gb/devtests/gen_roms.py'))
+# Draw RL in two tiles, then keep sampling P1 and switch palette on A.
+rows = ['11110 10000', '10001 10000', '10001 10000', '11110 10000',
+        '10100 10000', '10010 10000', '10001 11111']
+tile_map = bytearray(32 * 18)
+for y, row in enumerate(rows, 5):
+    for x, pixel in enumerate(row, 4):
+        tile_map[y * 32 + x] = int(pixel == '1')
+tiles = bytes(16) + bytes([255] * 16)
+setup = (bytes.fromhex('f3 af e040') + gen['copy'](0x200, 0x8000, len(tiles))
+         + gen['copy'](0x300, 0x9800, len(tile_map)) + bytes.fromhex('3e91 e040'))
+loop = bytes.fromhex('3e10 e000 f000 e601 2804 3ee4 1802 3e1b e047 c3')
+code = setup + loop + (0x150 + len(setup)).to_bytes(2, 'little')
+work = Path(sys.argv[2]).resolve()
+work.mkdir(parents=True, exist_ok=True)
+rom = work / 'pad.gb'
+rom.write_bytes(gen['cartridge']([(0x150, code), (0x200, tiles), (0x300, tile_map)]))
+for args in [['import', str(rom)], ['build', '--target', 'wasm32-wasip1']]:
+    subprocess.run([str(Path(sys.argv[1]).resolve()), '--cache-dir', str(work / 'cache'), *args], cwd=work, check=True)
+module = work / 'program.wasm'
+size = 160 * 144 * 3
+frames = subprocess.run(['wasmtime', str(module)], input=bytes([0]*4+[1]*4+[0]*4), stdout=subprocess.PIPE, check=True).stdout
+assert len(frames) == size * 12, len(frames)
+for i, label in [(3, 'idle'), (7, 'pressed'), (11, 'released')]:
+    rgb = frames[i*size:(i+1)*size]
+    assert len(set(zip(*[iter(rgb)]*3))) == 2, label
+    (work / (label + '.rgb')).write_bytes(rgb)
+assert (work/'idle.rgb').read_bytes() == (work/'released.rgb').read_bytes() != (work/'pressed.rgb').read_bytes()

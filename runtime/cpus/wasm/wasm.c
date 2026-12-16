@@ -13,7 +13,15 @@
 #include <stdlib.h>
 #include <time.h>
 
-#if defined(_WIN32)
+#if defined(__wasi__)
+/** WASI has no virtual reservation. Keep a stable base and zero pages on growth. */
+static void *reserve(uint64_t n) { return n <= SIZE_MAX ? malloc((size_t)n) : NULL; }
+static int commit(uint8_t *p, uint64_t n)
+{
+    memset(p, 0, (size_t)n);
+    return 0;
+}
+#elif defined(_WIN32)
 #include <windows.h>
 static void *reserve(uint64_t n) { return VirtualAlloc(NULL, (SIZE_T)n, MEM_RESERVE, PAGE_NOACCESS); }
 static int commit(uint8_t *p, uint64_t n) { return VirtualAlloc(p, (SIZE_T)n, MEM_COMMIT, PAGE_READWRITE) ? 0 : -1; }
@@ -81,7 +89,10 @@ void rl_wasm_publish_size(rl_ctx *c, uint64_t size)
 
 static void unreserve(uint8_t *mem, uint64_t max)
 {
-#ifdef _WIN32
+#if defined(__wasi__)
+    (void)max;
+    free(mem);
+#elif defined(_WIN32)
     (void)max;
     VirtualFree(mem, 0, MEM_RELEASE);
 #else
