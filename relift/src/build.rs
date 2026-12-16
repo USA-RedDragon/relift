@@ -2384,6 +2384,46 @@ mod runtime_dir_tests {
         std::fs::remove_dir_all(&cache).unwrap();
     }
 
+    fn mtime(p: &Path) -> std::time::SystemTime {
+        std::fs::metadata(p).and_then(|m| m.modified()).unwrap()
+    }
+
+    #[test]
+    fn a_second_runtime_refresh_keeps_every_mtime_and_a_changed_file_is_updated() {
+        let top = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("target")
+            .join(format!("relift-mirror-runtime-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        let (src, dst) = (top.join("src"), top.join("dst"));
+        let put = |rel: &str, body: &str| {
+            let f = src.join(rel);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            relift_cache::write_if_changed(&f, body.as_bytes()).unwrap();
+        };
+        put("cpus/arm64/include/relift/arm64/abi.h", "#pragma once");
+        put("cpus/arm64/a.c", "int a;");
+        put("cpus/arm64/gone.c", "int gone;");
+        put("cpus/arm64/tests/t.c", "skip");
+        let layers = ["cpus"];
+        mirror_runtime(&src, &dst, &layers).unwrap();
+        let abi = dst.join("cpus/arm64/include/relift/arm64/abi.h");
+        let a = dst.join("cpus/arm64/a.c");
+        let (abi_before, a_before) = (mtime(&abi), mtime(&a));
+        assert!(!dst.join("cpus/arm64/tests").exists());
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        mirror_runtime(&src, &dst, &layers).unwrap();
+        assert_eq!(mtime(&abi), abi_before);
+        assert_eq!(mtime(&a), a_before);
+        put("cpus/arm64/a.c", "int a2;");
+        std::fs::remove_file(src.join("cpus/arm64/gone.c")).unwrap();
+        mirror_runtime(&src, &dst, &layers).unwrap();
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "int a2;");
+        assert!(!dst.join("cpus/arm64/gone.c").exists());
+        assert_eq!(mtime(&abi), abi_before);
+        std::fs::remove_dir_all(&top).unwrap();
+    }
+
     #[test]
     fn the_source_tree_and_the_setting_come_first() {
         let beside = Path::new(RUNTIME_DIR);
