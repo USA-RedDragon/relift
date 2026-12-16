@@ -16,6 +16,7 @@
 #if defined(__linux__)
 #include <sys/mman.h>
 #endif
+#include <time.h>
 
 /** @brief A guest store of n bytes of src at guest a with its marks, as lifted code makes one (n at most 64). */
 static void guest_store(uint64_t a, const void *src, unsigned n)
@@ -354,9 +355,12 @@ static void mw_run(void *user, uint64_t addr, uint64_t size, bool fresh)
  * Writers store and mark while takes run: after each take, every slot's copy holds at least the value its writer had
  * finished storing (and marking) before the take began. No store is lost to a take that raced it.
  */
-TEST(nvn_marks_no_store_is_lost_to_takes_running_beside_it)
+static void check_concurrent_takes(bool faults)
 {
+    if (faults)
+        nvn_track_marks_force(0);
     uint64_t at = marks_setup(), hp = hos.vm.host_page;
+    nvn_track_marks_force(-1);
     CHECK(at != 0);
     if (!at)
         return;
@@ -368,6 +372,10 @@ TEST(nvn_marks_no_store_is_lost_to_takes_running_beside_it)
     pthread_t th[MW_WRITERS];
     for (int w = 0; w < MW_WRITERS; w++)
         CHECK_EQ(pthread_create(&th[w], NULL, mw_writer, (void *)(intptr_t)w), 0);
+    /* takes start once every writer is running: takes that finish before they get going prove nothing */
+    for (int w = 0; w < MW_WRITERS; w++)
+        while (__atomic_load_n(&mw.done[w][0], __ATOMIC_ACQUIRE) < 2)
+            ;
     static uint64_t before[MW_WRITERS][MW_SLOTS];
     uint64_t lost = 0;
     for (int t = 0; t < MW_TAKES; t++) {
@@ -389,6 +397,203 @@ TEST(nvn_marks_no_store_is_lost_to_takes_running_beside_it)
     CHECK_EQ(lost, 0u);
     CHECK(mw.done[0][0] > 1);
     nvn_track_remove(at, 32 * hp);
+}
+
+TEST(nvn_marks_no_store_is_lost_to_takes_running_beside_it) { check_concurrent_takes(false); }
+
+TEST(nvn_faults_no_store_is_lost_to_takes_running_beside_it) { check_concurrent_takes(true); }
+
+/*
+ * The deterministic cases force the interleavings the stress test only hits by chance. Each pauses one path inside its
+ * window (nvn_track_fault_window_hook) with its flags changed and its protection not yet, and runs a collector then.
+ * With the protection groups, the collector waits for the pause (the hook's WAIT point lets it go on); without them it
+ * rearms the page first and the paused path then opens it: writable, F_ON set, F_DIRTY clear, and every later write lost.
+ */
+static int paused_at, pause_on, resume_pause;
+
+static void pause_in_window(int at)
+{
+    if (at == NVN_WINDOW_WAIT) {
+        __atomic_store_n(&resume_pause, 1, __ATOMIC_RELEASE);
+        return;
+    }
+    if (at != pause_on)
+        return;
+    __atomic_store_n(&paused_at, 1, __ATOMIC_RELEASE);
+    while (!__atomic_load_n(&resume_pause, __ATOMIC_ACQUIRE))
+        ;
+}
+
+static void *take_during_pause(void *arg)
+{
+    (void)arg;
+    while (!__atomic_load_n(&paused_at, __ATOMIC_ACQUIRE))
+        ;
+    collect_pages();
+    /* never waited for the pause (the old behavior): let it go on now */
+    __atomic_store_n(&resume_pause, 1, __ATOMIC_RELEASE);
+    return NULL;
+}
+
+/** @brief One tracked, armed, fault tracked page at a 16 page boundary: collected once, armed, no mark tracking. */
+static uint64_t faults_setup(uint64_t pages)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000), hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x40000 + 16 * hp - 1) / (16 * hp) * (16 * hp);
+    nvn_track_marks_force(0);
+    if (!nvn_track_add(at, pages * hp))
+        at = 0;
+    nvn_track_marks_force(-1);
+    collect_pages();
+    return at;
+}
+
+/**
+ * @brief After the paused path and a collector have both run: a write to the page, and then another, is seen by the
+ * next take (a page left writable with no dirty bit shows as a take that sees nothing).
+ */
+static void check_write_is_seen(uint64_t at)
+{
+    CHECK(!t_write(at, 5).faulted);
+    CHECK_EQ(collect_pages(), 1u);
+    CHECK_EQ(seen_lo, at);
+    CHECK(!t_write(at + 8, 6).faulted);
+    CHECK_EQ(collect_pages(), 1u);
+}
+
+TEST(nvn_faults_a_late_open_cannot_undo_a_collectors_rearm)
+{
+    uint64_t at = faults_setup(1), hp = hos.vm.host_page;
+    CHECK(at != 0);
+    if (!at)
+        return;
+    paused_at = resume_pause = 0;
+    pause_on = NVN_WINDOW_OPEN;
+    uint64_t w0 = nvn_track_prot_waits();
+    pthread_t thread;
+    nvn_track_fault_window_hook(pause_in_window);
+    CHECK_EQ(pthread_create(&thread, NULL, take_during_pause, NULL), 0);
+    CHECK(!t_write(at, 3).faulted);
+    pthread_join(thread, NULL);
+    nvn_track_fault_window_hook(NULL);
+    check_write_is_seen(at);
+    CHECK(nvn_track_prot_waits() > w0);
+    nvn_track_remove(at, hp);
+}
+
+TEST(nvn_faults_a_release_cannot_be_undone_by_a_collectors_rearm)
+{
+    uint64_t at = faults_setup(1), hp = hos.vm.host_page;
+    CHECK(at != 0);
+    if (!at)
+        return;
+    paused_at = resume_pause = 0;
+    pause_on = NVN_WINDOW_RELEASE;
+    uint64_t w0 = nvn_track_prot_waits();
+    pthread_t thread;
+    nvn_track_fault_window_hook(pause_in_window);
+    CHECK_EQ(pthread_create(&thread, NULL, take_during_pause, NULL), 0);
+    nvn_watch_release(at, hp);
+    pthread_join(thread, NULL);
+    nvn_track_fault_window_hook(NULL);
+    check_write_is_seen(at);
+    CHECK(nvn_track_prot_waits() > w0);
+    nvn_track_remove(at, hp);
+}
+
+/** @brief Waits up to 20 s for *done, then joins: a thread still not done is a deadlock (left running; the check fails). */
+static bool join_within(pthread_t t, int *done)
+{
+    struct timespec ts = { 0, 1000000 };
+    for (int i = 0; i < 20000 && !__atomic_load_n(done, __ATOMIC_ACQUIRE); i++)
+        nanosleep(&ts, NULL);
+    bool ok = __atomic_load_n(done, __ATOMIC_ACQUIRE) != 0;
+    if (ok)
+        pthread_join(t, NULL);
+    return ok;
+}
+
+static int writer_done, taker_done, nested_thread_done;
+
+/* A fault on a page of a group a collector holds (paused inside its rearm) waits for it and goes on when it lets go. */
+static void *write_during_pause(void *arg)
+{
+    uint64_t at = (uint64_t)(uintptr_t)arg;
+    while (!__atomic_load_n(&paused_at, __ATOMIC_ACQUIRE))
+        ;
+    t_write(at + 3 * hos.vm.host_page, 7);
+    __atomic_store_n(&writer_done, 1, __ATOMIC_RELEASE);
+    return NULL;
+}
+
+static void *watchdog_take(void *arg)
+{
+    (void)arg;
+    collect_pages();
+    __atomic_store_n(&taker_done, 1, __ATOMIC_RELEASE);
+    return NULL;
+}
+
+TEST(nvn_faults_a_fault_beside_a_held_group_waits_for_it_and_goes_on)
+{
+    uint64_t at = faults_setup(16), hp = hos.vm.host_page;
+    CHECK(at != 0);
+    if (!at)
+        return;
+    CHECK(!t_write(at, 1).faulted);
+    paused_at = resume_pause = writer_done = taker_done = 0;
+    pause_on = NVN_WINDOW_ARM;
+    pthread_t taker, writer;
+    nvn_track_fault_window_hook(pause_in_window);
+    CHECK_EQ(pthread_create(&writer, NULL, write_during_pause, (void *)(uintptr_t)at), 0);
+    CHECK_EQ(pthread_create(&taker, NULL, watchdog_take, NULL), 0);
+    /* the writer's fault waits at WAIT (which lets the collector go on); a hang is a deadlock */
+    CHECK(join_within(writer, &writer_done));
+    CHECK(join_within(taker, &taker_done));
+    nvn_track_fault_window_hook(NULL);
+    collect_pages();
+    CHECK(!t_write(at + 3 * hp, 8).faulted);
+    CHECK_EQ(collect_pages(), 1u);
+    CHECK_EQ(seen_lo, at + 3 * hp);
+    nvn_track_remove(at, 16 * hp);
+}
+
+/* A thread that faults while it holds the group itself (a store inside its own rearm hold) must not wait for itself. */
+static uint64_t nested_page;
+static int nested_done;
+
+static void write_in_hold(int at)
+{
+    if (at != NVN_WINDOW_ARM || __atomic_exchange_n(&nested_done, 1, __ATOMIC_ACQ_REL))
+        return;
+    t_write(nested_page, 9);
+}
+
+static void *take_with_nested_fault(void *arg)
+{
+    (void)arg;
+    nvn_track_fault_window_hook(write_in_hold);
+    collect_pages();
+    nvn_track_fault_window_hook(NULL);
+    __atomic_store_n(&nested_thread_done, 1, __ATOMIC_RELEASE);
+    return NULL;
+}
+
+TEST(nvn_faults_a_fault_inside_its_own_hold_does_not_wait_for_itself)
+{
+    uint64_t at = faults_setup(16), hp = hos.vm.host_page;
+    CHECK(at != 0);
+    if (!at)
+        return;
+    CHECK(!t_write(at, 1).faulted);
+    nested_page = at + 5 * hp;
+    nested_done = nested_thread_done = 0;
+    pthread_t thread;
+    CHECK_EQ(pthread_create(&thread, NULL, take_with_nested_fault, NULL), 0);
+    CHECK(join_within(thread, &nested_thread_done));
+    CHECK_EQ(nested_done, 1);
+    nvn_track_remove(at, 16 * hp);
 }
 
 /** @brief A store into guest memory that sets no mark, catching the check's fault (as a writer that forgot nvn_wrote). */
