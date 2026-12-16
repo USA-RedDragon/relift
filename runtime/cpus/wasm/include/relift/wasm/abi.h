@@ -323,6 +323,22 @@ RL_WASM_F64_BIN(add, +)
 RL_WASM_F64_BIN(sub, -)
 RL_WASM_F64_BIN(mul, *)
 RL_WASM_F64_BIN(div, /)
+/** @brief The same operations without strict FP, for results only more arithmetic reads: that quiets a signaling NaN itself. */
+#define RL_WASM_LAZY(name, op, type, unpack, pack)                                                                    \
+    static inline __attribute__((always_inline)) type name(type a, type b) { return pack(unpack(a) op unpack(b)); }
+#define RL_WASM_F32_LAZY(name, op) RL_WASM_LAZY(rl_wasm_lazy_f32_##name, op, uint32_t, rl_wasm_f, rl_wasm_fb)
+#define RL_WASM_F64_LAZY(name, op) RL_WASM_LAZY(rl_wasm_lazy_f64_##name, op, uint64_t, rl_wasm_d, rl_wasm_db)
+RL_WASM_F32_LAZY(add, +)
+RL_WASM_F32_LAZY(sub, -)
+RL_WASM_F32_LAZY(mul, *)
+RL_WASM_F32_LAZY(div, /)
+RL_WASM_F64_LAZY(add, +)
+RL_WASM_F64_LAZY(sub, -)
+RL_WASM_F64_LAZY(mul, *)
+RL_WASM_F64_LAZY(div, /)
+#undef RL_WASM_F32_LAZY
+#undef RL_WASM_F64_LAZY
+#undef RL_WASM_LAZY
 #undef RL_WASM_F32_BIN
 #undef RL_WASM_F64_BIN
 #undef RL_WASM_BIN

@@ -140,6 +140,40 @@ fn a_return_stores_only_the_results() {
     );
 }
 
+/// A product that only feeds more arithmetic needs no strict-FP guard: the
+/// next operation quiets a signaling NaN itself. One that is returned does.
+#[test]
+fn only_observable_float_results_keep_strict_fp() {
+    let mut m = b"\0asm\x01\0\0\0".to_vec();
+    m.extend(section(
+        1,
+        &[
+            2, 0x60, 3, 0x7c, 0x7c, 0x7c, 1, 0x7c, 0x60, 2, 0x7c, 0x7c, 1, 0x7c,
+        ],
+    ));
+    m.extend(section(3, &[2, 0, 1]));
+    m.extend(section(7, &[2, 2, b'f', b'0', 0, 0, 2, b'f', b'1', 0, 1]));
+    let mut code = vec![2];
+    for body in [
+        &[0, 0x20, 0, 0x20, 1, 0xa2, 0x20, 2, 0xa0, 0x0b][..],
+        &[0, 0x20, 0, 0x20, 1, 0xa2, 0x0b],
+    ] {
+        code.push(body.len() as u8);
+        code.extend(body);
+    }
+    m.extend(section(10, &code));
+    let built = relift_wasm::build(&m, "t").expect("lifts");
+    let c = &built
+        .files
+        .iter()
+        .find(|f| f.name.starts_with("shard"))
+        .expect("shard")
+        .text;
+    assert_eq!(c.matches("rl_wasm_lazy_f64_mul(").count(), 1, "{c}");
+    assert_eq!(c.matches("rl_wasm_f64_mul(").count(), 1, "{c}");
+    assert_eq!(c.matches("rl_wasm_f64_add(").count(), 1, "{c}");
+}
+
 /// For each width return x, x * 1 and x - 0. Only the first result may
 /// still be signaling, even when the optimizer folds both identities.
 #[test]

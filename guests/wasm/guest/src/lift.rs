@@ -457,6 +457,9 @@ struct Info {
     alt: u64,
     /// The function's own `end`.
     func_end: bool,
+    /// A float result whose next reader is a float arithmetic or compare
+    /// operator, which quiets a signaling NaN itself.
+    lazy: bool,
 }
 
 /// Lifts function `index` of `m` (a defined one) from the module `bytes`.
@@ -471,6 +474,80 @@ pub fn shape(m: &Module, bytes: &[u8], index: u32) -> Result<(u32, u32), String>
     let locals = (ty.params.len() + f.body.locals.len()) as u32;
     let (_, h) = pass1(m, &ops, ty.results.len() as u32)?;
     Ok((locals, h))
+}
+
+/// Whether `op` is a float arithmetic, compare, min or max operator: one
+/// that quiets a signaling NaN operand itself and never passes it on.
+fn quiets_operands(name: &str) -> bool {
+    name.strip_prefix("F32")
+        .or_else(|| name.strip_prefix("F64"))
+        .is_some_and(|r| {
+            matches!(
+                r,
+                "Add"
+                    | "Sub"
+                    | "Mul"
+                    | "Div"
+                    | "Eq"
+                    | "Ne"
+                    | "Lt"
+                    | "Gt"
+                    | "Le"
+                    | "Ge"
+                    | "Min"
+                    | "Max"
+            )
+        })
+}
+
+fn op_name(op: &Operator<'_>) -> String {
+    let full = format!("{op:?}");
+    full.split([' ', '{']).next().unwrap_or("").to_string()
+}
+
+/// Marks the float add, sub, mul and div whose result slot is next read by
+/// an operator that quiets it, looking past pushes and operators that read
+/// only slots above it. Anything else, a branch included, leaves the result
+/// observable.
+fn mark_lazy(ops: &[Op<'_>], info: &mut [Info]) {
+    for i in 0..ops.len() {
+        let name = op_name(&ops[i].op);
+        let producer = quiets_operands(&name)
+            && ["Add", "Sub", "Mul", "Div"]
+                .iter()
+                .any(|k| name.ends_with(k));
+        if !info[i].live || !producer {
+            continue;
+        }
+        let slot = info[i].h - 2;
+        for j in i + 1..ops.len() {
+            if !info[j].live {
+                break;
+            }
+            let hj = info[j].h;
+            let next = op_name(&ops[j].op);
+            let pure_push = matches!(
+                ops[j].op,
+                Operator::LocalGet { .. }
+                    | Operator::I32Const { .. }
+                    | Operator::I64Const { .. }
+                    | Operator::F32Const { .. }
+                    | Operator::F64Const { .. }
+                    | Operator::GlobalGet { .. }
+            );
+            if pure_push && hj > slot {
+                continue;
+            }
+            match numeric(&ops[j].op) {
+                Some(n) if hj >= n && hj - n > slot => continue,
+                Some(2) if hj >= 2 && hj - 2 <= slot && slot < hj => {
+                    info[i].lazy = quiets_operands(&next);
+                    break;
+                }
+                _ => break,
+            }
+        }
+    }
 }
 
 fn pass1(m: &Module, ops: &[Op<'_>], results: u32) -> Result<(Vec<Info>, u32), String> {
@@ -891,7 +968,8 @@ fn lift_func(fe: &Wasm, m: &Module, bytes: &[u8], index: u32) -> Result<Lifted, 
     let nparams = ty.params.len() as u32;
     let locals = nparams + f.body.locals.len() as u32;
     let results = ty.results.len() as u32;
-    let (info, h) = pass1(m, &ops, results)?;
+    let (mut info, h) = pass1(m, &ops, results)?;
+    mark_lazy(&ops, &mut info);
     let cx = Ctx {
         fe,
         m,
@@ -1272,7 +1350,7 @@ fn lift_op(
             } else if let Some((n, arg, store)) = mem_op(op) {
                 lift_mem(cx, b, op, h, n, &arg, store);
             } else {
-                lift_numeric(cx, b, op, h)?;
+                lift_numeric(cx, b, op, h, inf.lazy)?;
             }
         }
     }
@@ -1325,7 +1403,13 @@ fn lift_mem(
     }
 }
 
-fn lift_numeric(cx: &Ctx<'_>, b: &mut Builder, op: &Operator<'_>, h: u32) -> Result<(), String> {
+fn lift_numeric(
+    cx: &Ctx<'_>,
+    b: &mut Builder,
+    op: &Operator<'_>,
+    h: u32,
+    lazy: bool,
+) -> Result<(), String> {
     let full = format!("{op:?}");
     let name = full.split([' ', '{']).next().unwrap_or("").to_string();
     let n = numeric(op).ok_or_else(|| format!("unsupported {full}"))?;
@@ -1336,7 +1420,7 @@ fn lift_numeric(cx: &Ctx<'_>, b: &mut Builder, op: &Operator<'_>, h: u32) -> Res
         let x = cx.get(b, h - 2, w);
         let y = cx.get(b, h - 1, w);
         let r = if is_float {
-            float_bin(b, w, rest, x, y)?
+            float_bin(b, w, rest, x, y, lazy)?
         } else {
             int_bin(b, w, rest, x, y)
         };
@@ -1491,7 +1575,14 @@ fn int_bin(b: &mut Builder, w: Width, op: &str, x: Value, y: Value) -> Value {
     }
 }
 
-fn float_bin(b: &mut Builder, w: Width, op: &str, x: Value, y: Value) -> Result<Value, String> {
+fn float_bin(
+    b: &mut Builder,
+    w: Width,
+    op: &str,
+    x: Value,
+    y: Value,
+    lazy: bool,
+) -> Result<Value, String> {
     let f = w.bits();
     let fop = match op {
         "Add" => Some(FpOp::Add),
@@ -1501,6 +1592,19 @@ fn float_bin(b: &mut Builder, w: Width, op: &str, x: Value, y: Value) -> Result<
         _ => None,
     };
     if let Some(fop) = fop {
+        if lazy {
+            let name = match (op, f) {
+                ("Add", 32) => "wasm.pure_lazy_f32_add",
+                ("Sub", 32) => "wasm.pure_lazy_f32_sub",
+                ("Mul", 32) => "wasm.pure_lazy_f32_mul",
+                ("Div", 32) => "wasm.pure_lazy_f32_div",
+                ("Add", _) => "wasm.pure_lazy_f64_add",
+                ("Sub", _) => "wasm.pure_lazy_f64_sub",
+                ("Mul", _) => "wasm.pure_lazy_f64_mul",
+                _ => "wasm.pure_lazy_f64_div",
+            };
+            return Ok(b.intrinsic(name, &[x, y], Some(w)));
+        }
         return Ok(b.fp(fop, &[x, y], w));
     }
     if op == "Copysign" {
