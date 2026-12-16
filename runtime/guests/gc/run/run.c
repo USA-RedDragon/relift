@@ -421,6 +421,11 @@ int rl_gc_halt(rl_ctx *c, uint8_t *mem)
             rl_sched_stall(g_k, (wake - now) * TB_CYCLES);
             rl_gc_set_now(g_m, tb_raw());
         }
+        /* The loop's own budget must not run on past a raised interrupt: the next sync point takes it. A
+         * Hollywood IPC reply raised by the guest's own register write is otherwise served only when the
+         * slice ends, about a second of guest time per libbte HCI command. */
+        if (rl_gc_external(g_m) || g_dec_pending)
+            rl_sched_break(g_k);
         c->pend.kind = RL_PEND_REDIRECT;
         c->pend.pc = c->pc;
         c->pend.sp = RL_SP_NONE;
