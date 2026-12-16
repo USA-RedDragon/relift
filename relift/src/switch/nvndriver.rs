@@ -358,10 +358,9 @@ mod tests {
     #[test]
     fn a_runtime_only_relink_refreshes_the_expected_stamp() {
         use std::fs;
-        let Some(ninja) = relift_build::find_tool("ninja") else {
-            relift_build::skip_test("no ninja on PATH");
-            return;
-        };
+        // The lookup relift build makes for its own ninja (the setting is empty: PATH).
+        let ninja = crate::build::tool(Path::new(""), "ninja")
+            .expect("relift's own toolchain lookup finds no ninja: put ninja on PATH (relift build needs it too)");
         let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join(format!("../target/stamp-relink-{}", std::process::id()));
         fs::create_dir_all(dir.join("c")).unwrap();
