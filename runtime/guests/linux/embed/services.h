@@ -1,6 +1,6 @@
 #include "core/embed/heap.h"
 #include "bytes.h"
-#include "strings.h"
+#include "guest_strings.h"
 #include "widefmt.h"
 #include "scalar.h"
 #include "thread.h"
