@@ -35,7 +35,11 @@ jobs:
         with:
           persist-credentials: false
       - name: Install archive and gamepad build tools
-        run: sudo apt-get update && sudo apt-get install -y libarchive-tools libudev-dev zstd
+        run: |
+          . scripts/ci/lib.sh
+          ci_apt_sources
+          sudo apt-get "${APT_SOURCE_OPTS[@]}" update
+          sudo apt-get "${APT_SOURCE_OPTS[@]}" install -y libarchive-tools libudev-dev zstd
       - name: Pack a runtime and test the launcher reader
         run: scripts/ci/tests-launcher-components.sh
 

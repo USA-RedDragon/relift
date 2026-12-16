@@ -40,6 +40,28 @@ WGPU_NATIVE_SHA256_LINUX_X86_64=95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9
 VULKAN_HEADERS_VERSION=1.4.363
 VULKAN_HEADERS_SHA256=cbaf687d3c59b9666fe080e7f8396b6b4f4d344a768ee6b337c59852f4526b68
 
+# ci_apt_sources [ETC_APT [OUT]]: fill APT_SOURCE_OPTS with the apt options that make
+# apt read only the sources relift uses: Ubuntu's own (ubuntu.sources, or
+# ubuntu.list on older images) and the one repository relift adds itself
+# (winehq.list, written by windows-corpus-deps.sh). The hosted runner image
+# also ships third-party lists (Microsoft's packages repository, for one) that
+# relift never installs from; their outage must not fail an apt update. The
+# runner's own files are left alone: the wanted ones are copied into OUT
+# (default $CI_WORK/apt-sources) and apt is pointed there, with the main
+# sources.list replaced by an empty one.
+CI_APT_SOURCE_FILES=(ubuntu.sources ubuntu.list winehq.list)
+APT_SOURCE_OPTS=()
+ci_apt_sources() {
+  local etc=${1:-/etc/apt} out=${2:-$CI_WORK/apt-sources} f
+  rm -rf "$out"
+  mkdir -p "$out/sources.list.d"
+  : >"$out/sources.list"
+  for f in "${CI_APT_SOURCE_FILES[@]}"; do
+    [ ! -f "$etc/sources.list.d/$f" ] || cp "$etc/sources.list.d/$f" "$out/sources.list.d/$f"
+  done
+  APT_SOURCE_OPTS=(-o "Dir::Etc::sourcelist=$out/sources.list" -o "Dir::Etc::sourceparts=$out/sources.list.d")
+}
+
 # fetch URL SHA256 OUT [MAX_SECONDS [RETRIES]]: download once into the work dir and check the hash.
 # When CI_MIRROR_BASE (an https address of our own mirror) is set, the same bytes are also tried
 # at $CI_MIRROR_BASE/<sha256> after URL fails: files there are named by their hash, so a

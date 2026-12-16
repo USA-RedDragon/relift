@@ -80,8 +80,10 @@ jobs:
       - name: Linux build tools
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libudev-dev imagemagick squashfs-tools
+          . scripts/ci/lib.sh
+          ci_apt_sources
+          sudo apt-get "${APT_SOURCE_OPTS[@]}" update
+          sudo apt-get "${APT_SOURCE_OPTS[@]}" install -y libudev-dev imagemagick squashfs-tools
           curl -fLsS https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-$(uname -m) -o runtime
           curl -fLsS https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-$(uname -m).AppImage -o appimagetool
           case $(uname -m) in
