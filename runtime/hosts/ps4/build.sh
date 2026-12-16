@@ -10,8 +10,15 @@ base=(-std=c11 -Wall -Wextra -Werror -D_GNU_SOURCE -DRL_NO_DEBUG_STUB -DRL_BUILD
       -Iruntime/core/include -Iruntime/core -Iruntime/cpus/ppc/include -Iruntime/cpus/ppc
       -Iruntime/guests/gc -Iruntime/guests/gc/run -Iruntime/guests/gc/run/include
       -Igpus/flipperc/include -I"$host")
+# Every GameCube runtime source, as the native build takes them (runtime/Makefile: guests/gc/*.c), so a file added
+# there is linked here too. gxvk.c is the Vulkan renderer (this host draws through gxgnm.c) and gxcopy.c is added
+# below where a host test needs it alone.
+gc=()
+for f in runtime/guests/gc/*.c; do
+  case $f in */gxvk.c | */gxcopy.c) ;; *) gc+=("$f") ;; esac
+done
 core=(runtime/core/{desc,dispatch,fiber,log,place,sched,thread,sync,settings,report,appinfo,devload,ws_floor,crash,crash_posix}.c
-      runtime/cpus/ppc/{ppc,fpcore}.c runtime/guests/gc/{exi,machine,hollywood,disc,si,dsp,ax,audio,zelda,zelda_mail,run/run,run/bs2,run/rel}.c)
+      runtime/cpus/ppc/{ppc,fpcore}.c "${gc[@]}" runtime/guests/gc/run/{run,bs2,rel}.c)
 asm=runtime/core/fiber_x86_64_sysv.S
 native() {
   local name=$1
