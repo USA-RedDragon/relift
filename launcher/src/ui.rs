@@ -1866,6 +1866,7 @@ mod tests {
                 url: format!("http://{socket}/{i}"),
                 size: Some(1024),
                 sha256: None,
+                mirrors: vec![],
                 dest: dir.path().join(i.to_string()),
             });
         }

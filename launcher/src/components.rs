@@ -85,6 +85,9 @@ pub struct Component {
     pub guest_label: Option<String>,
     pub host_label: Option<String>,
     pub abi: Option<Abi>,
+    /// Further addresses of the same file (a mirror), after `url`.
+    #[serde(default)]
+    pub mirrors: Vec<String>,
 }
 
 impl Component {
@@ -253,6 +256,7 @@ pub fn item(root: &Path, c: &Component) -> Item {
         url: c.url.clone(),
         size: Some(c.size),
         sha256: c.sha256.clone(),
+        mirrors: c.mirrors.clone(),
         dest: root.join(c.id()).join(&c.version),
     }
 }
@@ -911,6 +915,7 @@ mod tests {
             guest_label: guest.map(|g| g.to_owned()),
             host_label: None,
             abi: a,
+            mirrors: vec![],
         }
     }
 

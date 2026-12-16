@@ -28,6 +28,9 @@ pub struct Item {
     pub size: Option<u64>,
     /// Lowercase hex sha256 the release publishes, when it does.
     pub sha256: Option<String>,
+    /// Other places with the same bytes, tried in order when `url` fails or its file does not
+    /// match the size and checksum.
+    pub mirrors: Vec<String>,
     pub dest: PathBuf,
 }
 
@@ -116,7 +119,15 @@ pub(crate) fn sha256_of(path: &Path) -> std::io::Result<String> {
     Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// Fetches `item` into its partial file, then verifies and renames it. Runs on a worker thread.
+/// How one source went: a verdict, or a failure another source may not share.
+enum Attempt {
+    Final(Outcome),
+    Retry(String),
+}
+
+/// Fetches `item` from its address, then from each mirror in turn when a source cannot be
+/// reached or sends bytes that fail the size or checksum. A mirror never changes what is
+/// accepted: the same size and checksum apply to every source. Runs on a worker thread.
 fn run(
     transport: &dyn Transport,
     item: &Item,
@@ -124,6 +135,28 @@ fn run(
     got: &AtomicU64,
     stop: &AtomicBool,
 ) -> Outcome {
+    let mut last = String::new();
+    for (n, url) in std::iter::once(&item.url).chain(&item.mirrors).enumerate() {
+        if n > 0 {
+            let _ = std::fs::remove_file(part_path(&item.dest));
+        }
+        match run_from(transport, url, item, component, got, stop) {
+            Attempt::Final(outcome) => return outcome,
+            Attempt::Retry(why) => last = why,
+        }
+    }
+    Outcome::Failed(last)
+}
+
+fn run_from(
+    transport: &dyn Transport,
+    url: &str,
+    item: &Item,
+    component: Option<&crate::Component>,
+    got: &AtomicU64,
+    stop: &AtomicBool,
+) -> Attempt {
+    use Attempt::{Final, Retry};
     let part = part_path(&item.dest);
     let have = std::fs::metadata(&part).map_or(0, |m| m.len());
     // A partial file longer than the whole file cannot be a prefix of it: start again.
@@ -134,24 +167,29 @@ fn run(
     got.store(start, Ordering::Relaxed);
     let complete = item.size == Some(start);
     if !complete {
-        let mut body = match transport.open(&item.url, start) {
+        let mut body = match transport.open(url, start) {
             Ok(b) => b,
-            Err(e) => return Outcome::Failed(e),
+            Err(e) => return Retry(e),
         };
         let mut out = match relift_cache::resume_partial(&part, start) {
             Ok(f) => f,
-            Err(e) => return Outcome::Failed(format!("Could not write {}: {e}", part.display())),
+            Err(e) => {
+                return Final(Outcome::Failed(format!(
+                    "Could not write {}: {e}",
+                    part.display()
+                )))
+            }
         };
         let mut buf = vec![0u8; 1 << 16];
         loop {
             if stop.load(Ordering::Relaxed) {
-                return Outcome::Stopped;
+                return Final(Outcome::Stopped);
             }
             match body.read(&mut buf) {
                 Ok(0) => break,
                 Ok(n) => {
                     if let Err(e) = out.write_all(&buf[..n]) {
-                        return Outcome::Failed(format!("Could not write the file: {e}"));
+                        return Final(Outcome::Failed(format!("Could not write the file: {e}")));
                     }
                     got.fetch_add(n as u64, Ordering::Relaxed);
                 }
@@ -160,11 +198,11 @@ fn run(
                         e.kind(),
                         std::io::ErrorKind::Interrupted | std::io::ErrorKind::WouldBlock
                     ) => {}
-                Err(e) => return Outcome::Failed(format!("The download was interrupted: {e}")),
+                Err(e) => return Retry(format!("The download was interrupted: {e}")),
             }
         }
         if let Err(e) = out.flush() {
-            return Outcome::Failed(format!("Could not write the file: {e}"));
+            return Final(Outcome::Failed(format!("Could not write the file: {e}")));
         }
     }
     let len = std::fs::metadata(&part).map_or(0, |m| m.len());
@@ -172,14 +210,14 @@ fn run(
     let wrong_hash = match (&item.sha256, wrong_size) {
         (Some(want), false) => match sha256_of(&part) {
             Ok(have) => !have.eq_ignore_ascii_case(want),
-            Err(e) => return Outcome::Failed(format!("Could not check the file: {e}")),
+            Err(e) => return Final(Outcome::Failed(format!("Could not check the file: {e}"))),
         },
         _ => false,
     };
     if wrong_size || wrong_hash {
         // A part that fails its check is never kept: a retry starts from nothing.
         let _ = std::fs::remove_file(&part);
-        return Outcome::Failed(if wrong_hash {
+        return Retry(if wrong_hash {
             "The file did not match its checksum, so it was discarded.".into()
         } else {
             "The file is not the size the release lists, so it was discarded.".into()
@@ -188,18 +226,18 @@ fn run(
     if let Some(c) = component {
         let result = crate::components::install::publish(c, &part, &item.dest, stop);
         if result.is_err() && stop.load(Ordering::Relaxed) {
-            return Outcome::Stopped;
+            return Final(Outcome::Stopped);
         }
         let _ = std::fs::remove_file(part);
-        return match result {
+        return Final(match result {
             Ok(()) => Outcome::Done,
             Err(e) => Outcome::Failed(format!("Could not install {}: {e}", item.name)),
-        };
+        });
     }
-    match std::fs::rename(&part, &item.dest) {
+    Final(match std::fs::rename(&part, &item.dest) {
         Ok(()) => Outcome::Done,
         Err(e) => Outcome::Failed(format!("Could not move the file into place: {e}")),
-    }
+    })
 }
 
 impl DownloadQueue {
@@ -706,6 +744,7 @@ mod tests {
                 url: format!("u{i}"),
                 size: Some(data.len() as u64),
                 sha256: Some(hex(data)),
+                mirrors: vec![],
                 dest: self.dir.join(format!("f{i}")),
             }
         }
@@ -956,5 +995,61 @@ mod tests {
         body.read_to_string(&mut s).unwrap();
         assert_eq!(s, "456789");
         assert!(FileTransport.open("file:///no/such/file", 0).is_err());
+    }
+
+    #[test]
+    fn a_mirror_serves_a_file_the_main_address_cannot_or_gets_wrong() {
+        let mut r = rig("mirror", 3, 1);
+        r.fake.release.store(true, Ordering::Relaxed);
+        let good = r.fake.files["u1"].clone();
+        let mut files = r.fake.files.clone();
+        files.insert("wrong".into(), vec![9; good.len()]);
+        files.insert("mirror".into(), good.clone());
+        let fake = Arc::new(Fake {
+            files,
+            release: r.fake.release.clone(),
+            opened: Mutex::default(),
+            live: AtomicU64::new(0),
+            peak: AtomicU64::new(0),
+        });
+        r.queue = DownloadQueue::new(Arc::new(Shared(fake.clone())), 1);
+        r.fake = fake;
+        let dir = r.dir.clone();
+        let item = |url: &str, mirrors: &[&str], dest: &str| Item {
+            name: dest.into(),
+            url: url.into(),
+            size: Some(good.len() as u64),
+            sha256: Some(hex(&good)),
+            mirrors: mirrors.iter().map(|m| m.to_string()).collect(),
+            dest: dir.join(dest),
+        };
+        for (url, mirrors, dest, state) in [
+            ("missing", vec!["mirror"], "a", State::Done),
+            ("wrong", vec!["mirror"], "b", State::Done),
+            (
+                "wrong",
+                vec!["wrong"],
+                "c",
+                State::Failed("The file did not match its checksum, so it was discarded.".into()),
+            ),
+            ("missing", vec![], "d", State::Failed("no such file".into())),
+        ] {
+            r.queue.add(item(url, &mirrors, dest));
+            let v = r.until(dest, |v| {
+                v.iter()
+                    .all(|x| !matches!(x.state, State::Queued | State::Active))
+            });
+            assert_eq!(v.last().unwrap().state, state, "{dest}");
+            if state == State::Done {
+                assert_eq!(std::fs::read(r.dir.join(dest)).unwrap(), good);
+            } else {
+                assert!(!r.dir.join(dest).exists());
+            }
+        }
+        let opened = r.fake.opened.lock().unwrap().clone();
+        assert_eq!(
+            opened.iter().map(|(u, _)| u.as_str()).collect::<Vec<_>>(),
+            ["missing", "mirror", "wrong", "mirror", "wrong", "wrong", "missing"]
+        );
     }
 }
