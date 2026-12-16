@@ -5,6 +5,7 @@
  * faults; exact and texture watches keep their faults; the layer's own writes mark through nvn_wrote; and the marks
  * check (debug.check_marks) finds a write that sets no mark.
  */
+#include "nvn/nvn_astc.h"
 #include "nvn/nvn_capture.h"
 #include "nvn/nvn_priv.h"
 #include "nvn/nvn_watch.h"
@@ -12,6 +13,9 @@
 
 #include <pthread.h>
 #include <string.h>
+#if defined(__linux__)
+#include <sys/mman.h>
+#endif
 
 /** @brief A guest store of n bytes of src at guest a with its marks, as lifted code makes one (n at most 64). */
 static void guest_store(uint64_t a, const void *src, unsigned n)
@@ -188,6 +192,70 @@ TEST(nvn_marks_an_exact_watch_on_a_tracked_page_sees_each_cpu_write_after_a_gpu_
     CHECK(!nvn_watch_cpu_after(p, hp, gpu));
     CHECK(!t_write(p + 16, 2).faulted);
     CHECK(nvn_watch_cpu_after(p, hp, gpu));
+    nvn_track_remove(at, 32 * hp);
+}
+
+#if defined(__linux__)
+/** @brief Model a concurrent shadow allocation while a guest page is away. The hint makes the race deterministic. */
+static void allocate_during_move(uint8_t *dst, void *user)
+{
+    uint8_t *guest = user;
+    size_t hp = hos.vm.host_page;
+    void *shadow = mmap(guest, hp, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    CHECK(dst != guest);
+    CHECK(shadow != MAP_FAILED);
+    CHECK(shadow != guest);
+    if (shadow != MAP_FAILED)
+        munmap(shadow, hp);
+    *dst = 42;
+}
+
+static void allocate_during_run(uint8_t *dst, uint64_t guest, uint64_t n, void *user)
+{
+    (void)user;
+    for (uint64_t i = 0; i < n; i += hos.vm.host_page)
+        allocate_during_move(dst + i, hos.vm.base + guest + i);
+}
+
+TEST(nvn_marks_scratch_moves_keep_guest_addresses_reserved)
+{
+    uint64_t at = marks_setup(), hp = hos.vm.host_page;
+    CHECK(at != 0);
+    if (!at)
+        return;
+    nvn_watch w;
+    CHECK(nvn_watch_start(&w, at, 3 * hp));
+    CHECK(nvn_track_write_quiet(at, allocate_during_move, hos.vm.base + at));
+    CHECK(nvn_track_write_quiet_range(at + hp, 2 * hp, allocate_during_run, NULL));
+    for (unsigned i = 0; i < 3; i++)
+        CHECK_EQ(hos.vm.base[at + i * hp], 42);
+    nvn_track_remove(at, 32 * hp);
+}
+#endif
+
+TEST(nvn_marks_repeated_texture_decodes_see_each_rewrite)
+{
+    uint64_t at = marks_setup(), hp = hos.vm.host_page, p = at + 8 * hp;
+    CHECK(at != 0);
+    if (!at)
+        return;
+    /* A constant-colour ASTC block. Each refresh starts its ordinary texture watch before reading. */
+    uint8_t block[16] = { 0xfc, 0xfd, 255, 255, 255, 255, 255, 255 }, texels[5 * 5 * 4];
+    nvn_watch w;
+    for (unsigned i = 1; i <= 3; i++) {
+        block[9] = (uint8_t)i;
+        uint64_t before = marks_faults();
+        guest_store(p, block, sizeof block);
+        if (i > 1) {
+            CHECK(marks_faults() > before);
+            CHECK(nvn_watch_changed(&w));
+        }
+        CHECK(nvn_watch_start(&w, p, hp));
+        nvn_astc_block(5, 5, false, hos.vm.base + p, texels);
+        CHECK_EQ(texels[0], i);
+        collect_pages();
+        CHECK(!nvn_watch_changed(&w));
+    }
     nvn_track_remove(at, 32 * hp);
 }
 
