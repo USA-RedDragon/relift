@@ -5,6 +5,8 @@
 #include "gc.h"
 
 typedef struct rl_wii_ios rl_wii_ios;
+bool rl_wii_ios_init(rl_gc *m);
+void rl_wii_ios_destroy(rl_gc *m);
 typedef struct rl_ios_bus {
     void *ctx;
     const char *nand_root;
