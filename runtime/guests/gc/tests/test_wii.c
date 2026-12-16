@@ -2,6 +2,7 @@
  * @brief Broadway memory and Hollywood interrupt delivery.
  */
 #include "runner.h"
+#include <relift/frame.h>
 #include "hollywood.h"
 
 TEST(wii_mem2_bounds_and_hollywood_clock)
@@ -94,6 +95,20 @@ TEST(wii_dicfg_reports_the_debug_uart_like_dolphin)
     rl_gc_destroy(m);
     m = rl_gc_create();
     CHECK(((rl_gc_read(m, 0xcc006024, 4)) & 0xff) != 0xff);
+    rl_gc_destroy(m);
+}
+
+TEST(wii_fields_advance_the_input_script_without_si_polls)
+{
+    /* A Wii program reads its Remotes over Bluetooth and may never poll SI, which is what counts the script's
+     * frames on a GameCube: the machine's field clock counts them on a Wii. */
+    rl_gc *m = rl_gc_create_model(RL_GC_WII);
+    rl_gc_set_now(m, 0);
+    const uint64_t field = RL_GC_VI_FIELD * 3u / 2u; /* the Wii's bus runs 3/2 as fast */
+    rl_gc_set_now(m, 7u * field + 5u);
+    CHECK_EQ(rl_script_frame(), 7);
+    rl_gc_set_now(m, 9u * field);
+    CHECK_EQ(rl_script_frame(), 9);
     rl_gc_destroy(m);
 }
 

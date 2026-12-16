@@ -5,6 +5,7 @@
  */
 #include "gc_int.h"
 #include "relift/audio.h"
+#include "relift/ports.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -609,8 +610,12 @@ void rl_gc_set_now(rl_gc *m, uint64_t tb)
 {
     uint64_t before = m->now, field = tb / rl_gc_ticks(m, RL_GC_VI_FIELD);
     m->now = tb;
-    if (m->model == RL_GC_WII)
+    if (m->model == RL_GC_WII) {
+        /* A Wii program may never poll SI, which counts the input script's frames on a GameCube. */
+        if (field != before / rl_gc_ticks(m, RL_GC_VI_FIELD))
+            rl_ports_script_frame(field);
         rl_gc_hw_update(m, before);
+    }
     rl_gc_di_update(m);
     rl_gc_si_update(m);
     rl_gc_audio_update(m);
