@@ -1291,6 +1291,9 @@ void nvn_mirror_binding_by(uint64_t gpu, uint64_t size, int cause, bool marked)
             continue;
         uint64_t off = gpu - m->gpu, len = size < m->size - off ? size : m->size - off;
         if (marked) {
+            /* Skipping the whole binding commits this batch to reading its bitmap. Ranged global stores
+             * need not have a bound store that would request the bitmap separately. */
+            mi.marked = true;
             mi.why.bind_marked++;
         } else {
             if (grow((void **)&mi.pending, mi.npending, &mi.cappending, sizeof *mi.pending))

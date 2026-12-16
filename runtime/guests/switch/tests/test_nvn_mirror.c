@@ -1880,9 +1880,10 @@ TEST(nvn_mirror_reads_back_only_the_marked_pages_of_a_marking_programs_bindings)
     CHECK(!nvn_draw_writes_marked(&mixed));
     CHECK(nvn_mirror_sync(&r, true) && nvn_vk_flush(&r));
     CHECK(!nvn_mirror_readback_pending());
-    for (int k = 0; k < 2; k++) {
-        bool marks = k == 0;
-        uint64_t base = gpu + (uint64_t)k * span, word = 5 * PAGE_BYTES + 20;
+    nvn_module ranged = { .stores_guest = true, .global_store = true, .store_ranged = true, .marks_pages = true };
+    for (int k = 0; k < 3; k++) {
+        bool marks = k != 2;
+        uint64_t base = gpu + (uint64_t)(k % 2) * span, word = 5 * PAGE_BYTES + 20;
         uint64_t up0, down0, syncs0, read0, marked0, up1, down1, syncs1, read1, marked1;
         nvn_mirror_why w0, w1;
         nvn_mirror_stats(&up0, &down0, &syncs0, &read0, &marked0);
@@ -1893,14 +1894,15 @@ TEST(nvn_mirror_reads_back_only_the_marked_pages_of_a_marking_programs_bindings)
         VK(vkCmdPushConstants)(g.cb, pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof p, &p);
         VK(vkCmdDispatch)(g.cb, 1, 1, 1);
         nvn_vk_barrier(g.cb);
-        /* what the dispatch path does for the program's compute base, then for the program: only a marking one has
-         * the batch's marked pages read back */
-        nvn_draw_mirror_storage(marks ? &marking : &unmarked, base, span, NVN_MW_BASE);
-        if (marks)
+        /* A ranged global store has no bound store to request the bitmap separately. A frame without a
+         * dispatch must still see its output, not the guest's pre-dispatch bytes. */
+        const nvn_module *program = k == 0 ? &marking : k == 1 ? &ranged : &unmarked;
+        nvn_draw_mirror_storage(program, base, span, NVN_MW_BASE);
+        if (program->bound_marked)
             nvn_mirror_written_marked();
         CHECK(nvn_vk_flush(&r));
         CHECK(!nvn_mirror_readback_pending());
-        CHECK_EQ(rl_ld32(m, at + (uint64_t)k * span + word), 0x600du + (uint32_t)k);
+        CHECK_EQ(rl_ld32(m, at + (base - gpu) + word), 0x600du + (uint32_t)k);
         nvn_mirror_stats(&up1, &down1, &syncs1, &read1, &marked1);
         nvn_mirror_why_take(&w1);
         CHECK_EQ(read1 - read0, marks ? (uint64_t)PAGE_BYTES : span);
