@@ -9,6 +9,7 @@
 #include "gxvk.h"
 #include "ppc.h"
 #include "runner.h"
+#include "vkdev.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -77,6 +78,119 @@ TEST(gc_cpu_reads_pre_clear_efb_words_only_on_first_access)
     CHECK_EQ(ram[c.dest + 1], 0xff);
     CHECK_EQ(ram[c.dest + 32], 0);
     CHECK_EQ(ram[c.dest + 33], 0x1f);
+    rl_gxvk_destroy(g);
+    rl_wstamp_free(w);
+    rl_vm_destroy(&vm);
+}
+
+static rlvk_dev copy_device;
+static unsigned copy_allocations, copy_buffers_freed;
+
+static rlvk_result RLVK_CALL fail_copy_allocation(rlvk_handle device, const rlvk_memory_allocate_info *info,
+                                                const void *allocator, rlvk_handle *memory)
+{
+    (void)device;
+    (void)info;
+    (void)allocator;
+    (void)memory;
+    ++copy_allocations;
+    return -1; /* VK_ERROR_OUT_OF_HOST_MEMORY. */
+}
+
+static void RLVK_CALL count_copy_buffer_free(rlvk_handle device, rlvk_handle buffer, const void *allocator)
+{
+    ++copy_buffers_freed;
+    copy_device.vkDestroyBuffer(device, buffer, allocator);
+}
+
+TEST(gc_deferred_efb_allocation_failure_frees_the_partial_buffer)
+{
+    static const rl_guest_desc guest = {.name = "gc-test", .page_size = 0x1000, .address_bits = 32, .tick_hz = RL_GC_CPU_HZ};
+    CHECK_EQ(rl_core_init(&guest, rl_ppc_cpu()), 0);
+    rl_gxvk_require();
+    rl_gxvk *g = rl_gxvk_create();
+    if (!g)
+        return;
+    rl_vm vm;
+    CHECK_EQ(rl_vm_init_size(&vm, 1ull << 32, 0), 0);
+    CHECK_EQ(rl_vm_set(&vm, RL_GC_MEM1_CACHED, RL_GC_MEM1_SIZE, RL_VM_RW, 0, RL_VM_FRESH), 0);
+    rl_fault_install(&vm);
+    rl_wstamp *w = rl_wstamp_new(&vm, RL_GC_MEM1_CACHED, RL_GC_MEM1_SIZE);
+    CHECK(w != NULL);
+    uint8_t *ram = vm.base + RL_GC_MEM1_CACHED;
+    rl_gxvk_set_mem1(g, ram, RL_GC_MEM1_SIZE, w);
+    rlfl_copy c = {.src = {0, 0, 4, 4}, .to_texture = 1, .clear_color = 1,
+                   .clear_rgba = 0xff0000ff, .filter = {0, 64, 0}, .format = 4, .clamp = 3};
+    rl_gxvk_copy(g, &c);
+    /* The core device is mutable; replace only this isolated test process's
+     * dispatch entries after all permanent renderer allocations are made. */
+    rlvk_dev *device = (rlvk_dev *)rl_vkdev();
+    copy_device = *device;
+    copy_allocations = copy_buffers_freed = 0;
+    device->vkAllocateMemory = fail_copy_allocation;
+    device->vkDestroyBuffer = count_copy_buffer_free;
+    c.stride = 32;
+    c.clear_rgba = 0x00ff00ff;
+    rl_gxvk_copy(g, &c);
+    *device = copy_device;
+    CHECK_EQ(copy_allocations, 1);
+    CHECK_EQ(copy_buffers_freed, 1);
+    for (unsigned i = 0; i < 32; ++i)
+        CHECK_EQ(ram[i], i % 2 ? 0 : 0xf8);
+    /* Retrying after allocation recovers must publish the following copy. */
+    rl_gxvk_copy(g, &c);
+    rl_gxvk_set_mem1(g, NULL, 0, NULL);
+    for (unsigned i = 0; i < 32; ++i)
+        CHECK_EQ(ram[i], i % 2 ? 0xe0 : 7);
+    rl_gxvk_destroy(g);
+    rl_wstamp_free(w);
+    rl_vm_destroy(&vm);
+}
+
+TEST(gc_deferred_efb_snapshot_pressure_uses_synchronous_fallback)
+{
+    static const rl_guest_desc guest = {.name = "gc-test", .page_size = 0x1000, .address_bits = 32, .tick_hz = RL_GC_CPU_HZ};
+    CHECK_EQ(rl_core_init(&guest, rl_ppc_cpu()), 0);
+    rl_gxvk_require();
+    rl_gxvk *g = rl_gxvk_create();
+    if (!g)
+        return;
+    rl_vm vm;
+    CHECK_EQ(rl_vm_init_size(&vm, 1ull << 32, 0), 0);
+    CHECK_EQ(rl_vm_set(&vm, RL_GC_MEM1_CACHED, RL_GC_MEM1_SIZE, RL_VM_RW, 0, RL_VM_FRESH), 0);
+    rl_fault_install(&vm);
+    rl_wstamp *w = rl_wstamp_new(&vm, RL_GC_MEM1_CACHED, RL_GC_MEM1_SIZE);
+    CHECK(w != NULL);
+    uint8_t *ram = vm.base + RL_GC_MEM1_CACHED;
+    rl_gxvk_set_mem1(g, ram, RL_GC_MEM1_SIZE, w);
+    rlfl_copy c = {.src = {0, 0, 4, 4}, .to_texture = 1, .clear_color = 1,
+                   .clear_rgba = 0xff0000ff, .filter = {0, 64, 0}, .format = 4, .clamp = 3};
+    rl_gxvk_copy(g, &c);
+    rl_gxvk_stats before, after;
+    rl_gxvk_get_stats(g, &before);
+    /* A 16 MiB staging budget fits twelve full 640x528 word planes. */
+    const unsigned slots = (16u << 20) / (RL_GXVK_EFB_W * RL_GXVK_EFB_H * 4u);
+    c.stride = 32;
+    for (unsigned i = 0; i < slots; ++i) {
+        c.dest = (uint32_t)(i * vm.host_page);
+        rl_gxvk_copy(g, &c);
+    }
+    rl_gxvk_get_stats(g, &after);
+    CHECK_EQ(after.submits, before.submits);
+    c.dest = (uint32_t)(slots * vm.host_page);
+    rl_gxvk_copy(g, &c);
+    rl_gxvk_get_stats(g, &after);
+    CHECK_EQ(after.submits, before.submits + 1);
+    for (unsigned i = 0; i <= slots; ++i)
+        for (unsigned byte = 0; byte < 32; ++byte)
+            CHECK_EQ(*(volatile uint8_t *)(ram + i * vm.host_page + byte), byte % 2 ? 0 : 0xf8);
+    /* Landing the old copies releases their slots for the next batch. */
+    before = after;
+    rl_gxvk_copy(g, &c);
+    rl_gxvk_get_stats(g, &after);
+    CHECK_EQ(after.submits, before.submits);
+    rl_gxvk_set_mem1(g, NULL, 0, NULL);
+    CHECK_EQ(ram[c.dest], 0xf8);
     rl_gxvk_destroy(g);
     rl_wstamp_free(w);
     rl_vm_destroy(&vm);

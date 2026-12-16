@@ -43,6 +43,8 @@
 #define VTX_BYTES (8u << 20)
 #define REGS_BYTES (8u << 20)
 #define STAGE_BYTES (16u << 20)
+/** @brief Keep deferred-copy backing within one staging arena's requested-byte budget, even for full EFB copies. */
+#define SNAPSHOT_SLOTS (STAGE_BYTES / (RL_GXVK_EFB_W * RL_GXVK_EFB_H * 4u))
 #define SETS 1024u
 /** @brief Storage buffer offsets are aligned to this (the largest minStorageBufferOffsetAlignment allowed). */
 #define REGS_ALIGN 256u
@@ -1295,9 +1297,14 @@ static gx_snapshot *reserve_copy(rl_gxvk *g, const rlfl_copy *c, const gxv_rect2
     rl_wstamp_resolve(g->mem.stamps, RL_GC_MEM1_CACHED + c->dest, span);
     size_t bytes = (size_t)r->width * (r->height + top + bottom) * 4;
     gx_snapshot *s = g->snapshots;
-    while (s && s->pending)
+    unsigned count = 0;
+    while (s && s->pending) {
+        ++count;
         s = s->next;
+    }
     if (!s) {
+        if (count >= SNAPSHOT_SLOTS)
+            return NULL;
         s = calloc(1, sizeof *s);
         if (!s)
             return NULL;
@@ -1307,8 +1314,10 @@ static gx_snapshot *reserve_copy(rl_gxvk *g, const rlfl_copy *c, const gxv_rect2
     }
     if (s->buf.size < bytes) {
         rlvk_buf buf = {0};
-        if (!rl_vkdev_buf_make(g->d, &buf, bytes, RLVK_BUFFER_USAGE_TRANSFER_DST_BIT, true, true))
+        if (!rl_vkdev_buf_make(g->d, &buf, bytes, RLVK_BUFFER_USAGE_TRANSFER_DST_BIT, true, true)) {
+            rl_vkdev_buf_free(g->d, &buf);
             return NULL;
+        }
         rl_vkdev_buf_free(g->d, &s->buf);
         s->buf = buf;
     }
