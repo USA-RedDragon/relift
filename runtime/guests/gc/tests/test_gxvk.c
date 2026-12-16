@@ -445,6 +445,10 @@ TEST(gxvk_reuses_the_last_draws_registers_and_uploads_changed_ones)
     scene_init(&s, &q);
     s.regs[0x1200] = 0x8080FFFFu;
     rl_gxvk_draw(g, &s.d);
+    /* Matrix memory was consumed by CPU vertex setup. Neither edge of that
+     * range is live in the GPU draw, but the first XF register still is. */
+    s.regs[0] = 1;
+    s.regs[0xfff] = 2;
     rl_gxvk_draw(g, &s.d);
     rl_gxvk_stats st;
     rl_gxvk_get_stats(g, &st);
@@ -455,6 +459,10 @@ TEST(gxvk_reuses_the_last_draws_registers_and_uploads_changed_ones)
     rl_gxvk_get_stats(g, &st);
     CHECK_EQ(st.regs_uploads, 2);
     CHECK_EQ(st.draws, 3);
+    s.regs[0x1000] = 3;
+    rl_gxvk_draw(g, &s.d);
+    rl_gxvk_get_stats(g, &st);
+    CHECK_EQ(st.regs_uploads, 3);
     CHECK(near(px(g, 480, 396), 0x0000FFFFu, 1));
     rl_gxvk_destroy(g);
 }

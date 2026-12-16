@@ -844,8 +844,13 @@ static void draw_part(rl_gxvk *g, const rlfl_draw *dr, size_t record_offset)
         g->stats.dropped++;
         return;
     }
+    /* CPU vertex setup already consumed XF matrix memory. Keep descriptor
+     * offsets stable but compare and upload only the shader-visible suffix.
+     * Short synthetic buffers have no such layout. */
+    size_t skip = dr->regs_words >= REG_PREFIX ? 0x1000u : 0;
+    size_t live = rbytes - skip * 4;
     bool reuse = !record_offset && g->have_last_regs && g->last_regs_words == dr->regs_words &&
-                 !memcmp(g->last_regs, dr->regs, rbytes);
+                 !memcmp(g->last_regs, dr->regs + skip, live);
     size_t roff = (g->regs_used + REGS_ALIGN - 1) & ~(size_t)(REGS_ALIGN - 1);
     if (g->vtx_used + vbytes > VTX_BYTES || (!reuse && roff + rbytes > REGS_BYTES) || g->sets_used == SETS) {
         if (!flush(g)) {
@@ -860,22 +865,23 @@ static void draw_part(rl_gxvk *g, const rlfl_draw *dr, size_t record_offset)
         return;
     }
     if (!reuse) {
-        if (g->last_regs_cap < dr->regs_words) {
-            uint32_t *n = realloc(g->last_regs, rbytes);
+        if (g->last_regs_cap < live) {
+            uint32_t *n = realloc(g->last_regs, live);
             if (!n) {
                 dropped(g, dr, "register allocation");
                 return;
             }
             g->last_regs = n;
-            g->last_regs_cap = dr->regs_words;
+            g->last_regs_cap = live;
         }
         if (record_offset) {
-            memcpy(g->last_regs, dr->regs, REG_PREFIX * 4);
-            memcpy(g->last_regs + REG_PREFIX, dr->regs + REG_PREFIX + record_offset, rbytes - REG_PREFIX * 4);
+            size_t prefix = REG_PREFIX - skip;
+            memcpy(g->last_regs, dr->regs + skip, prefix * 4);
+            memcpy(g->last_regs + prefix, dr->regs + REG_PREFIX + record_offset, live - prefix * 4);
         } else {
-            memcpy(g->last_regs, dr->regs, rbytes);
+            memcpy(g->last_regs, dr->regs + skip, live);
         }
-        memcpy((uint8_t *)g->regs.map + roff, g->last_regs, rbytes);
+        memcpy((uint8_t *)g->regs.map + roff + skip * 4, g->last_regs, live);
         /* BP payloads are 24 bits. Carry the host tracking latch in the unused high byte
          * of the uploaded copy only, never in the cache compared against the next draw. */
         if (g->bbox_active && dr->regs_words > 0x1155)
