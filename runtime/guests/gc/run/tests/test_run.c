@@ -12,6 +12,7 @@
 #include "vkdev.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* These are the same plain pointer accesses as the lifted cached path.
@@ -24,12 +25,21 @@ static void put_copy(void *user)
 }
 
 #if defined(__linux__)
+static rl_gxvk *copy_renderer(void)
+{
+    rl_gxvk_require();
+    rl_gxvk *g = rl_gxvk_create();
+    const char *required = getenv("RELIFT_VK_DEVICE");
+    if (!g && required && *required)
+        t_fail(__FILE__, __LINE__, "required Vulkan renderer available", 0, 0, 0);
+    return g;
+}
+
 TEST(gc_cpu_reads_pre_clear_efb_words_only_on_first_access)
 {
     static const rl_guest_desc guest = {.name = "gc-test", .page_size = 0x1000, .address_bits = 32, .tick_hz = RL_GC_CPU_HZ};
     CHECK_EQ(rl_core_init(&guest, rl_ppc_cpu()), 0);
-    rl_gxvk_require();
-    rl_gxvk *g = rl_gxvk_create();
+    rl_gxvk *g = copy_renderer();
     if (!g)
         return;
     rl_vm vm;
@@ -84,7 +94,7 @@ TEST(gc_cpu_reads_pre_clear_efb_words_only_on_first_access)
 }
 
 static rlvk_dev copy_device;
-static unsigned copy_allocations, copy_buffers_freed;
+static unsigned copy_allocations, copy_buffers_freed, copy_frees_at_allocation;
 
 static rlvk_result RLVK_CALL fail_copy_allocation(rlvk_handle device, const rlvk_memory_allocate_info *info,
                                                 const void *allocator, rlvk_handle *memory)
@@ -94,6 +104,7 @@ static rlvk_result RLVK_CALL fail_copy_allocation(rlvk_handle device, const rlvk
     (void)allocator;
     (void)memory;
     ++copy_allocations;
+    copy_frees_at_allocation = copy_buffers_freed;
     return -1; /* VK_ERROR_OUT_OF_HOST_MEMORY. */
 }
 
@@ -107,8 +118,7 @@ TEST(gc_deferred_efb_allocation_failure_frees_the_partial_buffer)
 {
     static const rl_guest_desc guest = {.name = "gc-test", .page_size = 0x1000, .address_bits = 32, .tick_hz = RL_GC_CPU_HZ};
     CHECK_EQ(rl_core_init(&guest, rl_ppc_cpu()), 0);
-    rl_gxvk_require();
-    rl_gxvk *g = rl_gxvk_create();
+    rl_gxvk *g = copy_renderer();
     if (!g)
         return;
     rl_vm vm;
@@ -139,9 +149,25 @@ TEST(gc_deferred_efb_allocation_failure_frees_the_partial_buffer)
         CHECK_EQ(ram[i], i % 2 ? 0 : 0xf8);
     /* Retrying after allocation recovers must publish the following copy. */
     rl_gxvk_copy(g, &c);
-    rl_gxvk_set_mem1(g, NULL, 0, NULL);
     for (unsigned i = 0; i < 32; ++i)
-        CHECK_EQ(ram[i], i % 2 ? 0xe0 : 7);
+        CHECK_EQ(*(volatile uint8_t *)(ram + i), i % 2 ? 0xe0 : 7);
+    copy_allocations = copy_buffers_freed = 0;
+    device->vkAllocateMemory = fail_copy_allocation;
+    device->vkDestroyBuffer = count_copy_buffer_free;
+    c.src[3] = 8;
+    c.clear_rgba = 0x0000ffff;
+    rl_gxvk_copy(g, &c);
+    *device = copy_device;
+    CHECK_EQ(copy_allocations, 1);
+    /* Growth releases the old slot before allocating its replacement. */
+    CHECK_EQ(copy_frees_at_allocation, 1);
+    CHECK_EQ(copy_buffers_freed, 2);
+    for (unsigned i = 0; i < 64; ++i)
+        CHECK_EQ(ram[i], i < 32 ? (i % 2 ? 0xe0 : 7) : 0);
+    rl_gxvk_copy(g, &c);
+    rl_gxvk_set_mem1(g, NULL, 0, NULL);
+    for (unsigned i = 0; i < 64; ++i)
+        CHECK_EQ(ram[i], i % 2 ? 0x1f : 0);
     rl_gxvk_destroy(g);
     rl_wstamp_free(w);
     rl_vm_destroy(&vm);
@@ -151,8 +177,7 @@ TEST(gc_deferred_efb_snapshot_pressure_uses_synchronous_fallback)
 {
     static const rl_guest_desc guest = {.name = "gc-test", .page_size = 0x1000, .address_bits = 32, .tick_hz = RL_GC_CPU_HZ};
     CHECK_EQ(rl_core_init(&guest, rl_ppc_cpu()), 0);
-    rl_gxvk_require();
-    rl_gxvk *g = rl_gxvk_create();
+    rl_gxvk *g = copy_renderer();
     if (!g)
         return;
     rl_vm vm;
@@ -200,8 +225,7 @@ TEST(gc_deferred_efb_copies_match_eager_bytes_through_overwrites)
 {
     static const rl_guest_desc guest = {.name = "gc-test", .page_size = 0x1000, .address_bits = 32, .tick_hz = RL_GC_CPU_HZ};
     CHECK_EQ(rl_core_init(&guest, rl_ppc_cpu()), 0);
-    rl_gxvk_require();
-    rl_gxvk *lazy = rl_gxvk_create(), *eager = rl_gxvk_create();
+    rl_gxvk *lazy = copy_renderer(), *eager = copy_renderer();
     if (!lazy || !eager) {
         rl_gxvk_destroy(lazy);
         rl_gxvk_destroy(eager);

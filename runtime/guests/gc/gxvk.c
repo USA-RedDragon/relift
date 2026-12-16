@@ -1313,13 +1313,12 @@ static gx_snapshot *reserve_copy(rl_gxvk *g, const rlfl_copy *c, const gxv_rect2
         s->owner = g;
     }
     if (s->buf.size < bytes) {
-        rlvk_buf buf = {0};
-        if (!rl_vkdev_buf_make(g->d, &buf, bytes, RLVK_BUFFER_USAGE_TRANSFER_DST_BIT, true, true)) {
-            rl_vkdev_buf_free(g->d, &buf);
+        /* This slot is no longer pending; its GPU copy has retired. */
+        rl_vkdev_buf_free(g->d, &s->buf);
+        if (!rl_vkdev_buf_make(g->d, &s->buf, bytes, RLVK_BUFFER_USAGE_TRANSFER_DST_BIT, true, true)) {
+            rl_vkdev_buf_free(g->d, &s->buf);
             return NULL;
         }
-        rl_vkdev_buf_free(g->d, &s->buf);
-        s->buf = buf;
     }
     s->copy = *c;
     s->src = (gx_source){s->buf.map, r->width, r->height, top, bottom, &s->copy};
