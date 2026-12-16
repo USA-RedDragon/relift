@@ -247,12 +247,16 @@ static inline uint32_t rl_wasm_fb(float f) { uint32_t b; memcpy(&b, &f, 4); retu
 static inline uint64_t rl_wasm_db(double d) { uint64_t b; memcpy(&b, &d, 8); return b; }
 
 /**
- * @brief A float result as wasm gives it: a NaN with its quiet bit set. The
- * host's operations already quiet a NaN, but the C compiler folds x - 0.0,
- * x * 1.0 and the like to x, which would pass a signaling NaN through.
+ * @brief Quiet NaNs in arithmetic results, never in bit moves. A folded
+ * operation or a library rounding function may leave a NaN signaling.
  */
+#if defined(__clang__)
+static inline uint32_t rl_wasm_fq(float f) { return rl_wasm_fb(__builtin_canonicalizef(f)); }
+static inline uint64_t rl_wasm_dq(double d) { return rl_wasm_db(__builtin_canonicalize(d)); }
+#else
 static inline uint32_t rl_wasm_fq(float f) { return rl_wasm_fb(f) | (f != f ? UINT32_C(0x00400000) : 0); }
 static inline uint64_t rl_wasm_dq(double d) { return rl_wasm_db(d) | (d != d ? UINT64_C(0x0008000000000000) : 0); }
+#endif
 
 /** @brief Wasm min and max: a NaN operand gives a NaN (an arithmetic one), and -0 is below +0. */
 static inline uint32_t rl_wasm_f32_min(uint32_t a, uint32_t b)
@@ -292,10 +296,24 @@ static inline uint64_t rl_wasm_f64_max(uint64_t a, uint64_t b)
     return x > y ? a : b;
 }
 
-#define RL_WASM_F32_BIN(name, op)                                                                                      \
-    static inline uint32_t rl_wasm_f32_##name(uint32_t a, uint32_t b) { return rl_wasm_fq(rl_wasm_f(a) op rl_wasm_f(b)); }
-#define RL_WASM_F64_BIN(name, op)                                                                                      \
-    static inline uint64_t rl_wasm_f64_##name(uint64_t a, uint64_t b) { return rl_wasm_dq(rl_wasm_d(a) op rl_wasm_d(b)); }
+/**
+ * @brief The hardware operation itself quiets NaNs. Strict exceptions keep
+ * Clang from replacing x * 1 or x - 0 with a move; force inlining because
+ * the caller does not otherwise use strict FP. Other targets quiet explicitly.
+ */
+#if defined(__clang__) && (defined(__x86_64__) || defined(__aarch64__))
+#define RL_WASM_BIN(name, op, type, unpack, pack, quiet)                                                              \
+    static inline __attribute__((always_inline)) type name(type a, type b)                                            \
+    {                                                                                                                 \
+        _Pragma("clang fp exceptions(strict)")                                                                        \
+        return pack(unpack(a) op unpack(b));                                                                          \
+    }
+#else
+#define RL_WASM_BIN(name, op, type, unpack, pack, quiet)                                                              \
+    static inline type name(type a, type b) { return quiet(unpack(a) op unpack(b)); }
+#endif
+#define RL_WASM_F32_BIN(name, op) RL_WASM_BIN(rl_wasm_f32_##name, op, uint32_t, rl_wasm_f, rl_wasm_fb, rl_wasm_fq)
+#define RL_WASM_F64_BIN(name, op) RL_WASM_BIN(rl_wasm_f64_##name, op, uint64_t, rl_wasm_d, rl_wasm_db, rl_wasm_dq)
 RL_WASM_F32_BIN(add, +)
 RL_WASM_F32_BIN(sub, -)
 RL_WASM_F32_BIN(mul, *)
@@ -304,6 +322,9 @@ RL_WASM_F64_BIN(add, +)
 RL_WASM_F64_BIN(sub, -)
 RL_WASM_F64_BIN(mul, *)
 RL_WASM_F64_BIN(div, /)
+#undef RL_WASM_F32_BIN
+#undef RL_WASM_F64_BIN
+#undef RL_WASM_BIN
 
 #define RL_WASM_F32_CMP(name, op)                                                                                      \
     static inline uint8_t rl_wasm_f32_##name(uint32_t a, uint32_t b) { return rl_wasm_f(a) op rl_wasm_f(b); }

@@ -71,3 +71,69 @@ fn a_function_adds_one_as_emitted_c() {
     assert_eq!(text, "0 42\n0 0\n");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// For each width return x, x * 1 and x - 0. Only the first result may
+/// still be signaling, even when the optimizer folds both identities.
+#[test]
+fn arithmetic_but_not_moves_quiets_signaling_nans() {
+    if !support::have_clang() {
+        eprintln!("skipped: no clang");
+        return;
+    }
+    let mut m = b"\0asm\x01\0\0\0".to_vec();
+    m.extend(section(
+        1,
+        &[
+            1, 0x60, 2, 0x7d, 0x7c, 6, 0x7d, 0x7d, 0x7d, 0x7c, 0x7c, 0x7c,
+        ],
+    ));
+    m.extend(section(3, &[1, 0]));
+    m.extend(section(7, &[1, 1, b'f', 0, 0]));
+    let mut body = vec![0, 0x20, 0, 0x20, 0, 0x43];
+    body.extend(1.0_f32.to_le_bytes());
+    body.extend([0x94, 0x20, 0, 0x43]);
+    body.extend(0.0_f32.to_le_bytes());
+    body.extend([0x93, 0x20, 1, 0x20, 1, 0x44]);
+    body.extend(1.0_f64.to_le_bytes());
+    body.extend([0xa2, 0x20, 1, 0x44]);
+    body.extend(0.0_f64.to_le_bytes());
+    body.extend([0xa1, 0x0b]);
+    let mut code = vec![1, body.len() as u8];
+    code.extend(body);
+    m.extend(section(10, &code));
+    let built = relift_wasm::build(&m, "t").expect("lifts");
+    assert!(built.failed.is_empty(), "{:?}", built.failed);
+    let dir = support::scratch("wasm-nan");
+    let main = r#"
+#include <wasm.h>
+extern const rl_wasm_module t_module;
+int main(void)
+{
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module, &mem);
+    if (!c || rl_wasm_instantiate(c, mem))
+        return 1;
+    uint64_t a[] = {0xff800123, UINT64_C(0xfff0000000000123)}, r[6] = {0};
+    if (rl_wasm_call(c, mem, 0, a, r))
+        return 2;
+    if (r[0] != a[0] || r[3] != a[1])
+        return 3;
+    for (int i = 1; i <= 2; i++) {
+        if ((r[i] & 0x7fc00000) != 0x7fc00000)
+            return 4;
+        if ((r[i + 3] & UINT64_C(0x7ff8000000000000)) != UINT64_C(0x7ff8000000000000))
+            return 5;
+    }
+    return 0;
+}
+"#;
+    let exe = support::build(&dir, &built, main);
+    let out = relift_proc::command(&exe).output().expect("runs");
+    assert!(
+        out.status.success(),
+        "{}: {}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

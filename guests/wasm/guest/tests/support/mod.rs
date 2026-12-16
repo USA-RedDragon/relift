@@ -7,59 +7,7 @@ use relift_wasm::Built;
 mod scratch;
 pub use scratch::{have_clang, scratch};
 
-/// libuv's common Unix sources and host backends from its CMakeLists.txt.
-const UV_COMMON: &[&str] = &[
-    "fs-poll",
-    "idna",
-    "inet",
-    "random",
-    "strscpy",
-    "strtok",
-    "thread-common",
-    "threadpool",
-    "timer",
-    "uv-common",
-    "uv-data-getter-setters",
-    "version",
-    "unix/async",
-    "unix/core",
-    "unix/dl",
-    "unix/fs",
-    "unix/getaddrinfo",
-    "unix/getnameinfo",
-    "unix/loop-watcher",
-    "unix/loop",
-    "unix/pipe",
-    "unix/poll",
-    "unix/process",
-    "unix/random-devurandom",
-    "unix/signal",
-    "unix/stream",
-    "unix/tcp",
-    "unix/thread",
-    "unix/tty",
-    "unix/udp",
-    "unix/proctitle",
-];
-
-#[cfg(target_os = "macos")]
-const UV_HOST: &[&str] = &[
-    "unix/bsd-ifaddrs",
-    "unix/kqueue",
-    "unix/random-getentropy",
-    "unix/darwin-proctitle",
-    "unix/darwin",
-    "unix/fsevents",
-];
-#[cfg(not(target_os = "macos"))]
-const UV_HOST: &[&str] = &[
-    "unix/linux",
-    "unix/procfs-exepath",
-    "unix/random-getrandom",
-    "unix/random-sysctl-linux",
-];
-
-use relift_wasm::wasi::UVWASI;
+use relift_wasm::wasi::{UVWASI, uv};
 
 static WASI_LIB: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
@@ -84,7 +32,7 @@ fn wasi_lib() -> PathBuf {
                 uv_flags.push("-D_GNU_SOURCE".into());
                 uv_flags.push("-D_POSIX_C_SOURCE=200112".into());
             }
-            for s in UV_COMMON.iter().chain(UV_HOST) {
+            for s in uv(std::env::consts::OS).expect("libuv sources for this host") {
                 jobs.push((tp.join(format!("tests/libuv/src/{s}.c")), uv_flags.clone()));
             }
             for s in UVWASI {
@@ -205,6 +153,10 @@ pub fn build_with(dir: &Path, built: &Built, extra: &[(&str, &Built)], main: &st
     cmd.arg(format!("-I{}", rt.join("cpus/wasm/include").display()));
     cmd.arg(format!("-I{}", rt.join("cpus/wasm").display()));
     cmd.arg(format!("-I{}", rt.join("guests/wasm").display()));
+    cmd.arg(format!(
+        "-I{}",
+        rt.join("third_party/libuv/include").display()
+    ));
     cmd.arg(format!(
         "-I{}",
         rt.join("third_party/uvwasi/include").display()
