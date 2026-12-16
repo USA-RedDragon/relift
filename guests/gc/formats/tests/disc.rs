@@ -1,5 +1,5 @@
 //! A tiny GCM with both a loose and a Yaz0-packed archive member.
-use relift_gc_formats::disc::modules;
+use relift_gc_formats::disc::{lz11, modules};
 use std::io::Cursor;
 const FILE: &[u8] = include_bytes!("prog/module.rel");
 fn set(b: &mut [u8], i: usize, n: usize) {
@@ -180,4 +180,59 @@ fn finds_all_modules() {
     assert_eq!(modules(&mut Cursor::new(&d)).unwrap(), files);
     d[0x600 + 128 + 16] = 0;
     assert!(modules(&mut Cursor::new(d)).is_err());
+}
+/// Nintendo's LZ77 type 0x11: a literal flag bit, and references of 2, 3
+/// and 4 bytes (lengths 3..16, 17..272, 273..65808; distance 1..4096).
+#[test]
+fn unpacks_lz11() {
+    let short = [0x11, 9, 0, 0, 0b0001_0000, b'x', b'y', b'z', 0x50, 0x02];
+    assert_eq!(lz11(&short).unwrap(), b"xyzxyzxyz");
+    let middle = [
+        0x11,
+        24,
+        0,
+        0,
+        0b0001_0000,
+        b'a',
+        b'b',
+        b'c',
+        0x00,
+        0x40,
+        0x02,
+    ];
+    assert_eq!(lz11(&middle).unwrap(), b"abc".repeat(8));
+    let long = [0x11, 18, 1, 0, 0b0100_0000, b'q', 0x10, 0, 0, 0];
+    assert_eq!(lz11(&long).unwrap(), vec![b'q'; 274]);
+    // A reference before the start, a stream cut short, another type.
+    assert!(lz11(&[0x11, 3, 0, 0, 0b1000_0000, 0x20, 0x05]).is_err());
+    assert!(lz11(&short[..7]).is_err());
+    assert!(lz11(&[0x10, 0, 0, 0]).is_err());
+}
+
+/// Retail-style loose modules: `rels/<name>.rel.LZ`, LZ11 packed, on a Wii
+/// disc with word-addressed FST offsets.
+#[test]
+fn finds_lz11_packed_loose_modules_on_a_wii_disc() {
+    let mut f = FILE.to_vec();
+    f[3] = 9;
+    f[0x83] = 9;
+    let mut z = vec![0x11];
+    z.extend(&(f.len() as u32).to_le_bytes()[..3]);
+    for c in f.chunks(8) {
+        z.push(0);
+        z.extend(c);
+    }
+    let mut d = vec![0; 0x800 + z.len()];
+    set(&mut d, 0x18, 0x5d1c_9ea3);
+    set(&mut d, 0x424, 0x440 / 4);
+    set(&mut d, 0x428, 0x40 / 4);
+    let t = &mut d[0x440..];
+    set(t, 8, 2);
+    set(t, 16, 0x800 / 4);
+    set(t, 20, z.len());
+    t[24..34].copy_from_slice(b"c.rel.LZ\0\0");
+    d[0x800..].copy_from_slice(&z);
+    let files = modules(&mut Cursor::new(&d)).unwrap();
+    assert_eq!(files.keys().copied().collect::<Vec<_>>(), [9]);
+    assert_eq!(files[&9], f);
 }
