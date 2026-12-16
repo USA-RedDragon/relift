@@ -23,8 +23,8 @@ cmake -S "$t/curl" -B "$d/curl" -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DMBEDX509_LIBRARY="$m/libmbedx509.a" -DMBEDCRYPTO_LIBRARY="$m/libmbedcrypto.a" "$@"
 cmake --build "$d/curl" --parallel "${JOBS:-4}" --target libcurl_static
 ${CC:-cc} -std=gnu11 -O1 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_DQS=0 -DSQLITE_THREADSAFE=1 \
-    -c "$t/sqlite/sqlite3.c" -o "$d/sqlite3.o"
-${CC:-cc} -std=gnu11 -I"$t/curl/include" -I"$t/sqlite" guests/wasm/tests/test_deps.c \
+    -c "$t/tests/sqlite/sqlite3.c" -o "$d/sqlite3.o"
+${CC:-cc} -std=gnu11 -I"$t/curl/include" -I"$t/tests/sqlite" guests/wasm/tests/test_deps.c \
     "$d/sqlite3.o" "$d/curl/lib/libcurl.a" "$m/libmbedtls.a" "$m/libmbedx509.a" "$m/libmbedcrypto.a" \
     -lm -lpthread -ldl -o "$d/test_deps"
 "$d/test_deps"

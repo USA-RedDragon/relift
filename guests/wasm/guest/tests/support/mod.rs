@@ -67,13 +67,13 @@ fn wasi_lib() -> PathBuf {
             let tp = runtime().join("third_party");
             let dir = scratch("wasm-uvwasi");
             let mut jobs: Vec<(PathBuf, Vec<String>)> = Vec::new();
-            let uv_inc = format!("-I{}", tp.join("libuv/include").display());
+            let uv_inc = format!("-I{}", tp.join("tests/libuv/include").display());
             for s in UV_LINUX {
                 jobs.push((
-                    tp.join(format!("libuv/src/{s}.c")),
+                    tp.join(format!("tests/libuv/src/{s}.c")),
                     vec![
                         uv_inc.clone(),
-                        format!("-I{}", tp.join("libuv/src").display()),
+                        format!("-I{}", tp.join("tests/libuv/src").display()),
                         "-D_GNU_SOURCE".into(),
                         "-D_POSIX_C_SOURCE=200112".into(),
                         "-D_FILE_OFFSET_BITS=64".into(),
