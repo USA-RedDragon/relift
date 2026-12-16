@@ -8,6 +8,12 @@
 set -u
 root=$(cd "$(dirname "$0")/../.." && pwd)
 . "$root/scripts/ci/lib.sh"
+# Lint-only runners do not install the i386 build toolchain. The dead-Xvfb
+# regression can reach the display check only when its real compilers exist.
+if ! command -v "${ZIG:-zig}" >/dev/null 2>&1; then
+  echo "glx-check-test: skipped: no zig compiler"
+  exit 0
+fi
 work=$(mktemp -d "${CI_WORK:-${TMPDIR:-$HOME/.cache}}/glx-check-test.XXXXXX") || exit 1
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin"

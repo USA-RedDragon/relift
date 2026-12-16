@@ -19,5 +19,6 @@ mkdir -p "$work/src/runtime/core" "$work/src/runtime/guests/gc"
     unlink runtime/link
   done
 )
-RUNNER_TEMP=$work scripts/ci/release-components.sh "$work" --runtime-only gc
+RUNNER_TEMP=$work scripts/ci/release-components.sh runtime runtime-gc-v0.0.0 "$work/release"
+mv "$work/release/runtime-gc.tar.zst" "$work/release/manifest.json" "$work/release/SHA256SUMS" "$work/"
 cargo test --locked --manifest-path launcher/Cargo.toml --lib packaged_runtime_and_long_names -- --ignored

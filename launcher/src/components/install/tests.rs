@@ -20,13 +20,7 @@ fn packaged_runtime_and_long_names() {
         assert!(unpack(&links, out.path(), "gc", &stop).is_err());
     }
     let out = tempfile::tempdir().unwrap();
-    unpack(
-        &root.join("runtime-gc-linux-x64.tar.zst"),
-        out.path(),
-        "gc",
-        &stop,
-    )
-    .unwrap();
+    unpack(&root.join("runtime-gc.tar.zst"), out.path(), "gc", &stop).unwrap();
     for file in [
         "runtime/Makefile",
         "runtime/guests/gc/gc.h",
