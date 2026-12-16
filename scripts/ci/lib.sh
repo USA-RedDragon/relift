@@ -33,6 +33,10 @@ ZIG_SHA256_AARCH64_MACOS=75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1
 # WineHQ's wine-stable for the Windows corpus (its apt repository keeps old versions).
 WINEHQ_VERSION=11.0.0.0~noble-1
 WINEHQ_KEY_SHA256=d965d646defe94b3dfba6d5b4406900ac6c81065428bf9d9303ad7a72ee8d1b8
+# wgpu-native's release archive (libwgpu_native.a) for the WebAssembly host's GPU test; it must match
+# runtime/third_party/wgpu-native/RELIFT.md.
+WGPU_NATIVE_VERSION=29.0.1.1
+WGPU_NATIVE_SHA256_LINUX_X86_64=95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a
 VULKAN_HEADERS_VERSION=1.4.363
 VULKAN_HEADERS_SHA256=cbaf687d3c59b9666fe080e7f8396b6b4f4d344a768ee6b337c59852f4526b68
 
@@ -51,6 +55,20 @@ fetch() {
     fi
     mv "$out.part" "$out"
   fi
+}
+
+# wgpu_native_lib: unpack the pinned wgpu-native release once into the work dir
+# and print the path of its static library (Linux x86-64).
+wgpu_native_lib() {
+  local dir="$CI_WORK/wgpu-native-$WGPU_NATIVE_VERSION"
+  if [ ! -f "$dir/lib/libwgpu_native.a" ]; then
+    fetch "https://github.com/gfx-rs/wgpu-native/releases/download/v$WGPU_NATIVE_VERSION/wgpu-linux-x86_64-release.zip" \
+      "$WGPU_NATIVE_SHA256_LINUX_X86_64" "$dir.zip" >&2
+    rm -rf "$dir"
+    mkdir -p "$dir"
+    python3 -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$dir.zip" "$dir"
+  fi
+  echo "$dir/lib/libwgpu_native.a"
 }
 
 # vulkan_include_dir: unpack the pinned Vulkan-Headers once into the work dir

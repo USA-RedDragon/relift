@@ -10,10 +10,12 @@
 # its tests, dealt by name (one job took 852 s warm and passed 15 minutes on
 # a cold cache); tools are the targets that need
 # clang, ld.lld, LLVM's tools and gdb (the CI job installs them for it alone);
-# tiny are the hand-assembled Switch programs (the tiny program, eh, ret,
+# wasm is the WebAssembly target: it needs clang, zig, wat2wasm and, for its
+# GPU test, the pinned wgpu-native library and a Vulkan adapter (lavapipe), which
+# no other part installs; tiny are the hand-assembled Switch programs (the tiny program, eh, ret,
 # spin), three of which run a second time in trampoline mode: with the rest
 # they passed 15 minutes on a hosted macOS runner.
-# Usage: tests-relift-e2e.sh [slow|gb|gb-1|gb-2|n64|linux|linux-build|linux-corpus-1..6|linux-dynamic|linux-small|mods|tools|tiny|rest]
+# Usage: tests-relift-e2e.sh [slow|gb|gb-1|gb-2|n64|linux|linux-build|linux-corpus-1..6|linux-dynamic|linux-small|mods|tools|tiny|wasm|rest]
 # The targets that build Switch programs run a second time with emit.trampoline.
 . "$(dirname "$0")/lib.sh"
 
@@ -24,6 +26,7 @@ linux=(e2e_linux)
 mods=(e2e_mods)
 tools=(e2e_diff e2e_nds_timing)
 tiny=(e2e e2e_eh e2e_ret e2e_spin)
+wasm=(e2e_wasm)
 
 all=()
 while read -r name; do
@@ -31,12 +34,18 @@ while read -r name; do
 done < <(cargo metadata --no-deps --format-version 1 --locked |
   jq -r '.packages[] | select(.name == "relift") | .targets[] | select(.kind | index("test")) | .name | select(startswith("e2e"))')
 
-for name in "${slow[@]}" "${gb[@]}" "${n64[@]}" "${linux[@]}" "${mods[@]}" "${tools[@]}" "${tiny[@]}"; do
+for name in "${slow[@]}" "${gb[@]}" "${n64[@]}" "${linux[@]}" "${mods[@]}" "${tools[@]}" "${tiny[@]}" "${wasm[@]}"; do
   case " ${all[*]} " in
     *" $name "*) ;;
     *) echo "tests-relift-e2e.sh lists $name in a part, but relift has no such e2e target" >&2; exit 1 ;;
   esac
 done
+
+# The WebAssembly GPU test links the pinned wgpu-native release.
+if [ "${1:-all}" = wasm ] && [ -z "${RELIFT_WGPU_NATIVE:-}" ]; then
+  RELIFT_WGPU_NATIVE=$(wgpu_native_lib)
+  export RELIFT_WGPU_NATIVE
+fi
 
 args=()
 for name in "${all[@]}"; do
@@ -56,6 +65,9 @@ for name in "${all[@]}"; do
   for s in "${tiny[@]}"; do
     [ "$s" != "$name" ] || part=tiny
   done
+  for s in "${wasm[@]}"; do
+    [ "$s" != "$name" ] || part=wasm
+  done
   for s in "${linux[@]}"; do
     [ "$s" != "$name" ] || part=linux
   done
@@ -64,10 +76,10 @@ for name in "${all[@]}"; do
   done
   case ${1:-all} in
     all) args+=(--test "$name") ;;
-    slow | gb | n64 | linux | mods | tools | tiny | rest) [ "$part" != "$1" ] || args+=(--test "$name") ;;
+    slow | gb | n64 | linux | mods | tools | tiny | wasm | rest) [ "$part" != "$1" ] || args+=(--test "$name") ;;
     gb-1 | gb-2) [ "$part" != gb ] || args+=(--test "$name") ;;
     linux-corpus-[1-6] | linux-dynamic | linux-small | linux-build) [ "$part" != linux ] || args+=(--test "$name") ;;
-    *) echo "usage: tests-relift-e2e.sh [slow|gb|gb-1|gb-2|n64|linux|linux-build|linux-corpus-1..6|linux-dynamic|linux-small|mods|tools|tiny|rest]" >&2; exit 2 ;;
+    *) echo "usage: tests-relift-e2e.sh [slow|gb|gb-1|gb-2|n64|linux|linux-build|linux-corpus-1..6|linux-dynamic|linux-small|mods|tools|tiny|wasm|rest]" >&2; exit 2 ;;
   esac
 done
 [ ${#args[@]} -gt 0 ] || { echo "no e2e targets selected" >&2; exit 1; }

@@ -454,7 +454,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [slow, gb-1, gb-2, n64, linux-corpus-1, linux-corpus-2, linux-corpus-3, linux-corpus-4, linux-corpus-5, linux-corpus-6, linux-dynamic, linux-small, mods, tools, tiny, rest]
+        part: [slow, gb-1, gb-2, n64, linux-corpus-1, linux-corpus-2, linux-corpus-3, linux-corpus-4, linux-corpus-5, linux-corpus-6, linux-dynamic, linux-small, mods, tools, tiny, wasm, rest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -501,15 +501,19 @@ jobs:
 
       - name: Install clang, lld and LLVM's tools (llvm-mc, llvm-objcopy) for the test programs
         # linux-small builds the PE DLL fixtures with lld-link and llvm-dlltool.
-        if: matrix.part == 'tools' || matrix.part == 'tiny' || matrix.part == 'rest' || matrix.part == 'slow' || matrix.part == 'linux-small'
+        if: matrix.part == 'tools' || matrix.part == 'tiny' || matrix.part == 'rest' || matrix.part == 'slow' || matrix.part == 'linux-small' || matrix.part == 'wasm'
         run: scripts/ci/apt-install.sh clang lld llvm python3
+
+      - name: Install wabt's wat2wasm for the WebAssembly threads test
+        if: matrix.part == 'wasm'
+        run: scripts/ci/apt-install.sh wabt
 
       - name: Install gdb for e2e_diff
         if: matrix.part == 'tools'
         run: scripts/ci/apt-install.sh gdb
 
       - name: Fail every test that cannot run instead of skipping it
-        if: matrix.part == 'tools' || matrix.part == 'tiny' || matrix.part == 'rest'
+        if: matrix.part == 'tools' || matrix.part == 'tiny' || matrix.part == 'wasm' || matrix.part == 'rest'
         run: echo "RELIFT_CI=1" >> "$GITHUB_ENV"
 
       - name: Install the arm64 Linux cross compiler for the dynamic and small programs
@@ -528,7 +532,7 @@ jobs:
           key: apt-lavapipe${{ (matrix.part == 'linux-dynamic' || matrix.part == 'linux-small') && '-cross' || '' }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}
 
       - name: Install the pinned zig for the static corpus programs and the CPU-exact program
-        if: startsWith(matrix.part, 'linux') || matrix.part == 'rest'
+        if: startsWith(matrix.part, 'linux') || matrix.part == 'wasm' || matrix.part == 'rest'
         uses: ./.github/actions/install-zig
 
       - name: Restore the compiled libraries of the dynamic program
