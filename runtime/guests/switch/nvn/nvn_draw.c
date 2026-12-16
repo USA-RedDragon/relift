@@ -4455,8 +4455,8 @@ static int draw_gs_compute(replay *r, pipe_key *k, module **mods, uint32_t mode,
 }
 
 /** @brief A draw: mode, then indexed (index type, index address, base vertex) or not (first vertex), and count. */
-static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t iaddr, int32_t base, uint32_t first,
-                uint32_t count)
+static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t iaddr, int32_t base, uint32_t first,
+                uint32_t count, uint64_t args, uint32_t first_index)
 {
     nvn_gfx *st = r->st;
     AMARK("draw: before draw()");
@@ -4745,6 +4745,20 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
     if (indexed || xp)
         nvn_cmd_bind_index(dd.ibuf, dd.ioff, dd.ivk);
     AMARK("record: label+xfb+index");
+    uint32_t stream = dd.nb ? dd.binding[0] : 0;
+    nvn_draw_crumb note = { .args = args, .index = iaddr, .pipe = (uintptr_t)p,
+                           .count = count, .instances = st->inst_count, .first = indexed ? first_index : first,
+                           .base = base, .instance_base = st->inst_base,
+                           .index_bytes = indexed ? 1u << (itype > 2 ? 2 : itype) : 0 };
+    if (dd.nb && stream < NVN_VERTEX_BUFFERS) {
+        note.vertex = st->vb[stream].addr;
+        note.vertex_size = st->vb[stream].size;
+    }
+    if (mods[0])
+        memcpy(note.vs, mods[0]->key, sizeof note.vs);
+    if (mods[1])
+        memcpy(note.fs, mods[1]->key, sizeof note.fs);
+    nvn_draw_remember(&nvn_recent_draws, nvn_vk_submitted() + 1, &note);
     nvn_cond_begin(st);
     if (xp)
         VK(vkCmdDrawIndexed)(g.cb, dd.xcount, st->inst_count, 0, indexed ? base : (int32_t)first, st->inst_base);
@@ -4870,6 +4884,12 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
 }
 
 const nvn_module *nvn_draw_module(replay *r, uint32_t s) { return module_of(r, r->st->code[s], (int)s); }
+
+static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t iaddr, int32_t base, uint32_t first,
+                uint32_t count)
+{
+    return draw_record(r, mode, indexed, itype, iaddr, base, first, count, 0, 0);
+}
 
 int nvn_draw_arrays(replay *r, uint32_t mode, uint32_t first, uint32_t count)
 {
@@ -7438,9 +7458,10 @@ static int draw_indirect(replay *r, uint32_t mode, bool indexed, uint32_t itype,
             continue;
         st->inst_base = rec.base_instance;
         st->inst_count = rec.instances;
-        int rc = indexed ? draw(r, mode, true, itype, index + ((uint64_t)rec.first << (itype > 2 ? 2 : itype)),
-                                rec.base_vertex, 0, rec.count)
-                         : draw(r, mode, false, 0, 0, 0, rec.first, rec.count);
+        uint64_t args = indirect + (uint64_t)i * stride;
+        int rc = indexed ? draw_record(r, mode, true, itype, index + ((uint64_t)rec.first << (itype > 2 ? 2 : itype)),
+                                       rec.base_vertex, 0, rec.count, args, rec.first)
+                         : draw_record(r, mode, false, 0, 0, 0, rec.first, rec.count, args, 0);
         if (rc != RL_OK)
             return rc;
     }
