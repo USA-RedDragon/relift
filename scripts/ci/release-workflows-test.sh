@@ -19,5 +19,13 @@ for f in release-cli.yaml release-runtime.yaml; do
   grep -q 'GITHUB_REF_NAME == \*-v\*-\*' "$f" || fail "$f: prerelease test must look after the -v"
   grep -q 'manifest.json SHA256SUMS' "$f" || fail "$f: manifest.json must be published"
 done
+for f in release-cli.yaml release-runtime.yaml; do
+  grep -q 'release-extras.sh upload' "$f" || fail "$f: the mirror upload step is missing"
+  grep -q 'release-extras.sh sign' "$f" || fail "$f: the manifest signing step is missing"
+  grep -q -- '--notes-file' "$f" || fail "$f: release notes must come from commit subjects"
+  ! grep -q -- '--generate-notes' "$f" || fail "$f: --generate-notes is replaced"
+  # the upload must come before the release is created
+  [ "$(grep -n 'release-extras.sh upload' "$f" | head -1 | cut -d: -f1)" -lt "$(grep -n 'gh release create' "$f" | head -1 | cut -d: -f1)" ] || fail "$f: upload before the release"
+done
 ! grep -q 'runtime-\*-\*' release-cli.yaml || fail "the CLI release must not carry runtimes"
 echo "release-workflows-test: ok"

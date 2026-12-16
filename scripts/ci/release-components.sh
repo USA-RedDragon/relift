@@ -10,7 +10,11 @@ tag=${2:?usage: release-components.sh cli|runtime TAG OUTPUT-DIRECTORY}
 out=${3:?usage: release-components.sh cli|runtime TAG OUTPUT-DIRECTORY}
 root=$(cd "$(dirname "$0")/../.." && pwd)
 abi_header=$root/runtime/core/include/relift/abi_core.h
-manifest() { python3 -I "$root/scripts/ci/release_manifest.py" --tag "$tag" --dir "$out" --abi-header "$abi_header" "$@"; }
+# Every asset lists GitHub's address first; MIRROR_BASE (an https address, set once a mirror
+# exists) adds the mirror's address second.
+base=${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-USA-RedDragon/relift}/releases/download
+mirror=(); if [ -n "${MIRROR_BASE:-}" ]; then mirror=(--mirror-base "$MIRROR_BASE"); fi
+manifest() { python3 -I "$root/scripts/ci/release_manifest.py" --tag "$tag" --dir "$out" --abi-header "$abi_header" --github-base "$base" "${mirror[@]}" "$@"; }
 
 case $mode in
   cli)

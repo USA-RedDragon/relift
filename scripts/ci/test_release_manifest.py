@@ -117,5 +117,34 @@ class Build(unittest.TestCase):
         self.assertEqual(sums, f"{digest}  runtime-gb.tar.zst\n")
 
 
+class Urls(unittest.TestCase):
+    GH = "https://github.com/USA-RedDragon/relift/releases/download"
+
+    def test_github_first_then_the_mirror(self):
+        with tempfile.TemporaryDirectory() as d:
+            write(d, "runtime-gb.tar.zst", b"zzz")
+            m = rm.build("runtime-gb-v0.1.0", d, 20, ["linux-x64"],
+                         github_base=self.GH, mirror_base="https://r2.example/relift/")
+        self.assertEqual(m["assets"][0]["urls"], [
+            f"{self.GH}/runtime-gb-v0.1.0/runtime-gb.tar.zst",
+            "https://r2.example/relift/runtime-gb-v0.1.0/runtime-gb.tar.zst"])
+
+    def test_no_mirror_means_github_only_and_no_base_means_no_urls(self):
+        with tempfile.TemporaryDirectory() as d:
+            write(d, "runtime-gb.tar.zst", b"zzz")
+            m = rm.build("runtime-gb-v0.1.0", d, 20, ["linux-x64"], github_base=self.GH)
+            self.assertEqual(len(m["assets"][0]["urls"]), 1)
+            m = rm.build("runtime-gb-v0.1.0", d, 20, ["linux-x64"])
+            self.assertNotIn("urls", m["assets"][0])
+
+    def test_mirror_must_be_https(self):
+        with tempfile.TemporaryDirectory() as d:
+            write(d, "runtime-gb.tar.zst", b"zzz")
+            for bad in ["http://r2.example", "file:///x", "r2.example", "https://a b"]:
+                with self.assertRaises(ValueError, msg=bad):
+                    rm.build("runtime-gb-v0.1.0", d, 20, ["linux-x64"],
+                             github_base=self.GH, mirror_base=bad)
+
+
 if __name__ == "__main__":
     unittest.main()
