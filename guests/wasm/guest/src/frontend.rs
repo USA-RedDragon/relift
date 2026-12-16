@@ -171,6 +171,10 @@ impl Frontend for Wasm {
                 a(1),
                 a(2)
             ),
+            _ if name.starts_with("wasm.pure_lazy_") => {
+                let f = name.strip_prefix("wasm.pure_lazy_")?;
+                format!("rl_wasm_lazy_{f}({})", args.join(", "))
+            }
             _ => {
                 let f = name.strip_prefix("wasm.")?;
                 format!("rl_wasm_{f}({})", args.join(", "))
