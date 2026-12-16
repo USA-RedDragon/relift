@@ -137,6 +137,9 @@ TEST(wii_nand_save)
     CHECK(other);
     CHECK_EQ(rl_wii_nand_open(other, SLOT, 1), -102);
     CHECK_EQ(rl_wii_nand_delete(other, SLOT), -102);
+    CHECK_EQ(rl_wii_nand_usage(other, "/title/00010000", &len, &pos), 0);
+    CHECK_EQ(len, 1);
+    CHECK_EQ(pos, 6);
     rl_wii_nand_free(other);
     char link[128];
     snprintf(link, sizeof link, "%s%s/alias", root, DATA);

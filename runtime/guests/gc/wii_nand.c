@@ -82,12 +82,13 @@ static bool ordinary(const char *path, struct stat *st)
 }
 /** No host paths or app-private metadata are valid guest names. Check every
  * existing component, including directories provided by an imported save. */
-static int resolve(rl_wii_nand *n, const char *path, char *out, bool parents)
+static int resolve_path(rl_wii_nand *n, const char *path, char *out, bool parents, bool usage)
 {
     if (!n || !path || *path != '/' || strlen(path) >= 64)
         return INVALID;
     const size_t title_len = sizeof "/title/00010000/00000000" - 1;
-    if (!strncmp(path, "/title/00010000/", sizeof "/title/00010000/" - 1) && strncmp(path, n->data, title_len))
+    if (!usage && !strncmp(path, "/title/00010000/", sizeof "/title/00010000/" - 1) &&
+        strncmp(path, n->data, title_len))
         return DENIED;
     strcpy(out, n->root);
     if (!path[1])
@@ -116,6 +117,10 @@ static int resolve(rl_wii_nand *n, const char *path, char *out, bool parents)
             return 0;
         p += len + 1;
     }
+}
+static int resolve(rl_wii_nand *n, const char *path, char *out, bool parents)
+{
+    return resolve_path(n, path, out, parents, false);
 }
 static bool below(const char *path, const char *dir)
 {
@@ -419,7 +424,7 @@ int rl_wii_nand_delete(rl_wii_nand *n, const char *path)
 static int scan(rl_wii_nand *n, const char *path, char *names, uint32_t max, uint32_t *count, uint32_t *blocks)
 {
     char host[PATH_CAP];
-    int rc = resolve(n, path, host, false);
+    int rc = resolve_path(n, path, host, false, blocks != NULL);
     if (rc)
         return rc;
     struct stat st;
