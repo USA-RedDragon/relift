@@ -1864,6 +1864,24 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
             let _ = writeln!(s, "    {} = {};", flag(r), cx.fe.guard_flag(r, &reg(r)));
         }
     }
+    if !cx.in_context
+        && !cx.marks
+        && cx.clock.is_some()
+        && matches!(b.exit.next, Next::Const(_))
+        && let [
+            ..,
+            relift_ir::Inst {
+                op: Op::Tick(n), ..
+            },
+            relift_ir::Inst { op: Op::Sync, .. },
+        ] = b.insts.as_slice()
+        && let Some((guard, body)) = cx.fe.guarded_body(b, raw, reg)
+    {
+        s = format!(
+            "    if (RL_LIKELY({guard})) {{\n        {body}\n        {} -= INT64_C({n});\n    }} else {{\n{s}    }}\n",
+            time::BUDGET
+        );
+    }
     let check = match &cx.lp_sp {
         Some(sp) => format!(
             "    if (RL_UNLIKELY(rc)) {{\n        if (c->pend.sp == {sp})\n            goto lp_dispatch;\n        return RL_PENDING;\n    }}"
