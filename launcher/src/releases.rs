@@ -213,6 +213,7 @@ pub(crate) fn guest_label(guest: &str) -> String {
         "gba" => "Game Boy Advance",
         "nds" => "Nintendo DS",
         "n64" => "Nintendo 64",
+        "gc" => "GameCube",
         "sms" => "Master System",
         "linux" => "Linux",
         "macos" => "macOS",
