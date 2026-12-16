@@ -2087,6 +2087,11 @@ void rl_menu_capture(const char *token)
 {
     pthread_mutex_lock(&g.lock);
     if (g.capture && token && *token) {
+        char next[sizeof g.todo[0].val];
+        if (!rl_ports_rebind(next, sizeof next, rl_setting_binding(g.capture_key), token, g.player - 1)) {
+            pthread_mutex_unlock(&g.lock);
+            return;
+        }
         if (!strncmp(token, "gamepad", 7)) {
             char prefix[32];
             snprintf(prefix, sizeof prefix, "bind.p%d.", g.player);
@@ -2107,7 +2112,7 @@ void rl_menu_capture(const char *token)
                 }
             }
         }
-        queue(g.capture_key, token, false);
+        queue(g.capture_key, next, false);
         g.capture = false;
         g.dialog = false;
         wake();

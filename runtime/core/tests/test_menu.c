@@ -448,7 +448,7 @@ TEST(menu_live_switches_sliders_and_rebinding)
     CHECK_EQ(rl_menu_input_owner(), RL_OWNER_MENU);
     CHECK_EQ(rl_menu_test_focus(), a);
     CHECK(!rl_menu_capturing());
-    CHECK(!strcmp(rl_setting_binding("bind.p1.a"), "key:down"));
+    CHECK(!strcmp(rl_setting_binding("bind.p1.a"), "gamepad:east,key:down"));
     cleanup();
 }
 
@@ -505,10 +505,25 @@ TEST(menu_gamepad_rebinding_is_live_without_a_restart_prompt)
     CHECK_EQ(g_restarts, 0);
     CHECK(rl_menu_capturing());
     rl_menu_capture("gamepad:west");
-    CHECK(!strcmp(rl_setting_binding("bind.p1.a"), "gamepad:west"));
+    CHECK(!strcmp(rl_setting_binding("bind.p1.a"), "key:l,key:space,gamepad:west"));
     CHECK(rl_ports_eval(ref, &input) == 0.0f);
     input.pads[0].buttons = 1u << RL_BTN_WEST;
     CHECK(rl_ports_eval(ref, &input) == 1.0f);
+    cleanup();
+}
+
+TEST(menu_rebinding_keeps_keyboard_and_pad_independent_in_either_order)
+{
+    fresh(true, "slots");
+    focus_button_a();
+    rl_menu_nav(RL_MENU_ACCEPT);
+    rl_menu_capture("key:down");
+    rl_menu_nav(RL_MENU_ACCEPT);
+    rl_menu_capture("gamepad:north");
+    CHECK(!strcmp(rl_setting_binding("bind.p1.a"), "key:down,gamepad:north"));
+    rl_menu_nav(RL_MENU_ACCEPT);
+    rl_menu_capture("key:f");
+    CHECK(!strcmp(rl_setting_binding("bind.p1.a"), "gamepad:north,key:f"));
     cleanup();
 }
 
