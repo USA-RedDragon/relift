@@ -17,7 +17,7 @@ readme=runtime/README.md
 [ -d runtime ] || { echo "debug-settings.sh: runtime/ is missing" >&2; exit 1; }
 
 # Names that mark a debugging aid.
-pat='GDB|SNAPSHOT|TRACE|LOG|RENDERDOC|CAPTURE|WATCH|PROFILE|DUMP|FLASH|DIFF|PHASES|DEBUG|SCHED|STATS|CHECK|PROBE|INPUT_SCRIPT'
+pat='BREADCRUMBS|GDB|SNAPSHOT|TRACE|LOG|RENDERDOC|CAPTURE|WATCH|PROFILE|DUMP|FLASH|DIFF|PHASES|DEBUG|SCHED|STATS|CHECK|PROBE|INPUT_SCRIPT'
 
 case "${1:-}" in
 documented)
