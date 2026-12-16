@@ -927,6 +927,10 @@ typedef struct replay {
     float fret;
 } replay;
 
+struct nvn_sched_item;
+/** @brief Apply a prefix of store-only commands, stopping at the first failed store or non-store. */
+uint32_t nvn_state_packet(replay *r, const struct nvn_sched_item *items, uint32_t n, int *rc);
+
 /**
  * @brief Runs a transform feedback command (nvn_xfb.c): the buffer binds, Begin, End, Pause, Resume and
  * DrawTransformFeedback; NVN_UNHANDLED for any other.

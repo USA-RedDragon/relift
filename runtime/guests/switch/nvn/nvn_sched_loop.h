@@ -76,6 +76,8 @@ NVN_SCHED_INLINE int nvn_sched_advance(nvn_sched_run *r, const nvn_sched_ops *op
             if (ops->note)
                 ops->note(r->user, e, r->pos, 0, true);
             int rc = ops->exec(r->user, e, r->items[r->pos].s);
+            if (rc == RL_OK && ops->packet && r->pos + 1 < r->n)
+                rc = ops->packet(r);
             if (rc != RL_OK)
                 return rc;
         }

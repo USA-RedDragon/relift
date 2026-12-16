@@ -80,6 +80,8 @@ typedef struct nvn_sched_ops {
      * false: the signal writes the word now. Without it every signal writes at once.
      */
     bool (*defer)(void *user, uint32_t *word, uint32_t value, bool add);
+    /** @brief Optional: after exec, consume adjacent stores and advance pos to the last one consumed. */
+    int (*packet)(nvn_sched_run *run);
 } nvn_sched_ops;
 
 /**

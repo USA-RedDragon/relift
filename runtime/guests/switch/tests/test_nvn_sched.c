@@ -48,7 +48,45 @@ static bool fake_settled(void *user, uint64_t addr, bool signal)
 
 static uint32_t *fake_word(void *user, uint64_t addr) { return &((fake *)user)->words[addr - 1]; }
 
-static const nvn_sched_ops ops = { fake_exec, fake_flush, fake_word, NULL, NULL, NULL, NULL, NULL };
+static const nvn_sched_ops ops = { fake_exec, fake_flush, fake_word, NULL, NULL, NULL, NULL, NULL, NULL };
+
+static int pack_after(nvn_sched_run *r)
+{
+    fake *f = r->user;
+    while (r->pos + 1 < r->n && r->items[r->pos + 1].e->op == NVN_CMD_BIND_TEXTURE) {
+        r->pos++;
+        f->log[f->nlog++] = 100 + r->items[r->pos].e->x[1];
+    }
+    return RL_OK;
+}
+
+TEST(nvn_sched_packet_stops_at_wait_and_resumes_on_the_right_item)
+{
+    fake f = { 0 };
+    nvn_cmd cmd[] = {
+        { .op = NVN_CMD_BIND_TEXTURE, .x = { 0, 1 } },
+        { .op = NVN_CMD_BIND_TEXTURE, .x = { 0, 2 } },
+        { .op = NVN_CMD_WAIT_EVENT, .x = { 0, 1, NVN_EVENT_WAIT_EQUAL, 1 } },
+        { .op = NVN_CMD_BIND_TEXTURE, .x = { 0, 3 } },
+    };
+    nvn_sched_item items[4];
+    for (unsigned i = 0; i < 4; i++)
+        items[i] = (nvn_sched_item){ &cmd[i], NULL };
+    nvn_sched_run run = { .items = items, .n = 4, .user = &f };
+    nvn_sched s = { .head = &run, .tail = &run, .pending = 1 };
+    nvn_sched_run *done = NULL;
+    nvn_sched_ops batching = ops;
+    batching.packet = pack_after;
+    CHECK_EQ(nvn_sched_pump(&s, &batching, &done), RL_OK);
+    CHECK_EQ(run.pos, 2);
+    CHECK_EQ(f.nlog, 2);
+    CHECK_EQ(f.log[1], 102);
+    f.words[0] = 1;
+    CHECK_EQ(nvn_sched_pump(&s, &batching, &done), RL_OK);
+    CHECK(done == &run);
+    CHECK_EQ(f.nlog, 3);
+    CHECK_EQ(f.log[2], 3);
+}
 
 typedef struct step {
     uint32_t op;
@@ -361,7 +399,7 @@ static void fake_note(void *user, const nvn_cmd *e, uint32_t pos, uint32_t value
  */
 TEST(nvn_sched_notes_each_item_in_replay_order)
 {
-    static const nvn_sched_ops noting = { fake_exec, fake_flush, fake_word, fake_note, NULL, NULL, NULL, NULL };
+    static const nvn_sched_ops noting = { fake_exec, fake_flush, fake_word, fake_note, NULL, NULL, NULL, NULL, NULL };
     memset(&g_noted, 0, sizeof g_noted);
     fake f = { 0 };
     nvn_sched sc = { 0 };
@@ -437,7 +475,7 @@ static void fake_finished(void *user)
  */
 TEST(nvn_sched_an_event_item_flushes_only_when_device_work_writes_its_word)
 {
-    static const nvn_sched_ops settled = { fake_exec, fake_flush, fake_word, NULL, NULL, NULL, fake_settled, NULL };
+    static const nvn_sched_ops settled = { fake_exec, fake_flush, fake_word, NULL, NULL, NULL, fake_settled, NULL, NULL };
     fake f = { 0 };
     nvn_sched sc = { 0 };
     nvn_sched_run *done = NULL;
@@ -470,7 +508,7 @@ TEST(nvn_sched_an_event_item_flushes_only_when_device_work_writes_its_word)
  */
 TEST(nvn_sched_a_wait_sync_holds_its_queue_until_the_other_queue_fenced)
 {
-    static const nvn_sched_ops syncing = { fake_exec_fence, fake_flush, fake_word, NULL, fake_signaled, fake_finished, NULL, NULL };
+    static const nvn_sched_ops syncing = { fake_exec_fence, fake_flush, fake_word, NULL, fake_signaled, fake_finished, NULL, NULL, NULL };
     memset(g_signaled, 0, sizeof g_signaled);
     memset(g_fenced, 0, sizeof g_fenced);
     fake f = { 0 };
