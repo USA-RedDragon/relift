@@ -2,7 +2,7 @@
  * @file nvn_crumb.c
  * @brief GPU breadcrumbs: see nvn_crumb.h.
  *
- * RELIFT_NVN_CRUMBS (on; 0 turns the markers off, and RELIFT_NVN_AB can name it) is the measuring switch: with a
+ * RELIFT_NVN_CRUMBS (on by default on AMD only; 1 forces it on, 0 off; RELIFT_NVN_AB can name it) is the switch: with a
  * marker extension on the device every draw and dispatch costs two small buffer writes by the command processor and
  * a ring entry on the replay thread.
  */
@@ -73,7 +73,7 @@ enum { MODE_NONE, MODE_AMD, MODE_NV, MODE_TEST };
 
 static struct {
     int mode;
-    bool tried;
+    bool tried, amd;
     VkBuffer buf;
     VkDeviceMemory mem;
     /** @brief Word 0: the last marker the front end started; word 1: the last it finished. */
@@ -107,6 +107,11 @@ static bool switch_on(void)
         return forced != 0;
     static int cache = -1;
     static int8_t is_ab = -1;
+    /* Unset: on where the marker is native (AMD; measured +26 ns recording and ~58 ns of device time per draw on a
+     * Radeon 890M); an NVIDIA driver pays about 0.2 us a draw for it, so there it needs RELIFT_NVN_CRUMBS=1. */
+    const char *v = getenv("RELIFT_NVN_CRUMBS");
+    if (!v || !*v)
+        return C.amd;
     return nvn_flag_on("RELIFT_NVN_CRUMBS", &cache, &is_ab) != 0;
 }
 
@@ -115,6 +120,9 @@ void nvn_crumb_init(void)
     if (C.tried || C.mode == MODE_TEST)
         return;
     C.tried = true;
+    VkPhysicalDeviceProperties dp;
+    VK(vkGetPhysicalDeviceProperties)(g.phys, &dp);
+    C.amd = dp.vendorID == 0x1002;
     if (!g.buffer_marker && !g.checkpoints)
         return;
     if (!(C.ring = calloc(1, sizeof *C.ring)))
