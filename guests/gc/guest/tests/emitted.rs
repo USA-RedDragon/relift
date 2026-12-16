@@ -28,6 +28,8 @@ const MIDRUN_EXPECTED: &str = include_str!("../../formats/tests/prog/midrun-expe
 const PINGPONG: &[u8] = include_bytes!("../../formats/tests/prog/pingpong.dol");
 const PINGPONG_DOLPHIN: &str = include_str!("../../formats/tests/prog/pingpong-dolphin.txt");
 const LESSON08: &[u8] = include_bytes!("../../formats/tests/prog/lesson08.dol");
+/// A Wii homebrew with libogc's full start-up; `build-wii-boot.sh` builds it from `wiiboot.c`.
+const WIIBOOT: &[u8] = include_bytes!("../../formats/tests/prog/wiiboot.dol");
 /// Dolphin 2609's software renderer, frame dumps 1 and 60 of lesson08 (640x528
 /// RGB: its dump stretches the 480-line XFB to the EFB's 528 lines).
 const LESSON08_DOLPHIN_1: &[u8] =
@@ -200,38 +202,42 @@ fn wii_mem2_timer() {
     );
 }
 
-/// A homebrew built from source with libogc's ordinary start-up: crt0, the
-/// IOS reload, ES title queries, the SYSCONF read through ISFS, LWP threads,
-/// VIDEO_Init and WPAD_Init (Bluetooth over the USB endpoint). It draws one
-/// frame of colour bars; the test checks the UART report and that the frame
-/// was copied out. `RELIFT_GC_WIIBOOT_OUT` names a folder to leave the PNGs in.
+/// A Wii homebrew built with libogc's ordinary start-up (`wiiboot.c`, built by
+/// `build-wii-boot.sh`): crt0, the IOS reload, ES title queries, the SYSCONF
+/// read through ISFS, LWP threads, VIDEO_Init and WPAD_Init (libbte's HCI and
+/// L2CAP over the USB Bluetooth endpoints). It draws colour bars over a grey
+/// ramp into the external framebuffer; the test checks the UART report and
+/// each bar's colour in the scanned-out field against the BT.601 decode of
+/// the YUY2 words the program writes. Skipped with a note when there is no
+/// clang, make or Vulkan device. `RELIFT_GC_WIIBOOT_OUT` names a folder to
+/// leave the PNGs in.
 #[test]
-#[ignore = "requires devkitPPC, Wii libogc and a Vulkan device; WPAD_Init does not finish yet"]
 fn wii_libogc_boots_through_ios_and_draws_a_frame() {
-    let cc = relift_build::find_tool("clang").expect("clang");
+    let Some(cc) = relift_build::find_tool("clang") else {
+        eprintln!("skipped: no clang on PATH");
+        return;
+    };
+    if relift_build::find_tool("make").is_none() || relift_build::find_tool("vulkaninfo").is_none()
+    {
+        eprintln!("skipped: no make or no vulkaninfo (no Vulkan device to render on)");
+        return;
+    }
     let base = scratch("wii-boot");
-    run_ok(
-        relift_proc::command("sh")
-            .arg(root().join("guests/gc/formats/tests/prog/build-wii-boot.sh"))
-            .arg(&base),
-        "Wii libogc homebrew",
-    );
-    let dol = std::fs::read(base.join("wiiboot.dol")).expect("Wii DOL");
     let rt = runtime(&base.join("rt"));
     let lib = flipperc(&base);
     let dir = base.join("prog");
     std::fs::create_dir_all(&dir).expect("the program folder is creatable");
     let main = MAIN_C.replace("RL_GC_GAMECUBE", "RL_GC_WII");
-    let exe = build_with_main(&cc, &dol, &dir, &rt, &gpu_link(&lib), &main, &[]);
+    let exe = build_with_main(&cc, WIIBOOT, &dir, &rt, &gpu_link(&lib), &main, &[]);
     let out =
         std::env::var_os("RELIFT_GC_WIIBOOT_OUT").map_or_else(|| dir.join("frames"), PathBuf::from);
     std::fs::create_dir_all(&out).expect("the frame folder is creatable");
     let uart = dir.join("uart.txt");
     let save = dir.join("save");
     let mut cmd = relift_proc::command(&exe);
-    cmd.env("RELIFT_GC_DUMP", format!("{}:2,4", out.display()))
+    cmd.env("RELIFT_GC_DUMP", format!("{}:30", out.display()))
         .env("RELIFT_SAVE", &save)
-        .env("RELIFT_GC_FRAMES", "4")
+        .env("RELIFT_GC_FRAMES", "30")
         .arg("--uart")
         .arg(&uart);
     run_gpu(&mut cmd, "Wii libogc homebrew");
@@ -245,11 +251,39 @@ fn wii_libogc_boots_through_ios_and_draws_a_frame() {
     ] {
         assert!(text.contains(want), "{want:?} missing from:\n{text}");
     }
-    assert!(
-        out.join("gc-frame-4.png").exists(),
-        "no frame in {}",
-        out.display()
-    );
+    let png = std::fs::read(out.join("gc-frame-30.png"))
+        .unwrap_or_else(|_| panic!("no frame 30 in {}", out.display()));
+    let (w, h, rgb) = read_png(&png);
+    assert_eq!((w, h), (640, 480));
+    // The YUY2 words of wiiboot.c's bars (Y0 Cb Y1 Cr), white to black.
+    const BARS: [u32; 8] = [
+        0xeb80_eb80,
+        0xd210_d292,
+        0xaaa5_aa10,
+        0x903a_9022,
+        0x6acc_6adc,
+        0x5155_51ef,
+        0x29f0_296e,
+        0x1080_1080,
+    ];
+    for (i, word) in BARS.iter().enumerate() {
+        let [y, cb, _, cr] = word.to_be_bytes().map(f64::from);
+        let l = 1.164 * (y - 16.0);
+        let want = [
+            l + 1.596 * (cr - 128.0),
+            l - 0.392 * (cb - 128.0) - 0.813 * (cr - 128.0),
+            l + 2.017 * (cb - 128.0),
+        ]
+        .map(|v| v.clamp(0.0, 255.0));
+        let at = (100 * w + i * 80 + 40) * 3;
+        let got = &rgb[at..at + 3];
+        for c in 0..3 {
+            assert!(
+                (f64::from(got[c]) - want[c]).abs() <= 3.0,
+                "bar {i}: {got:?}, want {want:?}"
+            );
+        }
+    }
 }
 
 /// Links the objects an earlier [`build`] left in `dir/obj` again.
