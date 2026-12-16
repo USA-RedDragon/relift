@@ -165,20 +165,21 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let exe = dir.join("prog");
         // The original sleeps and exits 0; the replacement exits 1 at once.
-        std::fs::copy(relift_build::find_tool("sleep").unwrap(), &exe).unwrap();
-        let mut child = std::process::Command::new(&exe).arg("30").spawn().unwrap();
+        let place = |tool: &str| {
+            let bytes = std::fs::read(relift_build::find_tool(tool).unwrap()).unwrap();
+            relift_cache::write_if_changed(&exe, &bytes).unwrap();
+            let mut mode = std::fs::metadata(&exe).unwrap().permissions();
+            std::os::unix::fs::PermissionsExt::set_mode(&mut mode, 0o755);
+            std::fs::set_permissions(&exe, mode).unwrap();
+        };
+        place("sleep");
+        let mut child = relift_proc::command(&exe).arg("30").spawn().unwrap();
         std::fs::remove_file(&exe).unwrap();
-        std::fs::copy(relift_build::find_tool("false").unwrap(), &exe).unwrap();
-        let by_path = std::process::Command::new(&exe)
-            .arg("0.01")
-            .status()
-            .unwrap();
+        place("false");
+        let by_path = relift_proc::command(&exe).arg("0.01").status().unwrap();
         assert_eq!(by_path.code(), Some(1), "the path names the replacement");
         let by_pid = running_binary(child.id()).unwrap();
-        let st = std::process::Command::new(by_pid)
-            .arg("0.01")
-            .status()
-            .unwrap();
+        let st = relift_proc::command(by_pid).arg("0.01").status().unwrap();
         assert_eq!(
             st.code(),
             Some(0),
