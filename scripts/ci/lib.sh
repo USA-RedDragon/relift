@@ -99,6 +99,10 @@ spirv_val_dir() {
 # case crashed there, on 26.3.0, 26.3.1 and main 3cab3758c alike).
 MESA_VERSION=26.3.1
 MESA_SHA256=4e4e438eac7b840a9383988cbb7c08dad8041da544b9319fc26d319fa7348961
+# The same tree (diff -r finds no difference) from the Mesa project's GitLab
+# tag archive, for when archive.mesa3d.org is unreachable from a runner.
+MESA_MIRROR_URL=https://gitlab.freedesktop.org/mesa/mesa/-/archive/mesa-$MESA_VERSION/mesa-mesa-$MESA_VERSION.tar.gz
+MESA_MIRROR_SHA256=ff7f7beff953ea5bb5ad4efed7ffe313bfb683a954529e1969e3cc2eef9173ea
 MESON_VERSION=1.9.1
 MESON_SHA256=f824ab770c041a202f532f69e114c971918ed2daff7ea56583d80642564598d0
 MESON_URL=https://files.pythonhosted.org/packages/9c/07/b48592d325cb86682829f05216e4efb2dc881762b8f1bafb48b57442307a/meson-$MESON_VERSION-py3-none-any.whl
@@ -115,11 +119,15 @@ lavapipe_icd() {
   local dir
   dir=$(lavapipe_dir)
   if [ ! -f "$dir/lvp_icd.json" ]; then
-    fetch "https://archive.mesa3d.org/mesa-$MESA_VERSION.tar.xz" "$MESA_SHA256" "$dir/mesa.tar.xz" >&2
-    fetch "$MESON_URL" "$MESON_SHA256" "$dir/meson.whl" >&2
+    # Callers run this inside $(...), where errexit is off: stop on a failed
+    # download instead of extracting a file that is not there. One try per
+    # host, so a dead host costs seconds, not the retries of fetch.
+    fetch "https://archive.mesa3d.org/mesa-$MESA_VERSION.tar.xz" "$MESA_SHA256" "$dir/mesa.tar" 60 1 >&2 ||
+      fetch "$MESA_MIRROR_URL" "$MESA_MIRROR_SHA256" "$dir/mesa.tar" 120 2 >&2 || return 1
+    fetch "$MESON_URL" "$MESON_SHA256" "$dir/meson.whl" >&2 || return 1
     rm -rf "$dir/src" "$dir/build" "$dir/lib"
     mkdir -p "$dir/src" "$dir/lib"
-    tar -xJf "$dir/mesa.tar.xz" -C "$dir/src" --strip-components=1
+    tar -xf "$dir/mesa.tar" -C "$dir/src" --strip-components=1 || return 1
     local pf
     for pf in "$ROOT"/scripts/ci/patches/mesa-*.patch; do
       patch -d "$dir/src" -p1 --quiet <"$pf" || return 1
