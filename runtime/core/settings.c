@@ -744,7 +744,7 @@ picture the game makes itself; no image is scaled by relift",
         .key = "gpu.breadcrumbs",
         .type = RL_SETTING_ENUM,
         .label = "GPU breadcrumbs",
-        .description = "Switch 2: writes one marker into a host buffer after each draw and dispatch, so a lost or hung \
+        .description = "NVN guests: writes one marker into a host buffer after each draw and dispatch, so a lost or hung \
 GPU's stop report names the draws it had started and not finished. auto turns it on for AMD GPUs, where the marker is \
 native and costs about 80 ns a draw, and off elsewhere (an NVIDIA driver pays about 0.2 us a draw); on and off force it",
         .env = "RELIFT_GPU_BREADCRUMBS",
