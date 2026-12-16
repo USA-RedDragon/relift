@@ -139,6 +139,30 @@ static void card_done(rl_gc *m)
         m->exi.ch[0].csr |= 2;
 }
 
+/* The kernel does not retry read/write on pages waiting for a GPU copy
+ * or protected for texture stamps. Fault on the user-space copy instead,
+ * as for disc DMA. */
+static bool card_dma(FILE *f, uint8_t *ram, uint32_t len, bool write)
+{
+    uint8_t buf[16384];
+    while (len) {
+        size_t n = len < sizeof buf ? len : sizeof buf;
+        if (write) {
+            memcpy(buf, ram, n);
+            if (fwrite(buf, 1, n, f) != n)
+                return false;
+        } else {
+            size_t got = fread(buf, 1, n, f);
+            memcpy(ram, buf, got);
+            if (got != n)
+                return false;
+        }
+        ram += n;
+        len -= (uint32_t)n;
+    }
+    return true;
+}
+
 static uint8_t card_byte(rl_gc *m, uint8_t b)
 {
     uint32_t pos = m->card.pos++;
@@ -188,11 +212,11 @@ static void card_transfer(rl_gc *m, uint32_t cr, bool write)
         return;
     }
     if (write && m->card.cmd == 0xf2 && m->card.pos >= 5) {
-        if (fwrite(m->mem1 + off, 1, c->len, f) != c->len || fflush(f))
+        if (!card_dma(f, m->mem1 + off, c->len, true) || fflush(f))
             m->card.errors |= 8;
         m->card.programmed = true;
     } else if (!write && m->card.cmd == 0x52 && m->card.pos >= 5) {
-        if (fread(m->mem1 + off, 1, c->len, f) != c->len)
+        if (!card_dma(f, m->mem1 + off, c->len, false))
             m->card.errors |= 8;
     }
 }

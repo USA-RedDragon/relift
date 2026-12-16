@@ -9,7 +9,79 @@
 #include "ppc.h"
 #include "runner.h"
 
+#include <stdio.h>
 #include <string.h>
+
+/* These are the same plain pointer accesses as the lifted cached path.
+ * A deferred GPU store must precede even a partial, cross-page CPU store. */
+static void put_copy(void *user)
+{
+    uint8_t *dst = user;
+    for (unsigned i = 0; i < 32; ++i)
+        dst[i] = (uint8_t)(0xa0 + i);
+}
+
+TEST(gc_lifted_access_and_bus_aliases_observe_unwritten_copy_bytes)
+{
+    static const rl_guest_desc guest = {.name = "gc-test", .page_size = 0x1000, .address_bits = 32, .tick_hz = RL_GC_CPU_HZ};
+    CHECK_EQ(rl_core_init(&guest, rl_ppc_cpu()), 0);
+    rl_vm vm;
+    CHECK_EQ(rl_vm_init_size(&vm, 1ull << 32, 0), 0);
+    CHECK_EQ(rl_vm_set(&vm, RL_GC_MEM1_CACHED, RL_GC_MEM1_SIZE, RL_VM_RW, 0, RL_VM_FRESH), 0);
+    rl_fault_install(&vm);
+    rl_wstamp *w = rl_wstamp_new(&vm, RL_GC_MEM1_CACHED, RL_GC_MEM1_SIZE);
+    CHECK(w != NULL);
+    rl_gc *m = rl_gc_create_on(vm.base + RL_GC_MEM1_CACHED);
+    CHECK(m != NULL);
+    rl_gc_run_attach(m);
+    rl_ctx c = {0};
+    uint32_t off = (uint32_t)vm.host_page - 16;
+    uint32_t addr = RL_GC_MEM1_CACHED + off;
+    uint8_t *dst = vm.base + addr;
+    for (unsigned path = 0; path < 4; ++path) {
+        memset(dst, 0, 32);
+        uint64_t before = rl_wstamp_arm(w, addr, 32);
+        CHECK(rl_wstamp_defer(w, addr, 32, put_copy, dst));
+        CHECK(rl_wstamp_arm(w, addr, 32) > before);
+        if (path == 0)
+            CHECK_EQ(*(volatile uint8_t *)(vm.base + addr + 17), 0xb1);
+        else if (path == 1)
+            CHECK_EQ(rl_gc_cpu_read(&c, vm.base, 0xc0000000u + off, 2), 0xa1a0);
+        else if (path == 2)
+            CHECK_EQ(rl_gc_cpu_read(&c, vm.base, off, 2), 0xa1a0);
+        else
+            memset(dst + 15, 0x55, 2);
+        for (unsigned i = 0; i < 32; ++i)
+            CHECK_EQ(dst[i], path == 3 && (i == 15 || i == 16) ? 0x55 : 0xa0 + i);
+    }
+    /* A card DMA large enough for stdio to pass the caller's memory to
+     * the kernel directly must not return EFAULT on protected MEM1. */
+    const char *path = "gc-efb-dma.raw";
+    CHECK(rl_gc_mount_card(m, path));
+    const uint32_t exi = 0xcc006800u, len = 128 * 1024;
+    uint8_t *data = vm.base + RL_GC_MEM1_CACHED + len;
+    for (unsigned write = 1; ; --write) {
+        memset(data, write ? 0 : 0xff, len);
+        CHECK(rl_wstamp_defer(w, RL_GC_MEM1_CACHED + len, 32, put_copy, data));
+        rl_gc_write(m, exi, 4, 0x80);
+        rl_gc_write(m, exi + 16, 4, write ? 0xf2005000 : 0x52005000);
+        rl_gc_write(m, exi + 12, 4, 0x35);
+        rl_gc_write(m, exi + 16, 4, 0);
+        rl_gc_write(m, exi + 12, 4, 5);
+        rl_gc_write(m, exi + 4, 4, len);
+        rl_gc_write(m, exi + 8, 4, len);
+        rl_gc_write(m, exi + 12, 4, write ? 7 : 3);
+        rl_gc_write(m, exi, 4, 0);
+        if (!write)
+            break;
+    }
+    CHECK_EQ(data[31], 0xbf);
+    CHECK_EQ(data[len - 1], 0);
+    rl_gc_destroy(m);
+    CHECK_EQ(remove(path), 0);
+    rl_wstamp_free(w);
+    rl_vm_destroy(&vm);
+}
 
 static uint8_t g_space[0x100];
 

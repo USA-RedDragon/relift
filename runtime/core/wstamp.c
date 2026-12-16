@@ -18,7 +18,14 @@
 /** @brief Most trackers at once (the fault hook scans them). */
 #define TRACKERS 4
 
+typedef struct pending_write {
+    uint64_t first, end;
+    void (*land)(void *);
+    void *user;
+} pending_write;
+
 struct rl_wstamp {
+    pending_write *pending;
     rl_vm *vm;
     uint64_t addr, size, hp;
     /** @brief Per host page: the stamp of its last write seen, 0 for none. */
@@ -30,6 +37,27 @@ struct rl_wstamp {
 static rl_wstamp *g_trackers[TRACKERS];
 static uint64_t g_clock;
 
+/* Deferred writes are restricted to a single owner: while it faults, no
+ * other thread can observe the interval temporarily opened for landing. */
+static bool land_page(rl_wstamp *w, uint64_t p)
+{
+    pending_write a = w->pending[p];
+    uint64_t addr = w->addr + a.first * w->hp, size = (a.end - a.first) * w->hp;
+    if (rl_vm_host_access(w->vm, addr, size, true) != 0)
+        return false;
+    a.land(a.user);
+    for (uint64_t k = a.first; k < a.end; ++k)
+        w->pending[k].land = NULL;
+    /* Reads do not invalidate a texture stamp. Retry a store against the
+     * read-only watch so that it advances the stamp in the usual way. */
+    if (rl_vm_host_watch(w->vm, addr, size, true) != 0) {
+        for (uint64_t k = a.first; k < a.end; ++k)
+            __atomic_store_n(&w->armed[k], 0, __ATOMIC_RELEASE);
+        rl_wstamp_wrote(w, addr, size);
+    }
+    return true;
+}
+
 static bool hook(const rl_fault *f)
 {
     if (!f->in_guest)
@@ -39,6 +67,8 @@ static bool hook(const rl_fault *f)
         if (!w || f->guest_addr < w->addr || f->guest_addr - w->addr >= w->size)
             continue;
         uint64_t p = (f->guest_addr - w->addr) / w->hp;
+        if (w->pending && w->pending[p].land)
+            return land_page(w, p);
         if (!__atomic_load_n(&w->armed[p], __ATOMIC_ACQUIRE))
             return false;
         __atomic_store_n(&w->stamp[p], __atomic_add_fetch(&g_clock, 1, __ATOMIC_ACQ_REL), __ATOMIC_RELEASE);
@@ -80,6 +110,7 @@ void rl_wstamp_free(rl_wstamp *w)
 {
     if (!w)
         return;
+    rl_wstamp_resolve(w, w->addr, w->size);
     for (int i = 0; i < TRACKERS; i++) {
         rl_wstamp *mine = w;
         __atomic_compare_exchange_n(&g_trackers[i], &mine, NULL, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
@@ -88,6 +119,7 @@ void rl_wstamp_free(rl_wstamp *w)
         for (uint64_t p = 0; p < w->size / w->hp; p++)
             if (w->armed[p])
                 rl_vm_host_watch(w->vm, w->addr + p * w->hp, w->hp, false);
+    free(w->pending);
     free(w->stamp);
     free(w->armed);
     free(w);
@@ -133,4 +165,36 @@ void rl_wstamp_wrote(rl_wstamp *w, uint64_t addr, uint64_t size)
     uint64_t s = __atomic_add_fetch(&g_clock, 1, __ATOMIC_ACQ_REL);
     for (uint64_t p = first; p < end; p++)
         __atomic_store_n(&w->stamp[p], s, __ATOMIC_RELEASE);
+}
+
+void rl_wstamp_resolve(rl_wstamp *w, uint64_t addr, uint64_t size)
+{
+    uint64_t first, end;
+    if (!w->pending || !pages_of(w, addr, size, &first, &end))
+        return;
+    for (uint64_t p = first; p < end; ++p)
+        if (w->pending[p].land && !land_page(w, p))
+            abort(); /* A previously protected mapping cannot be restored. */
+}
+
+bool rl_wstamp_defer(rl_wstamp *w, uint64_t addr, uint64_t size, void (*land)(void *), void *user)
+{
+    uint64_t first, end;
+    if (!land || addr < w->addr || size > w->size || addr - w->addr > w->size - size ||
+        !pages_of(w, addr, size, &first, &end))
+        return false;
+    if (!w->pending) {
+        w->pending = calloc(w->size / w->hp, sizeof *w->pending);
+        if (!w->pending)
+            return false;
+    }
+    rl_wstamp_resolve(w, addr, size);
+    if (rl_vm_host_access(w->vm, w->addr + first * w->hp, (end - first) * w->hp, false) != 0)
+        return false;
+    for (uint64_t p = first; p < end; ++p) {
+        w->pending[p] = (pending_write){ first, end, land, user };
+        __atomic_store_n(&w->armed[p], 1, __ATOMIC_RELEASE);
+    }
+    rl_wstamp_wrote(w, addr, size);
+    return true;
 }
