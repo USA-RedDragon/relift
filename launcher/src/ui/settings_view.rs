@@ -355,24 +355,7 @@ impl SettingsView {
                 view.targets = choices;
             }
         }
-        // The CLI lists buildable hosts. Keep unavailable Apple rows visible
-        // for the picker explanation, never for automatic target selection.
-        if view.apple == apple::Tools::OtherHost {
-            for (id, os, arch) in [
-                ("macos-arm64", "macOS", "ARM64"),
-                ("macos-x64", "macOS", "x86-64"),
-                ("ios-arm64", "iOS", "ARM64"),
-                ("ios-sim-arm64", "iOS Simulator", "ARM64"),
-            ] {
-                if !view.targets.iter().any(|t| t.os == os && t.arch == arch) {
-                    view.targets.push(Target {
-                        id: id.into(),
-                        os: os.into(),
-                        arch: arch.into(),
-                    });
-                }
-            }
-        }
+        view.show_apple_rows();
         view.game_boy = matches!(guest, Some("gb" | "gbc"));
         view.build_type = guest.and_then(|id| {
             let prop = doc.get("x-relift-build-types")?.get(id)?;
@@ -382,6 +365,28 @@ impl SettingsView {
             view.select_os(&os);
         }
         Ok(view)
+    }
+
+    /// The CLI lists buildable hosts. Keep Apple rows visible while tools are
+    /// missing, for the picker explanation, never for automatic selection.
+    fn show_apple_rows(&mut self) {
+        if self.apple == apple::Tools::Xcode {
+            return;
+        }
+        for (id, os, arch) in [
+            ("macos-arm64", "macOS", "ARM64"),
+            ("macos-x64", "macOS", "x86-64"),
+            ("ios-arm64", "iOS", "ARM64"),
+            ("ios-sim-arm64", "iOS Simulator", "ARM64"),
+        ] {
+            if !self.targets.iter().any(|t| t.os == os && t.arch == arch) {
+                self.targets.push(Target {
+                    id: id.into(),
+                    os: os.into(),
+                    arch: arch.into(),
+                });
+            }
+        }
     }
 
     /// Selects the first target of operating system `os`, if there is one.
@@ -582,10 +587,7 @@ fn note(ui: &mut egui::Ui, text: &str) {
 fn folder(ui: &mut egui::Ui, view: &mut SettingsView) {
     let Some(dir) = &view.project else { return };
     let path = dir.display().to_string();
-    let written = dir
-        .join("relift.toml")
-        .metadata()
-        .is_ok_and(|m| m.len() > 0);
+    let written = !view.values.is_empty();
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
             ui.set_width((ui.available_width() - 152.).max(60.));
@@ -1095,10 +1097,31 @@ mod tests {
             "{fresh}"
         );
         crate::fixture_file(dir.join("relift.toml"), "jobs = 5\n").unwrap();
+        let f = parse_schema(SCHEMA).unwrap();
+        let mut view = SettingsView::new(f, Some(&dir)).unwrap();
         let existing = folder_text(&mut view);
         assert!(existing.contains("Using the existing relift.toml. The file will not be replaced."));
         assert!(!existing.contains("relift will create"));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn apple_rows_stay_visible_until_every_apple_sdk_is_found() {
+        for (tools, shown) in [
+            (apple::Tools::OtherHost, true),
+            (apple::Tools::Missing, true),
+            (apple::Tools::MacOnly, true),
+            (apple::Tools::Xcode, false),
+        ] {
+            let mut view = SettingsView::new(vec![], None).unwrap();
+            view.apple = tools;
+            view.show_apple_rows();
+            assert_eq!(
+                view.targets.iter().any(|t| t.os == "iOS"),
+                shown,
+                "{tools:?}"
+            );
+        }
     }
 
     #[test]
