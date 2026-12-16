@@ -2255,6 +2255,8 @@ uint64_t nvn_obj_pools_removed(void);
 bool nvn_obj_gone(uint64_t addr, char *out, size_t n);
 /** @brief The first vi vsync after t (CLOCK_MONOTONIC ns), for the headless pacing measurement mode. */
 int64_t nvn_vsync_after(int64_t t);
+/** @brief Wait on the same host deadline as the VI event thread. */
+void nvn_vsync_wait(int64_t at);
 /** @brief The time between two vsyncs of the vi timeline (ns). */
 int64_t nvn_vsync_period(void);
 /**

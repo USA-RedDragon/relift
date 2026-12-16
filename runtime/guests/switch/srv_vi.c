@@ -16,6 +16,7 @@
 #include <relift/ports.h>
 #include <relift/settings.h>
 
+#include <errno.h>
 #include <stdlib.h>
 #include <relift/thread_name.h>
 #include <string.h>
@@ -65,13 +66,43 @@ void vi_get_resolution(uint32_t *w, uint32_t *h)
     *h = __atomic_load_n(&res_h, __ATOMIC_RELAXED);
 }
 
-static int64_t mono_ns(void)
+static int64_t host_ns(void)
 {
-    if (hos_fixed())
-        return (int64_t)hos_clock_ns();
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (int64_t)ts.tv_sec * 1000000000ll + ts.tv_nsec;
+}
+
+static int64_t mono_ns(void) { return hos_fixed() ? (int64_t)hos_clock_ns() : host_ns(); }
+
+void vi_wait_until(int64_t at)
+{
+    int64_t now = host_ns();
+    if (at <= now)
+        return;
+#if defined(__linux__) && !defined(__ANDROID__)
+    /* On desktop Linux a timer commonly wakes tens of microseconds late. Keep that jitter inside
+     * the last 100 us of the tick, retrying interruptions against the same monotonic deadline. */
+    int64_t wake = at - 100000;
+    if (wake > now) {
+        struct timespec d = { (time_t)(wake / 1000000000ll), (long)(wake % 1000000000ll) };
+        int rc;
+        do {
+            rc = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &d, NULL);
+        } while (rc == EINTR);
+        if (rc != 0)
+            return;
+    }
+    while (host_ns() < at) {
+    }
+#else
+    while (now < at) {
+        struct timespec d = { (time_t)((at - now) / 1000000000ll), (long)((at - now) % 1000000000ll) };
+        if (!nanosleep(&d, NULL) || errno != EINTR)
+            break;
+        now = host_ns();
+    }
+#endif
 }
 
 static void clock_start(void)
@@ -172,11 +203,7 @@ static void *vsync_main(void *arg)
     (void)arg;
     int64_t next = vi_vsync_after(mono_ns());
     for (;;) {
-        int64_t now = mono_ns();
-        if (next > now) {
-            struct timespec d = { (time_t)((next - now) / 1000000000ll), (long)((next - now) % 1000000000ll) };
-            nanosleep(&d, NULL);
-        }
+        vi_wait_until(next);
         pthread_mutex_lock(&vsync_lock);
         bool quit = vsync_quit;
         hos_revent *e = vsync_ev;

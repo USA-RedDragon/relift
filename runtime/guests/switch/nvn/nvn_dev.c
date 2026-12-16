@@ -1662,6 +1662,8 @@ void nvn_frame_presented(void) { vi_guest_frame(); }
 
 int64_t nvn_vsync_after(int64_t t) { return vi_vsync_after(t); }
 
+void nvn_vsync_wait(int64_t at) { vi_wait_until(at); }
+
 int64_t nvn_vsync_period(void) { return vi_vsync_period(); }
 
 void nvn_trace(char kind, uint64_t a, uint64_t b, uint64_t c) { rl_trace(kind, a, b, c); }
