@@ -13489,12 +13489,25 @@ int nvn_vk_getter(replay *r, const char *name, const void *blob, size_t n, const
     getter_memo *gm = NULL;
     if (getter_memo_on() && n <= 256 && nargs <= 8 && out_n <= 4 &&
         (memo || (memo = calloc(GETTER_MEMO_SLOTS, sizeof *memo)))) {
-        uint64_t h = (uint64_t)(uintptr_t)name * 0x9E3779B97F4A7C15ull;
+        /* a word at a time: the slot only picks where to compare, so any spread of the bytes will do */
+        uint64_t h = (uint64_t)(uintptr_t)name * 0x9E3779B97F4A7C15ull ^ n;
         const uint8_t *bb = blob;
-        for (size_t i = 0; i < n; i++)
-            h = (h ^ bb[i]) * 0x100000001b3ull;
-        for (unsigned i = 0; i < nargs; i++)
-            h = (h ^ args[i]) * 0x100000001b3ull;
+        size_t i = 0;
+        for (; i + 8 <= n; i += 8) {
+            uint64_t w;
+            memcpy(&w, bb + i, 8);
+            h = (h ^ w) * 0x100000001b3ull;
+            h ^= h >> 29;
+        }
+        if (i < n) {
+            uint64_t w = 0;
+            memcpy(&w, bb + i, n - i);
+            h = (h ^ w) * 0x100000001b3ull;
+            h ^= h >> 29;
+        }
+        for (unsigned j = 0; j < nargs; j++)
+            h = (h ^ args[j]) * 0x100000001b3ull;
+        h = (h ^ (h >> 33)) * 0xff51afd7ed558ccdull;
         gm = &memo[(h >> 32) & (GETTER_MEMO_SLOTS - 1)];
         if (gm->name == name && gm->n == n && gm->nargs == nargs && gm->out_n == out_n && !memcmp(gm->blob, blob, n) &&
             (!nargs || !memcmp(gm->args, args, nargs * sizeof *args))) {
