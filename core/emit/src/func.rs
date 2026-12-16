@@ -184,6 +184,18 @@ impl Ctx<'_> {
 
     /// The statements that store the registers of `set` the piece writes
     /// (and the budget) to the context.
+    /// The stores of the dirty registers before a return: only those the
+    /// caller can still read.
+    fn store_return(&self, set: &Regs) -> String {
+        let mut live = Regs::new(self.fe.regs().len());
+        for &r in self.written {
+            if set.contains(r) && self.fe.live_after_return(self.f.entry, r) {
+                live.insert(r);
+            }
+        }
+        self.store(&live)
+    }
+
     fn store(&self, set: &Regs) -> String {
         let mut t = String::new();
         if let Some(clk) = self.clock {
@@ -2040,7 +2052,7 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
     }
     match flow {
         Flow::Return => {
-            s.push_str(&Ctx::line(&out_store, "    "));
+            s.push_str(&Ctx::line(&cx.store_return(&cx.dirty), "    "));
             let _ = match cx.link {
                 Some(_) => writeln!(s, "    return {};", next_expr(cx.fe, b, &val)),
                 None => writeln!(s, "    return RL_OK;"),

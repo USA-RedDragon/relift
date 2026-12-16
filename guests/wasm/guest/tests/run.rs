@@ -105,6 +105,41 @@ fn direct_call_passes_values_and_keeps_the_callers_local() {
     }
 }
 
+/// A return leaves the frame: only the result slots are written back, not the
+/// locals and temporaries that nothing can read afterwards.
+#[test]
+fn a_return_stores_only_the_results() {
+    let mut m = b"\0asm\x01\0\0\0".to_vec();
+    m.extend(section(1, &[1, 0x60, 2, 0x7f, 0x7f, 1, 0x7f]));
+    m.extend(section(3, &[1, 0]));
+    m.extend(section(7, &[1, 1, b'f', 0, 0]));
+    let body = [
+        1, 2, 0x7f, 0x20, 0, 0x20, 1, 0x6a, 0x21, 2, 0x20, 0, 0x20, 1, 0x6b, 0x21, 3, 0x20, 2,
+        0x20, 3, 0x6c, 0x0b,
+    ];
+    let mut code = vec![1, body.len() as u8];
+    code.extend(body);
+    m.extend(section(10, &code));
+    let built = relift_wasm::build(&m, "t").expect("lifts");
+    let c = &built
+        .files
+        .iter()
+        .find(|f| f.name.starts_with("shard"))
+        .expect("shard")
+        .text;
+    assert!(c.contains("return RL_OK"), "{c}");
+    for line in c
+        .lines()
+        .filter(|l| l.contains("slots[2] =") || l.contains("slots[3] ="))
+    {
+        assert!(!line.contains("return"), "{c}");
+    }
+    assert!(
+        !c.contains("slots[2] = r") && !c.contains("slots[3] = r"),
+        "{c}"
+    );
+}
+
 /// For each width return x, x * 1 and x - 0. Only the first result may
 /// still be signaling, even when the optimizer folds both identities.
 #[test]

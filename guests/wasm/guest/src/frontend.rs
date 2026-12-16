@@ -121,6 +121,15 @@ impl Frontend for Wasm {
         Some(self.abi.as_ref()?.call(target))
     }
 
+    fn live_after_return(&self, entry: u64, reg: Reg) -> bool {
+        let i = u32::from(reg.0);
+        let g = u32::from(self.globals);
+        match &self.abi {
+            Some(abi) if i > g => abi.reads_after_return(entry, (i - 1 - g) as usize),
+            _ => true,
+        }
+    }
+
     fn home(&self, reg: Reg) -> Home {
         let i = u32::from(reg.0);
         let g = u32::from(self.globals);
