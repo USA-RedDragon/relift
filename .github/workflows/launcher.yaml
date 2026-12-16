@@ -83,10 +83,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libudev-dev imagemagick squashfs-tools
           curl -fLsS https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-$(uname -m) -o runtime
-          curl -fLsS https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-$(uname -m).AppImage -o appimagetool
+          curl -fLsS https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-$(uname -m).AppImage -o appimagetool
           case $(uname -m) in
-            aarch64) digest=d6a061996de690434996c2a523eafedd0a23780aaf02d69ce364537e71607e94 ;;
-            x86_64) digest=e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03 ;;
+            aarch64) digest=f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158 ;;
+            x86_64) digest=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0 ;;
             *) exit 1 ;;
           esac
           echo "$digest  appimagetool" | sha256sum -c -
