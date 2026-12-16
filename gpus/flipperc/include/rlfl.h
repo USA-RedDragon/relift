@@ -133,6 +133,10 @@ typedef struct rlfl_sink {
 /** @brief Chooses the EFB access of the fragment programs made from now on (rlfl_pe); 0, or -1 for an unknown one. */
 int rlfl_set_pe(rlfl *g, uint32_t mode);
 
+/** @brief Deliver draws with no output vertices to empty instead of draw, without preparing maps or registers.
+ * Pass NULL to restore full draws. The callback receives the sink user; returns 0 or -1 for a NULL front end. */
+int rlfl_set_empty_sink(rlfl *g, void (*empty)(void *user, uint32_t gen_mode, uint32_t pe_control));
+
 /** @brief Gives the front end the host's write stamps of physical main memory [addr, addr + len): a value that changes
  *  whenever a byte of it is written (rl_wstamp_arm, which also starts watching it). A texture drawn again with the same
  *  registers and stamp is not read again. stamp NULL: none (each draw compares the bytes). 0, or -1 for NULL g. */

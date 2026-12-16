@@ -57,6 +57,8 @@ bool rl_gxvk_sync(rl_gxvk *g);
 void rl_gxvk_sink(rl_gxvk *g, rlfl_sink *s);
 /** @brief The sink's draw callback (user is the rl_gxvk). */
 void rl_gxvk_draw(void *user, const rlfl_draw *d);
+/** @brief Update the EFB access format even when no triangle survived setup. */
+void rl_gxvk_empty(void *user, uint32_t gen_mode, uint32_t pe_control);
 /** @brief The sink's copy callback (user is the rl_gxvk). */
 void rl_gxvk_copy(void *user, const rlfl_copy *c);
 /** @brief Select pre-conversion EFB captures instead of VI fields for renderer comparisons. */
