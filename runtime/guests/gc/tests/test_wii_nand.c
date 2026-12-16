@@ -2,6 +2,8 @@
  * Exercise the storage side of IOS in an isolated synthetic NAND. */
 #include "runner.h"
 #include "wii_nand.h"
+#include "wii_settings.h"
+#include <relift/settings.h>
 #include <dirent.h>
 #include <stdlib.h>
 #include <sys/stat.h>
@@ -31,6 +33,47 @@ static void cleanup(const char *path)
     }
     closedir(dir);
     CHECK_EQ(rmdir(path), 0);
+}
+static unsigned offset(const uint8_t *p)
+{
+    return 256u * p[0] + p[1];
+}
+TEST(wii_nand_console_settings)
+{
+    char root[] = "wii-options-XXXXXX";
+    CHECK(mkdtemp(root));
+    rl_wii_declare_settings();
+    CHECK_EQ(rl_settings_set("save.dir", root), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("system.language", "fr"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("system.widescreen", "false"), RL_SETTING_OK);
+    rl_wii_nand *n = rl_wii_nand_mount(NULL, 0x4142434a);
+    CHECK(n);
+    char host[128];
+    snprintf(host, sizeof host, "%s/wii/shared2/sys/SYSCONF", root);
+    FILE *file = fopen(host, "rb");
+    CHECK(file);
+    uint8_t sys[16384];
+    CHECK_EQ(fread(sys, 1, sizeof sys, file), sizeof sys);
+    fclose(file);
+    CHECK_EQ(sys[offset(sys + offset(sys + 0x3fe4)) + 8], 3);
+    CHECK_EQ(sys[offset(sys + offset(sys + 0x3ff8)) + 7], 0);
+    unsigned rumble = offset(sys + offset(sys + 0x3fba)) + 7;
+    int fd = rl_wii_nand_open(n, "/shared2/sys/SYSCONF", 3);
+    CHECK(fd >= 0);
+    CHECK_EQ(rl_wii_nand_seek(n, fd, (int32_t)rumble, 0), rumble);
+    CHECK_EQ(rl_wii_nand_write(n, fd, "", 1), 1);
+    rl_wii_nand_free(n);
+    CHECK_EQ(rl_settings_set("system.widescreen", "true"), RL_SETTING_OK);
+    n = rl_wii_nand_mount(NULL, 0x41424350);
+    CHECK(n);
+    fd = rl_wii_nand_open(n, "/shared2/sys/SYSCONF", 1);
+    CHECK(fd >= 0);
+    CHECK_EQ(rl_wii_nand_read(n, fd, sys, sizeof sys), sizeof sys);
+    CHECK_EQ(sys[offset(sys + offset(sys + 0x3ff8)) + 7], 1);
+    CHECK_EQ(sys[offset(sys + offset(sys + 0x3fee)) + 8], 1);
+    CHECK_EQ(sys[rumble], 0);
+    rl_wii_nand_free(n);
+    cleanup(root);
 }
 TEST(wii_nand_save)
 {

@@ -7,6 +7,86 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <relift/settings.h>
+
+static const char *const codes[] = {"auto", "ja", "en", "de", "fr", "es", "it", "nl", "zh", "zh-Hant", "ko"};
+static const char *const labels[] = {"Host language",
+                                     "Japanese",
+                                     "English",
+                                     "German",
+                                     "French",
+                                     "Spanish",
+                                     "Italian",
+                                     "Dutch",
+                                     "Simplified Chinese",
+                                     "Traditional Chinese",
+                                     "Korean"};
+void rl_wii_declare_settings(void)
+{
+    static const rl_setting_def defs[] = {
+        {.key = "system.language",
+         .type = RL_SETTING_ENUM,
+         .label = "Game language",
+         .page = "Console",
+         .order = 20,
+         .help = "The language the game shows",
+         .description = "The Wii console language, or the host language when supported.",
+         .apply = RL_APPLY_START,
+         .choices = codes,
+         .choice_labels = labels,
+         .nchoices = sizeof codes / sizeof codes[0],
+         .env = "RELIFT_SYSTEM_LANGUAGE"},
+        {.key = "system.widescreen",
+         .type = RL_SETTING_BOOL,
+         .label = "Widescreen",
+         .page = "Console",
+         .order = 30,
+         .help = "Ask Wii games for 16:9 instead of 4:3",
+         .description = "The aspect ratio reported to Wii games at startup.",
+         .def_int = 1,
+         .apply = RL_APPLY_START,
+         .env = "RELIFT_WII_WIDESCREEN"}};
+    rl_settings_declare_runtime();
+    rl_settings_declare(defs, sizeof defs / sizeof defs[0]);
+}
+
+static unsigned word(const uint8_t *p)
+{
+    return p[0] * 256u + p[1];
+}
+static unsigned value_at(const uint8_t *data, const char *name)
+{
+    unsigned count = word(data + 4), len = (unsigned)strlen(name);
+    if (count > 2048)
+        return 0;
+    for (unsigned i = 0; i < count; i++) {
+        unsigned start = word(data + 6 + i * 2), end = word(data + 8 + i * 2);
+        if (start < 8 + 2 * count || end > 16380 || start + 1 + len >= end)
+            continue;
+        if ((data[start] & 31) + 1u != len || memcmp(data + start + 1, name, len))
+            continue;
+        unsigned value = start + 1 + len;
+        if ((data[start] >> 5) == 1)
+            value += 2;
+        if (value < end)
+            return value;
+    }
+    return 0;
+}
+void rl_wii_settings_update(uint8_t sys[16384], const uint8_t defaults[16384])
+{
+    if (memcmp(sys, "SCv0", 4) || memcmp(sys + 16380, "SCed", 4)) {
+        memcpy(sys, defaults, 16384);
+        return;
+    }
+    const char *names[] = {"IPL.AR", "IPL.LNG", "IPL.SADR", "IPL.E60", "DEV.CTC", "DEV.VIM"};
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
+        unsigned to = value_at(sys, names[i]), from = value_at(defaults, names[i]);
+        if (to && from)
+            sys[to] = defaults[from];
+    }
+}
+
 static void put16(uint8_t *p, unsigned v)
 {
     p[0] = (uint8_t)(v >> 8);
@@ -26,6 +106,11 @@ static uint8_t language(const char *locale)
 }
 void rl_wii_settings(uint8_t sys[16384], uint8_t text[256], char region, const char *locale)
 {
+    rl_wii_declare_settings();
+    uint32_t selected = rl_setting_enum("system.language");
+    if (selected)
+        locale = codes[selected];
+    bool wide = rl_setting_bool("system.widescreen");
     const char *area = "USA", *game = "US";
     uint8_t country = 49, code = 1;
     bool pal = false;
@@ -90,7 +175,7 @@ void rl_wii_settings(uint8_t sys[16384], uint8_t text[256], char region, const c
                  {0x3ff0, "IPL.DH", BYTE, 1, 0},
                  {0x3ff2, "IPL.CD2", FLAG, 1, 0},
                  {0x3ff4, "IPL.CD", FLAG, 1, 1},
-                 {0x3ff8, "IPL.AR", BYTE, 1, 1},
+                 {0x3ff8, "IPL.AR", BYTE, 1, wide},
                  {0x3ffa, "IPL.CB", LONG, 4, 0}};
     unsigned count = sizeof items / sizeof items[0], at = 8 + count * 2;
     memset(sys, 0, 16384);

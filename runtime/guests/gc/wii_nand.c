@@ -4,6 +4,7 @@
 #include "wii_nand.h"
 #include "wii_settings.h"
 #include "core.h"
+#include <relift/settings.h>
 #include <dirent.h>
 #include <errno.h>
 #include <limits.h>
@@ -86,8 +87,7 @@ static int resolve(rl_wii_nand *n, const char *path, char *out, bool parents)
     if (!n || !path || *path != '/' || strlen(path) >= 64)
         return INVALID;
     const size_t title_len = sizeof "/title/00010000/00000000" - 1;
-    if (!strncmp(path, "/title/00010000/", sizeof "/title/00010000/" - 1) &&
-        strncmp(path, n->data, title_len))
+    if (!strncmp(path, "/title/00010000/", sizeof "/title/00010000/" - 1) && strncmp(path, n->data, title_len))
         return DENIED;
     strcpy(out, n->root);
     if (!path[1])
@@ -156,15 +156,60 @@ static bool directory(const char *p)
     struct stat st;
     return (!mkdir(p, 0700) || errno == EEXIST) && ordinary(p, &st) && S_ISDIR(st.st_mode);
 }
+static bool make_base(const char *base)
+{
+    char copy[PATH_CAP];
+    if (strlen(base) >= sizeof copy)
+        return false;
+    strcpy(copy, base);
+    for (char *p = copy + 1; *p; p++)
+        if (*p == '/' && p[-1] != ':') {
+            *p = 0;
+            if (mkdir(copy, 0700) && errno != EEXIST)
+                return false;
+            *p = '/';
+        }
+    return directory(base);
+}
+static bool configure(rl_wii_nand *n, const uint8_t *defaults)
+{
+    char path[PATH_CAP];
+    if (resolve(n, CONFIG, path, true))
+        return false;
+    FILE *file = fopen(path, "rb");
+    if (!file)
+        return errno == ENOENT && replace(path, defaults, 16384);
+    uint8_t old[16384];
+    size_t len = fread(old, 1, sizeof old, file);
+    bool ok = !ferror(file);
+    fclose(file);
+    if (!ok)
+        return false;
+    if (len != sizeof old)
+        return replace(path, defaults, 16384);
+    uint8_t updated[16384];
+    memcpy(updated, old, sizeof updated);
+    rl_wii_settings_update(updated, defaults);
+    return !memcmp(old, updated, sizeof updated) || replace(path, updated, sizeof updated);
+}
 rl_wii_nand *rl_wii_nand_mount(const char *root, uint32_t game_id)
 {
     rl_wii_nand *n = calloc(1, sizeof *n);
     if (!n)
         return NULL;
-    const char *base = getenv("RELIFT_SAVE");
-    if (!base || !*base)
+    rl_wii_declare_settings();
+    const char *base = rl_setting_str("save.dir");
+    char user[PATH_CAP];
+    if (!*base && rl_settings_user_file(user, sizeof user)) {
+        char *slash = strrchr(user, '/');
+        if (slash) {
+            strcpy(slash, "/save");
+            base = user;
+        }
+    }
+    if (!*base)
         base = "save";
-    if ((!root && !directory(base)) ||
+    if ((!root && !make_base(base)) ||
         snprintf(n->root, sizeof n->root, "%s%s", root ? root : base, root ? "" : "/wii") >= (int)sizeof n->root ||
         !directory(n->root))
         goto fail;
@@ -192,7 +237,7 @@ rl_wii_nand *rl_wii_nand_mount(const char *root, uint32_t game_id)
         changed = fread(old, 1, 256, previous) != 256 || memcmp(old, text, 256);
         fclose(previous);
     }
-    if (!seed(n, CONFIG, sys, sizeof sys, changed) || !seed(n, SETTINGS, text, sizeof text, changed) ||
+    if (!configure(n, sys) || !seed(n, SETTINGS, text, sizeof text, changed) ||
         !seed(n, MENU "/state.dat", zeros, 32, false) || !seed(n, MENU "/play_rec.dat", zeros, 128, false) ||
         !seed(n, "/shared2/sys/NANDBOOTINFO", zeros, sizeof zeros, false) ||
         !seed(n, "/shared2/sys/flags.dat", zeros, 4, false) ||
