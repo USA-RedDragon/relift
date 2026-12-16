@@ -92,6 +92,7 @@ static const char *const g_grade_choices[] = { "off", "warm", "cool" };
 static const char *const g_aa_quality_choices[] = { "low", "medium", "high", "ultra" };
 static const char *const g_filter_choices[] = { "default", "integer", "nearest", "sharp_bilinear" };
 static const char *const g_gpu_math_choices[] = { "exact", "native" };
+static const char *const g_gpu_breadcrumb_choices[] = { "auto", "on", "off" };
 static const char *const g_gpu_hold_choices[] = { "auto", "off", "peak", "standard" };
 static const char *const g_ui_gpu_hold_labels[] = { "Auto", "Off", "Peak", "Standard" };
 static const char *const g_panel_choices[] = { "auto", "always", "never" };
@@ -737,6 +738,18 @@ picture the game makes itself; no image is scaled by relift",
                        "waits for the work before it, so the game runs slower while it is on. Off: no timestamps",
         .env = "RELIFT_GPU_PROFILE",
         .def_int = 0,
+        .audience = RL_AUDIENCE_DEBUG,
+    },
+    {
+        .key = "gpu.breadcrumbs",
+        .type = RL_SETTING_ENUM,
+        .label = "GPU breadcrumbs",
+        .description = "Switch 2: writes one marker into a host buffer after each draw and dispatch, so a lost or hung \
+GPU's stop report names the draws it had started and not finished. auto turns it on for AMD GPUs, where the marker is \
+native and costs about 80 ns a draw, and off elsewhere (an NVIDIA driver pays about 0.2 us a draw); on and off force it",
+        .env = "RELIFT_GPU_BREADCRUMBS",
+        .choices = g_gpu_breadcrumb_choices,
+        .nchoices = 3,
         .audience = RL_AUDIENCE_DEBUG,
     },
     {

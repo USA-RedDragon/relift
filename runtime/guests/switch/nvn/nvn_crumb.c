@@ -2,12 +2,13 @@
  * @file nvn_crumb.c
  * @brief GPU breadcrumbs: see nvn_crumb.h.
  *
- * RELIFT_NVN_CRUMBS (on by default on AMD only; 1 forces it on, 0 off; RELIFT_NVN_AB can name it) is the switch: with a
+ * The gpu.breadcrumbs setting (auto: AMD only; on; off) is the switch: with a
  * marker extension on the device every draw and dispatch costs two small buffer writes by the command processor and
  * a ring entry on the replay thread.
  */
 #include "nvn_crumb.h"
 #include "nvn_priv.h"
+#include <relift/settings.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -73,7 +74,8 @@ enum { MODE_NONE, MODE_AMD, MODE_NV, MODE_TEST };
 
 static struct {
     int mode;
-    bool tried, amd;
+    bool tried;
+    uint32_t vendor;
     VkBuffer buf;
     VkDeviceMemory mem;
     /** @brief Word 0: the last marker the front end started; word 1: the last it finished. */
@@ -97,6 +99,15 @@ typedef struct {
 
 bool nvn_crumb_on(void) { return C.mode != MODE_NONE; }
 
+enum { CRUMBS_AUTO, CRUMBS_ON, CRUMBS_OFF };
+
+bool nvn_crumb_wanted(uint32_t mode, uint32_t vendor)
+{
+    /* auto: on where the marker is native (AMD; measured +26 ns recording and ~58 ns of device time per draw on a
+     * Radeon 890M); an NVIDIA driver pays about 0.2 us a draw for it, so there it takes gpu.breadcrumbs=on. */
+    return mode == CRUMBS_ON || (mode == CRUMBS_AUTO && vendor == 0x1002);
+}
+
 static int forced = -1;
 
 void nvn_crumb_test_force(int on) { forced = on; }
@@ -105,14 +116,8 @@ static bool switch_on(void)
 {
     if (forced >= 0)
         return forced != 0;
-    static int cache = -1;
-    static int8_t is_ab = -1;
-    /* Unset: on where the marker is native (AMD; measured +26 ns recording and ~58 ns of device time per draw on a
-     * Radeon 890M); an NVIDIA driver pays about 0.2 us a draw for it, so there it needs RELIFT_NVN_CRUMBS=1. */
-    const char *v = getenv("RELIFT_NVN_CRUMBS");
-    if (!v || !*v)
-        return C.amd;
-    return nvn_flag_on("RELIFT_NVN_CRUMBS", &cache, &is_ab) != 0;
+    static rl_setting_cache cache;
+    return nvn_crumb_wanted((uint32_t)rl_setting_cached("gpu.breadcrumbs", RL_SETTING_ENUM, &cache), C.vendor);
 }
 
 void nvn_crumb_init(void)
@@ -122,7 +127,7 @@ void nvn_crumb_init(void)
     C.tried = true;
     VkPhysicalDeviceProperties dp;
     VK(vkGetPhysicalDeviceProperties)(g.phys, &dp);
-    C.amd = dp.vendorID == 0x1002;
+    C.vendor = dp.vendorID;
     if (!g.buffer_marker && !g.checkpoints)
         return;
     if (!(C.ring = calloc(1, sizeof *C.ring)))

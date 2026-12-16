@@ -59,6 +59,8 @@ uint64_t nvn_crumb_push(nvn_crumb_ring *ring, const nvn_crumb_entry *e);
  */
 void nvn_crumb_text(const nvn_crumb_ring *ring, uint32_t started, uint32_t finished, char *out, size_t cap);
 
+/** @brief gpu.breadcrumbs mode (0 auto, 1 on, 2 off) and the host GPU's PCI vendor id: whether draws are marked. */
+bool nvn_crumb_wanted(uint32_t mode, uint32_t vendor);
 /** @brief Whether draws are being marked on the host device (a marker extension and the buffer exist). */
 bool nvn_crumb_on(void);
 /** @brief Makes the marker buffer when the device has an extension for it (nvn_vk.c bring-up, once). */

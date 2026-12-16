@@ -5,6 +5,7 @@
  * state and make no Vulkan call.
  */
 #include "nvn_crumb.h"
+#include <relift/settings.h>
 #include "nvn_module.h"
 #include "nvn_priv.h"
 #include "nvn_vk.h"
@@ -196,6 +197,19 @@ TEST(nvn_crumbs_keep_a_ring_and_follow_the_markers_across_32_bit_wrap)
     for (const char *p = out; (p = strstr(p, "vs=")) != NULL; p++)
         shown++;
     CHECK(shown <= NVN_CRUMB_REPORT);
+}
+
+TEST(nvn_breadcrumbs_setting_auto_picks_amd_only)
+{
+    CHECK(nvn_crumb_wanted(0, 0x1002));
+    CHECK(!nvn_crumb_wanted(0, 0x10de));
+    CHECK(!nvn_crumb_wanted(0, 0x8086));
+    CHECK(nvn_crumb_wanted(1, 0x10de));
+    CHECK(!nvn_crumb_wanted(2, 0x1002));
+    CHECK_EQ(rl_setting_choice("gpu.breadcrumbs", "auto"), 0);
+    CHECK_EQ(rl_setting_choice("gpu.breadcrumbs", "on"), 1);
+    CHECK_EQ(rl_setting_choice("gpu.breadcrumbs", "off"), 2);
+    CHECK_EQ(rl_setting_enum("gpu.breadcrumbs"), 0u);
 }
 
 TEST(nvn_a_lost_device_report_names_the_unfinished_draw_by_its_markers)
