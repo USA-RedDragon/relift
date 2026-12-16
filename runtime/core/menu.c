@@ -22,6 +22,8 @@
 
 #include "core.h"
 #include "menu_int.h"
+#include "menu_input.h"
+#include <relift/textentry.h>
 #include "png.h"
 #include "present.h"
 #include "vkdev.h"
@@ -1199,6 +1201,7 @@ static void view_changed(void)
 
 static void close_screen(int next)
 {
+    g.down = false;
     g.state = RL_MENU_CLOSED;
     g.dialog = false;
     g.compact = false;
@@ -1630,6 +1633,7 @@ void rl_menu_open(int what, bool launcher)
     if (!*g.name)
         snprintf(g.name, sizeof g.name, "This game");
     g.state = what == RL_MENU_PAUSE ? RL_MENU_PAUSE : RL_MENU_SETTINGS;
+    g.down = false;
     g.launcher = launcher;
     g.from_pause = false;
     g.changed_start = false;
@@ -1802,8 +1806,37 @@ static void change_page(int dir)
         g.home = false;
 }
 
+enum rl_input_owner rl_menu_input_owner(void)
+{
+    if (rl_text_entry_active())
+        return RL_OWNER_TEXT;
+    if (rl_input_measuring())
+        return RL_OWNER_MEASURE;
+    pthread_mutex_lock(&g.lock);
+    enum rl_input_owner owner = g.state == RL_MENU_CLOSED ? RL_OWNER_GAME : g.capture ? RL_OWNER_BIND :
+                                g.down ? RL_OWNER_POINTER : RL_OWNER_MENU;
+    pthread_mutex_unlock(&g.lock);
+    return owner;
+}
+
+void rl_menu_filter_input(rl_input_snapshot *s, uint64_t now_ns)
+{
+    enum rl_input_owner owner = rl_menu_input_owner();
+    if (owner == RL_OWNER_GAME)
+        return;
+    if (owner == RL_OWNER_MEASURE)
+        rl_input_measure_sample(s, now_ns);
+    rl_input_snapshot quiet = { 0 };
+    for (int i = 0; i < RL_INPUT_PADS; i++)
+        quiet.pads[i].connected = s->pads[i].connected;
+    *s = quiet;
+}
+
 void rl_menu_nav(int nav)
 {
+    enum rl_input_owner owner = rl_menu_input_owner();
+    if (owner != RL_OWNER_MENU && !(owner == RL_OWNER_BIND && (nav == RL_MENU_BACK || nav == RL_MENU_CLEAR)))
+        return;
     pthread_mutex_lock(&g.lock);
     if (g.state == RL_MENU_PAUSE) {
         pitem it[6];
@@ -2422,6 +2455,7 @@ void rl_menu_reset(void)
     g.name[0] = g.line[0] = 0;
     g.w = g.h = 0;
     g.scale = 0;
+    g.down = false;
     g.state = RL_MENU_CLOSED;
     g.launcher = g.from_pause = g.changed_start = false;
     g.page = 0;

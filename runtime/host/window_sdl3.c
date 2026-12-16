@@ -38,6 +38,7 @@
 #include "driver_cache.h"
 #include "fps_int.h"
 #include "hostlib.h"
+#include "menu_input.h"
 #include "present.h"
 #include "snapshot.h"
 
@@ -1094,7 +1095,7 @@ static void publish(void)
         /* docgen:region snapshot-chord */
         /* The diagnostic snapshot's chord: Minus held, then a click of the right stick. */
         bool chord = SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_BACK) && SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_RIGHT_STICK);
-        if (chord && !g_chord[i])
+        if (chord && !g_chord[i] && rl_menu_input_owner() == RL_OWNER_GAME)
             rl_snapshot_request();
         g_chord[i] = chord;
         /* docgen:end */
@@ -1134,14 +1135,7 @@ static void publish(void)
     g_motion_x = g_motion_y = 0;
     rl_mouse_look((int64_t)rl_clock_ns(), &s.pointer.look_x, &s.pointer.look_y);
     s.touch_count = rl_touchpad_game_touches(s.touches, RL_INPUT_TOUCHES);
-    rl_input_measure_sample(&s, rl_clock_ns());
-    if (rl_text_entry_active() || rl_menu_state() != RL_MENU_CLOSED) {
-        rl_input_snapshot quiet;
-        memset(&quiet, 0, sizeof quiet);
-        for (int i = 0; i < RL_INPUT_PADS; i++)
-            quiet.pads[i].connected = s.pads[i].connected;
-        s = quiet;
-    }
+    rl_menu_filter_input(&s, rl_clock_ns());
     rl_input_publish(&s);
 }
 
@@ -1411,7 +1405,7 @@ static bool menu_event(const SDL_Event *e)
         g_compact_armed = e->key.key == compact_key() && rl_menu_state() == RL_MENU_SETTINGS;
     if (e->type == SDL_EVENT_KEY_UP && e->key.key == compact_key() && g_compact_armed) {
         g_compact_armed = false;
-        if (rl_menu_state() == RL_MENU_SETTINGS && !rl_menu_capturing()) {
+        if (rl_menu_state() == RL_MENU_SETTINGS) {
             rl_menu_nav(RL_MENU_COMPACT);
             return true;
         }
@@ -1419,6 +1413,8 @@ static bool menu_event(const SDL_Event *e)
     switch (e->type) {
     case SDL_EVENT_KEY_DOWN: {
         SDL_Keycode k = e->key.key;
+        if (open && e->key.repeat)
+            return true;
         if (!hotkeys_on() && !open)
             return false;
         if (menu_key(k, open) && !e->key.repeat) {
@@ -1437,21 +1433,6 @@ static bool menu_event(const SDL_Event *e)
         }
         if (!open)
             return false;
-        if (rl_menu_capturing()) {
-            if (k == SDLK_ESCAPE)
-                rl_menu_nav(RL_MENU_BACK);
-            else if (k == SDLK_DELETE)
-                rl_menu_nav(RL_MENU_CLEAR);
-            else if (!e->key.repeat) {
-                const char *n = key_name((unsigned)e->key.scancode);
-                if (n) {
-                    char t[64];
-                    snprintf(t, sizeof t, "key:%s", n);
-                    rl_menu_capture(t);
-                }
-            }
-            return true;
-        }
         bool shift = (e->key.mod & SDL_KMOD_SHIFT) != 0;
         switch (k) {
         case SDLK_UP: rl_menu_nav(RL_MENU_UP); break;
@@ -1483,14 +1464,6 @@ static bool menu_event(const SDL_Event *e)
         }
         if (!open)
             return false;
-        if (rl_menu_capturing()) {
-            char t[64];
-            if (b == SDL_GAMEPAD_BUTTON_EAST)
-                g_capture_back_down = SDL_GetTicksNS();
-            else if (pad_token(b, t, sizeof t))
-                rl_menu_capture(t);
-            return true;
-        }
         switch (b) {
         case SDL_GAMEPAD_BUTTON_DPAD_UP: rl_menu_nav(RL_MENU_UP); break;
         case SDL_GAMEPAD_BUTTON_DPAD_DOWN: rl_menu_nav(RL_MENU_DOWN); break;
@@ -1506,14 +1479,8 @@ static bool menu_event(const SDL_Event *e)
         }
         return true;
     }
-    case SDL_EVENT_GAMEPAD_BUTTON_UP: {
-        char t[64];
-        if (open && e->gbutton.button == SDL_GAMEPAD_BUTTON_EAST && g_capture_back_down && rl_menu_capturing() &&
-            pad_token(e->gbutton.button, t, sizeof t))
-            rl_menu_capture_held(t, SDL_GetTicksNS() - g_capture_back_down);
-        g_capture_back_down = 0;
+    case SDL_EVENT_GAMEPAD_BUTTON_UP:
         return open;
-    }
     case SDL_EVENT_GAMEPAD_AXIS_MOTION: {
         if (!open)
             return false;
@@ -1665,7 +1632,7 @@ static void menu_combo(void)
             SDL_GetGamepadButton(g_pads[i], SDL_GAMEPAD_BUTTON_START))
             both = true;
     uint64_t now = rl_clock_ns();
-    if (!both) {
+    if (!both || rl_menu_input_owner() != RL_OWNER_GAME) {
         g_combo_ns = 0;
         return;
     }
@@ -1673,9 +1640,68 @@ static void menu_combo(void)
         g_combo_ns = now;
     else if (g_combo_ns != 1 && now - g_combo_ns >= 1000000000ull) {
         g_combo_ns = 1;
-        if (rl_menu_state() == RL_MENU_CLOSED && hotkeys_on())
+        if (hotkeys_on())
             rl_menu_open(RL_MENU_PAUSE, false);
     }
+}
+
+/** @brief Rebinding owns even keys normally handled as hotkeys. Back on the pad can itself be bound. */
+static void bind_event(const SDL_Event *e)
+{
+    char token[64];
+    if (e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat) {
+        if (e->key.key == SDLK_ESCAPE)
+            rl_menu_nav(RL_MENU_BACK);
+        else if (e->key.key == SDLK_DELETE)
+            rl_menu_nav(RL_MENU_CLEAR);
+        else {
+            const char *name = key_name((unsigned)e->key.scancode);
+            if (name) {
+                snprintf(token, sizeof token, "key:%s", name);
+                rl_menu_capture(token);
+            }
+        }
+    } else if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+        if (e->gbutton.button == SDL_GAMEPAD_BUTTON_EAST)
+            g_capture_back_down = SDL_GetTicksNS();
+        else if (pad_token(e->gbutton.button, token, sizeof token))
+            rl_menu_capture(token);
+    } else if (e->type == SDL_EVENT_GAMEPAD_BUTTON_UP && e->gbutton.button == SDL_GAMEPAD_BUTTON_EAST) {
+        if (g_capture_back_down && pad_token(e->gbutton.button, token, sizeof token))
+            rl_menu_capture_held(token, SDL_GetTicksNS() - g_capture_back_down);
+        g_capture_back_down = 0;
+    } else if (e->type == SDL_EVENT_GAMEPAD_AXIS_MOTION && e->gaxis.value > 16384) {
+        if (e->gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER)
+            rl_menu_capture("gamepad:left_trigger");
+        else if (e->gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)
+            rl_menu_capture("gamepad:right_trigger");
+    }
+}
+
+/** @brief Dispatch once, before hotkeys and the game. Device and window lifecycle events always pass through. */
+static bool dispatch_input(const SDL_Event *e)
+{
+    bool pointer = e->type == SDL_EVENT_MOUSE_BUTTON_DOWN || e->type == SDL_EVENT_MOUSE_BUTTON_UP ||
+                   e->type == SDL_EVENT_MOUSE_MOTION || e->type == SDL_EVENT_FINGER_DOWN ||
+                   e->type == SDL_EVENT_FINGER_MOTION || e->type == SDL_EVENT_FINGER_UP ||
+                   e->type == SDL_EVENT_FINGER_CANCELED;
+    if (!pointer && e->type != SDL_EVENT_MOUSE_WHEEL && e->type != SDL_EVENT_TEXT_INPUT &&
+        e->type != SDL_EVENT_KEY_DOWN && e->type != SDL_EVENT_KEY_UP && e->type != SDL_EVENT_GAMEPAD_BUTTON_DOWN &&
+        e->type != SDL_EVENT_GAMEPAD_BUTTON_UP && e->type != SDL_EVENT_GAMEPAD_AXIS_MOTION)
+        return false;
+    enum rl_input_owner owner = rl_menu_input_owner();
+    if (owner != RL_OWNER_BIND)
+        g_capture_back_down = 0;
+    if (owner == RL_OWNER_GAME || owner == RL_OWNER_MENU)
+        return menu_event(e);
+    g_compact_armed = false;
+    if (owner == RL_OWNER_TEXT)
+        te_event(e);
+    else if (pointer && (owner == RL_OWNER_POINTER || owner == RL_OWNER_BIND))
+        menu_event(e);
+    else if (owner == RL_OWNER_BIND)
+        bind_event(e);
+    return true;
 }
 
 static void handle(const SDL_Event *e)
@@ -1683,7 +1709,7 @@ static void handle(const SDL_Event *e)
     count_host(e);
     if (e->type == SDL_EVENT_SYSTEM_THEME_CHANGED)
         rl_menu_set_dark(SDL_GetSystemTheme() != SDL_SYSTEM_THEME_LIGHT);
-    if (!rl_text_entry_active() && menu_event(e)) {
+    if (dispatch_input(e)) {
         if (e->type == SDL_EVENT_KEY_DOWN || e->type == SDL_EVENT_KEY_UP)
             key_event(&(SDL_Event){ .key = { .type = SDL_EVENT_KEY_UP, .scancode = e->key.scancode } });
         return;
@@ -1691,8 +1717,6 @@ static void handle(const SDL_Event *e)
     if (e->type == SDL_EVENT_SYSTEM_THEME_CHANGED)
         rl_warmup_set_dark(SDL_GetSystemTheme() != SDL_SYSTEM_THEME_LIGHT);
     if (wu_event(e))
-        return;
-    if (te_event(e))
         return;
     if (e->type >= SDL_EVENT_WINDOW_FIRST && e->type <= SDL_EVENT_WINDOW_LAST) {
         window_event(e);
@@ -1742,7 +1766,7 @@ static void sdl_run(bool (*done)(void *user), void *user)
             while (SDL_PollEvent(&e))
                 handle(&e);
         }
-        if (got || rl_mouse_captured() || rl_mouse_pointing())
+        if (got || rl_input_measuring() || rl_mouse_captured() || rl_mouse_pointing())
             publish();
         menu_combo();
         static bool launched;

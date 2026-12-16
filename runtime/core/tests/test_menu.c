@@ -16,6 +16,7 @@
 #include <relift/settings.h>
 
 #include "menu_int.h"
+#include "menu_input.h"
 #include "png.h"
 #include "zip.h"
 #include "present.h"
@@ -442,9 +443,12 @@ TEST(menu_live_switches_sliders_and_rebinding)
         rl_menu_nav(RL_MENU_DOWN);
     rl_menu_nav(RL_MENU_ACCEPT);
     CHECK(rl_menu_capturing());
-    rl_menu_capture("key:f");
+    CHECK_EQ(rl_menu_input_owner(), RL_OWNER_BIND);
+    rl_menu_capture("key:down");
+    CHECK_EQ(rl_menu_input_owner(), RL_OWNER_MENU);
+    CHECK_EQ(rl_menu_test_focus(), a);
     CHECK(!rl_menu_capturing());
-    CHECK(!strcmp(rl_setting_binding("bind.p1.a"), "key:f"));
+    CHECK(!strcmp(rl_setting_binding("bind.p1.a"), "key:down"));
     cleanup();
 }
 
@@ -457,6 +461,30 @@ static void focus_button_a(void)
     CHECK(a >= 0);
     for (int i = 0; i < 10 && rl_menu_test_focus() != a; i++)
         rl_menu_nav(RL_MENU_DOWN);
+}
+
+TEST(menu_measurement_claims_navigation_until_the_last_sample)
+{
+    fresh(true, "measure");
+    focus_button_a();
+    int before = rl_menu_test_focus();
+    rl_input_snapshot raw = { 0 };
+    raw.pads[0].connected = true;
+    raw.pads[0].ly = raw.pads[0].rx = 32767;
+    rl_input_measure_begin(1);
+    CHECK_EQ(rl_menu_input_owner(), RL_OWNER_MEASURE);
+    rl_menu_filter_input(&raw, 2);
+    CHECK_EQ(raw.pads[0].ly, 0);
+    CHECK_EQ(raw.pads[0].rx, 0);
+    CHECK(raw.pads[0].connected);
+    rl_menu_nav(RL_MENU_DOWN);
+    CHECK_EQ(rl_menu_test_focus(), before);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    CHECK(!rl_menu_capturing());
+    rl_input_measure_sample(&raw, 1 + RL_INPUT_MEASURE_NS);
+    rl_menu_nav(RL_MENU_DOWN);
+    CHECK(rl_menu_test_focus() != before);
+    cleanup();
 }
 
 TEST(menu_gamepad_rebinding_is_live_without_a_restart_prompt)
