@@ -372,6 +372,49 @@ TEST(nvn_debug_labels_snapshot_names_and_balance_engine_domains)
     nvn_label_finish(&stream);
 }
 
+static bool named_without_lock;
+
+static VkResult RLVK_CALL name_object_locked(VkDevice device, const VkDebugUtilsObjectNameInfoEXT *info)
+{
+    (void)device;
+    (void)info;
+    /* The lock is not recursive: a thread that can take it here was not holding it while naming the object. */
+    if (pthread_mutex_trylock(&g.lock) == 0) {
+        pthread_mutex_unlock(&g.lock);
+        named_without_lock = true;
+    }
+    return VK_SUCCESS;
+}
+
+static void *RLVK_CALL locked_label_proc(rlvk_handle instance, const char *name)
+{
+    (void)instance;
+    return !strcmp(name, "vkSetDebugUtilsObjectNameEXT") ? (void *)name_object_locked : label_proc(instance, name);
+}
+
+TEST(nvn_debug_names_of_the_device_and_queue_go_out_under_the_nvn_lock)
+{
+    RECORDING(c, heap, cb);
+    (void)cb;
+    uint64_t str = heap + 0x800, dev = heap + 0x1000, queue = heap + 0x1100;
+    rlvk_dev core = { .debug_utils = true, .gipa = locked_label_proc };
+    nvn_label_init(&core);
+    VkDevice saved_dev = g.dev;
+    VkQueue saved_queue = g.queue;
+    g.dev = (VkDevice)(uintptr_t)1;
+    g.queue = (VkQueue)(uintptr_t)2;
+    strcpy((char *)t_mem() + str, "named");
+    CHECK(nvn_obj_publish(nvn_obj_new(dev, NVN_DEVICE, sizeof(nvn_obj))));
+    CHECK(nvn_obj_publish(nvn_obj_new(queue, NVN_QUEUE, sizeof(nvn_obj))));
+    named_without_lock = false;
+    CHECK_EQ(call(c, nvnh_nvnDeviceSetDebugLabel, dev, str, 0, 0), RET);
+    CHECK(!named_without_lock);
+    CHECK_EQ(call(c, nvnh_nvnQueueSetDebugLabel, queue, str, 0, 0), RET);
+    CHECK(!named_without_lock);
+    g.dev = saved_dev;
+    g.queue = saved_queue;
+}
+
 TEST(nvn_debug_group_procs_for_either_engine_are_implemented)
 {
     static const char *const implemented[] = {

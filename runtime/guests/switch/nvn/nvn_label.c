@@ -229,6 +229,11 @@ static uint64_t set_label(rl_ctx *c, uint8_t *mem, unsigned kind)
     o->label = strdup(text);
     pthread_mutex_unlock(&names_lock);
     nvn_obj_release(o);
+    /* Vulkan wants the named object externally synchronized, and the render worker destroys and replaces a pool's
+     * buffer and memory when it moves to device memory, so every name goes out under the NVN lock with the handles
+     * read inside it. */
+    if (kind == NVN_DEVICE || kind == NVN_QUEUE || kind == NVN_BUFFER || kind == NVN_POOL)
+        nvn_lock();
     if (kind == NVN_DEVICE)
         nvn_label_object(VK_OBJECT_TYPE_DEVICE, (uint64_t)g.dev, "%s", text);
     if (kind == NVN_QUEUE)
@@ -239,6 +244,8 @@ static uint64_t set_label(rl_ctx *c, uint8_t *mem, unsigned kind)
         nvn_label_object(VK_OBJECT_TYPE_BUFFER, (uint64_t)buf, "%s", text);
         nvn_label_object(VK_OBJECT_TYPE_DEVICE_MEMORY, (uint64_t)memory, "%s", text);
     }
+    if (kind == NVN_DEVICE || kind == NVN_QUEUE || kind == NVN_BUFFER || kind == NVN_POOL)
+        nvn_unlock();
     if (kind == NVN_TEXTURE) {
         nvn_lock();
         nvn_tex_desc d;
