@@ -1,5 +1,6 @@
 #include "bindgen.h"
 
+#include <pthread.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <time.h>
@@ -631,6 +632,107 @@ rl_ctx *rlw_new_sharing(rlw_realm *r, rlw_val module, rlw_val memory, uint8_t **
     rlw_release(r, buffer);
     rlw_release(r, handle);
     return c;
+}
+
+/* wasm-bindgen-rayon waits for every instance to finish initialization
+ * before calling build. Worker entry can then block on the builder's channel;
+ * never join a running pool on the calling thread. */
+typedef struct {
+    pthread_mutex_t lock;
+    pthread_cond_t changed;
+    unsigned ready;
+    int failed, release;
+} rayon_gate;
+
+typedef struct {
+    rayon_gate *gate;
+    rl_ctx *ctx;
+    uint8_t *mem;
+    uint64_t receiver;
+} rayon_job;
+
+static void *rayon_worker(void *arg)
+{
+    rayon_job job = *(rayon_job *)arg;
+    free(arg);
+    rl_ctx *c = job.ctx;
+    rlw_realm *r = rlw_realm_new();
+    rlw_bindgen host = {.realm = r, .global = rlw_object(r), .loop = rlw_loop_new(r, NULL, NULL)};
+    c->host = &host;
+    uint64_t stack = 0;
+    int failed = rl_wasm_instantiate(c, job.mem) ||
+        invoke(c, job.mem, "__wbindgen_start", &stack, 1, NULL, 0);
+    rayon_gate *g = job.gate;
+    pthread_mutex_lock(&g->lock);
+    g->failed |= failed;
+    ++g->ready;
+    pthread_cond_broadcast(&g->changed);
+    while (!g->release)
+        pthread_cond_wait(&g->changed, &g->lock);
+    int run = !g->failed;
+    --g->ready;
+    pthread_cond_broadcast(&g->changed);
+    pthread_mutex_unlock(&g->lock);
+    if (run)
+        invoke(c, job.mem, "wbg_rayon_start_worker", &job.receiver, 1, NULL, 0);
+    rlw_loop_free(host.loop);
+    rlw_realm_free(r);
+    rl_wasm_free(c, job.mem);
+    return NULL;
+}
+
+rlw_val rlw_start_workers(rl_ctx *c, uint8_t *mem, rlw_val module, rlw_val memory, uint32_t builder)
+{
+    rlw_realm *r = ((rlw_bindgen *)c->host)->realm;
+    uint64_t ptr = builder, count, receiver;
+    if (invoke(c, mem, "wbg_rayon_poolbuilder_numThreads", &ptr, 1, &count, 1) ||
+        invoke(c, mem, "wbg_rayon_poolbuilder_receiver", &ptr, 1, &receiver, 1))
+        return RLW_UNDEFINED;
+    int64_t f = rl_wasm_export_index(c->mod, "wbg_rayon_start_worker", RL_WASM_FUNC);
+    rayon_gate gate = {.lock = PTHREAD_MUTEX_INITIALIZER, .changed = PTHREAD_COND_INITIALIZER};
+    unsigned started = 0;
+    if (count <= 64 && f >= 0 && c->mod->func_arity[f][0] == 1 && !c->mod->func_arity[f][1]) {
+        while (started < count) {
+            rayon_job *job = calloc(1, sizeof *job);
+            if (!job)
+                break;
+            job->gate = &gate;
+            job->receiver = receiver;
+            job->ctx = rlw_new_sharing(r, module, memory, &job->mem);
+            pthread_t thread;
+            if (!job->ctx || job->ctx->mod != c->mod || job->ctx->shared != c->shared ||
+                pthread_create(&thread, NULL, rayon_worker, job)) {
+                if (job->ctx)
+                    rl_wasm_free(job->ctx, job->mem);
+                free(job);
+                break;
+            }
+            pthread_detach(thread);
+            ++started;
+        }
+    }
+    pthread_mutex_lock(&gate.lock);
+    while (gate.ready != started)
+        pthread_cond_wait(&gate.changed, &gate.lock);
+    gate.failed |= !started || started != count;
+    gate.release = 1;
+    pthread_cond_broadcast(&gate.changed);
+    while (gate.ready)
+        pthread_cond_wait(&gate.changed, &gate.lock);
+    pthread_mutex_unlock(&gate.lock);
+    pthread_cond_destroy(&gate.changed);
+    pthread_mutex_destroy(&gate.lock);
+    if (gate.failed) {
+        rlw_val reject, p = rlw_promise(r, NULL, &reject);
+        rlw_val error = rlw_instance(r, "Error");
+        rlw_release(r, rlw_call(r, reject, RLW_UNDEFINED, &error, 1));
+        rlw_release(r, error);
+        rlw_release(r, reject);
+        return p;
+    }
+    if (invoke(c, mem, "wbg_rayon_poolbuilder_build", &ptr, 1, NULL, 0))
+        return RLW_UNDEFINED;
+    return rlw_resolved(r, RLW_UNDEFINED);
 }
 
 static void *memory_bytes(rlw_realm *r, rlw_val buffer, size_t *length)

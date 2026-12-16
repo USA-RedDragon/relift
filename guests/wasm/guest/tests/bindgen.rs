@@ -2118,3 +2118,56 @@ int main(void) {
         "wasm-video-constructors",
     );
 }
+#[test]
+fn rayon_pool_uses_shared_memory_and_the_builder_receiver() {
+    run(
+        r#"(module
+      (import "./test_bg.js" "pool" (func (param externref externref i32) (result externref)))
+      (memory 1 2 shared)
+      (func (export "__wbindgen_start") (param i32)
+        (drop (i32.atomic.rmw.add (i32.const 16) (i32.const 1))))
+      (func (export "wbg_rayon_poolbuilder_numThreads") (param i32) (result i32) local.get 0)
+      (func (export "wbg_rayon_poolbuilder_receiver") (param i32) (result i32) i32.const 13)
+      (func (export "wbg_rayon_start_worker") (param i32)
+        (drop (i32.atomic.rmw.add (i32.const 20) (local.get 0))))
+      (func (export "wbg_rayon_poolbuilder_build") (param i32)
+        (i32.store (i32.const 24) (i32.atomic.load (i32.const 16)))))"#,
+        r#"function __wbg_get_imports() {
+    const import0 = {
+        pool: function(arg0, arg1, arg2) {
+            const ret = startWorkers(arg0, arg1, wbg_rayon_PoolBuilder.__wrap(arg2));
+            return ret;
+        },
+    };
+}
+"#,
+        r#"
+#include <assert.h>
+#include <time.h>
+#include <wasm.h>
+#include "bindgen.h"
+extern const rl_wasm_module t_module;
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c=rl_wasm_new(&t_module,&mem);
+    rlw_realm *r=rlw_realm_new();
+    rlw_bindgen host={.realm=r,.global=rlw_object(r)};
+    c->host=&host;
+    assert(!rl_wasm_instantiate(c,mem));
+    uint64_t args[]={rlw_module(c),rlw_memory(c,mem),2}, promise;
+    assert(!rl_wasm_call(c,mem,0,args,&promise));
+    assert(rlw_promise_state(r,promise)==RLW_FULFILLED);
+    assert(rl_ld32(mem,24)==2);
+    for(int i=0;i<1000 && __atomic_load_n((uint32_t *)(mem+20),__ATOMIC_SEQ_CST)!=26;i++)
+        nanosleep(&(struct timespec){0,1000000},NULL);
+    assert(__atomic_load_n((uint32_t *)(mem+20),__ATOMIC_SEQ_CST)==26);
+    args[2]=0;
+    assert(!rl_wasm_call(c,mem,0,args,&promise));
+    assert(rlw_promise_state(r,promise)==RLW_REJECTED);
+    rlw_realm_free(r);
+    rl_wasm_free(c,mem);
+}
+"#,
+        "wasm-rayon-pool",
+    );
+}
