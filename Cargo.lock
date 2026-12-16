@@ -2316,6 +2316,7 @@ dependencies = [
  "relift-gpu-flipper",
  "relift-guest",
  "relift-ir",
+ "relift-liftcache",
  "relift-proc",
 ]
 

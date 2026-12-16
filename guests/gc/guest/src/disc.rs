@@ -3,10 +3,10 @@
 use crate::{frontend::Gekko, program};
 use relift_gc_formats::disc::Apploader;
 use relift_guest::{Module, Root, RootKind, Section, SectionKind};
-use std::{fs, io::Read, path::Path};
+use relift_liftcache::{BoxError, Counts, EmitStore};
+use std::{collections::BTreeSet, fs, io::Read, path::Path};
 
 const LOADER: u32 = 0x8120_0000;
-type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
 /// BS2 calls the entry with three out-pointers. Trace just that call at
 /// build time: the returned functions need not have a single direct caller.
@@ -54,7 +54,7 @@ fn callbacks(entry: u32, payload: &[u8], header: &[u8; 32]) -> Result<[u32; 3], 
     Ok(result)
 }
 
-fn lift_app(bytes: &[u8], header: &[u8; 32]) -> Result<program::Lifted, BoxError> {
+fn app_module(bytes: &[u8], header: &[u8; 32]) -> Result<Module, BoxError> {
     let app = Apploader::parse(bytes)?;
     let payload = &bytes[32..];
     if payload.len() > 0x10_0000
@@ -79,7 +79,7 @@ fn lift_app(bytes: &[u8], header: &[u8; 32]) -> Result<program::Lifted, BoxError
         roots.push(root(pc)?);
     }
     let base = u64::from(LOADER);
-    let module = Module {
+    Ok(Module {
         name: "apploader".into(),
         base,
         image: payload.to_vec(),
@@ -90,44 +90,97 @@ fn lift_app(bytes: &[u8], header: &[u8; 32]) -> Result<program::Lifted, BoxError
             size: app.body_size as u64,
             kind: SectionKind::Code,
         }],
-    };
-    let fe = Gekko::default();
-    let analysis = relift_analyze::discover(&fe, &module);
-    let gaps = program::uncovered(&module, &analysis);
-    Ok(program::emit(
-        &fe,
-        &[(&module, analysis)],
-        "gc_m1",
-        "apploader",
-        Default::default(),
-        None,
-        gaps,
-    ))
+    })
 }
 
-fn write_unit(dir: &Path, unit: program::Lifted) -> std::io::Result<()> {
-    fs::create_dir_all(dir)?;
-    for file in unit.output.files {
-        relift_cache::write_if_changed(&dir.join(file.name), file.text.as_bytes())?;
+fn write_unit(
+    dir: &Path,
+    tool: [u8; 32],
+    fe: &Gekko,
+    analyses: &program::Analyses<'_>,
+    prefix: &str,
+    name: &str,
+    traced: String,
+) -> Result<Counts, BoxError> {
+    let mut opts = program::options(analyses[0].0.base, prefix, name);
+    opts.window = 64 << 10;
+    let functions = program::functions(analyses, prefix);
+    let heads: Vec<_> = functions.iter().map(relift_emit::Head::of).collect();
+    let store = EmitStore::open(&dir.join("emit"), tool, opts.module_base, opts.window)?;
+    let from = relift_emit::Stream {
+        heads: &heads,
+        lend: &|indices, take| {
+            for &k in indices {
+                take(k, &functions[k]);
+            }
+        },
+        store: Some(&store),
+    };
+    let mut current = BTreeSet::new();
+    let mut wrote = Ok(false);
+    relift_emit::emit_reusing(fe, &from, &[], &opts, &mut |_, _| {}, &mut |file| {
+        if wrote.is_ok() {
+            wrote = relift_cache::write_if_changed(&dir.join(&file.name), file.text.as_bytes());
+            current.insert(file.name);
+        }
+    });
+    let counts = store.finish()?;
+    wrote?;
+    relift_cache::write_if_changed(&dir.join("traced.c"), traced.as_bytes())?;
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        if let Some(name) = entry.file_name().to_str()
+            && name.starts_with("shard")
+            && name.ends_with(".c")
+            && !current.contains(name)
+            && entry.file_type()?.is_file()
+        {
+            fs::remove_file(entry.path())?;
+        }
     }
-    Ok(())
+    Ok(counts)
 }
 
 /// Write the DOL (`rl_gc_unit`) and the apploader (`rl_gc_m1_unit`) to
-/// `dol/` and `app/` under a fresh output directory. Each uses its own
-/// prelude and shard namespace. The disc itself stays on disk for BS2.
+/// `dol/` and `app/` under `cdir`, keyed by the lifting code hash `tool`.
+/// Each owns its prelude, emit store and `shard*.c` namespace. The disc
+/// itself stays on disk for BS2.
 ///
 /// # Errors
 /// An input is invalid, the apploader cannot supply its three callbacks,
 /// or a file cannot be read or written.
-pub fn emit(import: &Path, cdir: &Path) -> Result<(), BoxError> {
+pub fn emit(import: &Path, cdir: &Path, tool: [u8; 32]) -> Result<(), BoxError> {
+    emit_units(import, cdir, tool).map(|_| ())
+}
+
+fn emit_units(import: &Path, cdir: &Path, tool: [u8; 32]) -> Result<[Counts; 2], BoxError> {
     let mut header = [0; 32];
     fs::File::open(import.join("disc.iso"))?.read_exact(&mut header)?;
-    let app = lift_app(&fs::read(import.join("apploader.img"))?, &header)?;
+    let app = app_module(&fs::read(import.join("apploader.img"))?, &header)?;
     let dol = fs::read(import.join("main.dol"))?;
-    write_unit(&cdir.join("dol"), program::lift(&dol)?)?;
-    write_unit(&cdir.join("app"), app)?;
-    Ok(())
+    let main = program::with_dol(&dol, &[], |fe, analyses, traced, _| {
+        write_unit(
+            &cdir.join("dol"),
+            tool,
+            fe,
+            analyses,
+            "gc",
+            "dol",
+            program::traced_c(&traced, "gc"),
+        )
+    })??;
+    let fe = Gekko::default();
+    let analysis = relift_analyze::discover(&fe, &app);
+    let loader = write_unit(
+        &cdir.join("app"),
+        tool,
+        &fe,
+        &[(&app, analysis)],
+        "gc_m1",
+        "apploader",
+        program::traced_c(&Default::default(), "gc_m1"),
+    )?;
+    Ok([main, loader])
 }
 
 #[cfg(test)]
@@ -165,27 +218,6 @@ mod tests {
     }
 
     #[test]
-    fn emits_the_entry_and_callbacks_in_a_distinct_unit() -> Result<(), BoxError> {
-        let app = lift_app(&image(), &[0; 32])?;
-        assert_eq!(app.functions, 4);
-        assert!(app.failures.is_empty());
-        let files = app.output.files;
-        assert!(
-            files
-                .iter()
-                .any(|f| f.name == "unit.c" && f.text.contains("rl_gc_m1_unit"))
-        );
-        let shard = files
-            .iter()
-            .find(|f| f.name == "shard0000.c")
-            .expect("an app shard");
-        for pc in [LOADER, LOADER + 4, LOADER + 8, LOADER + 12] {
-            assert!(shard.text.contains(&format!("gc_m1_{pc:08x}")));
-        }
-        Ok(())
-    }
-
-    #[test]
     fn disc_writes_two_independently_compilable_units() -> Result<(), BoxError> {
         let root = std::env::temp_dir().join(format!("gc-emit-{}", std::process::id()));
         fs::create_dir(&root)?;
@@ -196,7 +228,35 @@ mod tests {
         )?;
         relift_cache::write_if_changed(&root.join("disc.iso"), &[0; 32])?;
         relift_cache::write_if_changed(&root.join("apploader.img"), &image())?;
-        emit(&root, &out)?;
+        emit(&root, &out, [1; 32])?;
+        let path = out.join("app/shard0000.c");
+        let stamp = fs::metadata(&path)?.modified()?;
+        for dir in ["dol", "app"] {
+            relift_cache::write_if_changed(&out.join(dir).join("shard9999_1.c"), b"stale")?;
+            relift_cache::write_if_changed(&out.join(dir).join("glue.c"), b"keep")?;
+        }
+        let warm = emit_units(&root, &out, [1; 32])?;
+        assert_eq!(fs::metadata(&path)?.modified()?, stamp);
+        for dir in ["dol", "app"] {
+            assert!(!out.join(dir).join("shard9999_1.c").exists());
+            assert!(out.join(dir).join("glue.c").exists());
+        }
+        for counts in warm {
+            assert!(counts.reused > 0);
+            assert_eq!(counts.reused, counts.total);
+        }
+        let mut changed = image();
+        changed[32..36].copy_from_slice(&0x4800_0000u32.to_be_bytes());
+        relift_cache::write_if_changed(&root.join("apploader.img"), &changed)?;
+        let [dol, app] = emit_units(&root, &out, [1; 32])?;
+        assert_eq!(dol.reused, dol.total);
+        assert_eq!((app.reused, app.total), (3, 4));
+        let incremental = fs::read(&path)?;
+        for counts in emit_units(&root, &out, [2; 32])? {
+            assert_eq!(counts.reused, 0);
+            assert!(counts.total > 0);
+        }
+        assert_eq!(incremental, fs::read(&path)?);
         for (dir, symbol) in [("dol", "rl_gc_unit"), ("app", "rl_gc_m1_unit")] {
             let unit = out.join(dir);
             assert!(fs::read_to_string(unit.join("unit.c"))?.contains(symbol));
@@ -204,6 +264,10 @@ mod tests {
             assert!(unit.join("shard0000.c").is_file());
         }
         assert!(fs::read_to_string(out.join("dol/traced.c"))?.contains("rl_gc_traced_count"));
+        let shard = fs::read_to_string(out.join("app/shard0000.c"))?;
+        for pc in [LOADER, LOADER + 4, LOADER + 8, LOADER + 12] {
+            assert!(shard.contains(&format!("gc_m1_{pc:08x}")));
+        }
         fs::remove_dir_all(root)?;
         Ok(())
     }
@@ -211,9 +275,9 @@ mod tests {
     #[test]
     fn rejects_missing_trailers_and_callbacks_into_the_trailer() {
         let mut app = image();
-        assert!(lift_app(&app[..app.len() - 1], &[0; 32]).is_err());
+        assert!(app_module(&app[..app.len() - 1], &[0; 32]).is_err());
         app[32 + 16..32 + 20].copy_from_slice(&0x38e6_0028u32.to_be_bytes());
-        assert!(lift_app(&app, &[0; 32]).is_err());
+        assert!(app_module(&app, &[0; 32]).is_err());
     }
 
     #[test]

@@ -19,6 +19,7 @@ relift-gc-formats = { workspace = true }
 relift-gpu-flipper = { workspace = true }
 relift-guest = { workspace = true }
 relift-ir = { workspace = true }
+relift-liftcache = { workspace = true }
 
 [dev-dependencies]
 relift-build = { workspace = true }

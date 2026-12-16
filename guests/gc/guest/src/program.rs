@@ -222,7 +222,7 @@ pub fn uncovered(m: &Module, a: &relift_analyze::Analysis) -> Vec<(u64, u64)> {
 }
 
 /// The C file of the traced regions.
-fn traced_c(code: &BTreeMap<u32, Vec<u8>>, prefix: &str) -> String {
+pub(crate) fn traced_c(code: &BTreeMap<u32, Vec<u8>>, prefix: &str) -> String {
     let mut s = String::from("#include \"gcmain.h\"\n");
     for (i, (_, b)) in code.iter().enumerate() {
         s.push_str(&format!("static const uint8_t traced_{i}[] = {{"));
@@ -362,6 +362,20 @@ fn lift_named(
     name: &str,
     imports: &[u64],
 ) -> Result<Lifted, dol::Error> {
+    with_dol(file, imports, |fe, analyses, traced, failure| {
+        let gaps = uncovered(analyses[0].0, &analyses[0].1);
+        emit(fe, analyses, prefix, name, traced, failure, gaps)
+    })
+}
+
+pub(crate) type Analyses<'a> = [(&'a Module, relift_analyze::Analysis)];
+
+/// Share discovery and vector tracing between in-memory and cached emission.
+pub(crate) fn with_dol<T>(
+    file: &[u8],
+    imports: &[u64],
+    consume: impl FnOnce(&Gekko, &Analyses<'_>, BTreeMap<u32, Vec<u8>>, Option<String>) -> T,
+) -> Result<T, dol::Error> {
     let mut m = module(file)?;
     for &addr in imports {
         if addr.is_multiple_of(4) && m.is_code(addr) && lifts(m.base, &m.image, addr) {
@@ -380,30 +394,16 @@ fn lift_named(
     let vm = traced_module(&traced);
     let m = with_physical_roots(&fe, m);
     let mut analyses = vec![(&m, relift_analyze::discover(&fe, &m))];
-    let gaps = uncovered(&m, &analyses[0].1);
     if let Some(v) = &vm {
         analyses.push((v, relift_analyze::discover(&fe, v)));
     }
-    Ok(emit(
-        &fe,
-        &analyses,
-        prefix,
-        name,
-        traced,
-        trace_failure,
-        gaps,
-    ))
+    Ok(consume(&fe, &analyses, traced, trace_failure))
 }
 
-pub(crate) fn emit(
-    fe: &Gekko,
-    analyses: &[(&Module, relift_analyze::Analysis)],
+pub(crate) fn functions<'a>(
+    analyses: &'a Analyses<'_>,
     prefix: &str,
-    name: &str,
-    traced: BTreeMap<u32, Vec<u8>>,
-    trace_failure: Option<String>,
-    gaps: Vec<(u64, u64)>,
-) -> Lifted {
+) -> Vec<relift_emit::Function<'a>> {
     let mut functions: Vec<relift_emit::Function<'_>> = analyses
         .iter()
         .flat_map(|(m, a)| a.functions.values().map(move |f| (*m, f)))
@@ -435,10 +435,14 @@ pub(crate) fn emit(
     // The unit's function map is sorted by guest address: the vectors
     // (physical 0x100 up) come before the DOL (0x80000000 up).
     functions.sort_by_key(|f| f.entry);
-    let opts = Options {
+    functions
+}
+
+pub(crate) fn options(base: u64, prefix: &str, name: &str) -> Options {
+    Options {
         unit_name: name.into(),
         unit_symbol: format!("rl_{prefix}_unit"),
-        module_base: analyses[0].0.base,
+        module_base: base,
         io_map: io_map(),
         // rfi returns to SRR0, any instruction (an interrupted one, or a
         // label the program set), so every instruction is an entry, as on
@@ -446,7 +450,20 @@ pub(crate) fn emit(
         enter_anywhere: Some(u64::MAX),
         entry_ranges: true,
         ..Options::default()
-    };
+    }
+}
+
+fn emit(
+    fe: &Gekko,
+    analyses: &[(&Module, relift_analyze::Analysis)],
+    prefix: &str,
+    name: &str,
+    traced: BTreeMap<u32, Vec<u8>>,
+    trace_failure: Option<String>,
+    gaps: Vec<(u64, u64)>,
+) -> Lifted {
+    let functions = functions(analyses, prefix);
+    let opts = options(analyses[0].0.base, prefix, name);
     let mut output = relift_emit::emit(fe, &functions, &[], &opts);
     output.files.push(relift_emit::File {
         name: "traced.c".into(),
