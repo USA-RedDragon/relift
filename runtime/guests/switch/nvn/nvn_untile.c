@@ -194,9 +194,17 @@ static uint64_t move_address(uint64_t guest, uint64_t size, replay *upload)
 {
     void *buf;
     uint64_t off;
-    if (!nvn_guest_buffer(guest, size, &buf, &off) ||
-        (nvn_mirror_buffer(buf) && (!upload || !nvn_mirror_sync(upload, false))))
+    if (!nvn_guest_buffer(guest, size, &buf, &off))
         return 0;
+    if (nvn_mirror_buffer(buf)) {
+        if (!upload)
+            return 0;
+        /* The texture hash reads live guest bytes, including stores after the submit's mirror take. If the
+         * move reads the old mirror, that hash suppresses the next upload even after the marks are taken. */
+        nvn_track_harvest_range(guest, size);
+        if (!nvn_mirror_sync(upload, false))
+            return 0;
+    }
     VkBufferDeviceAddressInfo ai = { .sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .buffer = (VkBuffer)buf };
     uint64_t a = VK(vkGetBufferDeviceAddress)(g.dev, &ai);
     return a ? a + off : 0;

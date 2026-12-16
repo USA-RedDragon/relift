@@ -2581,6 +2581,14 @@ void nvn_track_harvest(void)
         harvest();
 }
 
+void nvn_track_harvest_range(uint64_t addr, uint64_t size)
+{
+    if (!g_ready || !size || !marks_on())
+        return;
+    uint64_t hp = hos.vm.host_page;
+    harvest_range(addr / hp * hp, (addr + size + hp - 1) / hp * hp, false);
+}
+
 bool nvn_track_marks_on(void) { return marks_on(); }
 
 static void collect(uint64_t take, bool take_marks, void (*run)(void *user, uint64_t addr, uint64_t size, bool fresh),
