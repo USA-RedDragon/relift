@@ -2167,7 +2167,7 @@ TEST(framegen_dlss_library_gets_the_real_inputs)
         rl_fg_capture(&dev, (uint64_t)(uintptr_t)T.cb, &in);
         barrier_all();
         submit();
-        rl_fg_capture_retire();
+        rl_fg_capture_retire_slot(0);
         uint64_t field = rl_fg_latest(), out[RL_FG_MADE_MAX] = { 0 };
         begin();
         made[k] = rl_fg_make(&dev, (uint64_t)(uintptr_t)T.cb, field, &fr[k], &fr[k + 1], 1, NULL, out);
