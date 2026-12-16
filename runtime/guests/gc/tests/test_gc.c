@@ -370,6 +370,36 @@ TEST(gc_the_gather_pipe_passes_stores_to_the_command_stream_in_order)
     rl_gc_destroy(m);
 }
 
+TEST(gc_direct_gather_matches_bus_stores_at_every_burst_boundary)
+{
+    rl_gc *m = rl_gc_create(), *ref = rl_gc_create();
+    CHECK(m != NULL && ref != NULL);
+    for (unsigned i = 0; i < 2; i++) {
+        rl_gc *target = i ? m : ref;
+        rl_gc_write(target, RL_GC_PI_FIFO_BASE, 4, 0x1000);
+        rl_gc_write(target, RL_GC_PI_FIFO_END, 4, 0x1020);
+        rl_gc_write(target, RL_GC_PI_FIFO_WP, 4, 0x1000);
+    }
+    for (unsigned n = 1; n <= 4; n *= 2) {
+        for (unsigned i = 0; i < 32; i++) {
+            uint32_t value = 0x10203040u + i;
+            rl_gc_gather(m, n, value);
+            for (unsigned j = 0; j < n; j++)
+                rl_gc_write(ref, RL_GC_GATHER_PIPE, 1, (value >> (j * 8)) & 255u);
+            CHECK_EQ(rl_gc_read(m, RL_GC_PI_FIFO_WP, 4), rl_gc_read(ref, RL_GC_PI_FIFO_WP, 4));
+            CHECK_EQ(memcmp(rl_gc_mem1(m) + 0x1000, rl_gc_mem1(ref) + 0x1000, 64), 0);
+            /* Advance by a net 33 bytes so every possible starting offset is covered. */
+            for (unsigned j = n; j < 33; j++) {
+                rl_gc_write(m, RL_GC_GATHER_PIPE, 1, j);
+                rl_gc_write(ref, RL_GC_GATHER_PIPE, 1, j);
+            }
+        }
+    }
+    CHECK_EQ(memcmp(rl_gc_mem1(m) + 0x1000, rl_gc_mem1(ref) + 0x1000, 64), 0);
+    rl_gc_destroy(ref);
+    rl_gc_destroy(m);
+}
+
 TEST(gc_an_unlinked_cpu_fifo_takes_the_gather_pipe_into_memory_in_bursts)
 {
     rl_gc *m = rl_gc_create();

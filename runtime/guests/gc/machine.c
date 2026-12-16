@@ -545,6 +545,34 @@ static void gp_burst(rl_gc *m)
     }
 }
 
+static inline void gather_bytes(rl_gc *m, const uint8_t *b, unsigned n)
+{
+    if (m->pi_fifo_set || (stored_u16(m, CP_CONTROL) & RL_GC_CP_CR_LINK)) {
+        /* A burst can call the sink. Keep common word stores contiguous,
+         * but handle stores crossing a burst one byte at a time. */
+        if (n == 4 && m->gp_n <= 28) {
+            memcpy(m->gp_buf + m->gp_n, b, 4);
+            m->gp_n += 4;
+            if (m->gp_n == 32)
+                gp_burst(m);
+            return;
+        }
+        for (unsigned i = 0; i < n; i++) {
+            m->gp_buf[m->gp_n++] = b[i];
+            if (m->gp_n == 32)
+                gp_burst(m);
+        }
+    } else if (m->gx_fn) {
+        m->gx_fn(m->gx_user, b, n);
+    }
+}
+
+void rl_gc_gather(rl_gc *m, unsigned n, uint32_t value)
+{
+    uint8_t b[4] = {(uint8_t)value, (uint8_t)(value >> 8), (uint8_t)(value >> 16), (uint8_t)(value >> 24)};
+    gather_bytes(m, b, n);
+}
+
 void rl_gc_write(rl_gc *m, uint32_t a, unsigned n, uint32_t v)
 {
     if (n == 4 && !(a & 3) && a >= 0xcc006400 && a < 0xcc006500) {
@@ -579,17 +607,7 @@ void rl_gc_write(rl_gc *m, uint32_t a, unsigned n, uint32_t v)
         uint8_t b[4];
         for (unsigned i = 0; i < n; i++)
             b[i] = (uint8_t)(v >> (8 * (n - 1 - i)));
-        if (m->pi_fifo_set || (stored_u16(m, CP_CONTROL) & RL_GC_CP_CR_LINK)) {
-            /* Both linked commands and detached display lists pass through PI. */
-            for (unsigned i = 0; i < n; i++) {
-                m->gp_buf[m->gp_n++] = b[i];
-                if (m->gp_n == 32)
-                    gp_burst(m);
-            }
-            return;
-        }
-        if (m->gx_fn)
-            m->gx_fn(m->gx_user, b, n);
+        gather_bytes(m, b, n);
         return;
     }
     if (a <= RL_GC_PE_CTRL + 1u && RL_GC_PE_CTRL + 1u < a + n)

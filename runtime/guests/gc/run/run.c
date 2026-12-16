@@ -318,6 +318,12 @@ void rl_gc_cpu_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size, uint
     rl_gc_set_now(g_m, tb_raw());
     (void)mem;
     uint32_t a = (uint32_t)addr;
+    /* FIFO stores already arrive in memory order. Preserve the clock update
+     * above and use normal device routing whenever tracing is requested. */
+    if (a - RL_GC_GATHER_PIPE <= 28u && (size == 4 || size == 2 || size == 1) && !io_trace()) {
+        rl_gc_gather(g_m, size, (uint32_t)value);
+        return;
+    }
     int64_t off = rl_gc_mem1_offset(a, size);
     if (off >= 0) {
         uint8_t *p = rl_gc_mem1(g_m) + off;
