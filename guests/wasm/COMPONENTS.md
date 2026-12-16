@@ -114,8 +114,8 @@ The offscreen `env.wgpu*` imports in `5d5f43669` are direct wasm32 C calls
 using the pinned webgpu.h, not a Component Model interface. Emscripten's
 [Emdawnwebgpu port](https://github.com/emscripten-core/emscripten/blob/main/tools/ports/emdawnwebgpu.py)
 uses JS internally. A native-target guest must instead keep the direct C
-imports and use the matching header. Verify that with an emcc-built fixture
-before claiming toolchain compatibility. Do not implement the JS glue.
+imports and use the matching header. See the [emcc fixture](README.md#emscripten-standalone-commands)
+for the tested compile/link split. Do not implement the JS glue.
 
 The [wasi-webgpu WIT](https://github.com/WebAssembly/wasi-webgpu/blob/main/wit/webgpu.wit)
 formerly reached via wasi-gfx names `wasi:webgpu/webgpu@0.3.0-rc.2` at review

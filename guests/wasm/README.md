@@ -18,6 +18,42 @@ Set `RELIFT_WASM_CROSS` to a target above when running
 thread test in addition to executing them locally. These checks use Zig and
 wabt's `wat2wasm` to create the input modules.
 
+## Emscripten standalone commands
+
+Tested with emcc 6.0.13-git (e13ee988) on Linux. With `relift`, `emcc`,
+`wasm-objdump` and clang on PATH, run from the repository root:
+
+```sh
+sh runtime/guests/wasm/tests/emcc.sh emcc-results
+```
+
+Use a new output directory. The file test passes a spaced argument, checks
+that PATH was not inherited, and expects exit 12 without a preopen and 37
+with an explicit preopen and OUTPUT. Standalone libc's `__syscall_openat`
+only handles standard streams. Even with `-sSTANDALONE_WASM -sPURE_WASI`,
+ordinary `fopen` on a file may therefore fail without calling the host.
+The fixtures use `<wasi/api.h>`'s `__wasi_path_open` with a path relative to
+their single preopen (fd 3), then `fdopen` for standard I/O.
+
+The pthread check is a **negative** import test. `-pthread` imports shared
+`env.memory`, but calls `env.__pthread_create_js(i32,i32,i32,i32) -> i32`
+with JS mailbox and main-thread helpers, not `wasi.thread-spawn(i32) -> i32`.
+There is no compatible rename. Use a WASI threads toolchain for that ABI.
+
+Set `RELIFT_WGPU_NATIVE` as below to include the GPU test (needs Python 3).
+Emscripten fetches its pinned Emdawn port on first use (v20260423.175430
+in the tested release). Use the **header at compile time only**:
+
+```sh
+emcc -Os --use-port=emdawnwebgpu -c runtime/guests/wasm/tests/triangle.c -o triangle.o
+emcc -Os -sSTANDALONE_WASM -sPURE_WASI triangle.o -o triangle.wasm
+```
+
+The fixture declares direct `env.wgpu*` imports. Linking the port with
+`em++ --use-port=emdawnwebgpu` instead pulls in internal `env.emwgpu*`
+helpers such as `emwgpuDelete`, rejected at import. The test checks the
+colors and coverage in `emcc-results/triangle/triangle.rgba`.
+
 ## Offscreen WebGPU (Linux test path)
 
 Use the header and library together: `runtime/third_party/wgpu-native/RELIFT.md`

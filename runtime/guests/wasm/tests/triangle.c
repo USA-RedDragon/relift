@@ -1,5 +1,10 @@
 #include <stdio.h>
+#ifdef __EMSCRIPTEN__
+#include "emcc_file.h"
+#include <webgpu/webgpu.h>
+#else
 #include <webgpu.h>
+#endif
 
 #define IMPORT(f) extern __typeof__(f) f __attribute__((import_module("env"), import_name(#f)))
 IMPORT(wgpuCreateInstance);
@@ -113,7 +118,11 @@ int main(void)
     const unsigned char *p = wgpuBufferGetConstMappedRange(b, 0, 16384);
     if (!p || p[0] != 0 || p[2] != 64 || p[4 * (32 * 64 + 32)] != 255)
         return 4;
+#ifdef __EMSCRIPTEN__
+    FILE *f = open_preopened("triangle.rgba", 1);
+#else
     FILE *f = fopen("/out/triangle.rgba", "wb");
+#endif
     if (!f || fwrite(p, 1, 16384, f) != 16384 || fclose(f))
         return 5;
     wgpuBufferUnmap(b);
