@@ -27,6 +27,17 @@ meta_jq() {
   printf '%s\n' "$out"
 }
 
+# zig_shims DIR ZIG: ld.lld and llvm-objcopy in DIR, each running the pinned zig's own
+# (`zig ld.lld`, `zig objcopy`). The macOS jobs (all.sh puts DIR on the Mac's PATH, a hosted
+# runner gets it from install-zig.sh) call both by name, and zig ships neither as a command.
+zig_shims() {
+  local dir=$1 zig=$2
+  mkdir -p "$dir"
+  printf '#!/bin/sh\nexec "%s" ld.lld "$@"\n' "$zig" >"$dir/ld.lld"
+  printf '#!/bin/sh\nexec "%s" objcopy "$@"\n' "$zig" >"$dir/llvm-objcopy"
+  chmod +x "$dir/ld.lld" "$dir/llvm-objcopy"
+}
+
 ACTIONLINT_VERSION=1.7.12
 ACTIONLINT_SHA256=8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
 CARGO_DENY_VERSION=0.20.2

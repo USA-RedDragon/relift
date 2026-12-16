@@ -27,4 +27,9 @@ done
 rm -rf "$CI_WORK/$name"
 tar -xJf "$CI_WORK/$name.tar.xz" -C "$CI_WORK"
 [ -z "${GITHUB_PATH:-}" ] || echo "$CI_WORK/$name" >>"$GITHUB_PATH"
+# macOS: the shims all.sh and the Mac jobs expect (ld.lld, llvm-objcopy) beside the zig folder.
+if [ "$(uname -s)" = Darwin ]; then
+  zig_shims "$CI_WORK/shim" "$CI_WORK/$name/zig"
+  [ -z "${GITHUB_PATH:-}" ] || echo "$CI_WORK/shim" >>"$GITHUB_PATH"
+fi
 "$CI_WORK/$name/zig" version
