@@ -553,6 +553,32 @@ __attribute__((noinline)) static u128 general_fcore(unsigned op, uint64_t a, uin
 rl_u128 rl_ppc_fcore(unsigned op, uint64_t a, uint64_t b, uint64_t c, unsigned ctl)
 {
     op &= 0xF;
+    /* Quantized paired loads convert small signed integers. If all bits
+     * fit the destination significand, normalization is exact in every
+     * rounding mode and cannot set an exception flag. */
+    if (op == OP_FROM_I64) {
+        uint64_t sign = b & (UINT64_C(1) << 63);
+        uint64_t mag = sign ? 0 - b : b;
+        if (!mag)
+            return 0;
+        if (mag < (UINT64_C(1) << ((ctl & 4) ? 24 : 53))) {
+            unsigned top = 63u - (unsigned)__builtin_clzll(mag);
+            return sign | (((uint64_t)(1022 + top) << 52) + (mag << (52 - top)));
+        }
+    }
+    /* A truncating store below 2^31 cannot saturate. The discarded
+     * fractional bits set FI but truncation never rounds away from zero. */
+    if (op == OP_TO_I32 && (ctl & 3) == 1) {
+        unsigned e = (unsigned)(b >> 52) & 0x7FF;
+        if (e < 1023)
+            return (b << 1) ? FI : 0;
+        if (e < 1023 + 31) {
+            unsigned shift = 1023 + 52 - e;
+            uint64_t sig = (b & UINT64_C(0x000FFFFFFFFFFFFF)) | (UINT64_C(1) << 52);
+            uint64_t mag = sig >> shift;
+            return ((b >> 63) ? 0 - mag : mag) | (sig != (mag << shift) ? FI : 0);
+        }
+    }
     /* FRSP usually rounds a normal double to nearest single. In the
      * interior of the single exponent range the widened result has the
      * same encoding with 29 low bits cleared. A carry can increment the

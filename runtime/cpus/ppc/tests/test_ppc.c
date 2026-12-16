@@ -257,6 +257,22 @@ TEST(ppc_cr_and_xer_round_trip)
     CHECK_EQ(rl_ppc_xer(c), 0xA0000013u);
 }
 
+TEST(ppc_integer_conversions_keep_the_sign_and_discarded_fraction_flags)
+{
+    for (unsigned ctl = 0; ctl < 128; ctl++) {
+        rl_u128 x = rl_ppc_fcore(10, 0, (uint64_t)-32767, 0, ctl);
+        CHECK_EQ((uint64_t)x, 0xC0DFFFC000000000ull);
+        CHECK_EQ((uint64_t)(x >> 64), 0u);
+    }
+    /* Truncate -3.5, -3, the smallest subnormal and -0. */
+    const uint64_t inputs[] = {0xC00C000000000000ull, 0xC008000000000000ull, 1, 0x8000000000000000ull};
+    for (unsigned i = 0; i < 4; i++) {
+        rl_u128 x = rl_ppc_fcore(8, 0, inputs[i], 0, 1);
+        CHECK_EQ((uint64_t)x, i < 2 ? (uint64_t)-3 : 0);
+        CHECK_EQ((uint64_t)(x >> 64), i % 2 == 0 ? 1u : 0u);
+    }
+}
+
 TEST(ppc_the_fp_core_adds_and_reports_inexact)
 {
     rl_u128 r = rl_ppc_fcore(0, 0x3FF0000000000000ull, 0x3FF0000000000000ull, 0, 0);
