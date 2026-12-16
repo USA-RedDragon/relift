@@ -120,7 +120,7 @@ fn units(import: &Path, cdir: &Path, dol: &[u8], loader: &[u8]) -> Result<Vec<Pa
         return Ok(files);
     }
     write_if_changed(&stamp, &[])?;
-    relift_gc::disc::emit(import, cdir)?;
+    relift_gc::disc::emit(import, cdir, tool)?;
     let (files, key) = sources(cdir, hash)?;
     write_if_changed(&stamp, &key)?;
     Ok(files)

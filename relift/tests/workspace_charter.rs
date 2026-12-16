@@ -574,6 +574,7 @@ const CHARTERS: &[Charter] = &[
             "relift-gpu-flipper",
             "relift-guest",
             "relift-ir",
+            "relift-liftcache",
         ],
         dev: &["png", "relift-build", "relift-proc"],
         build: NONE,
