@@ -42,6 +42,8 @@ use crate::{
     write::{DataCallback, DiscFinalization, DiscWriterWeight, FormatOptions, ProcessOptions},
 };
 
+pub(crate) mod partition;
+
 const WIA_VERSION: u32 = 0x01000000;
 const WIA_VERSION_WRITE_COMPATIBLE: u32 = 0x01000000;
 const WIA_VERSION_READ_COMPATIBLE: u32 = 0x00080000;
@@ -284,7 +286,7 @@ static_assert!(size_of::<WIADisc>() == 0xDC);
 
 impl WIADisc {
     pub fn validate(&self, is_rvz: bool) -> Result<()> {
-        if DiscKind::try_from(self.disc_type.get())? != DiscKind::GameCube || self.num_partitions.get() != 0 {
+        if DiscKind::try_from(self.disc_type.get())? == DiscKind::GameCube && self.num_partitions.get() != 0 {
             return Err(Error::DiscFormat("Wii support is disabled".into()));
         }
         WIACompression::try_from(self.compression.get())?;
@@ -586,7 +588,11 @@ fn verify_hash(buf: &[u8], expected: &HashBytes) -> Result<()> {
 }
 
 impl BlockReaderWIA {
-    pub fn new(mut inner: Box<dyn DiscStream>) -> Result<Box<Self>> {
+    pub fn new(inner: Box<dyn DiscStream>) -> Result<Box<Self>> {
+        Self::load(inner, false)
+    }
+
+    fn load(mut inner: Box<dyn DiscStream>, allow_payload: bool) -> Result<Box<Self>> {
         // Load & verify file header
         let header: WIAFileHeader =
             read_at(inner.as_mut(), 0).context("Reading WIA/RVZ file header")?;
@@ -605,6 +611,12 @@ impl BlockReaderWIA {
         disc_buf.resize(size_of::<WIADisc>(), 0);
         let disc = WIADisc::read_from_bytes(disc_buf.as_slice()).unwrap();
         disc.validate(is_rvz)?;
+        if disc.disc_type.get() == 2 && !allow_payload {
+            return Err(Error::DiscFormat("Wii images require a plaintext partition reader".into()));
+        }
+        if disc.num_partitions.get() > 1024 || disc.chunk_size.get() > 128 << 20 {
+            return Err(Error::DiscFormat("Invalid WIA/RVZ dimensions".into()));
+        }
         debug!("Disc: {:?}", disc);
 
         // Read NKit header if present (after disc header)
@@ -616,9 +628,26 @@ impl BlockReaderWIA {
         );
 
         // Load & verify partition headers
-        let partitions: Arc<[WIAPartition]> = Arc::default();
-        verify_hash(partitions.as_ref().as_bytes(), &disc.partition_hash)?;
-        debug!("Partitions: {:?}", partitions);
+        let mut entries = read_box_slice_at::<WIAPartition, _>(
+            inner.as_mut(), disc.num_partitions.get() as usize, disc.partition_offset.get(),
+        ).context("Reading WIA/RVZ partition descriptors")?;
+        verify_hash(entries.as_bytes(), &disc.partition_hash)?;
+        for entry in entries.iter_mut() {
+            entry.reserved.fill(0);
+            let mut next = entry.partition_data[0].start_sector();
+            for part in &entry.partition_data {
+                if part.num_sectors.get() == 0 { continue; }
+                if part.start_sector() != next || part.start_sector() > 300000
+                    || part.num_sectors.get() > 300000
+                    || part.num_groups.get() != part.num_sectors.get().div_ceil(disc.chunk_size.get() / SECTOR_SIZE as u32)
+                    || part.group_index.get().checked_add(part.num_groups.get()).is_none_or(|n| n > disc.num_groups.get()) {
+                    return Err(Error::DiscFormat("Invalid WIA/RVZ partition extent".into()));
+                }
+                next = part.end_sector();
+            }
+        }
+        let partitions: Arc<[WIAPartition]> = entries.into();
+
 
         // Create decompressor
         let decompressor = DecompressionKind::from_wia(&disc)?;
@@ -732,6 +761,7 @@ fn read_exception_lists(
     if align {
         let rem = (initial_remaining - bytes.remaining()) % 4;
         if rem != 0 {
+            if bytes.remaining() < 4 - rem { return Err(io::ErrorKind::UnexpectedEof.into()); }
             bytes.advance(4 - rem);
         }
     }
@@ -1023,6 +1053,7 @@ fn rvz_unpack(data: &mut impl Buf, out: &mut [u8], info: &GroupInfo) -> io::Resu
                     format!("RVZ packed data size too large: {} > {}", size, remain),
                 ));
             }
+            if data.remaining() < size as usize { return Err(io::ErrorKind::UnexpectedEof.into()); }
             data.copy_to_slice(&mut out[read..read + size as usize]);
             read += size as usize;
         }

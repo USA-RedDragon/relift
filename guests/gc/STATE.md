@@ -1,3 +1,3 @@
 # GameCube and Wii
 
-`relift import` accepts GameCube disc images. `relift build` lifts the DOL and apploader for the host; `relift run` boots from the cached disc with a memory card in slot A. The GX pipeline uses a Vulkan renderer. A synthetic disc tests the full CLI path. Games that load REL modules still need the separate REL tooling. Wii discs are not supported.
+`relift import` accepts GameCube disc images and decrypted Wii partitions (extracted trees or RVZ/WIA). The host build lifts the DOL and apploader. GameCube boots from the cached disc with a memory card in slot A and a Vulkan GX renderer. Synthetic fixtures cover GameCube boot and Wii import; Wii retail gameplay is not verified.

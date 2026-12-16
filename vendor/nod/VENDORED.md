@@ -1,4 +1,4 @@
-# nod: GameCube-only build
+# nod: GameCube and plaintext Wii payloads
 
 Based on the published `nod` 2.0.0-alpha.9 crate from
 [encounter/nod](https://github.com/encounter/nod/tree/6a54b418e541ce5eeb364399116afd6e47b817bb/nod).
@@ -36,11 +36,19 @@ Local changes relative to the published crate:
 - `src/io/block.rs`, `src/io/split.rs`: reject NFS for both entry points;
   remove partition and NFS helpers. Reject zero block sizes before sector
   arithmetic (a truncated GCZ header exposed division by zero).
-- `src/io/wia.rs`: reject non-GameCube types and nonzero partition counts
-  before reading partition metadata. Remove partition key handling,
+- `src/io/wia.rs`: keep the raw disc constructor GameCube-only. Remove partition key handling,
   partition processing in the writer and associated imports. Preserve the
   wire layout and empty partition hash for GameCube WIA/RVZ.
 
-Run `cargo test --locked -p relift-gc-formats` from the workspace root.
+- `src/read.rs`, `src/io/wia/partition.rs`, `src/io/wia.rs`: expose a
+  separate `WiiPartition::open` reader for WIA/RVZ only. Check the descriptor
+  hash, clear reserved bytes before retaining descriptors, find DATA from
+  the raw partition table, and stream the stored 0x7c00-byte sector payloads
+  through the existing group decoder. No key lookup, decryption, hash
+  regeneration or Wii writer. Bound descriptors and check exception padding
+  and packed literal lengths before consuming them.
+
+Run `cargo test --locked -p relift --test e2e_gc` for generated WIA/RVZ
+fixtures and the binary key scan. Run `cargo test --locked -p relift-gc-formats` from the workspace root.
 The constructor regression uses an in-memory image with Wii magic and no
 region data; it must return the disabled-console error, not an I/O error.

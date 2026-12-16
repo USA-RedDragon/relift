@@ -61,7 +61,7 @@ impl DiscReader {
         let disc_header_arc = Arc::from(disc_header.clone());
 
         if disc_header.is_wii() {
-            return Err(Error::DiscFormat("Wii support is disabled".into()));
+            return Err(Error::DiscFormat("Wii support is disabled for raw or encrypted images; extract with your own tool first".into()));
         }
         if !disc_header.is_gamecube() {
             return Err(Error::DiscFormat("Invalid disc header".into()));

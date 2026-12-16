@@ -1,4 +1,5 @@
 //! [`DiscReader`] and associated types.
+pub use crate::io::wia::partition::WiiPartition;
 use std::{
     io::{self, BufRead, Read, Seek},
     path::Path,
