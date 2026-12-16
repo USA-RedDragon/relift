@@ -932,6 +932,7 @@ mod tests {
                     abi(21, 21, 21),
                 ),
             ],
+            ..Default::default()
         };
         let sel = Selection {
             cli: true,
@@ -947,6 +948,7 @@ mod tests {
                 row(Kind::Cli, None, "linux-x64", "0.2.0", abi(21, 21, 21)),
                 cat.components[1].clone(),
             ],
+            ..Default::default()
         };
         let p = plan(&fits, &sel, "linux-x64", &Installed::default());
         assert_eq!((p.fetch.len(), p.refusal), (2, None));
@@ -984,6 +986,7 @@ mod tests {
                 "0.3.0",
                 abi(21, 21, 21),
             )],
+            ..Default::default()
         };
         let sel = Selection {
             guests: set(&["gb"]),
@@ -999,6 +1002,7 @@ mod tests {
                 "0.2.0",
                 abi(20, 20, 20),
             )],
+            ..Default::default()
         };
         assert_eq!(plan(&ok, &sel, "linux-x64", &have).refusal, None);
     }

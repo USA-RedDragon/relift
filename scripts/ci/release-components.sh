@@ -41,6 +41,9 @@ case $mode in
         paths+=(Cargo.toml Cargo.lock rust-toolchain.toml core cpus gpus guests override relift testguest)
         ;;
       gba|nds|n64|sms) ;;
+      gc)
+        paths+=(Cargo.toml Cargo.lock rust-toolchain.toml core cpus gpus guests override relift testguest runtime/Makefile)
+        ;;
       *) echo "unknown guest $guest" >&2; exit 1 ;;
     esac
     case $guest in

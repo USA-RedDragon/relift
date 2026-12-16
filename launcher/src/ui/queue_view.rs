@@ -947,13 +947,9 @@ mod tests {
     #[test]
     fn published_cli_card_and_apple_requirements_follow_the_catalog() {
         let (dir, index) = crate::manager::tests::release("ui-apple");
-        for name in ["releases.json", "SHA256SUMS"] {
-            let path = dir.join(name);
-            let data = std::fs::read_to_string(&path)
-                .unwrap()
-                .replace("runtime-gb-linux-x64", "runtime-gb-ios-arm64");
-            crate::fixture_file(path, data).unwrap();
-        }
+        let path = dir.join("runtime-gb-v1.0.0").join("manifest.json");
+        let data = std::fs::read_to_string(&path).unwrap().replace("linux-x64", "ios-arm64");
+        crate::fixture_file(path, data).unwrap();
         let mut mgr = Manager::new(
             Some(dir.join("root")),
             Some(&index),
