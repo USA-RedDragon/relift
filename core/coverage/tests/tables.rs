@@ -25,6 +25,16 @@ fn the_coverage_breaks_no_rule() {
 }
 
 #[test]
+fn a_guest_can_supply_its_own_frontend() {
+    let root = root();
+    let sources = Sources::read(&root);
+    assert_eq!(
+        relift_coverage::guests::cpus(&root, &sources, "wasm"),
+        ["wasm"]
+    );
+}
+
+#[test]
 fn the_readme_bars_are_current() {
     let root = root();
     let (guests, _) = relift_coverage::load(&root);

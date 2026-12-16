@@ -1,4 +1,53 @@
-# WebAssembly commands
+# WebAssembly commands and web apps
+
+relift validates a binary wasm32 core module, lifts its functions to C and
+compiles them ahead of time. Choose the host by the imports the module needs:
+
+| Input | Host |
+|---|---|
+| Rust, C or Zig WASI Preview 1 command, including standalone Emscripten WASI | `relift import` and `relift run` |
+| WASI threads command | Same CLI, with shared `env.memory`, `wasi.thread-spawn(i32) -> i32` and an exported `wasi_thread_start(i32, i32)` |
+| Offscreen `webgpu.h` command | Linux command host with direct `env.wgpu*` imports and unshared memory |
+| Trusted wasm-bindgen `--target web` package | [Servo embedder](../../runtime/host/wasm-servo/README.md), not the command launcher |
+
+The validator accepts WebAssembly 2.0 plus threads. It rejects memory64,
+multiple memories, tail calls, GC and exception handling. A validated operator
+without a lift still fails the build. Convert `.wat` to `.wasm` first.
+[WASI 0.2 components](COMPONENTS.md), arbitrary JavaScript imports and
+Emscripten's JS-runtime pthread ABI are not command inputs.
+
+## wasm-bindgen and Servo
+
+Vendored Servo runs the package's JavaScript glue and Web APIs, not the
+lifted module. Use a secure context and serve the document with these headers:
+
+```http
+Cross-Origin-Opener-Policy: same-origin
+Cross-Origin-Embedder-Policy: require-corp
+```
+
+`credentialless` also works in place of `require-corp`. Serve dedicated worker
+scripts with compatible COEP. The isolated page and its same-process workers
+share the engine's `WebAssembly.Memory` backing store with the native code.
+The radar app ran its Rayon pool on eight native workers. Without isolation
+headers, the page cannot start this shared-memory path. A cross-origin CORS
+fetch still needs a valid CORS response; it does not also need CORP.
+
+The lifted radar job is slower than native Rust. On Linux x86-64 at
+`71df7e3ea`, both versions produced identical 2048 x 2048 KLOT pixels with
+an eight-thread pool. A QEMU instruction trace counted 388 million instructions
+in the lifted projection routine versus 132 million in native Rust for the
+same 34,046 calls, excluding callees. These counts do not measure browser
+startup or frame presentation.
+
+This is a Linux embedding library for trusted content. Isolation does not
+authorize native code. Servo does not yet switch browsing context groups for
+a live opener or delegate isolation to cross-site frames here. CEF is not
+used: the host needs direct access to the engine's shared backing store and
+wait/notify operations. See the [host contract](../../runtime/host/wasm-servo/README.md)
+for packaging and lifetime restrictions.
+
+## WASI commands
 
 Import a core module with `relift import program.wasm` in an empty project.
 `relift run -- --wasi-dir=/work=./data --wasi-env=OUTPUT=/work/count -- '/work/input file'`

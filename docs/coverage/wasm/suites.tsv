@@ -1,5 +1,6 @@
 # title: WebAssembly conformance suites
-# source: WebAssembly testsuite, https://github.com/WebAssembly/testsuite, core tests
-# scope: Binary validation and execution of core modules; the harness requires external fixtures.
+# source: https://github.com/WebAssembly/testsuite at 65da18cc90a8c19d33665ca7d6dd778778d87a51 and relift's integration tests
+# scope: Core module execution and command integration, not general browser conformance.
 suite	source	license	status	runs	results	note
-WebAssembly core testsuite	https://github.com/WebAssembly/testsuite, pin at fixture setup	Apache-2.0	partial	Run the formats and guest spec tests with RELIFT_WASM_SPEC pointing to wast2json output.		Checks binary acceptance and refusal, then compares lifted modules against the suite's expected results. The fixtures are not bundled.
+WebAssembly core testsuite	https://github.com/WebAssembly/testsuite/tree/65da18cc90a8c19d33665ca7d6dd778778d87a51	Apache-2.0	partial	Convert selected wast files with wast2json, then run guests/wasm/guest/tests/spec.rs against the expected results.		Runs selected spec files manually, including arithmetic, conversions, calls and control flow.
+relift command tests	relift/tests/e2e_wasm.rs	MIT	partial	cargo test -p relift --test e2e_wasm		Command I/O, threads and optional offscreen WebGPU; cross builds need separate toolchains.

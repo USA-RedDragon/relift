@@ -233,7 +233,8 @@ pub fn check(root: &Path, guests: &[Guest]) -> Vec<String> {
 
 /// The CPU frontends a guest's crates depend on: the folder under `cpus/`
 /// of each `relift-cpu-*` dependency of a `Cargo.toml` under
-/// `guests/<guest>/`, sorted.
+/// `guests/<guest>/`, sorted. With no CPU dependency, look for a frontend
+/// implemented by the guest itself.
 pub fn cpus(root: &Path, sources: &Sources, guest: &str) -> Vec<String> {
     let workspace = std::fs::read_to_string(root.join("Cargo.toml")).unwrap_or_default();
     // crate name -> path, from [workspace.dependencies] lines `name = { path = "..." }`.
@@ -254,7 +255,6 @@ pub fn cpus(root: &Path, sources: &Sources, guest: &str) -> Vec<String> {
     let mut out = BTreeSet::new();
     let mut manifests = Vec::new();
     collect_manifests(&root.join("guests").join(guest), &mut manifests);
-    let _ = sources;
     for m in manifests {
         let text = std::fs::read_to_string(&m).unwrap_or_default();
         for line in text.lines() {
@@ -273,6 +273,16 @@ pub fn cpus(root: &Path, sources: &Sources, guest: &str) -> Vec<String> {
                 out.insert(dir.to_string());
             }
         }
+    }
+    if out.is_empty()
+        && sources
+            .text(&format!("guests/{guest}/guest/src/frontend.rs"))
+            .is_some_and(|text| {
+                text.lines()
+                    .any(|line| line.starts_with("impl Frontend for "))
+            })
+    {
+        out.insert(guest.to_string());
     }
     out.into_iter().collect()
 }
