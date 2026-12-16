@@ -1144,6 +1144,8 @@ const CHARTERS: &[Charter] = &[
             "relift-switch-formats",
             "relift-names",
             "relift-switch-shaders",
+            "relift-wasm",
+            "relift-wasm-formats",
             "relift-windows",
             "rsa",
             "serde",

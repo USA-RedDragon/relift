@@ -47,6 +47,7 @@ relift-gc = { path = "guests/gc/guest" }
 relift-gc-formats = { path = "guests/gc/formats" }
 relift-gba-analyze = { path = "guests/gba/analyze" }
 relift-gba-formats = { path = "guests/gba/formats" }
+relift-wasm = { path = "guests/wasm/guest" }
 relift-wasm-formats = { path = "guests/wasm/formats" }
 relift-wiiu-formats = { path = "guests/wiiu/formats" }
 relift-nds = { path = "guests/nds/guest" }

@@ -1615,6 +1615,8 @@ dependencies = [
  "relift-switch-formats",
  "relift-switch-shaders",
  "relift-testguest",
+ "relift-wasm",
+ "relift-wasm-formats",
  "relift-windows",
  "rsa",
  "serde",
