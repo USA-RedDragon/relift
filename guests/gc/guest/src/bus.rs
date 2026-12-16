@@ -428,7 +428,7 @@ impl GuestMemory for Bus {
             }
             return Ok(());
         }
-        if self.neutral && a >> 16 == 0xCC00 {
+        if self.neutral && matches!(a >> 16, 0xCC00 | 0xCD00) {
             self.touched.entry(a).or_insert(false);
             buf.fill(0);
             return Ok(());
@@ -493,7 +493,7 @@ impl GuestMemory for Bus {
             }
             return Ok(());
         }
-        if self.neutral && a >> 16 == 0xCC00 {
+        if self.neutral && matches!(a >> 16, 0xCC00 | 0xCD00) {
             self.touched.insert(a, true);
             return Ok(());
         }
@@ -509,6 +509,23 @@ mod tests {
         let mut v = [0u8; 2];
         b.read(u64::from(a), &mut v).expect("a register");
         u16::from_be_bytes(v)
+    }
+
+    #[test]
+    fn the_boot_trace_answers_hollywood_registers_neutrally() {
+        let mut b = Bus::new(vec![0; 0x100]);
+        b.neutral = true;
+        b.write(0xCD00_6C00, &[0, 0, 0, 1])
+            .expect("a Hollywood write");
+        let mut v = [0xffu8; 4];
+        b.read(0xCD00_6C00, &mut v).expect("a Hollywood read");
+        assert_eq!(v, [0; 4]);
+        assert_eq!(b.touched.get(&0xCD00_6C00), Some(&true));
+        let mut strict = Bus::new(vec![0; 0x100]);
+        assert!(
+            strict.read(0xCD00_6C00, &mut v).is_err(),
+            "never outside the trace"
+        );
     }
 
     #[test]
