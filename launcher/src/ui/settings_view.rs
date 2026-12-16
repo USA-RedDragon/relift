@@ -251,6 +251,7 @@ pub struct SettingsView {
     selected: Vec<usize>,
     build_type: Option<(Control, toml::Value)>,
     pub(super) game_boy: bool,
+    pub(super) resource_defaults: Option<(u64, u32)>,
     folder_input: Option<String>,
     folder_error: Option<String>,
     /// The existing project whose relift.toml these values came from.
@@ -262,6 +263,21 @@ struct Target {
     id: String,
     os: String,
     arch: String,
+}
+
+pub(super) fn default_targets(cli: Option<&std::path::Path>) -> Vec<(String, String)> {
+    let mut available = vec![("host".into(), "This device".into())];
+    if let Some(choices) = cli.and_then(|c| from_relift(c).ok()).and_then(|mut doc| {
+        serde_json::from_value::<Vec<Target>>(doc["x-relift-targets"].take()).ok()
+    }) {
+        for t in choices {
+            if t.id != "host" && !(matches!(t.os.as_str(), "Android" | "iOS") && t.arch != "ARM64")
+            {
+                available.push((t.id, format!("{} · {}", t.os, t.arch)));
+            }
+        }
+    }
+    available
 }
 
 impl Target {
@@ -404,6 +420,7 @@ pub fn open_step(
     path: &std::path::Path,
     info: &crate::SourceInspection,
     guest: Option<&str>,
+    defaults: Option<&super::preferences::BuildDefaults>,
 ) -> Result<SettingsView, StepError> {
     let project = if info.is_project {
         None
@@ -420,6 +437,7 @@ pub fn open_step(
     };
     // The folder is made at Continue (empty relift.toml: all defaults),
     // before relift is asked for its settings.
+    let mut fresh = false;
     let dir = match project {
         None => path.to_path_buf(),
         Some((library, title)) => {
@@ -427,6 +445,7 @@ pub fn open_step(
             if dir.join("relift.toml").is_file() {
                 dir
             } else {
+                fresh = true;
                 create_project(&library, &title, &[], &BTreeMap::new())
                     .map_err(StepError::Source)?
             }
@@ -436,7 +455,26 @@ pub fn open_step(
         StepError::Settings("No relift binary: start the launcher with --cli.".into())
     })?;
     let doc = from_relift(relift).map_err(StepError::Settings)?;
-    SettingsView::from_schema(&doc, guest, &dir).map_err(StepError::Settings)
+    let mut view = SettingsView::from_schema(&doc, guest, &dir).map_err(StepError::Settings)?;
+    if let Some(defaults) = defaults.filter(|_| fresh) {
+        view.resource_defaults = Some((defaults.ram, defaults.cpu));
+        let selected: Vec<_> = view
+            .targets
+            .iter()
+            .enumerate()
+            .filter_map(|(i, t)| defaults.targets.contains(&t.id).then_some(i))
+            .collect();
+        if !selected.is_empty() {
+            view.selected = selected;
+        }
+        if let Some((control, value)) = &mut view.build_type {
+            let mode = if defaults.dev { "dev" } else { "release" };
+            if control.choices.iter().any(|(id, _)| id == mode) {
+                *value = mode.into();
+            }
+        }
+    }
+    Ok(view)
 }
 
 pub(super) fn show(ui: &mut egui::Ui, phone: bool, state: &mut Result<SettingsView, String>) {
@@ -567,6 +605,7 @@ fn choose_folder(view: &mut SettingsView, dir: std::path::PathBuf) -> Result<(),
             return Err("Choose a new folder or an existing project.".into());
         }
         view.values = open_project(&dir, &view.fields)?;
+        view.resource_defaults = None;
     } else {
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         std::fs::File::create_new(dir.join("relift.toml")).map_err(|e| e.to_string())?;

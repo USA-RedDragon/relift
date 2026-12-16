@@ -436,6 +436,8 @@ pub struct Launcher {
     /// The Queue screen is showing (the header's Queue button opens it).
     queue_open: bool,
     preferences_open: bool,
+    defaults: preferences::BuildDefaults,
+    draft: Option<preferences::Draft>,
     addons: addons_view::Addons,
     #[cfg(target_os = "linux")]
     appimage: Option<preferences::appimage::AppImage>,
@@ -463,6 +465,8 @@ impl Default for Launcher {
             action: 0,
             queue_open: false,
             preferences_open: false,
+            defaults: Default::default(),
+            draft: None,
             addons: Default::default(),
             #[cfg(target_os = "linux")]
             appimage: preferences::appimage::AppImage::running(),
@@ -481,6 +485,9 @@ impl Launcher {
     ) {
         let ctx = root.ctx().clone();
         let ctx = &ctx;
+        if !self.preferences_open {
+            self.draft = None;
+        }
         let focus = navigation::begin(ctx, self.selected);
         let shortcuts = root.is_enabled()
             && !keyboard::active(ctx)
@@ -850,6 +857,7 @@ impl Launcher {
             }
             if let Some(source) = &mut self.source {
                 source.relift.clone_from(&self.relift);
+                source.defaults.clone_from(&self.defaults);
                 source.library = self
                     .library_root
                     .clone()
@@ -1707,6 +1715,7 @@ mod tests {
                 "Installed components",
                 "Simultaneous downloads",
                 "Default view",
+                "New build defaults",
             ] {
                 assert!(
                     labels.iter().any(|l| l == expected),

@@ -58,6 +58,7 @@ pub(super) struct SourceView {
     /// Where Continue creates the project folder (`--library`, or the
     /// platform default).
     pub(super) library: Option<PathBuf>,
+    pub(super) defaults: super::preferences::BuildDefaults,
 }
 
 #[derive(Clone, Copy)]
@@ -191,7 +192,7 @@ impl SourceView {
             .detected
             .filter(|_| info.is_project)
             .ok_or("Cannot identify this project.")?;
-        let settings = settings_view::open_step(Some(cli), None, project, &info, Some(guest))
+        let settings = settings_view::open_step(Some(cli), None, project, &info, Some(guest), None)
             .map_err(|e| match e {
                 settings_view::StepError::Source(s) | settings_view::StepError::Settings(s) => s,
             })?;
@@ -833,6 +834,7 @@ impl SourceView {
                             path,
                             info,
                             info.selected(self.manual),
+                            Some(&self.defaults),
                         ) {
                             Ok(view) => self.settings = Some(Ok(view)),
                             // No title or no library: stay on Source and say why.

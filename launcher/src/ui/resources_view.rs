@@ -139,7 +139,12 @@ impl Resources {
                 *kind = "gb".into();
             }
         }
-        Ok(Self::new(probe, settings.development()))
+        let mut resources = Self::new(probe, settings.development());
+        if let Some((ram, cpu)) = settings.resource_defaults {
+            resources.budget = ram.min(resources.maximum());
+            resources.limit = cpu.min(resources.probe.cpus);
+        }
+        Ok(resources)
     }
 
     pub(super) fn refresh(

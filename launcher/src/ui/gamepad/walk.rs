@@ -280,6 +280,24 @@ fn library_activity_and_preferences() {
         w.check("choices-next", "2");
         w.press(South);
         w.check("choices-return", "3");
+        w.press(DPadDown);
+        w.check("default view", "Details");
+        w.press(DPadDown);
+        assert_eq!(
+            crate::ui::navigation::focused_role(&w.ctx),
+            Some(crate::ui::Role::Slider)
+        );
+        w.press(DPadRight);
+        assert!(w.shown("25 GiB"));
+        w.press(DPadDown);
+        w.check("cpu", "Use available CPUs");
+        w.press(DPadDown);
+        w.check("build type", "Release");
+        w.press(DPadDown);
+        w.check("targets", "Default targets");
+        w.press(East);
+        w.press(DPadDown);
+        w.check("target", "This device");
         w.press(South);
         w.check("library-return", "Project 2");
     }
