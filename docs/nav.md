@@ -19,6 +19,8 @@ This page lists the pages of the docs site in reading order, by section; the sit
   - [Game Boy and Game Boy Color games](../guests/gb/README.md)
   - [Game Boy Advance games](../guests/gba/README.md)
   - [WebAssembly commands and web apps](../guests/wasm/README.md)
+  - [WebAssembly host for web apps](../runtime/host/wasm-servo/README.md)
+  - [GameCube games](../guests/gc/README.md)
   - [Nintendo 64 games](../guests/n64/README.md)
   - [Master System, Game Gear and SG-1000 games](../guests/sms/README.md)
 - Concepts
