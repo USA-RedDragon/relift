@@ -193,12 +193,18 @@ static rlvk_result RLVK_CALL v_caps(rlvk_handle phys, rlvk_handle surface, rlvk_
     return RLVK_SUCCESS;
 }
 
+static bool g_test_bgra;
+
+void rl_offscreen_test_bgra(bool on) { g_test_bgra = on; }
+
 static rlvk_result RLVK_CALL v_formats(rlvk_handle phys, rlvk_handle surface, uint32_t *n, rlvk_surface_format *f)
 {
     (void)phys;
     (void)surface;
-    static const rlvk_surface_format all[] = { { RLVK_FORMAT_R8G8B8A8_UNORM, RLVK_COLOR_SPACE_SRGB_NONLINEAR_KHR },
-                                               { RLVK_FORMAT_R8G8B8A8_SRGB, RLVK_COLOR_SPACE_SRGB_NONLINEAR_KHR } };
+    const rlvk_surface_format all[] = {
+        { g_test_bgra ? RLVK_FORMAT_B8G8R8A8_UNORM : RLVK_FORMAT_R8G8B8A8_UNORM, RLVK_COLOR_SPACE_SRGB_NONLINEAR_KHR },
+        { g_test_bgra ? RLVK_FORMAT_B8G8R8A8_SRGB : RLVK_FORMAT_R8G8B8A8_SRGB, RLVK_COLOR_SPACE_SRGB_NONLINEAR_KHR },
+    };
     if (!f) {
         *n = 2;
         return RLVK_SUCCESS;

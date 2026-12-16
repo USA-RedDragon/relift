@@ -87,8 +87,8 @@ typedef struct rl_fg_vendor_frame {
     uint32_t flags;
     float view_to_clip[16], clip_to_view[16], clip_to_prev[16], prev_to_clip[16];
     /**
-     * @brief The presented frame: color, hudless and output share its size and format (color_format, the swapchain
-     * image's own sRGB or UNORM format); motion_uv is in output pixels times mvec_scale (this frame's pixel + xy =
+     * @brief color, hudless and output share the presentation slot's size and format (color_format: RGBA sRGB or
+     * UNORM even on a BGRA swapchain). motion_uv is in output pixels times mvec_scale (this frame's pixel + xy =
      * where it was), at the output size like real_depth. color, hudless and output are made mutable-format: a
      * generator that writes storage views them as color_format's UNORM sibling, bytes in equal to bytes out.
      */
