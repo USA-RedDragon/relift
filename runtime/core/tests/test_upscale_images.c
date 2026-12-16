@@ -2109,6 +2109,84 @@ TEST(framegen_external_library_contract)
     image_free(&images[1]);
 }
 
+TEST(framegen_dlss_library_gets_the_real_inputs)
+{
+    if (!getenv("RELIFT_TEST_VENDOR_LOG") || !getenv("RELIFT_TEST_FG_REAL") || !start())
+        return;
+    fg_fresh("2x");
+    CHECK(rl_settings_set("video.frame_generation_method", "dlssg") == RL_SETTING_OK);
+    char why[256];
+    if (!rl_vendor_load(RL_VENDOR_DLSSGFG, why, sizeof why)) {
+        fprintf(stderr, "%s\n", why);
+        CHECK(false);
+        return;
+    }
+    rl_post_device dev = device();
+    rl_vendor_status(RL_VENDOR_DLSSGFG, dev.device, NULL);
+    enum { W = 128, H = 64 };
+    static uint32_t pixels[W * H];
+    static float mv[W * H * 2], depth[W * H];
+    for (int i = 0; i < W * H; i++) {
+        mv[i * 2] = -2.0f;
+        depth[i] = 0.9f;
+    }
+    img m = image(W, H, VK_FORMAT_R32G32_SFLOAT, 8), d = image(W, H, VK_FORMAT_R32_SFLOAT, 4);
+    img scene = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4);
+    img frames[3];
+    fill(&m, mv);
+    fill(&d, depth);
+    fill(&scene, pixels);
+    rl_fg_frame fr[3];
+    for (int i = 0; i < 3; i++) {
+        frames[i] = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4);
+        fill(&frames[i], pixels);
+        to_transfer_src(frames[i].image);
+        fr[i] = (rl_fg_frame){ (uint64_t)(uintptr_t)frames[i].image, VK_FORMAT_R8G8B8A8_UNORM, W, H };
+    }
+    /* A reversed-depth perspective with focal lengths 1.5 and 2 and near plane 0.1, the camera still. */
+    const float vp[16] = { 1.5f, 0, 0, 0, 0, 2.0f, 0, 0, 0, 0, 0, 0.1f, 0, 0, 1, 0 };
+    const float still[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+    bool made[2] = { true, false };
+    for (int k = 0; k < 2; k++) {
+        rl_upscale_inputs in = {
+            .color = { .handle = (uint64_t)(uintptr_t)scene.view, .width = W, .height = H },
+            .depth = { .handle = (uint64_t)(uintptr_t)d.view, .width = W, .height = H },
+            .depth_inverted = true,
+            .motion = { .handle = (uint64_t)(uintptr_t)m.view, .width = W, .height = H },
+            .motion_scale = { 1.0f, 1.0f },
+            .in = { 0, 0, W, H },
+            .out_rect = { 0, 0, W, H },
+            .out = { .handle = (uint64_t)(uintptr_t)scene.view, .image = (uint64_t)(uintptr_t)scene.image,
+                     .format = VK_FORMAT_R8G8B8A8_UNORM, .width = W, .height = H },
+            .has_view_proj = true,
+        };
+        memcpy(in.view_proj, vp, sizeof vp);
+        memcpy(in.reproject, still, sizeof still);
+        begin();
+        barrier_all();
+        rl_fg_capture(&dev, (uint64_t)(uintptr_t)T.cb, &in);
+        barrier_all();
+        submit();
+        rl_fg_capture_retire();
+        uint64_t field = rl_fg_latest(), out[RL_FG_MADE_MAX] = { 0 };
+        begin();
+        made[k] = rl_fg_make(&dev, (uint64_t)(uintptr_t)T.cb, field, &fr[k], &fr[k + 1], 1, NULL, out);
+        submit();
+        if (!made[k])
+            rl_fg_note_skip(RL_FG_FAILED);
+    }
+    /* The first pair seeds the generator's history; the second is made with every input the generator reads. */
+    CHECK(!made[0]);
+    CHECK(made[1]);
+    rl_fg_reset();
+    rl_vendor_status(RL_VENDOR_DLSSGFG, 0, NULL);
+    for (int i = 0; i < 3; i++)
+        image_free(&frames[i]);
+    image_free(&scene);
+    image_free(&m);
+    image_free(&d);
+}
+
 TEST(framegen_optical_flow_follows_a_pan_past_32_px)
 {
     if (!start())

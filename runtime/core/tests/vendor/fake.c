@@ -28,7 +28,21 @@ struct fg_frame {
     uint64_t cmd, color, depth, motion, output, id;
     uint32_t reset;
     float jitter_x, jitter_y, scale_x, scale_y, ms, near_plane, far_plane, fov;
+    uint64_t real_depth, motion_uv, hudless;
+    uint32_t flags;
+    float view_to_clip[16], clip_to_view[16], clip_to_prev[16], prev_to_clip[16];
 };
+
+/* What a generator that takes the real inputs (RELIFT_TEST_FG_REAL) must get: depth, pixel-grid motion, the frame
+ * before its UI, depth reversed (1 near), the camera of the test's view-projection and an identity move. */
+static int real_inputs_wrong(const struct fg_frame *f)
+{
+    const float *v = f->view_to_clip, *p = f->clip_to_prev;
+    return f->flags != (1u | 2u | 4u | 8u | 16u) || !f->real_depth || !f->motion_uv || !f->hudless ||
+           f->real_depth == f->motion_uv || v[0] != 1.5f || v[5] != 2.0f || v[10] != 0.0f || v[11] != 0.1f ||
+           v[14] != 1.0f || p[0] != 1.0f || p[5] != 1.0f || p[10] != 1.0f || p[15] != 1.0f || p[3] != 0.0f ||
+           f->near_plane < 0.099f || f->near_plane > 0.101f || f->clip_to_view[0] < 0.66f || f->clip_to_view[0] > 0.67f;
+}
 
 int fsrfgCreate(const struct fg_device *d)
 {
@@ -39,6 +53,8 @@ int fsrfgCreate(const struct fg_device *d)
 int reliftFgRecord(const struct fg_frame *f)
 {
     mark(f->reset ? 'S' : 'M');
+    if (getenv("RELIFT_TEST_FG_REAL") && real_inputs_wrong(f))
+        return 2;
     return !f->cmd || !f->color || !f->depth || f->depth != f->motion || !f->output || f->output == f->color ||
            f->id != (f->reset ? 1u : 2u) || f->scale_x != 128 || f->scale_y != 64 || f->ms <= 0;
 }

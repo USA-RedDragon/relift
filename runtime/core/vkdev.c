@@ -48,8 +48,9 @@ static bool g_xe_enabled;
 static char g_xe_why[256];
 static bool g_f4_enabled;
 static char g_f4_why[256];
-static bool g_fg_enabled;
-static char g_fg_why[256];
+/* The frame generation libraries negotiated at device creation: FSR 4's, then DLSS's. */
+static bool g_fg_enabled[2];
+static char g_fg_why[2][256];
 
 #define MAX_REQUIRES 8
 #define MAX_DEVICE_EXTS 160
@@ -283,7 +284,8 @@ static void profile_gpu(rlvk_dev *d)
     }
     char why[1600];
     g.dlss_installed = p.vendorID == RL_HW_NVIDIA && rl_hw_dlss_installed(why, sizeof why);
-    rl_vendor_status(RL_VENDOR_FSR4FG, g_fg_enabled ? d->device : 0, g_fg_why);
+    rl_vendor_status(RL_VENDOR_FSR4FG, g_fg_enabled[0] ? d->device : 0, g_fg_why[0]);
+    rl_vendor_status(RL_VENDOR_DLSSGFG, g_fg_enabled[1] ? d->device : 0, g_fg_why[1]);
     g.xess_ready = g_xe_enabled;
     rl_vendor_status(RL_VENDOR_XESS, g.xess_ready ? d->device : 0, g_xe_why);
     if (g_f4_enabled) {
@@ -473,12 +475,14 @@ static bool prepare_fsr4(rlvk_dev *d, rl_vkdev_build *b)
 }
 
 /** @brief Negotiate the optional frame interpolator independently of the upscaler, for live selection. */
-static bool prepare_fg(rlvk_dev *d, rl_vkdev_build *b)
+static bool prepare_fg(rlvk_dev *d, rl_vkdev_build *b, uint32_t which)
 {
-    if (!rl_vendor_load(RL_VENDOR_FSR4FG, g_fg_why, sizeof g_fg_why))
+    const rl_vendor_kind kind = which ? RL_VENDOR_DLSSGFG : RL_VENDOR_FSR4FG;
+    char *why = g_fg_why[which];
+    if (!rl_vendor_load(kind, why, sizeof g_fg_why[which]))
         return false;
     int (*prepare)(uint64_t, uint64_t, rlvk_gipa_fn, const void **, const char **, uint32_t, uint32_t *, uint32_t *);
-    void *sym = rl_vendor_sym(RL_VENDOR_FSR4FG, "reliftFgPrepareDevice");
+    void *sym = rl_vendor_sym(kind, "reliftFgPrepareDevice");
     memcpy(&prepare, &sym, sizeof sym);
     const char *exts[16];
     uint32_t n = 0, want[55];
@@ -486,12 +490,12 @@ static bool prepare_fg(rlvk_dev *d, rl_vkdev_build *b)
     rl_vkdev_build next = *b;
     int rc = prepare(d->instance, d->phys, d->gipa, &next.pnext, exts, 16, &n, want);
     if (rc || n > 16) {
-        snprintf(g_fg_why, sizeof g_fg_why, "frame generation device requirements not met (%d)", rc);
+        snprintf(why, sizeof g_fg_why[which], "frame generation device requirements not met (%d)", rc);
         return false;
     }
     for (uint32_t i = 0; i < n; i++)
         if (!has_device_ext(d, d->phys, exts[i]) || !rl_vkdev_add_ext(&next, exts[i])) {
-            snprintf(g_fg_why, sizeof g_fg_why, "cannot enable %s", exts[i]);
+            snprintf(why, sizeof g_fg_why[which], "cannot enable %s", exts[i]);
             return false;
         }
     memcpy(b->want, want, sizeof want);
@@ -544,7 +548,8 @@ static bool make_device(rlvk_dev *d)
     const rl_vkdev_build without_fg = b;
     uint32_t without_fg_want[55];
     memcpy(without_fg_want, want, sizeof want);
-    g_fg_enabled = prepare_fg(d, &b);
+    g_fg_enabled[0] = prepare_fg(d, &b, 0);
+    g_fg_enabled[1] = prepare_fg(d, &b, 1);
     const rl_vkdev_build without_xess = b;
     uint32_t without_xess_want[55];
     memcpy(without_xess_want, want, sizeof want);
@@ -562,7 +567,7 @@ static bool make_device(rlvk_dev *d)
     rl_vkdev_merge_features(&ci);
     rlvk_result r = d->vkCreateDevice(d->phys, &ci, NULL, &d->device);
     while (r != RLVK_SUCCESS &&
-           (g_xe_enabled || g_fg_enabled || (g_f4_enabled && (b.pnext != core.pnext || b.nexts != core.nexts)))) {
+           (g_xe_enabled || g_fg_enabled[0] || g_fg_enabled[1] || (g_f4_enabled && (b.pnext != core.pnext || b.nexts != core.nexts)))) {
         /* Optional SDK requirements must not stop the game opening a device. Drop the lowest-ranked request first
          * (XeSS, then frame generation), preserving a working FSR 4. */
         if (g_xe_enabled) {
@@ -570,9 +575,11 @@ static bool make_device(rlvk_dev *d)
             g_xe_enabled = false;
             b = without_xess;
             memcpy(want, without_xess_want, sizeof want);
-        } else if (g_fg_enabled) {
-            snprintf(g_fg_why, sizeof g_fg_why, "vkCreateDevice rejected frame generation requirements (%d)", r);
-            g_fg_enabled = false;
+        } else if (g_fg_enabled[0] || g_fg_enabled[1]) {
+            for (uint32_t k = 0; k < 2; k++)
+                if (g_fg_enabled[k])
+                    snprintf(g_fg_why[k], sizeof g_fg_why[k], "vkCreateDevice rejected frame generation requirements (%d)", r);
+            g_fg_enabled[0] = g_fg_enabled[1] = false;
             b = without_fg;
             memcpy(want, without_fg_want, sizeof want);
         } else {

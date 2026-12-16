@@ -3,7 +3,7 @@
 set -eu
 build=${1:-build/host}
 dir=$(mktemp -d "$build/vendor-test.XXXXXX")
-trap 'rm -rf "$dir"' EXIT
+trap 'rm -rf "$dir" "$build/libdlssgfg.so"' EXIT
 ${CC:-cc} -std=c11 -fPIC -shared -Icore -Icore/include core/tests/vendor/fake.c -o "$dir/libxess.so"
 ln "$dir/libxess.so" "$dir/libfsr4.so"
 export RELIFT_XESS_DIR=$dir RELIFT_FSR4_DIR=$dir RELIFT_TEST_VENDOR_LOG=$dir/log
@@ -30,4 +30,10 @@ ln "$dir/libxess.so" "$dir/libfsr4fg.so"
 export RELIFT_FSR4FG_DIR=$dir
 : > "$dir/log"
 "$build/core_tests" framegen_external_library_contract
+[ "$(cat "$dir/log")" = 'CSMD' ]
+# DLSS Frame Generation is found beside the program only.
+ln "$dir/libxess.so" "$build/libdlssgfg.so"
+export RELIFT_TEST_FG_REAL=1
+: > "$dir/log"
+"$build/core_tests" framegen_dlss_library_gets_the_real_inputs
 [ "$(cat "$dir/log")" = 'CSMD' ]
