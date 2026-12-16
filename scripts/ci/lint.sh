@@ -8,6 +8,7 @@ scripts/ci/ignored-tracked.sh
 bash scripts/ci/install-zig-test.sh
 bash scripts/ci/lavapipe-fetch-test.sh
 bash scripts/ci/apt-sources-test.sh
+bash scripts/ci/glx-check-test.sh
 python3 -I runtime/tools/cross/test_apple_sdk.py
 
 cargo fmt --all --check

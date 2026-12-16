@@ -37,6 +37,7 @@ if [ "${XVFB:-1}" = 1 ]; then
     xvfb=$!
     trap 'kill "$xvfb" 2>/dev/null' EXIT
     for _ in $(seq 50); do [ -e "/tmp/.X11-unix/X$n" ] && break; sleep 0.1; done
+    [ -e "/tmp/.X11-unix/X$n" ] || { echo "glx: Xvfb did not start (is Xvfb installed? XVFB=0 uses \$DISPLAY)" >&2; exit 1; }
     export DISPLAY=":$n"
 fi
 run() {

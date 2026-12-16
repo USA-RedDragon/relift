@@ -77,7 +77,12 @@ static void *x11(const char *name)
 
 static gaddr x_open(void)
 {
-    return (gaddr)(uintptr_t)((void *(*)(const char *))x11("XOpenDisplay"))(NULL);
+    void *d = ((void *(*)(const char *))x11("XOpenDisplay"))(NULL);
+    if (!d) {
+        fprintf(stderr, "glx_native: no X display\n");
+        exit(3);
+    }
+    return (gaddr)(uintptr_t)d;
 }
 
 static int x_screen(gaddr d)
