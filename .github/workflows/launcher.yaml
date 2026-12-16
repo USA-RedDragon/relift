@@ -173,6 +173,12 @@ jobs:
           VERSION_CODE=$(python3 -c 'import release; print(release.version_code(release.version()))')
           export VERSION_CODE
           bash android/package.sh target/aarch64-linux-android/release/librelift_launcher.so "$RUNNER_TEMP/stage" "$FILE"
+      - name: A release APK carries the project key
+        if: github.event_name == 'push'
+        run: |
+          cert=$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$FILE" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          fp=$(echo "$cert" | sed 's/../&:/g; s/:$//' | tr a-f A-F)
+          case $fp in 5B:F4:15:ED:*:C0:D1) ;; *) echo "::error::the APK is not signed with the project key"; exit 1 ;; esac
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-${{ env.FILE }}
