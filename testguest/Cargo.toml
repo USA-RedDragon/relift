@@ -11,7 +11,6 @@ publish.workspace = true
 band = "2"
 
 [dependencies]
-relift-guest = { workspace = true }
 relift-ir = { workspace = true }
 
 [lints]

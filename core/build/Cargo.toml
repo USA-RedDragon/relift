@@ -12,7 +12,6 @@ band = "2"
 
 [dependencies]
 relift-cache = { workspace = true }
-relift-host = { workspace = true }
 relift-proc = { workspace = true }
 
 [lints]

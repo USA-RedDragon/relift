@@ -223,7 +223,7 @@ const CHARTERS: &[Charter] = &[
     Charter {
         member: "relift-emit",
         why: "IR to C per host target; knows no CPU and no guest",
-        normal: &["relift-guest", "relift-host", "relift-ir", "relift-proc"],
+        normal: &["relift-guest", "relift-ir", "relift-proc"],
         dev: NONE,
         build: NONE,
     },
@@ -253,7 +253,7 @@ const CHARTERS: &[Charter] = &[
     Charter {
         member: "relift-build",
         why: "toolchains and Ninja, running compilers through relift-proc and writing through relift-cache",
-        normal: &["relift-cache", "relift-host", "relift-proc"],
+        normal: &["relift-cache", "relift-proc"],
         dev: NONE,
         build: NONE,
     },
@@ -281,7 +281,7 @@ const CHARTERS: &[Charter] = &[
     Charter {
         member: "relift-manifest",
         why: "relift.toml types; the guest owns its own section",
-        normal: &["relift-guest"],
+        normal: NONE,
         dev: NONE,
         build: NONE,
     },
@@ -1006,19 +1006,14 @@ const CHARTERS: &[Charter] = &[
     Charter {
         member: "relift-testguest",
         why: "the synthetic guest the core is tested against",
-        normal: &["relift-guest", "relift-ir"],
+        normal: &["relift-ir"],
         dev: NONE,
         build: NONE,
     },
     Charter {
         member: "relift-cpu-arm64-gen",
-        why: "the Arm64 template generator over the decoder, the IR and the Sail frontend, run by hand, writing the templates' tables through relift-cache; nothing links it",
-        normal: &[
-            "relift-cache",
-            "relift-cpu-arm64",
-            "relift-ir",
-            "relift-sail",
-        ],
+        why: "the Arm64 template generator over the decoder, the IR and the Sail frontend, run by hand; nothing links it",
+        normal: &["relift-cpu-arm64", "relift-ir", "relift-sail"],
         dev: NONE,
         build: NONE,
     },
@@ -1115,7 +1110,6 @@ const CHARTERS: &[Charter] = &[
             "relift-gpu-sm86",
             "relift-gpu-table",
             "relift-guest",
-            "relift-host",
             "relift-info",
             "relift-input",
             "relift-ir",

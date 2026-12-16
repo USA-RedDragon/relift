@@ -1585,7 +1585,6 @@ dependencies = [
  "relift-gpu-sm86",
  "relift-gpu-table",
  "relift-guest",
- "relift-host",
  "relift-info",
  "relift-input",
  "relift-ir",
@@ -1642,7 +1641,6 @@ name = "relift-build"
 version = "0.1.0"
 dependencies = [
  "relift-cache",
- "relift-host",
  "relift-proc",
 ]
 
@@ -1696,7 +1694,6 @@ dependencies = [
 name = "relift-cpu-arm64-gen"
 version = "0.1.0"
 dependencies = [
- "relift-cache",
  "relift-cpu-arm64",
  "relift-ir",
  "relift-sail",
@@ -2150,7 +2147,6 @@ name = "relift-emit"
 version = "0.1.0"
 dependencies = [
  "relift-guest",
- "relift-host",
  "relift-ir",
  "relift-proc",
 ]
@@ -2463,9 +2459,6 @@ dependencies = [
 [[package]]
 name = "relift-manifest"
 version = "0.1.0"
-dependencies = [
- "relift-guest",
-]
 
 [[package]]
 name = "relift-n64"
@@ -2759,7 +2752,6 @@ dependencies = [
 name = "relift-testguest"
 version = "0.1.0"
 dependencies = [
- "relift-guest",
  "relift-ir",
 ]
 
