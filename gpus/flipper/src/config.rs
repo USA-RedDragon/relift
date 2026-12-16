@@ -259,6 +259,9 @@ fn resolve_coord(selector: u32, ntex: usize) -> Option<u8> {
     })
 }
 
+#[cfg(test)]
+std::thread_local! { pub(crate) static BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+
 impl Config {
     /// Both the host and shader must see indirect-only bindings.
     pub(crate) fn maps(&self) -> impl Iterator<Item = u8> + '_ {
@@ -270,6 +273,8 @@ impl Config {
 
     /// The configuration of a draw of format `vat` with `st`.
     pub fn of(st: &State, vat: u8) -> Result<Config, Unsupported> {
+        #[cfg(test)]
+        BUILDS.update(|n| n + 1);
         let genmode = st.bp[BP_GENMODE];
         let ntex = (genmode & 0xF) as usize;
         let nchan = (genmode >> 4 & 7) as usize;
