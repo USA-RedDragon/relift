@@ -1,0 +1,18 @@
+/** @file ios.h
+ * @brief Broadway IPC boundary, scheduled entirely on the machine thread. */
+#ifndef RELIFT_IOS_H
+#define RELIFT_IOS_H
+#include "gc.h"
+
+typedef struct rl_wii_ios rl_wii_ios;
+typedef struct rl_ios_bus {
+    void *ctx;
+    uint8_t *(*map)(void *, uint32_t, size_t);
+    bool (*reply)(void *, uint32_t);
+} rl_ios_bus;
+
+rl_wii_ios *rl_ios_create(rl_ios_bus bus);
+void rl_ios_free(rl_wii_ios *ios);
+void rl_ios_request(void *user, uint32_t physical);
+void rl_ios_poll(void *user);
+#endif
