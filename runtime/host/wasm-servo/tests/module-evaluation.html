@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Report module evaluation errors only after settlement</title>
+<script>
+  const errors = [];
+  addEventListener('error', event => {
+    errors.push(event.error?.message);
+    event.preventDefault();
+  });
+</script>
+<script type="module">
+  await Promise.resolve(42);
+  globalThis.fulfilled = true;
+</script>
+<script type="module">
+  await Promise.reject(new Error('expected async rejection'));
+</script>
+<script type="module">
+  throw new Error('expected synchronous throw');
+</script>
+<script>
+  addEventListener('load', () => setTimeout(() => {
+    const expected = ['expected async rejection', 'expected synchronous throw'];
+    const ok = globalThis.fulfilled && JSON.stringify(errors.sort()) === JSON.stringify(expected);
+    document.title = ok ? 'PASS' : `FAIL: ${JSON.stringify(errors)}`;
+    console.log(document.title);
+  }, 0));
+</script>
