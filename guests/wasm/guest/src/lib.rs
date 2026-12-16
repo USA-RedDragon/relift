@@ -7,6 +7,7 @@ pub mod bindgen;
 pub mod cgen;
 pub mod frontend;
 pub mod lift;
+pub mod wasi;
 
 use std::collections::BTreeMap;
 

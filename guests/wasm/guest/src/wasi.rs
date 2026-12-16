@@ -1,0 +1,53 @@
+//! Source sets for the vendored WASI preview 1 backend.
+
+/// libuv's sources for Linux, as its CMakeLists.txt lists them.
+pub const UV_LINUX: &[&str] = &[
+    "fs-poll",
+    "idna",
+    "inet",
+    "random",
+    "strscpy",
+    "strtok",
+    "thread-common",
+    "threadpool",
+    "timer",
+    "uv-common",
+    "uv-data-getter-setters",
+    "version",
+    "unix/async",
+    "unix/core",
+    "unix/dl",
+    "unix/fs",
+    "unix/getaddrinfo",
+    "unix/getnameinfo",
+    "unix/loop-watcher",
+    "unix/loop",
+    "unix/pipe",
+    "unix/poll",
+    "unix/process",
+    "unix/random-devurandom",
+    "unix/signal",
+    "unix/stream",
+    "unix/tcp",
+    "unix/thread",
+    "unix/tty",
+    "unix/udp",
+    "unix/proctitle",
+    "unix/linux",
+    "unix/procfs-exepath",
+    "unix/random-getrandom",
+    "unix/random-sysctl-linux",
+];
+
+/// uvwasi implementation files, relative to its src directory.
+pub const UVWASI: &[&str] = &[
+    "clocks",
+    "fd_table",
+    "path_resolver",
+    "poll_oneoff",
+    "sync_helpers",
+    "uv_mapping",
+    "uvwasi",
+    "wasi_rights",
+    "wasi_serdes",
+];

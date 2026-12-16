@@ -23,6 +23,74 @@ const HOST: Layers = Layers {
     ..Layers::BASE
 };
 
+const WASI: Layers = Layers {
+    files: &[
+        "cpus/wasm/wasm.c",
+        "cpus/wasm/wasi.c",
+        "guests/wasm/run/module.c",
+    ],
+    rt_inc: &[
+        "core/include",
+        "cpus/wasm/include",
+        "cpus/wasm",
+        "third_party/libuv/include",
+        "third_party/uvwasi/include",
+    ],
+    rt_defines: |_| vec!["-DRL_WASM_WASI".into()],
+    runtime_extra: Some(wasi_sources),
+    ..HOST
+};
+
+fn wasi_sources(
+    ctx: &crate::layers::RuntimeCtx<'_>,
+) -> Result<Vec<relift_build::Compile>, BoxError> {
+    use relift_wasm::wasi::{UV_LINUX, UVWASI};
+    let tp = ctx.rt.join("third_party");
+    let flags = vec![
+        "-std=gnu11".into(),
+        "-O2".into(),
+        "-D_GNU_SOURCE".into(),
+        "-D_FILE_OFFSET_BITS=64".into(),
+        "-D_LARGEFILE_SOURCE".into(),
+        format!("-I{}", tp.join("libuv/include").display()),
+        format!("-I{}", tp.join("libuv/src").display()),
+        format!("-I{}", tp.join("uvwasi/include").display()),
+    ];
+    let mut compiles = Vec::new();
+    for (lib, files) in [("libuv", UV_LINUX), ("uvwasi", UVWASI)] {
+        for name in files {
+            let stem = Path::new(lib).join("src").join(name);
+            compiles.push(relift_build::Compile {
+                src: tp.join(&stem).with_extension("c"),
+                obj: ctx.rt_dir.join("obj").join(&stem).with_extension("o"),
+                flags: flags.clone(),
+                pool: None,
+                stage: 0,
+            });
+        }
+    }
+    Ok(compiles)
+}
+
+fn layers(bytes: &[u8]) -> Result<&'static Layers, BoxError> {
+    let module =
+        relift_wasm_formats::parse(bytes).map_err(|e| format!("invalid WebAssembly: {e:?}"))?;
+    for i in &module.imports {
+        if i.module != "wasi_snapshot_preview1"
+            || !matches!(i.kind, relift_wasm_formats::ImportKind::Func(_))
+        {
+            return Err(format!("unsupported WebAssembly import {}.{}", i.module, i.name).into());
+        }
+    }
+    if module.imports.is_empty() {
+        Ok(&HOST)
+    } else if cfg!(target_os = "linux") {
+        Ok(&WASI)
+    } else {
+        Err("WASI CLI builds currently require a Linux host".into())
+    }
+}
+
 pub(crate) fn is_module(path: &Path) -> bool {
     let mut magic = [0; 4];
     path.is_file()
@@ -34,7 +102,7 @@ pub(crate) fn is_module(path: &Path) -> bool {
 
 pub(crate) fn import(settings: &Settings, path: &Path, ui: &mut Ui) -> Result<(), BoxError> {
     let bytes = std::fs::read(path)?;
-    relift_wasm_formats::parse(&bytes).map_err(|e| format!("{}: {e:?}", path.display()))?;
+    layers(&bytes)?;
     let dir = crate::import::import_dir(settings, Path::new("."))?;
     std::fs::create_dir_all(&dir)?;
     relift_cache::write_if_changed(&dir.join("module.wasm"), &bytes)?;
@@ -61,6 +129,7 @@ pub(crate) fn build(
     let source = crate::build::import_dir(settings)?.join("module.wasm");
     let bytes = std::fs::read(&source)?;
     ui.title(&format!("relift build: {title} (WebAssembly)"));
+    let host = layers(&bytes)?;
     let built = relift_wasm::build(&bytes, "m")?;
     if let Some((pc, reason)) = built.failed.first() {
         return Err(format!("WebAssembly instruction at {pc:#x} not lifted: {reason}").into());
@@ -80,7 +149,7 @@ pub(crate) fn build(
         &out,
         &dir,
         (&files, &[module]),
-        (&HOST, &[]),
+        (host, &[]),
         (release, None),
         ui,
     )?;

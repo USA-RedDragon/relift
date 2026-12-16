@@ -59,17 +59,7 @@ const UV_HOST: &[&str] = &[
     "unix/random-sysctl-linux",
 ];
 
-const UVWASI: &[&str] = &[
-    "clocks",
-    "fd_table",
-    "path_resolver",
-    "poll_oneoff",
-    "sync_helpers",
-    "uv_mapping",
-    "uvwasi",
-    "wasi_rights",
-    "wasi_serdes",
-];
+use relift_wasm::wasi::UVWASI;
 
 static WASI_LIB: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 

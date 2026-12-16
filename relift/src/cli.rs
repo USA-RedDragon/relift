@@ -136,7 +136,7 @@ pub enum Command {
         /// Stop on the first unknown service command or system call.
         #[arg(long)]
         strict: bool,
-        /// The arguments a Linux program runs with, after `--`.
+        /// The arguments a Linux or WebAssembly program runs with, after `--`.
         #[arg(last = true)]
         args: Vec<String>,
     },
