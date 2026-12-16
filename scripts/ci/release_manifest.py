@@ -17,6 +17,7 @@ SEMVER = (r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
           r"(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?")
 CLI_TAG = re.compile(rf"^cli-v({SEMVER})$")
 RUNTIME_TAG = re.compile(rf"^runtime-([a-z0-9]+)-v({SEMVER})$")
+TOOLCHAIN_TAG = re.compile(r"^toolchain-llvm-wasm-((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)-r[1-9][0-9]*)$")
 CLI_HOSTS = ("linux-x64", "linux-arm64", "windows-x64", "windows-arm64",
              "macos-x64", "macos-arm64")
 RUNTIME_TARGETS = CLI_HOSTS + ("android-arm64", "android-x64", "ios-arm64", "ios-sim-arm64")
@@ -30,7 +31,10 @@ def parse_tag(tag):
     m = RUNTIME_TAG.match(tag)
     if m:
         return "runtime", m.group(1), m.group(2)
-    raise ValueError(f"not a cli or runtime release tag: {tag!r}")
+    m = TOOLCHAIN_TAG.match(tag)
+    if m:
+        return "toolchain", None, m.group(1)
+    raise ValueError(f"not a cli, runtime or toolchain release tag: {tag!r}")
 
 
 def abi_version(header):
@@ -62,10 +66,17 @@ def entry(path):
 
 def build(tag, directory, abi, targets=(), require_all=False, github_base=None, mirror_base=None):
     component, guest, version = parse_tag(tag)
-    manifest = {"schema": 1, "component": component, "tag": tag, "version": version,
-                "abi": abi, "requires": {"abi": {"min": abi, "max": abi}}}
+    manifest = {"schema": 1, "component": component, "tag": tag, "version": version}
+    if component != "toolchain":
+        manifest["abi"] = abi
+        manifest["requires"] = {"abi": {"min": abi, "max": abi}}
     paths = files(directory)
-    if component == "cli":
+    if component == "toolchain":
+        want = f"relift-llvm-wasm-{version}.tar.zst"
+        if [p.name for p in paths] != [want]:
+            raise ValueError(f"a toolchain release carries exactly {want}")
+        assets = [entry(p) for p in paths]
+    elif component == "cli":
         assets = []
         for p in paths:
             e = entry(p)
@@ -101,13 +112,15 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", required=True)
     ap.add_argument("--dir", required=True)
-    ap.add_argument("--abi-header", required=True)
+    ap.add_argument("--abi-header")
     ap.add_argument("--target", action="append", default=[])
     ap.add_argument("--require-all-hosts", action="store_true")
     ap.add_argument("--github-base")
     ap.add_argument("--mirror-base")
     a = ap.parse_args(argv)
-    abi = abi_version(Path(a.abi_header).read_text())
+    if a.abi_header is None and not a.tag.startswith("toolchain-"):
+        ap.error("--abi-header is required for a cli or runtime release")
+    abi = abi_version(Path(a.abi_header).read_text()) if a.abi_header else None
     m = build(a.tag, a.dir, abi, a.target, a.require_all_hosts, a.github_base, a.mirror_base)
     out = Path(a.dir)
     (out / "manifest.json").write_text(json.dumps(m, indent=2) + "\n")
