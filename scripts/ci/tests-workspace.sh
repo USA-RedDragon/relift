@@ -10,19 +10,19 @@
 #   handhelds  guests/gb, gba, n64, nds and sms: the handheld guests
 #   gc      guests/gc: the GameCube guest without relift-gc's emitted-C tests
 #   gc-emitted  relift-gc's emitted-C tests alone, but the two libogc Wii boots
-#   gc-wii      those two libogc Wii boot tests (each builds and runs a whole Wii boot: a part of their own)
+#   gc-wii-1/2  the two libogc Wii boot tests of relift-gc's emitted-C tests, one each (each builds and runs a whole Wii boot)
 #   wiiu-1/2/3  guests/wiiu: the Wii U guest, its five GX2 frame tests (lavapipe) dealt 1/2/2 over three parts
 #   rest    every other crate
 # Every crate is in exactly one part: rest takes what the others do not, so a
 # new crate needs no entry here; the script fails when the parts do not cover
 # the crates exactly once. With no argument, or all, every part runs in one go.
-# Usage: tests-workspace.sh [cpus|switch|core|handhelds|gc|gc-emitted|gc-wii|wiiu-1|wiiu-2|wiiu-3|rest|all]
+# Usage: tests-workspace.sh [cpus|switch|core|handhelds|gc|gc-emitted|gc-wii-1|gc-wii-2|wiiu-1|wiiu-2|wiiu-3|rest|all]
 . "$(dirname "$0")/lib.sh"
 
 part=${1:-all}
 case $part in
-  cpus | switch | core | handhelds | gc | gc-emitted | gc-wii | wiiu-1 | wiiu-2 | wiiu-3 | rest | all) ;;
-  *) echo "usage: tests-workspace.sh [cpus|switch|core|handhelds|gc|gc-emitted|gc-wii|wiiu-1|wiiu-2|wiiu-3|rest|all]" >&2; exit 2 ;;
+  cpus | switch | core | handhelds | gc | gc-emitted | gc-wii-1 | gc-wii-2 | wiiu-1 | wiiu-2 | wiiu-3 | rest | all) ;;
+  *) echo "usage: tests-workspace.sh [cpus|switch|core|handhelds|gc|gc-emitted|gc-wii-1|gc-wii-2|wiiu-1|wiiu-2|wiiu-3|rest|all]" >&2; exit 2 ;;
 esac
 
 # part_of RELATIVE-MANIFEST-DIR: the part the crate there belongs to, or
@@ -47,7 +47,7 @@ while IFS=$'\t' read -r name dir; do
   p=$(part_of "${dir#"$ROOT"/}")
   seen[$p]=$((${seen[$p]:-0} + 1))
   [ "$p" != elsewhere ] || continue
-  [ "$part" = all ] || [ "$p" = "$(echo "$part" | sed -e s/-emitted$// -e s/-wii$// -e s/-[0-9]$//)" ] || continue
+  [ "$part" = all ] || [ "$p" = "$(echo "$part" | sed -e s/-[0-9]$// -e s/-wii$// -e s/-emitted$//)" ] || continue
   args+=(-p "$name")
 done <<<"$list"
 [ "${seen[elsewhere]:-0}" -eq 5 ] || { echo "tests-workspace.sh: ${seen[elsewhere]:-0} crates tested elsewhere, want 5 (relift, the 3 x86 crates, relift-linux)" >&2; exit 1; }
@@ -60,7 +60,8 @@ spirv_val=$(spirv_val_dir)
 export PATH="$spirv_val:$PATH" RELIFT_SPIRV_VAL_REQUIRE=1
 case $part in
   gc-emitted) cargo test --locked -p relift-gc --test emitted -- --skip wii_libogc_boots_through_ios_and_draws_a_frame --skip wii_wpad_reads_buttons_ir_and_the_nunchuk ;;
-  gc-wii) cargo test --locked -p relift-gc --test emitted -- --exact wii_libogc_boots_through_ios_and_draws_a_frame wii_wpad_reads_buttons_ir_and_the_nunchuk ;;
+  gc-wii-1) cargo test --locked -p relift-gc --test emitted -- --exact wii_libogc_boots_through_ios_and_draws_a_frame ;;
+  gc-wii-2) cargo test --locked -p relift-gc --test emitted -- --exact wii_wpad_reads_buttons_ir_and_the_nunchuk ;;
   wiiu-1) cargo test --locked -p relift-wiiu-formats -p relift-wiiu -- --skip the_gx2_triangle_frame_is_cemus --skip the_gx2_gyro_cube_frame_is_cemus --skip the_gx2_cull_frame_is_cemus --skip the_gx2_blend_frame_is_close_to_cemus ;;
   wiiu-2) cargo test --locked -p relift-wiiu --test run -- --exact the_gx2_triangle_frame_is_cemus the_gx2_gyro_cube_frame_is_cemus ;;
   wiiu-3) cargo test --locked -p relift-wiiu --test run -- --exact the_gx2_cull_frame_is_cemus the_gx2_blend_frame_is_close_to_cemus ;;
