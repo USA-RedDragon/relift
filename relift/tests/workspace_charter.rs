@@ -1157,6 +1157,7 @@ const CHARTERS: &[Charter] = &[
             "relift-cpu-x86",
             "relift-cpu-z80",
             "relift-testguest",
+            "sha1",
         ],
         build: &["relift-cache", "sha2", "zstd"],
     },
