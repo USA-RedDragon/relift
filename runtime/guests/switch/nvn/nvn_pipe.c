@@ -2186,6 +2186,8 @@ static bool group_path(uint32_t i, char *out, size_t n)
     return snprintf(out, n, "%s/%02x.bin", dir, i) < (int)n;
 }
 
+static void (*g_group_hook)(int event, uint32_t group, VkPipelineCache c);
+
 /** @brief The data of group i's file when it was made for this device and driver, else NULL. */
 static void *group_read(uint32_t i, size_t *len)
 {
@@ -2194,6 +2196,8 @@ static void *group_read(uint32_t i, size_t *len)
     FILE *f = group_path(i, path, sizeof path) ? fopen(path, "rb") : NULL;
     if (!f)
         return NULL;
+    if (g_group_hook)
+        g_group_hook(NVN_PIPE_GROUP_READ, i, NULL);
     uint8_t head[PROG_HEAD];
     uint64_t n = 0;
     bool ok = fread(head, 1, PROG_HEAD, f) == PROG_HEAD && !memcmp(head, PROG_MAGIC, 8) &&
@@ -2242,8 +2246,6 @@ static void *group_loader(void *arg)
     load->data = group_read(load->index, &load->len);
     return NULL;
 }
-
-static void (*g_group_hook)(int event, uint32_t group, VkPipelineCache c);
 
 void nvn_pipe_group_hook_for_test(void (*hook)(int event, uint32_t group, VkPipelineCache c)) { g_group_hook = hook; }
 
