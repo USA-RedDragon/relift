@@ -1,0 +1,22 @@
+diff --git a/include/gnm_texture.h b/include/gnm_texture.h
+index d79de43..8fbcdb9 100644
+--- a/include/gnm_texture.h
++++ b/include/gnm_texture.h
+@@ -82 +82,2 @@ static inline void* sceGnmTexGetBaseAddress(const GnmTexture* tex) {
+-	return (void*)((uintptr_t)tex->baseaddress << 8);
++	return (void*)(((uintptr_t)tex->baseaddresshi << 40) |
++	               ((uintptr_t)tex->baseaddress << 8));
+diff --git a/src/texture.c b/src/texture.c
+index 24c33e4..0f07725 100644
+--- a/src/texture.c
++++ b/src/texture.c
+@@ -56,0 +57,2 @@ GnmError sceGnmCreateTexture(GnmTexture* tex, const GnmTextureCreateInfo* ci) {
++	/* The entire descriptor is consumed by the GPU, including flags not set below. */
++	*tex = (GnmTexture){0};
+@@ -303 +305 @@ void sceGnmTexSetBaseAddress(GnmTexture* tex, void* baseaddr) {
+-		addr = (addr & ~swizzlemask) | (tex->baseaddress & swizzlemask);
++		addr = (addr & ~(uintptr_t)swizzlemask) | (tex->baseaddress & swizzlemask);
+@@ -312 +314,2 @@ void sceGnmTexSetBaseAddress(GnmTexture* tex, void* baseaddr) {
+-	tex->baseaddress = addr;
++	tex->baseaddress = (uint32_t)addr;
++	tex->baseaddresshi = (addr >> 32) & 0x3f;

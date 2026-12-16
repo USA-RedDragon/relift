@@ -470,6 +470,8 @@ sped up, never given more time.
   print OK (the .com is fetched by URL and SHA-256, never in the repository).
 - **generated**: fetches the pinned Sail sources, reruns the A64, SM83 and
   ARMv4T template generators and fails on any difference.
+- **ps4**: cross-compiles the [GameCube host](../guides/packaging.md#playstation-4-gamecube-host)
+  and its opengnm renderer, and tests the adapter and command stream on Linux.
 - **macos** (macos-latest): all tests.
 - **Runtime** (`runtime.yaml`): the charter check, the generated Vulkan
   types on six host targets, and the C runtime tests on Linux and macOS.

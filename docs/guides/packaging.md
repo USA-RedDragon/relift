@@ -19,8 +19,49 @@ title, kept apart from the file name.
 | macOS | `<project>.app`, signed, optionally notarized |
 | Android (`--target android-arm64` or `android-x64`) | a signed APK |
 | iOS (`--target ios-arm64` or `ios-sim-arm64`) | an app signed for a device, or ad hoc for the simulator |
+| [PlayStation 4](#playstation-4-gamecube-host) | No `relift build` target. The separate cross-build produces a GameCube host library. |
 
 `relift run` and the dev build are not packaged.
+
+## PlayStation 4: GameCube host
+
+The experimental x86-64 host draws GameCube GX commands on the PS4 GPU
+through opengnm. It reads one controller, presents video through VideoOut
+and runs silently. It does not build other guests or produce an installable
+application. The generic TEV shader does not implement indirect texturing,
+multisample passes, pixel engine counters or bounding-box feedback.
+
+A hardware prototype of Luigi's Mansion (paired arithmetic at `af7443d28`)
+measured **3.90 fields/s** in the foyer and **10.92 fields/s** in attract
+mode. All 21 sampled foyer frames and all 51 sampled attract frames matched
+their references pixel for pixel, with no fields skipped. Those are video
+fields per second, not frames per second or real-time playback. The prototype
+used game-specific shaders. The public build includes only the generic
+shaders and has not been measured on hardware.
+
+On x86-64 Linux, run `scripts/ci/ps4.sh` with Clang and LLVM, make, Python 3
+with Mako and PyYAML, glslang and SPIR-V Tools installed. The script verifies
+download checksums, builds the shader compiler and runs native tests with
+stand-ins for console calls. It prints the paths to `librelift-ps4.a` and
+`libopengnm.a`. To link an application, supply a compatible Flipper C ABI
+library, lifted GameCube program and entry point calling `rl_gc_main`.
+Build lifted units with `RL_CODE_WINDOWS` and `RL_CODE_WIN_BITS=32`.
+There is no PS4 launcher, packager or deployment step.
+
+The external tools are [OpenOrbis](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain)
+(GPL-3.0 toolchain), [opengnm](https://github.com/PS4-OpenGNM/opengnm) and
+[opengnm-psbc](https://github.com/PS4-OpenGNM/opengnm-psbc) (MIT projects;
+the compiler also contains Mesa and other separately licensed sources).
+The build uses the Orbis driver, not the generic driver's captured hardware
+initialization tables. These are the pinned versions:
+
+<!-- docgen:code file=scripts/ci/ps4.sh region=ps4-deps -->
+```sh
+openorbis=v0.5.4
+opengnm=4b295ca54c82c83acf308d1c646a2dfa9ae57350
+psbc=28697f007862427ebec54388ec972ce6e3545912
+```
+<!-- /docgen:code -->
 
 ## Game title and icon
 
