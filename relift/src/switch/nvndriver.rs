@@ -358,6 +358,10 @@ mod tests {
     #[test]
     fn a_runtime_only_relink_refreshes_the_expected_stamp() {
         use std::fs;
+        let Some(ninja) = relift_build::find_tool("ninja") else {
+            relift_build::skip_test("no ninja on PATH");
+            return;
+        };
         let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join(format!("../target/stamp-relink-{}", std::process::id()));
         fs::create_dir_all(dir.join("c")).unwrap();
@@ -407,7 +411,7 @@ int main(void) { return !driver || !expected || puts(expected) < 0; }
         .unwrap();
         for stamp in [crate::switch::shaders::STAMP, "6b2d0d8659c6c16d"] {
             write_stamp(&dir.join("runtime"), stamp).unwrap();
-            let build = relift_proc::command("ninja")
+            let build = relift_proc::command(&ninja)
                 .current_dir(&dir)
                 .output()
                 .unwrap();
