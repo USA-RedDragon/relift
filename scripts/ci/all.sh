@@ -99,6 +99,14 @@ main() {
 
   logs="$CI_WORK/logs"
   mkdir -p "$logs"
+  # One run per CI_WORK: the next lines clear the previous run's statuses, which another run still
+  # writing there would lose (a second all.sh on the same host did exactly that to a long run).
+  # The lock goes with the process, so a killed run never leaves it held.
+  exec 8>"$CI_WORK/all.lock"
+  flock -n 8 || {
+    echo "all.sh: refused: another all.sh run uses $CI_WORK; give this one its own CI_WORK" >&2
+    exit 97
+  }
   rm -f "$logs"/*.status "$logs"/*.pgid
 
   jobs=(lint tests-workspace-cpus tests-workspace-switch tests-workspace-core tests-workspace-handhelds tests-workspace-gc tests-workspace-gc-emitted tests-workspace-gc-wii tests-workspace-wiiu-1 tests-workspace-wiiu-2 tests-workspace-wiiu-3 tests-workspace-rest tests-x86 tests-gb-devices tests-gpu-xlate tests-gpu-flipperc tests-gpuapi tests-relift-1 tests-relift-2 tests-relift-e2e-slow tests-relift-e2e-gb-1 tests-relift-e2e-gb-2 tests-relift-e2e-n64 tests-relift-e2e-linux-corpus-1 tests-relift-e2e-linux-corpus-2 tests-relift-e2e-linux-corpus-3 tests-relift-e2e-linux-corpus-4 tests-relift-e2e-linux-corpus-5 tests-relift-e2e-linux-corpus-6 tests-relift-e2e-linux-dynamic tests-relift-e2e-linux-small tests-relift-e2e-mods tests-relift-e2e-tools tests-relift-e2e-tiny tests-relift-e2e-wasm tests-relift-e2e-rest tests-i386-corpus-1 tests-i386-corpus-2 tests-i386-corpus-3 tests-i386-corpus-4 tests-i386-corpus-5 tests-i386-corpus-6 tests-i386-corpus-7 tests-i386-corpus-8 tests-i386-corpus-9 tests-i386-corpus-10 tests-i386-corpus-11 tests-i386-corpus-12 tests-i386-corpus-13 tests-i386-corpus-14 tests-i386-corpus-15 tests-i386-corpus-16 tests-i386-corpus-17 tests-i386-corpus-18 tests-i386-corpus-19 tests-i386-corpus-20 tests-i386-corpus-21 tests-i386-corpus-22 tests-i386-corpus-23 tests-i386-corpus-24 tests-x64-corpus-1 tests-x64-corpus-2 tests-x64-corpus-3 tests-x64-corpus-4 tests-x64-corpus-5 tests-x64-corpus-6 tests-x64-corpus-7 tests-x64-corpus-8 i386-corpus-cold mesh-kat windows-lavapipe windows-corpus-1 windows-corpus-2 windows-corpus-3 windows-corpus-4 nds-timing-sdk ps4 docs gb-corpus-1 gb-corpus-2 gb-corpus-3 gb-corpus-gdb gb-cdev z80-sst z80-zexdoc generated workflows runtime-charter runtime-tests-default runtime-tests-pages16 runtime-tests-bits36 release-guard)
