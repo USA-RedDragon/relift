@@ -48,6 +48,9 @@ pub struct State {
     /// TMEM's lower half. The upper half is the palette memory above.
     texture_ram: Vec<u8>,
     pub(crate) tmem_generation: [u64; 2],
+    // Gpu's private state changes only through apply, including list replay.
+    // Matrix memory is draw data; Config reads only CP, BP and XF registers.
+    pub(crate) config_epoch: u64,
     bp_mask: u32,
     pub(crate) hollywood: bool,
 }
@@ -72,6 +75,7 @@ impl Default for State {
             tlut: vec![0; TLUT_BYTES],
             texture_ram: vec![0; TLUT_BYTES],
             tmem_generation: [0; 2],
+            config_epoch: 0,
             bp_mask: 0xFF_FFFF,
             hollywood: false,
         }
@@ -109,6 +113,7 @@ impl State {
         match addr {
             a if a < XF_REGS => self.xf_mem[a as usize] = v,
             a if usize::from(a - XF_REGS) < XF_REG_COUNT => {
+                self.config_epoch = self.config_epoch.wrapping_add(1);
                 self.xf_regs[usize::from(a - XF_REGS)] = v;
             }
             // Past the last register: the hardware ignores it (YAGCD).
@@ -166,6 +171,9 @@ impl State {
         mem: &mut dyn FnMut(u32, usize) -> Vec<u8>,
         on_event: &mut dyn FnMut(&State, &Command),
     ) -> Result<(), Error> {
+        if matches!(cmd, Command::Cp { .. } | Command::Bp { .. }) {
+            self.config_epoch = self.config_epoch.wrapping_add(1);
+        }
         match cmd {
             Command::Cp { reg, value } => self.cp[*reg as usize] = *value,
             Command::Bp { reg, value } => {

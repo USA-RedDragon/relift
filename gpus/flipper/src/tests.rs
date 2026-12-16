@@ -880,6 +880,37 @@ fn lesson8s_frame_drives_the_gpu_to_a_draw_two_copies_and_a_finish() {
 }
 
 #[test]
+fn adjacent_draws_reuse_decoded_config_until_a_register_or_vat_changes() {
+    let mut gpu = Gpu::default();
+    let mut list = bp(0xF5, 4);
+    list.extend([0x90, 0, 0]);
+    list.resize(32, 0);
+    let mut keys = Vec::new();
+    config::BUILDS.set(0);
+    let mut write = |bytes: &[u8]| {
+        gpu.write(bytes, &list, &mut |event| {
+            if let Event::Draw(d) = event {
+                keys.push(d.programs.key);
+            }
+        })
+        .unwrap();
+        config::BUILDS.get()
+    };
+    assert_eq!(write(&[0x90, 0, 0, 0x90, 0, 0]), 1);
+    assert_eq!(write(&[0x91, 0, 0]), 2);
+    assert_eq!(write(&cp(CP_VAT_A + 1, 1)), 2);
+    assert_eq!(write(&[0x91, 0, 0]), 3);
+    assert_eq!(write(&[0x10, 0, 0, 0x10, 0x26, 0, 0, 0, 1, 0x91, 0, 0]), 4);
+    assert_eq!(write(&call_list(0, 32)), 5);
+    assert_eq!(write(&[0x90, 0, 0]), 5);
+    assert_eq!(keys[0], keys[1]);
+    assert_ne!(keys[2], keys[3]);
+    assert_ne!(keys[3], keys[4]);
+    assert_ne!(keys[4], keys[5]);
+    assert_eq!(keys[5], keys[6]);
+}
+
+#[test]
 fn consecutive_equal_programs_skip_the_hash_and_pe_changes_invalidate() {
     let mut gpu = Gpu::default();
     let mem = vec![0u8; 0x18_0000];

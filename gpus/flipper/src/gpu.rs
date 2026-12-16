@@ -239,6 +239,7 @@ pub fn read(mem: &[u8], addr: u32, n: usize) -> Vec<u8> {
 /// far and the textures decoded so far.
 pub struct Gpu {
     dec: Decoder,
+    config: DrawConfig,
     loader: vertex::Loader,
     depth: setup::DepthPlane,
     normal: [f32; 3],
@@ -302,6 +303,7 @@ impl Default for Gpu {
     fn default() -> Gpu {
         Gpu {
             dec: Decoder::default(),
+            config: DrawConfig::default(),
             loader: vertex::Loader::default(),
             depth: setup::DepthPlane::default(),
             normal: [0.0; 3],
@@ -439,6 +441,7 @@ impl Gpu {
         let mut first = None;
         let Gpu {
             dec,
+            config,
             loader,
             depth,
             normal,
@@ -466,18 +469,20 @@ impl Gpu {
                     let ram = mem();
                     let verts = loader.unpack(&s.cp, *vat, usize::from(*count), data, &ram);
                     vertex::latch_normal(s.cp[crate::CP_VCD_LO as usize], verts, normal);
-                    let r = draw(
-                        s,
-                        *pe,
-                        *prim,
-                        *vat,
-                        verts,
-                        &ram,
-                        programs,
-                        textures,
-                        depth,
-                        empty.is_some(),
-                    );
+                    let r = config.get(s, *vat).and_then(|c| {
+                        draw(
+                            s,
+                            *pe,
+                            *prim,
+                            c,
+                            verts,
+                            &ram,
+                            programs,
+                            textures,
+                            depth,
+                            empty.is_some(),
+                        )
+                    });
                     drop(ram);
                     match r {
                         Ok(Some(d)) => sink(Event::Draw(&d)),
@@ -523,6 +528,23 @@ impl Gpu {
     }
 }
 
+/// Local to one Gpu: epochs are only meaningful within that register file.
+#[derive(Default)]
+struct DrawConfig(Option<(u64, u8, Config)>);
+
+impl DrawConfig {
+    fn get(&mut self, s: &State, vat: u8) -> Result<&Config, Unsupported> {
+        if self
+            .0
+            .as_ref()
+            .is_none_or(|(epoch, index, _)| (*epoch, *index) != (s.config_epoch, vat))
+        {
+            self.0 = Some((s.config_epoch, vat, Config::of(s, vat)?));
+        }
+        Ok(&self.0.as_ref().expect("config installed").2)
+    }
+}
+
 /// The key of `c`: a hash of the configuration.
 fn key(c: &Config) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -535,7 +557,7 @@ fn draw(
     s: &State,
     pe: shader::Pe,
     prim: crate::Primitive,
-    vat: u8,
+    c: &Config,
     verts: &[f32],
     mem: &[u8],
     programs: &mut ProgramCache,
@@ -543,9 +565,8 @@ fn draw(
     depth: &mut setup::DepthPlane,
     compact: bool,
 ) -> Result<Option<Draw>, Unsupported> {
-    let c = Config::of(s, vat)?;
-    let p = programs.get(&c, pe)?;
-    let set = setup::setup_with_depth(s, &c, prim, verts, depth)?;
+    let p = programs.get(c, pe)?;
+    let set = setup::setup_with_depth(s, c, prim, verts, depth)?;
     if compact && set.vertices.is_empty() {
         return Ok(None);
     }
