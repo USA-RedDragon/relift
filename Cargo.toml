@@ -92,6 +92,7 @@ lzma-rs = { version = "=0.3.0", default-features = false }
 lz4_flex = { version = "=0.14.2", default-features = false, features = ["safe-decode", "safe-encode", "std"] }
 jpeg-decoder = { version = "=0.3.2", default-features = false }
 image-webp = "=0.2.5"
+nod = { version = "=2.0.0-alpha.9", default-features = false, features = ["compress-bzip2-static", "compress-lzma-static", "compress-zlib-static", "compress-zstd-static"] }
 png = "=0.18.1"
 read-fonts = "=0.47.0"
 roxmltree = "=0.21.3"

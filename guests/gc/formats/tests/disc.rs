@@ -18,18 +18,39 @@ fn identifies_gamecube_not_wii() {
 }
 
 #[test]
-fn recognizes_compressed_containers_for_diagnostics() {
-    use relift_gc_formats::disc::is_compressed;
-    for magic in [b"RVZ\x01", b"CISO"] {
-        assert!(is_compressed(magic));
-        let err = relift_gc_formats::disc::boot(&mut Cursor::new(magic))
-            .err()
-            .unwrap();
-        assert_eq!(err.kind(), std::io::ErrorKind::Unsupported);
-        assert!(err.to_string().contains("ISO/GCM"));
+fn probes_disc_containers_by_content_and_rejects_wii() -> std::io::Result<()> {
+    use relift_gc_formats::disc::{is_disc, open};
+    use std::io::Read;
+    let dir = std::env::temp_dir().join(format!("gc-formats-{}", std::process::id()));
+    std::fs::create_dir(&dir)?;
+    let path = dir.join("test.bin");
+    for magic in [
+        b"RVZ\x01",
+        b"CISO",
+        b"WIA\x01",
+        b"WBFS",
+        b"\x01\xc0\x0b\xb1",
+        b"\xae\x0f\x38\xa2",
+        b"EGGS",
+    ] {
+        let mut header = [0; 32];
+        header[..4].copy_from_slice(magic);
+        relift_cache::write_if_changed(&path, &header)?;
+        assert!(is_disc(&path), "{magic:?}");
+        assert!(open(&path).is_err());
     }
-    assert!(!is_compressed(b"RVZ"));
-    assert!(!is_compressed(&image()));
+    let mut d = image();
+    relift_cache::write_if_changed(&path, &d)?;
+    assert!(is_disc(&path));
+    let mut iso = Vec::new();
+    open(&path)?.read_to_end(&mut iso)?;
+    assert_eq!(iso, d);
+    set(&mut d, 0x18, 0x5d1c_9ea3);
+    relift_cache::write_if_changed(&path, &d)?;
+    assert!(!is_disc(&path));
+    assert!(open(&path).is_err());
+    std::fs::remove_file(path)?;
+    std::fs::remove_dir(dir)
 }
 
 fn image() -> Vec<u8> {

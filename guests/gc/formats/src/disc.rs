@@ -1,8 +1,12 @@
 //! GameCube boot images and FST / RARC walk. Only read selected extents.
 use crate::dol::{Dol, HEADER_SIZE};
 use crate::rel::Rel;
+use nod::common::Format;
+use nod::read::{DiscOptions, DiscReader};
 use std::collections::BTreeMap;
+use std::fs::File;
 use std::io::{self, Read, Result, Seek, SeekFrom};
+use std::path::Path;
 
 /// A raw GCM has the GameCube signature and no Wii signature.
 #[must_use]
@@ -10,10 +14,53 @@ pub fn is_gamecube(header: &[u8]) -> bool {
     word(header, 0x1c).ok() == Some(0xc233_9f3d) && word(header, 0x18).ok() != Some(0x5d1c_9ea3)
 }
 
-/// Recognize unsupported containers so import can explain what to supply.
+fn probe(path: &Path) -> Result<Format> {
+    if !path.is_file() {
+        return Err(bad());
+    }
+    let mut header = [0; 32];
+    File::open(path)?.read_exact(&mut header)?;
+    let format = DiscReader::detect(&mut header.as_slice())?.ok_or_else(bad)?;
+    if format == Format::Iso && !is_gamecube(&header) {
+        return Err(wii());
+    }
+    Ok(format)
+}
+
+fn wii() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::Unsupported,
+        "expected an unencrypted GameCube disc, not a Wii image",
+    )
+}
+
+/// Probe the outer format only. The console inside a container is checked by [`open`].
 #[must_use]
-pub fn is_compressed(header: &[u8]) -> bool {
-    header.starts_with(b"RVZ\x01") || header.starts_with(b"CISO")
+pub fn is_disc(path: &Path) -> bool {
+    probe(path).is_ok()
+}
+
+/// Read the logical ISO bytes, independently of the source container.
+///
+/// # Errors
+/// Unreadable, invalid or non-GameCube image. NFS is an encrypted Wii U
+/// Virtual Console format, so do not ask the reader to open its key file.
+pub fn open(path: &Path) -> Result<impl Read + Seek> {
+    if probe(path)? == Format::Nfs {
+        return Err(wii());
+    }
+    if path.metadata()?.len() <= 32 {
+        return Err(io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            "missing disc payload",
+        ));
+    }
+    let disc = DiscReader::new(path, &DiscOptions::default())
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    if disc.header().is_wii() || !disc.header().is_gamecube() {
+        return Err(wii());
+    }
+    Ok(disc)
 }
 
 /// The three big-endian words after the apploader date and padding.
@@ -53,12 +100,7 @@ pub struct Boot {
 /// Not a GameCube image, invalid DOL, unreadable or oversized extents.
 pub fn boot(d: &mut (impl Read + Seek)) -> Result<Boot> {
     const LOADER: usize = 0x2440;
-    if is_compressed(&read(d, 0, 4)?) {
-        return Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "RVZ/CISO images are unsupported; supply a raw GameCube ISO/GCM image",
-        ));
-    }
+
     let header = read(d, 0, 0x424)?;
     if !is_gamecube(&header) {
         return Err(bad());
