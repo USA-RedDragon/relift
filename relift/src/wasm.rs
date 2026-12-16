@@ -27,6 +27,7 @@ const WASI: Layers = Layers {
     files: &[
         "cpus/wasm/wasm.c",
         "cpus/wasm/wasi.c",
+        "guests/wasm/run/threads.c",
         "guests/wasm/run/module.c",
     ],
     rt_inc: &[
@@ -75,11 +76,40 @@ fn wasi_sources(
 fn layers(bytes: &[u8]) -> Result<&'static Layers, BoxError> {
     let module =
         relift_wasm_formats::parse(bytes).map_err(|e| format!("invalid WebAssembly: {e:?}"))?;
+    use relift_wasm_formats::{ExportKind, ImportKind, ValType::I32};
+    let mut shared = false;
+    let mut spawn = false;
     for i in &module.imports {
-        if i.module != "wasi_snapshot_preview1"
-            || !matches!(i.kind, relift_wasm_formats::ImportKind::Func(_))
-        {
-            return Err(format!("unsupported WebAssembly import {}.{}", i.module, i.name).into());
+        match (i.module.as_str(), i.name.as_str(), &i.kind) {
+            ("wasi_snapshot_preview1", _, ImportKind::Func(_)) => (),
+            ("env", "memory", ImportKind::Memory(m)) if m.shared => shared = true,
+            ("wasi", "thread-spawn", ImportKind::Func(idx)) => {
+                let ty = &module.types[*idx as usize];
+                if ty.params != [I32] || ty.results != [I32] {
+                    return Err("wasi.thread-spawn must have type (i32) -> i32".into());
+                }
+                spawn = true;
+            }
+            _ => {
+                return Err(
+                    format!("unsupported WebAssembly import {}.{}", i.module, i.name).into(),
+                );
+            }
+        }
+    }
+    if spawn {
+        let valid = module.exports.iter().any(|e| {
+            if e.name != "wasi_thread_start" || e.kind != ExportKind::Func {
+                return false;
+            }
+            let ty = module.func_type(e.index);
+            ty.params == [I32, I32] && ty.results.is_empty()
+        });
+        if !shared || !valid {
+            return Err(
+                "wasi.thread-spawn requires shared env.memory and wasi_thread_start(i32, i32)"
+                    .into(),
+            );
         }
     }
     if module.imports.is_empty() {

@@ -129,3 +129,76 @@ int main(int argc, char **argv) {
     );
     std::fs::remove_dir_all(root).expect("cleanup");
 }
+#[test]
+fn wasi_threads_spawn_independent_instances_on_the_imported_memory() {
+    if !cfg!(target_os = "linux")
+        || relift_build::find_tool("clang").is_none()
+        || relift_build::find_tool("wat2wasm").is_none()
+    {
+        relift_build::skip_test("needs Linux, clang and wat2wasm");
+        return;
+    }
+    let root = tiny::scratch("e2e-wasi-threads");
+    let project = root.join("sample");
+    std::fs::create_dir_all(&project).expect("project");
+    let image = root.join("threads.wasm");
+    let source = root.join("threads.wat");
+    relift_cache::write_if_changed(
+        &source,
+        br#"(module
+      (import "env" "memory" (memory 1 1 shared))
+      (import "wasi" "thread-spawn" (func $spawn (param i32) (result i32)))
+      (import "wasi_snapshot_preview1" "proc_exit" (func $exit (param i32)))
+      (global $private (mut i32) (i32.const 0))
+      (func (export "wasi_thread_start") (param $tid i32) (param $arg i32)
+        (if (global.get $private) (then unreachable))
+        (i32.atomic.store (local.get $arg) (local.get $tid))
+        (drop (memory.atomic.notify (local.get $arg) (i32.const 1)))
+        (if (i32.eq (local.get $arg) (i32.const 8)) (then (call $exit (i32.const 39)))))
+      (func (export "_start") (local $tid i32)
+        (global.set $private (i32.const 1))
+        (local.set $tid (call $spawn (i32.const 4)))
+        (if (i32.le_s (local.get $tid) (i32.const 0)) (then unreachable))
+        (drop (memory.atomic.wait32 (i32.const 4) (i32.const 0) (i64.const 5000000000)))
+        (if (i32.ne (local.get $tid) (i32.atomic.load (i32.const 4))) (then unreachable))
+        (drop (call $spawn (i32.const 8)))
+        (drop (memory.atomic.wait32 (i32.const 0) (i32.const 0) (i64.const 5000000000)))
+        unreachable))"#,
+    )
+    .expect("wat");
+    let compiled = relift_proc::command("wat2wasm")
+        .arg("--enable-threads")
+        .arg(&source)
+        .arg("-o")
+        .arg(&image)
+        .output()
+        .expect("wat2wasm");
+    assert!(
+        compiled.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compiled.stderr)
+    );
+    let cache = root.join("cache").display().to_string();
+    let out = tiny::relift(
+        &project,
+        &[
+            "--cache-dir",
+            &cache,
+            "import",
+            &image.display().to_string(),
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let out = tiny::relift(&project, &["--cache-dir", &cache, "run"]);
+    assert_eq!(
+        out.status.code(),
+        Some(39),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    std::fs::remove_dir_all(root).expect("cleanup");
+}
