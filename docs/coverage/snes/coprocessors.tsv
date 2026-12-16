@@ -3,7 +3,7 @@
 # scope: Chip rows (chip:) for SA-1, GSU-1/MC1, GSU-2, CX4, DSP-1/1A, DSP-1B, DSP-2..4, ST010, ST011, ST018, OBC1, S-DD1, SPC7110 (+RTC-4513), S-RTC and the Super Game Boy ICD2; register rows keyed <chip>:<address> as fullsnes lists them (a 16-bit GSU register pair and a multi-byte CX4 field are one row at its first address; SA-1 BRF expanded to 16 bytes; SGB player ports expanded); DSP-n DR/SR have no fixed address (board-dependent mapping) and are keyed :dr/:sr; DSP-n/ST010/ST011 commands are <chip>:cmd:<n>, without mirrors and entries fullsnes marks unused or unknown (ST011 '?', DSP4 'xxh'). Left out: the chips' own instruction sets (GSU, CX4, uPD77C25, ARM), the ST018 ARM-side ports, undocumented SA-1 $2261/$2262, mirrors and unknown/unused CX4 ranges; MSU-1 is homebrew, not hardware, and Satellaview, X-Band, Nintendo Power, Sufami Turbo, cheat devices and copiers are add-ons, not enhancement chips. No snes guest in relift yet: every entry is missing.
 id	name	group
 chip:sa1	SA-1 (programmable 65C816 CPU, aka Super Accelerator)	sa1
-chip:gsu1	GSU-1 / MC1 (Super FX, Mario Chip) programmable RISC CPU	gsu
+chip:gsu1	GSU-1 / MC1 (Super FX) programmable RISC CPU	gsu
 chip:gsu2	GSU-2 (Super FX 2) programmable RISC CPU	gsu
 chip:cx4	Capcom CX4 (programmable RISC CPU)	cx4
 chip:dsp1	DSP-1 / DSP-1A (NEC uPD77C25)	dspn
@@ -138,7 +138,7 @@ cx4:0x7F43	DMA length, 16bit, in bytes (eg. 0800h = 2Kbytes) ($7F43-$7F44)	cx4.i
 cx4:0x7F45	DMA destination, 16bit in CX4RAM (6000h = 1st byte) ($7F45-$7F46)	cx4.io
 cx4:0x7F47	DMA start (write 00h to transfer direction SNES-to-CX4)	cx4.io
 cx4:0x7F48	Unknown "toggle" (set to 00h/01h, maybe cache load/on/off?)	cx4.io
-cx4:0x7F49	Program ROM Base, 24bit LoROM addr (028000h in Mega Man) ($7F49-$7F4B)	cx4.io
+cx4:0x7F49	Program ROM Base, 24bit LoROM addr ($7F49-$7F4B)	cx4.io
 cx4:0x7F4C	Unknown (set to 00h or 01h) soft_reset? maybe flush_cache?	cx4.io
 cx4:0x7F4D	Program ROM Instruction Page (PC/200h) ($7F4D-$7F4E)	cx4.io
 cx4:0x7F4F	Program ROM Instruction Pointer (PC/2), starts execution	cx4.io
