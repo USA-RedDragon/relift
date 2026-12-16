@@ -301,6 +301,22 @@ pub fn lift(file: &[u8]) -> Result<Lifted, dol::Error> {
     lift_named(file, "gc", "dol", &[])
 }
 
+/// Lift a standalone Wii DOL using the Broadway CPU profile.
+///
+/// # Errors
+/// The file is not a valid DOL.
+pub fn lift_wii(file: &[u8]) -> Result<Lifted, dol::Error> {
+    with_dol(
+        file,
+        &[],
+        Gekko::broadway(),
+        |fe, analyses, traced, failure| {
+            let gaps = uncovered(analyses[0].0, &analyses[0].1);
+            emit(fe, analyses, "gc", "dol", traced, failure, gaps)
+        },
+    )
+}
+
 /// Lift another DOL-shaped module into the same executable. Give each module
 /// a distinct `id` and output directory. Its exported tables are
 /// `rl_gc_m{id}_unit`, `rl_gc_m{id}_traced` and `rl_gc_m{id}_traced_count`;
@@ -320,6 +336,17 @@ pub fn lift_module(file: &[u8], id: u32) -> Result<Lifted, dol::Error> {
 /// # Errors
 /// The DOL or a REL is invalid or its ID differs from the map key.
 pub fn lift_with_rels(file: &[u8], modules: &BTreeMap<u32, Vec<u8>>) -> Result<Lifted, String> {
+    let (roots, header) = registry(modules)?;
+    let mut lifted = lift_named(file, "gc", "dol", &roots).map_err(|e| e.to_string())?;
+    lifted.output.files.push(relift_emit::File {
+        name: "rels.h".into(),
+        text: header,
+        fns: Vec::new(),
+    });
+    Ok(lifted)
+}
+
+pub(crate) fn registry(modules: &BTreeMap<u32, Vec<u8>>) -> Result<(Vec<u64>, String), String> {
     use std::fmt::Write;
     let mut roots = std::collections::BTreeSet::new();
     let mut header = String::from("#pragma once\n#include \"gcmain.h\"\n");
@@ -346,14 +373,7 @@ pub fn lift_with_rels(file: &[u8], modules: &BTreeMap<u32, Vec<u8>>) -> Result<L
         "static inline void rl_gc_register_rels(void)\n{{\n    static const rl_gc_rel modules[] = {{\n{entries}        {{ 0 }}\n    }};\n    rl_gc_rel_set(modules, {}u);\n}}",
         modules.len()
     );
-    let mut lifted = lift_named(file, "gc", "dol", &roots.into_iter().collect::<Vec<_>>())
-        .map_err(|e| e.to_string())?;
-    lifted.output.files.push(relift_emit::File {
-        name: "rels.h".into(),
-        text: header,
-        fns: Vec::new(),
-    });
-    Ok(lifted)
+    Ok((roots.into_iter().collect(), header))
 }
 
 fn lift_named(
@@ -362,10 +382,15 @@ fn lift_named(
     name: &str,
     imports: &[u64],
 ) -> Result<Lifted, dol::Error> {
-    with_dol(file, imports, |fe, analyses, traced, failure| {
-        let gaps = uncovered(analyses[0].0, &analyses[0].1);
-        emit(fe, analyses, prefix, name, traced, failure, gaps)
-    })
+    with_dol(
+        file,
+        imports,
+        Gekko::default(),
+        |fe, analyses, traced, failure| {
+            let gaps = uncovered(analyses[0].0, &analyses[0].1);
+            emit(fe, analyses, prefix, name, traced, failure, gaps)
+        },
+    )
 }
 
 pub(crate) type Analyses<'a> = [(&'a Module, relift_analyze::Analysis)];
@@ -374,6 +399,7 @@ pub(crate) type Analyses<'a> = [(&'a Module, relift_analyze::Analysis)];
 pub(crate) fn with_dol<T>(
     file: &[u8],
     imports: &[u64],
+    fe: Gekko,
     consume: impl FnOnce(&Gekko, &Analyses<'_>, BTreeMap<u32, Vec<u8>>, Option<String>) -> T,
 ) -> Result<T, dol::Error> {
     let mut m = module(file)?;
@@ -386,7 +412,6 @@ pub(crate) fn with_dol<T>(
             });
         }
     }
-    let fe = Gekko::default();
     let (traced, trace_failure) = match crate::trace::trace(file) {
         Ok(b) => (b.code, None),
         Err(e) => (BTreeMap::new(), Some(e.to_string())),

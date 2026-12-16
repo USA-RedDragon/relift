@@ -114,6 +114,10 @@ fn relocate(b: &mut Block, word: u32, patched: bool) -> Result<(), &'static str>
 /// # Errors
 /// Invalid REL, unsupported executable relocation or malformed instruction.
 pub fn lift_rel(file: &[u8]) -> Result<Lifted, &'static str> {
+    lift_profile(file, Gekko::default())
+}
+
+pub(crate) fn lift_profile(file: &[u8], mut fe: Gekko) -> Result<Lifted, &'static str> {
     let rel = Rel::parse(file)?;
     let mut image = file.to_vec();
     let mut patches = BTreeSet::new();
@@ -192,7 +196,6 @@ pub fn lift_rel(file: &[u8]) -> Result<Lifted, &'static str> {
             .collect(),
         pads: Vec::new(),
     };
-    let mut fe = Gekko::default();
     fe.relocatable = true;
     let mut analysis = relift_analyze::discover(&fe, &m);
     // A function imported only by another REL need not have a local reference.
