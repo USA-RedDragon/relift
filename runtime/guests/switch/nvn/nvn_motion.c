@@ -1519,6 +1519,8 @@ static void field(replay *r, const record *now, const record *before)
                               &in.camera_fov);
         in.frame_ms = M.frame_ms;
     }
+    memcpy(in.view_proj, c, sizeof c);
+    in.has_view_proj = true;
     if (!rl_upscale_reprojection(c, p, in.reproject)) {
         if (!M.found)
             return;

@@ -1803,6 +1803,8 @@ int nvn_scene_replace(replay *r, bool *done)
         j.ui.jitter[0] = sc.ndc[0] * 0.5f * (float)sc.tw;
         j.ui.jitter[1] = sc.ndc[1] * 0.5f * (float)sc.th;
         j.ui.camera_motion = true;
+        memcpy(j.ui.view_proj, cur, sizeof cur);
+        j.ui.has_view_proj = true;
         bool same = sc.prev_ok && sc.prev_size[0] == sc.tw && sc.prev_size[1] == sc.th;
         rl_jitter want;
         if (sc.replaced % 600 < 4 && rl_jitter_now(&want)) {
