@@ -196,7 +196,59 @@ fn wii_mem2_timer() {
     );
     assert_eq!(
         std::fs::read(uart).expect("UART"),
-        b"Wii main: MEM2 timer ok\r"
+        b"Wii main: MEM2 timer ok, IOS fs di ok\r"
+    );
+}
+
+/// A homebrew built from source with libogc's ordinary start-up: crt0, the
+/// IOS reload, ES title queries, the SYSCONF read through ISFS, LWP threads,
+/// VIDEO_Init and WPAD_Init (Bluetooth over the USB endpoint). It draws one
+/// frame of colour bars; the test checks the UART report and that the frame
+/// was copied out. `RELIFT_GC_WIIBOOT_OUT` names a folder to leave the PNGs in.
+#[test]
+#[ignore = "requires devkitPPC, Wii libogc and a Vulkan device; WPAD_Init does not finish yet"]
+fn wii_libogc_boots_through_ios_and_draws_a_frame() {
+    let cc = relift_build::find_tool("clang").expect("clang");
+    let base = scratch("wii-boot");
+    run_ok(
+        relift_proc::command("sh")
+            .arg(root().join("guests/gc/formats/tests/prog/build-wii-boot.sh"))
+            .arg(&base),
+        "Wii libogc homebrew",
+    );
+    let dol = std::fs::read(base.join("wiiboot.dol")).expect("Wii DOL");
+    let rt = runtime(&base.join("rt"));
+    let lib = flipperc(&base);
+    let dir = base.join("prog");
+    std::fs::create_dir_all(&dir).expect("the program folder is creatable");
+    let main = MAIN_C.replace("RL_GC_GAMECUBE", "RL_GC_WII");
+    let exe = build_with_main(&cc, &dol, &dir, &rt, &gpu_link(&lib), &main, &[]);
+    let out =
+        std::env::var_os("RELIFT_GC_WIIBOOT_OUT").map_or_else(|| dir.join("frames"), PathBuf::from);
+    std::fs::create_dir_all(&out).expect("the frame folder is creatable");
+    let uart = dir.join("uart.txt");
+    let save = dir.join("save");
+    let mut cmd = relift_proc::command(&exe);
+    cmd.env("RELIFT_GC_DUMP", format!("{}:2,4", out.display()))
+        .env("RELIFT_SAVE", &save)
+        .env("RELIFT_GC_FRAMES", "4")
+        .arg("--uart")
+        .arg(&uart);
+    run_gpu(&mut cmd, "Wii libogc homebrew");
+    let text = String::from_utf8_lossy(&std::fs::read(&uart).expect("UART")).replace('\r', "\n");
+    for want in [
+        "wiiboot: ios 58 rev",
+        "wiiboot: es title 0 ",
+        "wiiboot: sysconf 0 ",
+        "wiiboot: wpad init 0",
+        "wiiboot: frame drawn",
+    ] {
+        assert!(text.contains(want), "{want:?} missing from:\n{text}");
+    }
+    assert!(
+        out.join("gc-frame-4.png").exists(),
+        "no frame in {}",
+        out.display()
     );
 }
 
