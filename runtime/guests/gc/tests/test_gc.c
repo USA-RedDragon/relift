@@ -299,6 +299,27 @@ TEST(gc_a_display_interrupt_fires_once_per_frame_at_its_half_line_until_written)
     rl_gc_destroy(m);
 }
 
+TEST(gc_the_beam_position_counts_lines_and_half_lines_of_the_frame)
+{
+    rl_gc *m = rl_gc_create();
+    CHECK(m != NULL);
+    const uint64_t hl = RL_GC_VI_HALF_LINE, frame = (uint64_t)RL_GC_VI_FRAME_HALF_LINES * hl;
+    rl_gc_write(m, RL_GC_VI_HTR0_LO, 2, 429u);
+    /* VCT (0xCC00202C) is 1 + half line / 2; HCT (0xCC00202E) runs 1 .. 2 HLW over the line, so libogc's
+     * __getCurrentHalfLine (2 (VCT - 1) + (HCT - 1) / HLW) gives the half line back. */
+    const uint64_t lines[] = {0, 1, 2, 524, 525, 1049};
+    for (unsigned i = 0; i < 6; i++) {
+        rl_gc_set_now(m, 3u * frame + lines[i] * hl + hl / 2u);
+        uint32_t vct = rl_gc_read(m, 0xcc00202cu, 2), hct = rl_gc_read(m, 0xcc00202eu, 2);
+        CHECK_EQ(vct, 1u + lines[i] / 2u);
+        CHECK(hct >= 1u && hct <= 2u * 429u);
+        CHECK_EQ(2u * (vct - 1u) + (hct - 1u) / 429u, lines[i]);
+    }
+    rl_gc_set_now(m, 3u * frame + 7u * hl + hl / 2u);
+    CHECK_EQ(rl_gc_read(m, 0xcc00202cu, 4), (1u + 7u / 2u) << 16 | rl_gc_read(m, 0xcc00202eu, 2));
+    rl_gc_destroy(m);
+}
+
 TEST(gc_libogc_display_interrupts_fire_once_per_field_at_half_lines_525_and_0)
 {
     rl_gc *m = rl_gc_create();
