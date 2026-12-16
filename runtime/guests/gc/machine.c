@@ -266,6 +266,23 @@ static uint64_t vi_due(const rl_gc *m, unsigned n)
     return t;
 }
 
+/* The beam position registers at 0xCC00202C: VCT is 1 + the frame's half line / 2 and HCT runs 1 .. 2 HLW over the
+ * line (Dolphin VideoInterface.cpp: the vertical beam position is 1 + half_line_count / 2). libogc reads them back as
+ * the half line 2 (VCT - 1) + (HCT - 1) / HLW, and its __VISetRegs waits for the first field before a mode change. */
+static uint32_t vi_beam(const rl_gc *m)
+{
+    unsigned hlw = stored_u16(m, RL_GC_VI_HTR0_LO) & 0x3FFu;
+    if (hlw == 0)
+        hlw = 429u;
+    unsigned divisor = rl_gc_progressive(m) ? 2 : 1;
+    const uint64_t half = rl_gc_ticks(m, RL_GC_VI_HALF_LINE) / divisor;
+    const uint64_t at = m->now % (half * RL_GC_VI_FRAME_HALF_LINES);
+    const uint64_t line = at / half;
+    uint32_t vct = (uint32_t)(1u + line / 2u);
+    uint32_t hct = (uint32_t)(1u + (line & 1u) * hlw + (at % half) * hlw / half);
+    return vct << 16 | hct;
+}
+
 /* Whether VI display interrupt n is raised: its time passed since the guest last wrote it. */
 static bool vi_di(const rl_gc *m, unsigned n) { return vi_due(m, n) <= m->now; }
 
@@ -510,6 +527,10 @@ uint32_t rl_gc_read(rl_gc *m, uint32_t a, unsigned n)
         return m->pe_feedback ? m->pe_feedback(m->pe_user, a & 0xFFu) : 0;
     if (n == 4 && (a == RL_GC_PI_INTSR || a == RL_GC_PI_INTMR))
         return a == RL_GC_PI_INTSR ? intsr_now(m) | RL_GC_PI_RSWST : m->intmr;
+    if ((a == 0xcc00202cu && (n == 2 || n == 4)) || (a == 0xcc00202eu && n == 2)) {
+        uint32_t beam = vi_beam(m);
+        return n == 4 ? beam : a == 0xcc00202cu ? beam >> 16 : beam & 0xFFFFu;
+    }
     if (n == 2 && (a == DSP_MAIL_HI || a == DSP_MAIL_LO)) {
         bool here = m->dsp_mail && m->now >= m->dsp_mail_at;
         if (!here)
