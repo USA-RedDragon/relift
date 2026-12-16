@@ -258,6 +258,9 @@ impl SourceView {
             return;
         };
         self.standalone = false;
+        if !settings.targets_ready() {
+            return;
+        }
         let resources = resources_view::Resources::open(cli, path, settings);
         if let Ok(resources) = &resources {
             let mut review =
@@ -495,7 +498,12 @@ impl SourceView {
         if mods {
             names.insert(2, "Mods");
         }
-        let editing = self.mods.is_some() && self.resources.is_none();
+        let editing = self.mods.is_some()
+            && self.resources.is_none()
+            && self
+                .settings
+                .as_ref()
+                .is_some_and(|s| s.as_ref().is_ok_and(|s| s.targets_ready()));
         let displayed = if editing {
             2
         } else {
@@ -616,7 +624,7 @@ impl SourceView {
                                 (&mut self.resources, &mut *settings)
                             {
                                 resources_view::show(ui, phone, resources, view);
-                            } else if let Some(view) = &mut self.mods {
+                            } else if let Some(view) = self.mods.as_mut().filter(|_| editing) {
                                 match view {
                                     Ok(view) => view.show(ui, phone, &dropped),
                                     Err(error) => {
@@ -745,7 +753,7 @@ impl SourceView {
                 .as_ref()
                 .is_none_or(|res| res.as_ref().is_ok_and(|r| r.jobs() > 0))
             && match &self.settings {
-                Some(s) => s.is_ok(),
+                Some(s) => s.as_ref().is_ok_and(|s| s.targets_ready()),
                 None => self.selection.as_ref().is_some_and(|(_, info)| {
                     info.selected(self.manual).is_some()
                         && self.as_library == (info.detected == Some("library"))
@@ -1485,6 +1493,20 @@ mod tests {
         view.review = None;
         view.open_library(&file);
         assert!(view.review.is_none(), "never overwrite an existing project");
+    }
+
+    #[test]
+    fn rebuild_stops_in_settings_without_a_ready_target() {
+        let path = std::env::current_exe().unwrap();
+        let info = inspect_source(&path).unwrap();
+        let mut view = SourceView {
+            selection: Some((path, info)),
+            relift: Some("unneeded".into()),
+            settings: Some(Ok(Default::default())),
+            ..Default::default()
+        };
+        view.review_project(&crate::Manager::default());
+        assert!(view.resources.is_none() && view.review.is_none());
     }
 
     #[test]

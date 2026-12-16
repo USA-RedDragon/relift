@@ -4,6 +4,7 @@
 
 use crate::ui::{Navigate, Register, Role};
 use std::collections::BTreeMap;
+mod apple;
 
 /// One setting the schema declares.
 #[derive(Debug, Clone, PartialEq)]
@@ -249,6 +250,8 @@ pub struct SettingsView {
     pub values: BTreeMap<String, toml::Value>,
     targets: Vec<Target>,
     selected: Vec<usize>,
+    apple: apple::Tools,
+    setup: apple::Setup,
     build_type: Option<(Control, toml::Value)>,
     pub(super) game_boy: bool,
     pub(super) resource_defaults: Option<(u64, u32)>,
@@ -304,6 +307,14 @@ impl Target {
 }
 
 impl SettingsView {
+    pub(super) fn targets_ready(&self) -> bool {
+        !self.selected.is_empty()
+            && self
+                .selected
+                .iter()
+                .all(|&i| self.apple.unavailable(&self.targets[i].os).is_none())
+    }
+
     pub(super) fn target_ids(&self) -> impl Iterator<Item = &str> {
         self.selected.iter().map(|&i| self.targets[i].id.as_str())
     }
@@ -344,6 +355,24 @@ impl SettingsView {
                 view.targets = choices;
             }
         }
+        // The CLI lists buildable hosts. Keep unavailable Apple rows visible
+        // for the picker explanation, never for automatic target selection.
+        if view.apple == apple::Tools::OtherHost {
+            for (id, os, arch) in [
+                ("macos-arm64", "macOS", "ARM64"),
+                ("macos-x64", "macOS", "x86-64"),
+                ("ios-arm64", "iOS", "ARM64"),
+                ("ios-sim-arm64", "iOS Simulator", "ARM64"),
+            ] {
+                if !view.targets.iter().any(|t| t.os == os && t.arch == arch) {
+                    view.targets.push(Target {
+                        id: id.into(),
+                        os: os.into(),
+                        arch: arch.into(),
+                    });
+                }
+            }
+        }
         view.game_boy = matches!(guest, Some("gb" | "gbc"));
         view.build_type = guest.and_then(|id| {
             let prop = doc.get("x-relift-build-types")?.get(id)?;
@@ -365,6 +394,7 @@ impl SettingsView {
             project: project.map(Into::into),
             targets: vec![Target::host()],
             selected: vec![0],
+            apple: apple::Tools::detect(),
             ..Self::default()
         })
     }
@@ -495,7 +525,7 @@ pub(super) fn show(ui: &mut egui::Ui, phone: bool, state: &mut Result<SettingsVi
     ui.visuals_mut().hyperlink_color = super::tone_accent();
     folder(ui, view);
     ui.label(RichText::new("Build for").font(super::bold(16.)));
-    ui.add_space(10.);
+    ui.add_space(20.);
     target_rows(ui, view);
     if cfg!(target_os = "linux")
         && view.target_ids().any(|id| id == "host")
@@ -688,24 +718,44 @@ fn target_rows(ui: &mut egui::Ui, view: &mut SettingsView) {
             }
         });
         view.selected[i] = next;
-        ui.horizontal(|ui| {
+        ui.scope(|ui| {
             ui.spacing_mut().interact_size.y = 18.;
-            if targets[next].id == "host" {
-                note(ui, "This computer");
-            }
-            if view.selected.len() > 1 && ui.link("Remove").nav().clicked() {
-                remove = Some(i);
-            }
+            ui.horizontal_wrapped(|ui| {
+                if let Some(reason) = view.apple.unavailable(&targets[next].os) {
+                    ui.label(
+                        egui::RichText::new(reason)
+                            .size(13.)
+                            .color(super::source_view::tone_error()),
+                    );
+                } else if targets[next].id == "host" {
+                    note(ui, "This computer");
+                } else {
+                    note(
+                        ui,
+                        &format!("{} · {}", targets[next].os, targets[next].arch),
+                    );
+                }
+                if view.selected.len() > 1 && ui.link("Remove").nav().clicked() {
+                    remove = Some(i);
+                }
+            });
         });
     }
     if let Some(i) = remove {
         view.selected.remove(i);
     }
-    if let Some(first) = (0..targets.len()).find(|j| !view.selected.contains(j)) {
-        if ui.link("+ Add target").nav().clicked() {
+    if let Some(first) = (0..targets.len())
+        .find(|&j| !view.selected.contains(&j) && view.apple.unavailable(&targets[j].os).is_none())
+    {
+        let add =
+            egui::Button::new(egui::RichText::new("+ Add target").color(super::tone_accent()))
+                .frame(false)
+                .min_size(egui::vec2(0., 44.));
+        if ui.add(add).nav().clicked() {
             view.selected.push(first);
         }
     }
+    view.apple.show(ui, &mut view.setup);
     ui.add_space(8.);
 }
 
@@ -806,6 +856,100 @@ fn row(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn picker_text(view: &mut SettingsView) -> String {
+        let ctx = egui::Context::default();
+        super::super::install_fonts(&ctx);
+        ctx.run_ui(egui::RawInput::default(), |ui| target_rows(ui, view))
+            .shapes
+            .into_iter()
+            .filter_map(|s| match s.shape {
+                egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn apple_setup_actions_follow_the_active_sdk() {
+        let mut view = SettingsView::new(vec![], None).unwrap();
+        view.targets[0].os = "macOS".into();
+        view.apple = apple::Tools::Missing;
+        let missing = picker_text(&mut view);
+        assert!(!view.targets_ready());
+        for label in [
+            "Apple developer tools required.",
+            "Install Command Line Tools…",
+            "Open Xcode in App Store…",
+            "Check again",
+        ] {
+            assert!(missing.contains(label), "{missing}");
+        }
+        view.apple = apple::Tools::MacOnly;
+        assert!(view.targets_ready());
+        for os in ["iOS", "iOS Simulator"] {
+            view.targets[0].os = os.into();
+            assert!(!view.targets_ready());
+        }
+        let clt = picker_text(&mut view);
+        assert!(clt.contains("macOS SDK ready. Install full Xcode for iOS targets."));
+        assert!(!clt.contains("Install Command Line Tools…"));
+        assert!(clt.contains("Open Xcode in App Store…"));
+        assert!(clt.contains("Check again"));
+        view.apple = apple::Tools::Xcode;
+        assert!(view.targets_ready());
+        let full = picker_text(&mut view);
+        assert!(!full.contains("Check again"));
+        assert!(full.contains("macOS SDK, Xcode and iOS SDKs found. Signing checked before build."));
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn apple_picker_reports_selected_developer_tools() {
+        let mut view = SettingsView::new(vec![], None).unwrap();
+        let text = picker_text(&mut view);
+        assert!(
+            text.contains("macOS SDK, Xcode and iOS SDKs found. Signing checked before build.")
+                || text.contains("Check again"),
+            "{text}"
+        );
+        assert_eq!(
+            view.targets_ready(),
+            !text.contains("Apple developer tools required.")
+        );
+    }
+
+    #[test]
+    #[cfg(not(target_os = "macos"))]
+    fn apple_choices_explain_why_a_mac_is_required() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::fixture_file(dir.path().join("relift.toml"), "").unwrap();
+        let doc = serde_json::json!({
+            "properties": {},
+            "x-relift-targets": [{"id":"host", "os":"Linux", "arch":"x86-64"}]
+        });
+        let mut view = SettingsView::from_schema(&doc, None, dir.path()).unwrap();
+        for os in ["macOS", "iOS", "iOS Simulator"] {
+            let index = view
+                .targets
+                .iter()
+                .position(|t| t.os == os)
+                .expect("visible Apple choice");
+            view.selected.push(index);
+        }
+        let text = picker_text(&mut view);
+        assert!(
+            text.contains("Requires a Mac with Apple developer tools."),
+            "{text}"
+        );
+        assert!(text.contains("Apple targets require a Mac."));
+        assert!(!text.contains("Check again"));
+        assert!(!view.targets_ready());
+        view.selected.truncate(1);
+        assert!(view.targets_ready());
+        assert!(!picker_text(&mut view).contains("+ Add target"));
+    }
 
     #[test]
     fn settings_draws_only_labelled_build_controls() {
