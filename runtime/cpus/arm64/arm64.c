@@ -386,7 +386,7 @@ uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *mem)
         RL_MUSTTAIL return f(c, mem);
     if (rt == 0 || rt == 1)
         return rt ? RL_PENDING : at;
-    rl_miss_info m = rl_core_miss_classify(c, c->pc, (uintptr_t)__builtin_return_address(0));
+    rl_miss_info m = rl_core_miss_classify(c, c->pc, RL_HOST_RETURN_ADDRESS());
     rl_arm64_host_enter_ctx(c, "a dispatch miss");
     f = rl_core_miss_load(c, &m, c->fpcr);
     if (!f) {
@@ -455,7 +455,7 @@ uint64_t rl_dispatch_cold(rl_ctx *c, uint8_t *mem)
     rl_arm64_host_enter_ctx(c, "the cold copy's entry");
     rl_fn f = rl_core_cold(c->pc);
     if (!f) {
-        int r = rl_core_miss(c, mem, c->pc, (uintptr_t)__builtin_return_address(0));
+        int r = rl_core_miss(c, mem, c->pc, RL_HOST_RETURN_ADDRESS());
         rl_arm64_host_leave_ctx(c);
         return (uint64_t)r;
     }

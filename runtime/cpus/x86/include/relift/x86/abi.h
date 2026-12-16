@@ -128,9 +128,9 @@ struct rl_ctx {
     /** @brief Pending record, valid while lifted frames return RL_PENDING. First field of the core's block (rl_ctx_common). */
     rl_pending pend;
     /** @brief Runtime thread object. */
-    struct rl_thread *thread;
+    RL_PTR(struct rl_thread *, thread);
     /** @brief Dispatch table: one entry per byte from disp_lo; NULL means miss. */
-    rl_fn *disp_table;
+    RL_PTR(rl_fn *, disp_table);
     /** @brief Lowest guest code address covered by disp_table. */
     uint64_t disp_lo;
     /** @brief Number of entries in disp_table. */

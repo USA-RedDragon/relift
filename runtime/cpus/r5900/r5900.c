@@ -89,7 +89,7 @@ const rl_cpu_desc *rl_r5900_cpu(void) { return &g_r5900; }
 uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *mem)
 {
     g_stats.misses++;
-    return rl_core_miss(c, mem, c->pc, (uintptr_t)__builtin_return_address(0));
+    return rl_core_miss(c, mem, c->pc, RL_HOST_RETURN_ADDRESS());
 }
 
 uint64_t rl_dispatch_jump_miss(rl_ctx *c, uint8_t *mem)

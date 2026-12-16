@@ -101,9 +101,9 @@ struct rl_ctx {
     /** @brief Pending record, valid while lifted frames return RL_PENDING. First field of the core's block (rl_ctx_common). */
     rl_pending pend;
     /** @brief Runtime thread object. */
-    struct rl_thread *thread;
+    RL_PTR(struct rl_thread *, thread);
     /** @brief Dispatch table: one entry per halfword from disp_lo; NULL means miss. */
-    rl_fn *disp_table;
+    RL_PTR(rl_fn *, disp_table);
     /** @brief Lowest guest code address covered by disp_table. */
     uint64_t disp_lo;
     /** @brief Number of entries in disp_table. */
@@ -111,13 +111,13 @@ struct rl_ctx {
     /** @brief Guest cycle clock (docs/abi.md section 13). */
     rl_time time;
     /** @brief The guest layer's machine, for its bus calls. */
-    void *machine;
+    RL_PTR(void *, machine);
     /**
      * @brief Cycles of one access by region: waits[(addr >> 24) * 6 + log2(size) * 2 + seq] for
      * addresses below 0x10000000 (the guest layer's table), or NULL for one cycle everywhere. An
      * entry of 0 asks the guest layer's fetch hook (rl_arm32_fetch_slow), as a cache does.
      */
-    const uint8_t *waits;
+    RL_PTR(const uint8_t *, waits);
     /** @brief Bit r set: a sequential code fetch from region r costs one cycle (a prefetch buffer keeps up). */
     uint32_t fast_fetch;
     /** @brief Open entries of shadow. */
