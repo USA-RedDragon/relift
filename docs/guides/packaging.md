@@ -39,14 +39,31 @@ fields per second, not frames per second or real-time playback. The prototype
 used game-specific shaders. The public build includes only the generic
 shaders and has not been measured on hardware.
 
-On x86-64 Linux, run `scripts/ci/ps4.sh` with Clang and LLVM, make, Python 3
-with Mako and PyYAML, glslang and SPIR-V Tools installed. The script verifies
-download checksums, builds the shader compiler and runs native tests with
-stand-ins for console calls. It prints the paths to `librelift-ps4.a` and
-`libopengnm.a`. To link an application, supply a compatible Flipper C ABI
-library, lifted GameCube program and entry point calling `rl_gc_main`.
-Build lifted units with `RL_CODE_WINDOWS` and `RL_CODE_WIN_BITS=32`.
-There is no PS4 launcher, packager or deployment step.
+On x86-64 Linux, install rustup, Clang, LLVM, LLD, make, Python 3 with Mako
+and PyYAML, glslang and SPIR-V Tools. From the repository root, run:
+
+```sh
+rustup toolchain install
+rustup target add x86_64-unknown-freebsd
+scripts/ci/ps4.sh
+```
+
+The script verifies download checksums, builds the shader compiler and runs
+native tests with stand-ins for console calls. It then links a synthetic
+GameCube program into `gamecube.elf` using the OpenOrbis startup code and
+libraries. Flipper uses Rust's FreeBSD target for the x86-64 calling
+convention, without the Rust standard library. Rust panics abort. The
+prebuilt `alloc` library still references exception handling routines, so
+the host links OpenOrbis `libunwind` and aborts if a foreign exception
+reaches its Rust personality callback. The link test does not run the ELF
+or require a console.
+
+The script prints the paths to `librelift-ps4.a`, `libopengnm.a` and
+`librelift_gpu_flipperc.a`. To link your own program, replace the synthetic
+unit and DOL in `runtime/hosts/ps4/tests/link.c` with your lifted units and
+DOL. Build the units with `RL_CODE_WINDOWS` and `RL_CODE_WIN_BITS=32` and
+pass the program to `rl_gc_main`. There is no PS4 launcher, packager or
+deployment step.
 
 The external tools are [OpenOrbis](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain)
 (GPL-3.0 toolchain), [opengnm](https://github.com/PS4-OpenGNM/opengnm) and

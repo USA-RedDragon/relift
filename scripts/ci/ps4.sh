@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cross-compile the GameCube host without a guest program or console.
+# Cross-link the GameCube host with a synthetic guest. No console required.
 . "$(dirname "$0")/lib.sh"
 # docgen:region ps4-deps
 openorbis=v0.5.4
