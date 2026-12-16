@@ -645,6 +645,8 @@ static int run_program(void *arg)
     if (p->application_memory_mib)
         cfg.total_memory = (uint64_t)p->application_memory_mib << 20;
     if (p->mods && p->mod_memory_mib) {
+        if (!rl_mods_valid_layout(p->mods))
+            return 1;
         for (uint32_t i = 0; i < p->mods->count; i++) {
             if (!p->mod_memory_mib[i] || !rl_setting_bool(p->mods->mods[i].key))
                 continue;

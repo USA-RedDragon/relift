@@ -117,7 +117,7 @@ static void log_mod(const rl_mod *mod)
     }
 }
 
-static bool valid_layout(const rl_mods *m)
+bool rl_mods_valid_layout(const rl_mods *m)
 {
     if (m->abi == RL_MODS_ABI_V1 && m->mod_size == sizeof(rl_mod))
         return true;
@@ -134,7 +134,7 @@ int rl_mods_choose(const rl_mods *m, bool *on)
 {
     if (!m)
         return 0;
-    if (!valid_layout(m))
+    if (!rl_mods_valid_layout(m))
         return -1;
     bool *local = calloc(m->count ? m->count : 1, sizeof *local);
     if (!local) {
@@ -176,7 +176,7 @@ int rl_mods_choose(const rl_mods *m, bool *on)
 
 void rl_mods_each_data(const rl_mods *m, const bool *on, rl_mod_write_fn *write, void *user)
 {
-    if (!m || !on || !write || !valid_layout(m))
+    if (!m || !on || !write || !rl_mods_valid_layout(m))
         return;
     for (uint32_t i = 0; i < m->count; i++) {
         if (!on[i])
@@ -208,7 +208,7 @@ int rl_mods_attach(const rl_mods *m, rl_mod_read_fn *read, rl_mod_write_fn *writ
 {
     if (!m)
         return rl_mods_choose(m, NULL);
-    if (!valid_layout(m))
+    if (!rl_mods_valid_layout(m))
         return -1;
     bool *on = calloc(m->count ? m->count : 1, sizeof *on);
     if (!on || rl_mods_choose(m, on) != 0) {
