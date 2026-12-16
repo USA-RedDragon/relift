@@ -14,6 +14,7 @@ bash scripts/ci/ps4-sources-test.sh
 bash scripts/ci/zig-shims-test.sh
 bash scripts/ci/all-lock-test.sh
 bash scripts/ci/all-jobs-test.sh
+bash scripts/ci/tracked-logs-test.sh
 python3 -I runtime/tools/cross/test_apple_sdk.py
 
 cargo fmt --all --check
