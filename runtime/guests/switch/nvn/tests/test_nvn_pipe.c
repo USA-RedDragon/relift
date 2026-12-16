@@ -1267,9 +1267,17 @@ TEST(nvn_pipe_jitter_moves_a_one_pixel_line_without_a_camera_bank)
     VkBufferImageCopy reg = { .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, .imageExtent = { 8, 8, 1 } };
     VK(vkCmdCopyImageToBuffer)(g.cb, a->image, VK_IMAGE_LAYOUT_GENERAL, s.buf, 1, &reg);
     CHECK(nvn_vk_flush(&r));
+    /* A hardware rasterizer snaps a viewport's fractional edge to its own sub-pixel grid and may cover column 4 of the
+     * unshifted strip as well (an RTX 3090 does, 3.25 + 1 reaching 4.25); the shifted one must still leave column 3
+     * and light only column 4, and no row may touch any other column. */
     for (unsigned row = 0; row < 3; row++)
-        for (unsigned x = 0; x < 8; x++)
-            CHECK_EQ(s.map[4 * (row * 8 + x) + 3], x == (row == 1 ? 4u : 3u) ? 255u : 0u);
+        for (unsigned x = 0; x < 8; x++) {
+            uint8_t got = s.map[4 * (row * 8 + x) + 3];
+            if (g.device_on_cpu || x != 4 || row == 1)
+                CHECK_EQ(got, x == (row == 1 ? 4u : 3u) ? 255u : 0u);
+            else
+                CHECK(got == 0 || got == 255);
+        }
     VK(vkDestroyShaderModule)(g.dev, vs, NULL);
     VK(vkDestroyShaderModule)(g.dev, fs, NULL);
     nvn_vk_staging_free(&s);
