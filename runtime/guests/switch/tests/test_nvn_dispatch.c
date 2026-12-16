@@ -5,6 +5,8 @@
  * the counts in its copy of the driver table; and the shared memory a dispatch gives a program, the size its GLSLC
  * control section declares (nvn_compute_shared_words).
  */
+#include "nvn/nvn_attr.h"
+#include "nvn/nvn_stats.h"
 #include "nvn/nvn_priv.h"
 #include "nvn/nvn_module.h"
 #include "nvn/nvn_vk.h"
@@ -1385,6 +1387,39 @@ static uint32_t gate_stream(uint32_t *ops, uint32_t cap, uint32_t draws, uint32_
             ops[n++] = per_draw[i];
     }
     return n;
+}
+
+/** A store packet batches only while nothing observes commands one by one: frame attribution, call counts, a frame
+ * trace or watch, and the stats, each seen the moment it turns on or off, also after the answer was first cached. */
+TEST(nvn_store_packets_see_every_observer_switch_at_once)
+{
+    nvn_stats_reset(NULL, false);
+    nvn_attr_force(0);
+    uint32_t count_was = nvn_vk_count_on;
+    nvn_vk_count_on = 0;
+    nvn_trace_active = false;
+    nvn_trace_watching = false;
+    CHECK(!nvn_vk_packet_observed());
+    CHECK(!nvn_vk_packet_observed());
+    nvn_attr_force(1);
+    CHECK(nvn_vk_packet_observed());
+    nvn_attr_force(0);
+    CHECK(!nvn_vk_packet_observed());
+    nvn_vk_count_on = 1;
+    CHECK(nvn_vk_packet_observed());
+    nvn_vk_count_on = 0;
+    nvn_trace_active = true;
+    CHECK(nvn_vk_packet_observed());
+    nvn_trace_active = false;
+    nvn_trace_watching = true;
+    CHECK(nvn_vk_packet_observed());
+    nvn_trace_watching = false;
+    CHECK(!nvn_vk_packet_observed());
+    nvn_stats_reset(NULL, true);
+    CHECK(nvn_vk_packet_observed());
+    nvn_stats_reset(NULL, false);
+    CHECK(!nvn_vk_packet_observed());
+    nvn_vk_count_on = count_was;
 }
 
 /** The scheduler's store-only test answers from a table: for every op, and for numbers past the last op, it gives

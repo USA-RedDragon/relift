@@ -43,6 +43,7 @@ void nvn_label_init(const rlvk_dev *d)
     L.begin = (PFN_vkCmdBeginDebugUtilsLabelEXT)d->gipa(d->instance, "vkCmdBeginDebugUtilsLabelEXT");
     L.end = (PFN_vkCmdEndDebugUtilsLabelEXT)d->gipa(d->instance, "vkCmdEndDebugUtilsLabelEXT");
     L.on = L.insert && L.name && L.begin && L.end;
+    nvn_vk_packet_observers_changed();
 }
 
 bool nvn_label_on(void) { return L.on; }

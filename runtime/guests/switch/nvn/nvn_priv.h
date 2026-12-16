@@ -823,6 +823,11 @@ unsigned nvn_pump_gate_before(nvn_pump_gate *g, uint32_t op, bool fast_allowed);
 bool nvn_op_store_only(uint32_t op);
 /** @brief The list nvn_op_store_only's table is made from: op by op, the handlers that only store. For tests. */
 bool nvn_op_store_only_listed(uint32_t op);
+/** @brief Whether something observes commands one by one now (attribution, counts, traces, stats, labels, kind and op
+ * times), so store packets must not batch. Run-constant switches are cached until nvn_vk_packet_observers_changed. */
+bool nvn_vk_packet_observed(void);
+/** @brief A run-constant observer (stats, labels) turned on or off: the cached answer is read again. */
+void nvn_vk_packet_observers_changed(void);
 /** @brief Scheduler pumps made through the direct loop (RELIFT_NVN_SCHED_DIRECT) since the start. */
 uint64_t nvn_vk_sched_direct_pumps(void);
 /** @brief Deferred binds that found their snapshot entry at the cursor, by a search, and slots stored by the direct
