@@ -21,4 +21,5 @@ done < <(git ls-files -s -- scripts)
 [ "$missing" = 0 ]
 
 scripts/ci/all-stops.sh
+scripts/ci/workflow-pins-test.sh
 scripts/ci/zero-tests-self.sh
