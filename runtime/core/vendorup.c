@@ -40,21 +40,29 @@ static const char *const g_fg_names[] = {
 #endif
     NULL
 };
+static const char *const g_dlssgfg_names[] = {
+#if defined(__linux__) && defined(__x86_64__)
+    "libdlssgfg.so",
+#endif
+    NULL
+};
 static const char *const g_fg_syms[] = { "reliftFgPrepareDevice", "fsrfgCreate", "reliftFgRecord", "fsrfgDestroy", NULL };
 
 const char *const *rl_vendor_names(rl_vendor_kind k)
 {
-    return k == RL_VENDOR_FSR4FG ? g_fg_names : k == RL_VENDOR_FSR4 ? g_fsr4_names : g_xess_names;
+    return k == RL_VENDOR_DLSSGFG ? g_dlssgfg_names :
+           k == RL_VENDOR_FSR4FG ? g_fg_names : k == RL_VENDOR_FSR4 ? g_fsr4_names : g_xess_names;
 }
 
 const char *const *rl_vendor_symbols(rl_vendor_kind k)
 {
-    return k == RL_VENDOR_FSR4FG ? g_fg_syms : k == RL_VENDOR_FSR4 ? g_fsr4_syms : g_xess_syms;
+    return k == RL_VENDOR_FSR4FG || k == RL_VENDOR_DLSSGFG ? g_fg_syms : k == RL_VENDOR_FSR4 ? g_fsr4_syms : g_xess_syms;
 }
 
 const char *rl_vendor_label(rl_vendor_kind k)
 {
-    return k == RL_VENDOR_FSR4FG ? "FSR 4 Frame Generation" : k == RL_VENDOR_FSR4 ? "AMD FSR 4" : "Intel XeSS";
+    return k == RL_VENDOR_DLSSGFG ? "DLSS Frame Generation" :
+           k == RL_VENDOR_FSR4FG ? "FSR 4 Frame Generation" : k == RL_VENDOR_FSR4 ? "AMD FSR 4" : "Intel XeSS";
 }
 
 static bool exists(const char *path)
@@ -91,7 +99,7 @@ bool rl_vendor_find(rl_vendor_kind k, const char *dir, char *found, size_t found
     const char *host = "Linux";
 #endif
     snprintf(why, why_size, "unavailable on %s: no native %s library (%s)", host,
-             k == RL_VENDOR_XESS ? "Intel" : "AMD", names[0]);
+             k == RL_VENDOR_XESS ? "Intel" : k == RL_VENDOR_DLSSGFG ? "NVIDIA" : "AMD", names[0]);
 #endif
     return false;
 }

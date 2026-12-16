@@ -255,13 +255,8 @@ const char *rl_menu_choice_unavailable(const rl_setting_def *d, uint32_t i, char
 #endif
         if (!strcmp(method, "fsr4"))
             return rl_vendor_ready(RL_VENDOR_FSR4FG, 0, why, size) ? NULL : why;
-        if (!strcmp(method, "dlssg")) {
-#ifdef RL_HAS_DLSSG
-            return rl_dlssg_available(why, size) ? NULL : why;
-#else
-            return "requires DLSS Frame Generation support in this build";
-#endif
-        }
+        if (!strcmp(method, "dlssg"))
+            return rl_vendor_ready(RL_VENDOR_DLSSGFG, 0, why, size) ? NULL : why;
         if (!strcmp(method, "adreno")) {
 #ifdef RL_HAS_ADRENO_FG
             return rl_adreno_fg_available(why, size) ? NULL : why;
