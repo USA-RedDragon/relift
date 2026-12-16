@@ -2,6 +2,28 @@
 
 mod tiny;
 
+fn cross_build(project: &std::path::Path, cache: &str) {
+    if let Ok(target) = std::env::var("RELIFT_WASM_CROSS") {
+        let out = tiny::relift(
+            project,
+            &[
+                "--cache-dir",
+                cache,
+                "build",
+                "--target",
+                &target,
+                "-j",
+                "4",
+            ],
+        );
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}
+
 #[test]
 fn imported_module_runs_after_removing_the_source() {
     if relift_build::find_tool("clang").is_none() {
@@ -45,11 +67,8 @@ fn imported_module_runs_after_removing_the_source() {
 }
 #[test]
 fn wasi_line_counter_uses_only_explicit_capabilities() {
-    if !cfg!(target_os = "linux")
-        || relift_build::find_tool("clang").is_none()
-        || relift_build::find_tool("zig").is_none()
-    {
-        relift_build::skip_test("needs Linux, clang and zig");
+    if relift_build::find_tool("clang").is_none() || relift_build::find_tool("zig").is_none() {
+        relift_build::skip_test("needs clang and zig");
         return;
     }
     let root = tiny::scratch("e2e-wasi-lines");
@@ -107,6 +126,7 @@ int main(int argc, char **argv) {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
+    cross_build(&project, &cache);
     let out = cli(&["run", "--", "/work/input file"]);
     assert_eq!(
         out.status.code(),
@@ -131,11 +151,8 @@ int main(int argc, char **argv) {
 }
 #[test]
 fn wasi_threads_spawn_independent_instances_on_the_imported_memory() {
-    if !cfg!(target_os = "linux")
-        || relift_build::find_tool("clang").is_none()
-        || relift_build::find_tool("wat2wasm").is_none()
-    {
-        relift_build::skip_test("needs Linux, clang and wat2wasm");
+    if relift_build::find_tool("clang").is_none() || relift_build::find_tool("wat2wasm").is_none() {
+        relift_build::skip_test("needs clang and wat2wasm");
         return;
     }
     let root = tiny::scratch("e2e-wasi-threads");
@@ -193,6 +210,7 @@ fn wasi_threads_spawn_independent_instances_on_the_imported_memory() {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
+    cross_build(&project, &cache);
     let out = tiny::relift(&project, &["--cache-dir", &cache, "run"]);
     assert_eq!(
         out.status.code(),

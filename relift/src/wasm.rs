@@ -45,20 +45,31 @@ const WASI: Layers = Layers {
 fn wasi_sources(
     ctx: &crate::layers::RuntimeCtx<'_>,
 ) -> Result<Vec<relift_build::Compile>, BoxError> {
-    use relift_wasm::wasi::{UV_LINUX, UVWASI};
+    use relift_wasm::wasi::{UVWASI, uv};
     let tp = ctx.rt.join("third_party");
-    let flags = vec![
+    let mut flags = vec![
         "-std=gnu11".into(),
         "-O2".into(),
-        "-D_GNU_SOURCE".into(),
-        "-D_FILE_OFFSET_BITS=64".into(),
-        "-D_LARGEFILE_SOURCE".into(),
         format!("-I{}", tp.join("libuv/include").display()),
         format!("-I{}", tp.join("libuv/src").display()),
         format!("-I{}", tp.join("uvwasi/include").display()),
     ];
+    let defs: &[&str] = match ctx.os {
+        "windows" => &["-DWIN32_LEAN_AND_MEAN", "-D_WIN32_WINNT=0x0A00"],
+        "macos" => &[
+            "-D_DARWIN_UNLIMITED_SELECT=1",
+            "-D_DARWIN_USE_64_BIT_INODE=1",
+        ],
+        _ => &[
+            "-D_GNU_SOURCE",
+            "-D_FILE_OFFSET_BITS=64",
+            "-D_LARGEFILE_SOURCE",
+        ],
+    };
+    flags.extend(defs.iter().copied().map(String::from));
+    let sources = uv(ctx.os).ok_or("unsupported WASI host")?;
     let mut compiles = Vec::new();
-    for (lib, files) in [("libuv", UV_LINUX), ("uvwasi", UVWASI)] {
+    for (lib, files) in [("libuv", sources.as_slice()), ("uvwasi", UVWASI)] {
         for name in files {
             let stem = Path::new(lib).join("src").join(name);
             compiles.push(relift_build::Compile {
@@ -73,7 +84,7 @@ fn wasi_sources(
     Ok(compiles)
 }
 
-fn layers(bytes: &[u8]) -> Result<&'static Layers, BoxError> {
+fn layers(bytes: &[u8]) -> Result<Layers, BoxError> {
     let module =
         relift_wasm_formats::parse(bytes).map_err(|e| format!("invalid WebAssembly: {e:?}"))?;
     use relift_wasm_formats::{ExportKind, ImportKind, ValType::I32};
@@ -113,11 +124,9 @@ fn layers(bytes: &[u8]) -> Result<&'static Layers, BoxError> {
         }
     }
     if module.imports.is_empty() {
-        Ok(&HOST)
-    } else if cfg!(target_os = "linux") {
-        Ok(&WASI)
+        Ok(HOST)
     } else {
-        Err("WASI CLI builds currently require a Linux host".into())
+        Ok(WASI)
     }
 }
 
@@ -150,16 +159,95 @@ pub(crate) fn build(
     target: Option<cross::Target>,
     ui: &mut Ui,
 ) -> Result<Built, BoxError> {
-    if target.is_some() || !mods.is_empty() {
-        return Err("WebAssembly supports host builds without mods only".into());
+    let name = match target {
+        Some(cross::Target::Android(t)) => Some(t.name),
+        Some(cross::Target::Ios(_)) => return Err("no iOS command launcher".into()),
+        None => None,
+    };
+    build_command(settings, mods, release, name, ui)
+}
+
+fn command(settings: &Settings, name: &str) -> Result<crate::layers::CommandTarget, BoxError> {
+    let stem = crate::progname::stem();
+    let (cc, os, libs, program) = if let Some(t) = crate::android::target(name) {
+        let ndk = crate::android::Ndk::find(settings, t)?;
+        (
+            vec![ndk.clang.display().to_string()],
+            "android",
+            vec!["-lm", "-ldl", "-Wl,-z,max-page-size=16384"],
+            stem,
+        )
+    } else {
+        let (triple, os, libs, program) = match name {
+            "windows-x64" => (
+                "x86_64-windows-gnu",
+                "windows",
+                vec!["-lpthread", "-lws2_32", "-luserenv"],
+                format!("{stem}.exe"),
+            ),
+            "macos-arm64" => ("aarch64-macos", "macos", vec!["-lm"], stem),
+            _ => return Err(format!("unsupported WebAssembly command target {name}").into()),
+        };
+        let zig = crate::build::tool(&settings.toolchain.zig, "zig")
+            .ok_or("cross commands require zig")?;
+        (
+            vec![
+                zig.display().to_string(),
+                "cc".into(),
+                "-target".into(),
+                triple.into(),
+            ],
+            os,
+            libs,
+            program,
+        )
+    };
+    Ok(crate::layers::CommandTarget {
+        cc,
+        os,
+        libs: libs.into_iter().map(String::from).collect(),
+        program,
+    })
+}
+
+pub(crate) fn build_command(
+    settings: &Settings,
+    mods: &[PathBuf],
+    release: bool,
+    name: Option<&str>,
+    ui: &mut Ui,
+) -> Result<Built, BoxError> {
+    if !mods.is_empty() {
+        return Err("WebAssembly does not support mods".into());
     }
-    let (title, out) = crate::build::project_out(settings)?;
+    let (title, mut out) = crate::build::project_out(settings)?;
+    let target = name.map(|n| command(settings, n)).transpose()?;
+    if let Some(n) = name {
+        out.set_file_name(n);
+    }
     let dir = out.join("c");
     std::fs::create_dir_all(&dir)?;
     let source = crate::build::import_dir(settings)?.join("module.wasm");
     let bytes = std::fs::read(&source)?;
     ui.title(&format!("relift build: {title} (WebAssembly)"));
-    let host = layers(&bytes)?;
+    let mut host = layers(&bytes)?;
+    host.command = target;
+    let os = host.command.as_ref().map_or(std::env::consts::OS, |c| c.os);
+    let libs: Vec<PathBuf> = if os == "windows" && host.runtime_extra.is_some() {
+        [
+            "-lpsapi",
+            "-luser32",
+            "-ladvapi32",
+            "-liphlpapi",
+            "-ldbghelp",
+            "-lole32",
+            "-lshell32",
+        ]
+        .map(PathBuf::from)
+        .into()
+    } else {
+        Vec::new()
+    };
     let built = relift_wasm::build(&bytes, "m")?;
     if let Some((pc, reason)) = built.failed.first() {
         return Err(format!("WebAssembly instruction at {pc:#x} not lifted: {reason}").into());
@@ -179,11 +267,14 @@ pub(crate) fn build(
         &out,
         &dir,
         (&files, &[module]),
-        (host, &[]),
+        (&host, &libs),
         (release, None),
         ui,
     )?;
-    let exe = out.join(crate::progname::program());
+    let exe = out.join(
+        host.command
+            .map_or_else(crate::progname::program, |c| c.program),
+    );
     ui.summary(&Line::new().text(format!("  output: {}", exe.display())));
     Ok(Built {
         exe,
