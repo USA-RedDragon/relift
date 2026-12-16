@@ -2187,6 +2187,300 @@ TEST(framegen_dlss_library_gets_the_real_inputs)
     image_free(&d);
 }
 
+/* ---- What DLSS Frame Generation is handed (the fake library keeps each frame: RELIFT_TEST_FG_FRAMES). ---- */
+
+/** @brief The presented size (the upscaler's output) and the game's render size, half of it. */
+enum { HO_W = 128, HO_H = 64, HO_RW = 64, HO_RH = 32 };
+
+/** @brief How a game frame's field is made: the upscaler's capture (camera and motion), its capture at a cut, the
+ * scene before the UI only (a still camera the layer has no motion for), or a capture without the upscaler's output
+ * (no frame before the UI kept). */
+typedef enum ho_kind { HO_CAMERA, HO_CUT, HO_SCENE, HO_NO_HUDLESS } ho_kind;
+
+/** @brief One run of game frames through capture and make, as the layer and the presenter do. */
+typedef struct ho_run {
+    VkFormat format;
+    uint32_t n;
+    const ho_kind *kind;
+    /** @brief Game frame k's previous frame is frame prev[k] (NULL: k - 1), to break the pair chain. */
+    const int *prev;
+    bool made[8];
+    rl_fg_vendor_frame got[8];
+    uint32_t got_n;
+    /** @brief The motion (output pixels) and depth handed with the last made pair, and its colour bytes. */
+    float mv[HO_W * HO_H * 2], depth[HO_W * HO_H];
+    uint32_t color[HO_W * HO_H], hudless[HO_W * HO_H];
+} ho_run;
+
+static float half_to_float(uint16_t h)
+{
+    uint32_t s = (uint32_t)(h >> 15) << 31, e = (h >> 10) & 31, m = h & 1023, f;
+    if (!e)
+        return (h & 0x8000 ? -1.0f : 1.0f) * ldexpf((float)m, -24);
+    f = e == 31 ? (s | 0x7f800000u | (m << 13)) : (s | ((e + 112) << 23) | (m << 13));
+    float v;
+    memcpy(&v, &f, 4);
+    return v;
+}
+
+/** @brief Reads w x h (bpp bytes a texel) of an image the generator was handed, in layout (left there). */
+static void read_handed(uint64_t image, VkImageLayout layout, uint32_t w, uint32_t h, uint32_t bpp, void *out)
+{
+    hbuf b = hbuf_new((size_t)w * h * bpp);
+    VkImageMemoryBarrier ib = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+                                .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
+                                .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT,
+                                .oldLayout = layout,
+                                .newLayout = VK_IMAGE_LAYOUT_GENERAL,
+                                .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                .image = (VkImage)(uintptr_t)image,
+                                .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
+    begin();
+    T.vkCmdPipelineBarrier(T.cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, NULL, 0,
+                           NULL, 1, &ib);
+    VkBufferImageCopy c = { .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, .imageExtent = { w, h, 1 } };
+    T.vkCmdCopyImageToBuffer(T.cb, (VkImage)(uintptr_t)image, VK_IMAGE_LAYOUT_GENERAL, b.buf, 1, &c);
+    ib.oldLayout = VK_IMAGE_LAYOUT_GENERAL;
+    ib.newLayout = layout;
+    T.vkCmdPipelineBarrier(T.cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, NULL, 0,
+                           NULL, 1, &ib);
+    submit();
+    memcpy(out, b.map, (size_t)w * h * bpp);
+    hbuf_free(&b);
+}
+
+/**
+ * @brief Runs r->n game frames: frame k presented as colour 0x10101 * (k + 1) in r->format at HO_W x HO_H, the game's
+ * scene colour (the upscaler's input) a different colour at render size, the game's motion -2 render pixels in x with
+ * a jitter of 0.25 then 0.75 render pixels (motion jittered), depth 0.9 reversed. False when the fake was not loaded.
+ */
+static bool ho_play(ho_run *r)
+{
+    const char *dump = getenv("RELIFT_TEST_FG_FRAMES");
+    if (!getenv("RELIFT_TEST_VENDOR_LOG") || !dump || !start())
+        return false;
+    remove(dump);
+    fg_fresh("2x");
+    char why[256];
+    if (rl_settings_set("video.frame_generation_method", "dlssg") != RL_SETTING_OK ||
+        !rl_vendor_load(RL_VENDOR_DLSSGFG, why, sizeof why)) {
+        t_fail(__FILE__, __LINE__, "DLSS Frame Generation's fake library loads", 0, 0, 0);
+        return false;
+    }
+    rl_post_device dev = device();
+    rl_vendor_status(RL_VENDOR_DLSSGFG, dev.device, NULL);
+    static float mv[HO_RW * HO_RH * 2], depth[HO_RW * HO_RH];
+    static uint32_t px[HO_W * HO_H], scene_px[HO_RW * HO_RH], ui_px[HO_W * HO_H];
+    for (int i = 0; i < HO_RW * HO_RH; i++) {
+        mv[i * 2] = -2.0f;
+        mv[i * 2 + 1] = 0.0f;
+        depth[i] = 0.9f;
+        scene_px[i] = 0xff00ff00u;
+    }
+    for (int i = 0; i < HO_W * HO_H; i++)
+        ui_px[i] = 0xff0000ffu;
+    img m = image(HO_RW, HO_RH, VK_FORMAT_R32G32_SFLOAT, 8), d = image(HO_RW, HO_RH, VK_FORMAT_R32_SFLOAT, 4);
+    img scene = image(HO_RW, HO_RH, VK_FORMAT_R8G8B8A8_UNORM, 4);
+    img up = image(HO_W, HO_H, VK_FORMAT_R8G8B8A8_UNORM, 4);
+    fill(&m, mv);
+    fill(&d, depth);
+    fill(&scene, scene_px);
+    fill(&up, ui_px);
+    img fr[8];
+    const float vp[16] = { 1.5f, 0, 0, 0, 0, 2.0f, 0, 0, 0, 0, 0, 0.1f, 0, 0, 1, 0 };
+    const float still[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+    for (uint32_t k = 0; k < r->n; k++) {
+        fr[k] = image(HO_W, HO_H, r->format, 4);
+        for (int i = 0; i < HO_W * HO_H; i++)
+            px[i] = 0xff000000u | 0x10101u * (k + 1);
+        fill(&fr[k], px);
+        to_transfer_src(fr[k].image);
+    }
+    for (uint32_t k = 0; k < r->n; k++) {
+        ho_kind kind = r->kind[k];
+        begin();
+        barrier_all();
+        if (kind == HO_SCENE) {
+            rl_upscale_image o = view_of(&up);
+            uint64_t token = rl_fg_scene_capture(&dev, (uint64_t)(uintptr_t)T.cb, &o, (rl_upscale_rect){ 0, 0, HO_W, HO_H });
+            barrier_all();
+            submit();
+            if (!token || !rl_fg_scene_attach(token, 0, rl_fg_latest()))
+                t_fail(__FILE__, __LINE__, "the scene before the UI is attached", 0, 0, 0);
+        } else {
+            rl_upscale_inputs in = {
+                .color = { .handle = (uint64_t)(uintptr_t)scene.view, .width = HO_RW, .height = HO_RH },
+                .depth = { .handle = (uint64_t)(uintptr_t)d.view, .width = HO_RW, .height = HO_RH },
+                .depth_inverted = true,
+                .motion = { .handle = (uint64_t)(uintptr_t)m.view, .width = HO_RW, .height = HO_RH },
+                .motion_scale = { 1.0f, 1.0f },
+                .motion_jittered = true,
+                .jitter = { k & 1 ? 0.75f : 0.25f, 0.0f },
+                .reset = kind == HO_CUT,
+                .in = { 0, 0, HO_RW, HO_RH },
+                .out_rect = { 0, 0, HO_W, HO_H },
+                .has_view_proj = true,
+            };
+            /* Without the upscaler's output image, no frame before the UI is kept. */
+            in.out = kind == HO_NO_HUDLESS ? (rl_upscale_image){ .handle = 1, .width = HO_W, .height = HO_H }
+                                           : view_of(&up);
+            memcpy(in.view_proj, vp, sizeof vp);
+            memcpy(in.reproject, still, sizeof still);
+            rl_fg_capture(&dev, (uint64_t)(uintptr_t)T.cb, &in);
+            barrier_all();
+            submit();
+        }
+        rl_fg_capture_retire_slot(0);
+        if (!k)
+            continue;
+        uint32_t p = r->prev ? (uint32_t)r->prev[k] : k - 1;
+        rl_fg_frame fp = { (uint64_t)(uintptr_t)fr[p].image, r->format, HO_W, HO_H };
+        rl_fg_frame fc = { (uint64_t)(uintptr_t)fr[k].image, r->format, HO_W, HO_H };
+        uint64_t out[RL_FG_MADE_MAX] = { 0 };
+        begin();
+        r->made[k] = rl_fg_make(&dev, (uint64_t)(uintptr_t)T.cb, rl_fg_latest(), &fp, &fc, 1, NULL, out);
+        submit();
+        if (!r->made[k])
+            rl_fg_note_skip(RL_FG_FAILED);
+    }
+    FILE *f = fopen(dump, "rb");
+    r->got_n = f ? (uint32_t)fread(r->got, sizeof r->got[0], 8, f) : 0;
+    if (f)
+        fclose(f);
+    if (r->got_n) {
+        const rl_fg_vendor_frame *g = &r->got[r->got_n - 1];
+        static uint16_t h[HO_W * HO_H * 2];
+        read_handed(g->motion_uv, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, HO_W, HO_H, 4, h);
+        for (int i = 0; i < HO_W * HO_H * 2; i++)
+            r->mv[i] = half_to_float(h[i]);
+        read_handed(g->real_depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, HO_W, HO_H, 4, r->depth);
+        read_handed(g->color, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, HO_W, HO_H, 4, r->color);
+        if (g->hudless)
+            read_handed(g->hudless, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, HO_W, HO_H, 4, r->hudless);
+    }
+    rl_fg_reset();
+    rl_vendor_status(RL_VENDOR_DLSSGFG, 0, NULL);
+    for (uint32_t k = 0; k < r->n; k++)
+        image_free(&fr[k]);
+    image_free(&scene);
+    image_free(&up);
+    image_free(&m);
+    image_free(&d);
+    return true;
+}
+
+TEST(framegen_dlss_backbuffer_is_the_presented_frame_in_its_format)
+{
+    static ho_run r;
+    static const ho_kind kinds[] = { HO_CAMERA, HO_CAMERA, HO_CAMERA };
+    r = (ho_run){ .format = VK_FORMAT_B8G8R8A8_SRGB, .n = 3, .kind = kinds };
+    if (!ho_play(&r))
+        return;
+    CHECK(r.got_n == 2);
+    const rl_fg_vendor_frame *g = &r.got[1];
+    CHECK(g->width == HO_W && g->height == HO_H);
+    CHECK(g->color_format == VK_FORMAT_B8G8R8A8_SRGB);
+    /* The bytes of the presented frame (frame 2), not the upscaler's scene colour input. */
+    CHECK(r.color[0] == 0xff030303u && r.color[HO_W * HO_H - 1] == 0xff030303u);
+}
+
+TEST(framegen_dlss_motion_is_in_output_pixels_without_jitter)
+{
+    static ho_run r;
+    static const ho_kind kinds[] = { HO_CAMERA, HO_CAMERA, HO_CAMERA };
+    r = (ho_run){ .format = VK_FORMAT_R8G8B8A8_UNORM, .n = 3, .kind = kinds };
+    if (!ho_play(&r))
+        return;
+    CHECK(r.got_n == 2);
+    const rl_fg_vendor_frame *g = &r.got[1];
+    CHECK(g->mvec_scale_x == 1.0f && g->mvec_scale_y == 1.0f);
+    CHECK((g->flags & RL_FG_VF_MOTION) && (g->flags & RL_FG_VF_DEPTH) && (g->flags & RL_FG_VF_DEPTH_INVERTED));
+    /* -2 render pixels; the jitter went from 0.75 to 0.25 (unjitter +0.5): -2.5 render, -5 output pixels. */
+    int bad = 0;
+    for (int i = 0; i < HO_W * HO_H; i++)
+        bad += fabsf(r.mv[i * 2] + 5.0f) > 0.01f || fabsf(r.mv[i * 2 + 1]) > 0.01f || fabsf(r.depth[i] - 0.9f) > 1e-6f;
+    if (bad)
+        fprintf(stderr, "motion[0] %g %g depth %g, %d texels off\n", r.mv[0], r.mv[1], r.depth[0], bad);
+    CHECK(!bad);
+}
+
+TEST(framegen_dlss_makes_still_camera_pairs_with_zero_motion)
+{
+    static ho_run r;
+    static const ho_kind kinds[] = { HO_CAMERA, HO_CAMERA, HO_SCENE, HO_SCENE, HO_CAMERA };
+    r = (ho_run){ .format = VK_FORMAT_R8G8B8A8_UNORM, .n = 5, .kind = kinds };
+    if (!ho_play(&r))
+        return;
+    /* The first pair seeds; every later pair is made, scene-only or not, and none resets the generator. */
+    CHECK(!r.made[1] && r.made[2] && r.made[3] && r.made[4]);
+    CHECK(r.got_n == 4);
+    for (uint32_t i = 0; i < r.got_n; i++)
+        CHECK(r.got[i].reset == (i == 0));
+    const rl_fg_vendor_frame *s = &r.got[2];
+    CHECK((s->flags & RL_FG_VF_MOTION) && (s->flags & RL_FG_VF_DEPTH) && (s->flags & RL_FG_VF_CAMERA));
+    CHECK(s->clip_to_prev[0] == 1.0f && s->clip_to_prev[5] == 1.0f && s->clip_to_prev[10] == 1.0f &&
+          s->clip_to_prev[15] == 1.0f && s->clip_to_prev[3] == 0.0f);
+}
+
+TEST(framegen_dlss_scene_only_pair_hands_zero_motion_and_depth)
+{
+    static ho_run r;
+    static const ho_kind kinds[] = { HO_CAMERA, HO_CAMERA, HO_SCENE };
+    r = (ho_run){ .format = VK_FORMAT_R8G8B8A8_UNORM, .n = 3, .kind = kinds };
+    if (!ho_play(&r))
+        return;
+    CHECK(r.made[2] && r.got_n == 2);
+    int bad = 0;
+    for (int i = 0; i < HO_W * HO_H; i++)
+        bad += r.mv[i * 2] != 0.0f || r.mv[i * 2 + 1] != 0.0f || fabsf(r.depth[i] - 0.9f) > 1e-6f;
+    if (bad)
+        fprintf(stderr, "motion[0] %g %g depth %g, %d texels off\n", r.mv[0], r.mv[1], r.depth[0], bad);
+    CHECK(!bad);
+}
+
+TEST(framegen_dlss_resets_only_at_a_start_a_cut_or_a_broken_chain)
+{
+    static ho_run r;
+    static const ho_kind kinds[] = { HO_CAMERA, HO_CAMERA, HO_CAMERA, HO_CUT, HO_CAMERA, HO_CAMERA, HO_CAMERA };
+    /* Frame 6's pair starts at frame 4, not frame 5: the generator last saw frame 5. */
+    static const int prev[] = { 0, 0, 1, 2, 3, 4, 4 };
+    r = (ho_run){ .format = VK_FORMAT_R8G8B8A8_UNORM, .n = 7, .kind = kinds, .prev = prev };
+    if (!ho_play(&r))
+        return;
+    CHECK(!r.made[1] && r.made[2] && !r.made[3] && !r.made[4] && r.made[5] && !r.made[6]);
+    CHECK(r.got_n == 5);
+    uint32_t want[] = { 1, 0, 1, 0, 1 };
+    for (uint32_t i = 0; i < r.got_n && i < 5; i++)
+        CHECK(r.got[i].reset == want[i]);
+}
+
+TEST(framegen_dlss_hudless_is_the_upscaled_scene_before_the_ui)
+{
+    static ho_run r;
+    static const ho_kind kinds[] = { HO_CAMERA, HO_CAMERA, HO_CAMERA };
+    r = (ho_run){ .format = VK_FORMAT_R8G8B8A8_UNORM, .n = 3, .kind = kinds };
+    if (!ho_play(&r))
+        return;
+    CHECK(r.made[2] && r.got_n == 2);
+    const rl_fg_vendor_frame *g = &r.got[1];
+    CHECK((g->flags & RL_FG_VF_HUDLESS) && g->hudless && g->hudless != g->color);
+    /* The upscaler's output (the scene before the game's UI), not the presented frame. */
+    CHECK(r.hudless[0] == 0xff0000ffu && r.hudless[HO_W * HO_H - 1] == 0xff0000ffu);
+}
+
+TEST(framegen_dlss_without_a_frame_before_its_ui_hands_no_hudless)
+{
+    static ho_run r;
+    static const ho_kind kinds[] = { HO_NO_HUDLESS, HO_NO_HUDLESS, HO_NO_HUDLESS };
+    r = (ho_run){ .format = VK_FORMAT_R8G8B8A8_UNORM, .n = 3, .kind = kinds };
+    if (!ho_play(&r))
+        return;
+    CHECK(r.made[2] && r.got_n == 2);
+    /* The presented frame as the scene would let the UI be interpolated with it: none at all. */
+    CHECK(!(r.got[1].flags & RL_FG_VF_HUDLESS) && !r.got[1].hudless);
+}
+
 TEST(framegen_optical_flow_follows_a_pan_past_32_px)
 {
     if (!start())

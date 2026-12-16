@@ -22,6 +22,15 @@ TEST(framegen_vendor_requires_a_contiguous_pair_and_the_same_motion_source)
     CHECK(rl_fg_vendor_seed(&h, 9, 10, true));
 }
 
+TEST(framegen_dlss_takes_a_still_frame_as_a_field)
+{
+    /* DLSS gets zero motion for a still frame; FidelityFX and FSR 4 keep optical flow for it. */
+    CHECK(rl_fg_still_is_field(RL_FG_METHOD_DLSSG));
+    CHECK(!rl_fg_still_is_field(RL_FG_METHOD_AUTO));
+    CHECK(!rl_fg_still_is_field(RL_FG_METHOD_FSR3));
+    CHECK(!rl_fg_still_is_field(RL_FG_METHOD_FSR4));
+}
+
 TEST(framegen_history_accounts_for_breaks_not_each_skipped_frame)
 {
     rl_fg_history h = { 0 };

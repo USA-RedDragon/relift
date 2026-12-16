@@ -1904,8 +1904,10 @@ static bool show_frame(rl_present *p, bool capture)
     p->fg_last_ready = ready;
     uint32_t choice = rl_setting_enum("video.frame_generation");
     uint64_t field = p->cur_slot >= 0 ? p->slots[p->cur_slot].fg_field : 0;
+    uint32_t method = rl_setting_enum("video.frame_generation_method");
     bool scene = field && field != p->fg_last_field && rl_fg_scene_only(field);
-    bool new_field = field && field != p->fg_last_field && !scene;
+    /* A still frame is a field (zero motion) for a generator that takes one, never a gap in the game's motion. */
+    bool new_field = field && field != p->fg_last_field && (!scene || rl_fg_still_is_field(method));
     p->fg_last_field = field;
     if (new_field)
         p->fg_field_ns = ready;
@@ -1937,7 +1939,6 @@ static bool show_frame(rl_present *p, bool capture)
     uint32_t made = 0;
     /* A midpoint-only backend must not resample the host grid: that would present copies at high
      * refresh rates, and can lose the original altogether at non-integral ratios. */
-    uint32_t method = rl_setting_enum("video.frame_generation_method");
     bool midpoint = note && (method <= RL_FG_METHOD_FSR3 || method == RL_FG_METHOD_FSR4 || method == RL_FG_METHOD_DLSSG) && rl_fg_most() == 2;
     bool pair = midpoint && !why && shown == 2 &&
                 (rl_setting_bool("video.frame_pacing") || rl_setting_source_of("video.frame_pacing") == RL_SOURCE_DEFAULT);

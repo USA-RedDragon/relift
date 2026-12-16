@@ -1,0 +1,21 @@
+#version 450
+/**
+ * @file fg_mvec.comp
+ * @brief A vendor frame generator's motion vectors (framegen.c), written for relift: the motion field at the output
+ * size (xy in the output's UV, uv + xy = where the pixel was the frame before) in output pixels, one per pixel.
+ */
+#extension GL_EXT_samplerless_texture_functions : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform texture2D field;
+layout(binding = 1, rg16f) uniform writeonly image2D pixels;
+
+void main()
+{
+    ivec2 g = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(pixels);
+    if (any(greaterThanEqual(g, size)))
+        return;
+    imageStore(pixels, g, vec4(texelFetch(field, g, 0).xy * vec2(size), 0.0, 0.0));
+}
