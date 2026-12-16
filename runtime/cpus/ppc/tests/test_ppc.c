@@ -273,6 +273,18 @@ TEST(ppc_integer_conversions_keep_the_sign_and_discarded_fraction_flags)
     }
 }
 
+TEST(ppc_dequantization_matches_the_full_core_including_flags)
+{
+    for (int i = -32768; i <= 65535; i++) {
+        uint64_t b = (uint64_t)i;
+        CHECK(rl_ppc_fcore_inline(10, 0, b, 0, 0) == rl_ppc_fcore(10, 0, b, 0, 0));
+    }
+    const uint64_t inputs[] = {INT32_MAX, (uint64_t)INT32_MIN, UINT64_C(1) << 31, (uint64_t)INT32_MIN - 1, INT64_MAX};
+    for (unsigned i = 0; i < sizeof inputs / sizeof inputs[0]; i++)
+        for (unsigned ctl = 0; ctl < 128; ctl++)
+            CHECK(rl_ppc_fcore_inline(10, 0, inputs[i], 0, ctl) == rl_ppc_fcore(10, 0, inputs[i], 0, ctl));
+}
+
 TEST(ppc_the_fp_core_adds_and_reports_inexact)
 {
     rl_u128 r = rl_ppc_fcore(0, 0x3FF0000000000000ull, 0x3FF0000000000000ull, 0, 0);

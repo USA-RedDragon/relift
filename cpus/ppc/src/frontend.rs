@@ -164,7 +164,7 @@ impl Frontend for Ppc {
     fn intrinsic(&self, name: &str, args: &[String]) -> Option<String> {
         Some(match (name, args) {
             (fpcore::FCORE, [op, a, b, c, ctl]) => format!(
-                "rl_ppc_fcore((unsigned)({op}), (uint64_t)({a}), (uint64_t)({b}), (uint64_t)({c}), (unsigned)({ctl}))"
+                "rl_ppc_fcore_inline((unsigned)({op}), (uint64_t)({a}), (uint64_t)({b}), (uint64_t)({c}), (unsigned)({ctl}))"
             ),
             (TIME_BASE, []) => "rl_ppc_timebase(c)".into(),
             (LOAD_IF, [g, a, n]) => {

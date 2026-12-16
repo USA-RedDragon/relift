@@ -457,4 +457,18 @@ RL_RUNTIME_API uint64_t rl_ppc_sup(rl_ctx *c, uint8_t *mem, unsigned op, uint64_
 
 RL_RUNTIME_API rl_u128 rl_ppc_fcore(unsigned op, uint64_t a, uint64_t b, uint64_t c, unsigned ctl);
 
+/** @brief Keep paired-load dequantization out of the call ABI. A signed
+ * 32-bit integer always fits binary64 exactly, regardless of rounding mode,
+ * without raising exceptions. Other operands keep the full FP core. */
+static inline rl_u128 rl_ppc_fcore_inline(unsigned op, uint64_t a, uint64_t b, uint64_t c, unsigned ctl)
+{
+    if (op == 10 && ctl == 0 && (uint64_t)(int64_t)(int32_t)b == b) {
+        double exact = (double)(int32_t)b;
+        uint64_t bits;
+        memcpy(&bits, &exact, sizeof bits);
+        return bits;
+    }
+    return rl_ppc_fcore(op, a, b, c, ctl);
+}
+
 #endif
