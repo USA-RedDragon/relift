@@ -2093,6 +2093,43 @@ static int nvn_ubo_bind(replay *r, uint32_t s, uint32_t b, uint64_t addr, uint64
     return bank_of(r, src, addr ? size : 0, bi);
 }
 
+/** @brief Words of the bound-size table (driver set binding 3): one per user bank, the translator's BANK_SIZES_BANKS. */
+#define BANK_SIZE_WORDS 24u
+
+/**
+ * @brief The driver set's bound sizes of stage s's user banks: the bytes the guest bound to each, at most the 64 KiB
+ * a bank is, 0 for one nothing is bound to. The translator zeroes a program's read past this size, as the hardware
+ * does; the host binds exactly this range, and a read beyond it is undefined there. The push bank is padded with
+ * zeros (bank_of), so it is whole.
+ */
+static void bank_sizes(const nvn_gfx *st, uint32_t s, uint32_t w[BANK_SIZE_WORDS])
+{
+    memset(w, 0, BANK_SIZE_WORDS * sizeof *w);
+    for (uint32_t b = 0; b < NVN_UBO_SLOTS; b++) {
+        uint64_t n = st->ubo[s][b].addr ? st->ubo[s][b].size : 0;
+        w[b] = (uint32_t)(n > UBO_BYTES ? UBO_BYTES : n);
+    }
+    w[PUSH_BINDING] = UBO_BYTES;
+}
+
+/** @brief The descriptor of the bound-size table w: a small upload, the same again in a batch bound once (memo m). */
+static int bank_sizes_bind(replay *r, const uint32_t w[BANK_SIZE_WORDS], VkDescriptorBufferInfo *bi, bank_memo *m)
+{
+    uint64_t off;
+    if (m->flushes == g.flushes && m->n == sizeof(uint32_t) * BANK_SIZE_WORDS && !memcmp(m->bytes, w, m->n)) {
+        *bi = m->bi;
+        return RL_OK;
+    }
+    if (!nvn_vk_upload_bank(r, w, sizeof(uint32_t) * BANK_SIZE_WORDS, sizeof(uint32_t) * BANK_SIZE_WORDS, 256, &off))
+        return nvn_vk_stop(r, "the upload arena is full");
+    *bi = (VkDescriptorBufferInfo){ g.arena.buf, off, sizeof(uint32_t) * BANK_SIZE_WORDS };
+    memcpy(m->bytes, w, sizeof(uint32_t) * BANK_SIZE_WORDS);
+    m->n = sizeof(uint32_t) * BANK_SIZE_WORDS;
+    m->bi = *bi;
+    m->flushes = g.flushes;
+    return RL_OK;
+}
+
 /**
  * @brief The driver bank c[0] of graphics stage s: each storage buffer slot k of the stage is 16 bytes
  * {GPU address, u32 size} at 16 * (first[s] + k), where first is the driver's per-stage table (sdk 0xbb0570,
@@ -2509,6 +2546,11 @@ static int write_constants(replay *r, module *const *mods, uint32_t first_task, 
                     static _Thread_local bank_memo b2[NVN_STAGES];
                     rc = bank_of_memo(r, r->st->bank2_host[s], NVN_BANK2_BYTES, &writes[n].info, &b2[s]);
                 }
+            } else if (b == 3) {
+                static _Thread_local bank_memo sm[NVN_STAGES];
+                uint32_t sz[BANK_SIZE_WORDS];
+                bank_sizes(r->st, s, sz);
+                rc = bank_sizes_bind(r, sz, &writes[n].info, &sm[s]);
             } else if (b == 0) {
                 for (uint32_t k = 0; k < NVN_STORAGE_SLOTS && s != NVN_STAGE_COMPUTE; k++) {
                     /* the program reaches these through the addresses in c[0] itself: one at 0 loses the device */
@@ -5756,6 +5798,12 @@ static int stage_dispatch(replay *r, void *arg)
             rc = nvn_draw_c1_bank(r, k, &bi[nw]);
         else if (b == 2 && dd->bank2)
             rc = bank_of(r, dd->bank2, NVN_BANK2_BYTES, &bi[nw]);
+        else if (b == 3) {
+            static _Thread_local bank_memo csm;
+            uint32_t sz[BANK_SIZE_WORDS];
+            bank_sizes(st, NVN_STAGE_COMPUTE, sz);
+            rc = bank_sizes_bind(r, sz, &bi[nw], &csm);
+        }
         else
             rc = nvn_vk_stop(r, "compute program %s reads driver constant bank c[%u]", m->key, b);
         if (rc != RL_OK)
