@@ -1,35 +1,32 @@
 #!/usr/bin/env bash
-# The GameCube sources runtime/hosts/ps4/build.sh links must hold every rl_gc_* function the
-# listed ones call from other GameCube files: a file added to guests/gc and called from a
-# listed one (hollywood.c, from machine.c) once left the PS4 link with undefined references.
-# Compiles the listed files with the host clang (no PS4 toolchain) and checks their symbols.
+# runtime/hosts/ps4/build.sh must take the GameCube runtime's sources the way the native build does
+# (every runtime/guests/gc/*.c, runtime/Makefile), not from a hand-kept list: a file added to
+# guests/gc and called from a listed one (hollywood.c, from machine.c) once left the PS4 link with
+# undefined references. The only files it may leave out are the ones named here, and the files it
+# does take must define every rl_gc_* function the others call.
 . "$(dirname "$0")/lib.sh"
+build=runtime/hosts/ps4/build.sh
+if grep -q 'runtime/guests/gc/{' "$build"; then
+  echo "ps4-sources-test: $build lists GameCube sources by hand; take runtime/guests/gc/*.c" >&2
+  exit 1
+fi
+grep -q 'for f in runtime/guests/gc/\*\.c' "$build" || { echo "ps4-sources-test: $build does not glob runtime/guests/gc/*.c" >&2; exit 1; }
+left_out=$(sed -n '/for f in runtime\/guests\/gc\/\*\.c/,/^done/p' "$build" | grep -o '\*/[a-z_0-9]*\.c' | tr -d '*/' | sort | tr '\n' ' ')
+[ "$left_out" = "gxcopy.c gxvk.c " ] || { echo "ps4-sources-test: $build leaves out '$left_out', want only gxcopy.c gxvk.c (add the reason to the build script and this test)" >&2; exit 1; }
 work=$(mktemp -d "$CI_WORK/ps4-sources-test.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-list=$(grep -o 'runtime/guests/gc/{[^}]*}\.c' runtime/hosts/ps4/build.sh | head -1)
-[ -n "$list" ] || { echo "ps4-sources-test: no GameCube source list in runtime/hosts/ps4/build.sh" >&2; exit 1; }
-files=()
-for f in $(eval "echo $list"); do files+=("$f"); done
-for f in runtime/guests/gc/*.c; do
-  case " ${files[*]} " in *" $f "*) continue ;; esac
-  # Every GameCube file's own definitions, so a call into an unlisted file is told apart from libc.
-  clang -std=c11 -D_GNU_SOURCE -DRL_NO_DEBUG_STUB -DRL_BUILDING_RUNTIME -Iruntime/core/include -Iruntime/core \
-    -Iruntime/cpus/ppc/include -Iruntime/cpus/ppc -Iruntime/guests/gc -Iruntime/guests/gc/run \
-    -Iruntime/guests/gc/run/include -Igpus/flipperc/include -c "$f" -o "$work/other-$(basename "$f").o" 2>/dev/null || true
-done
 cflags=(-std=c11 -D_GNU_SOURCE -DRL_NO_DEBUG_STUB -DRL_BUILDING_RUNTIME -Iruntime/core/include -Iruntime/core
   -Iruntime/cpus/ppc/include -Iruntime/cpus/ppc -Iruntime/guests/gc -Iruntime/guests/gc/run
   -Iruntime/guests/gc/run/include -Igpus/flipperc/include)
-for f in "${files[@]}"; do
-  case $f in */run/*) continue ;; esac
-  clang "${cflags[@]}" -c "$f" -o "$work/in-$(basename "$f").o"
+for f in runtime/guests/gc/*.c; do
+  case $f in */gxvk.c | */gxcopy.c) continue ;; esac
+  clang "${cflags[@]}" -c "$f" -o "$work/$(basename "$f").o"
 done
-nm -g --defined-only "$work"/in-*.o | awk 'NF == 3 { print $3 }' | sort -u > "$work/defined"
-nm -u "$work"/in-*.o | awk '{ print $2 }' | sort -u > "$work/wanted"
-nm -g --defined-only "$work"/other-*.o 2>/dev/null | awk 'NF == 3 { print $3 }' | sort -u > "$work/unlisted"
-missing=$(comm -13 "$work/defined" "$work/wanted" | comm -12 - "$work/unlisted")
+nm -g --defined-only "$work"/*.o | awk 'NF == 3 { print $3 }' | sort -u > "$work/defined"
+nm -u "$work"/*.o | awk '{ print $2 }' | grep '^rl_gc_\|^rl_ios_\|^rl_wii_' | sort -u > "$work/wanted"
+missing=$(comm -13 "$work/defined" "$work/wanted")
 if [ -n "$missing" ]; then
-  echo "ps4-sources-test: the PS4 build's GameCube sources call functions only unlisted GameCube files define:" >&2
+  echo "ps4-sources-test: GameCube sources call functions no taken file defines:" >&2
   echo "$missing" >&2
   exit 1
 fi
