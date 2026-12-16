@@ -934,9 +934,6 @@ fn now_secs() -> u64 {
 /// own included, stays. An entry with no use time (older builds) counts as
 /// the oldest. Errors are ignored: pruning never fails a build.
 fn prune_store(store: &Path, keep: usize) {
-    let Ok(dir) = std::fs::read_dir(store) else {
-        return;
-    };
     let Ok(pruning) = store_lock(store) else {
         return;
     };
@@ -946,6 +943,16 @@ fn prune_store(store: &Path, keep: usize) {
     if pruning.try_lock().is_err() {
         return;
     }
+    prune_entries(store, keep);
+    // Unlocking by hand: a child forked by another thread before its exec
+    // keeps a copy of the open file, and closing ours would leave the lock held.
+    let _ = pruning.unlock();
+}
+
+fn prune_entries(store: &Path, keep: usize) {
+    let Ok(dir) = std::fs::read_dir(store) else {
+        return;
+    };
     let entries: Vec<(u64, PathBuf)> = dir
         .flatten()
         .map(|e| e.path())
