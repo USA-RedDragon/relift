@@ -128,6 +128,9 @@ impl Review {
         for (id, label) in settings.target_ids().zip(settings.target_labels()) {
             let host = if id == "host" { components.host() } else { id };
             let runtime = components.runtime_for(guest, host, &title);
+            if let Some(why) = components.incompatible(guest, host, &title) {
+                error.get_or_insert(why);
+            }
             commands.push(build_args(
                 id,
                 &jobs,

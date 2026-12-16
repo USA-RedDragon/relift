@@ -543,7 +543,9 @@ pub(super) fn get(
                 egui::CollapsingHeader::new(RichText::new("Files to download").font(bold(14.)).color(tone_accent()))
                     .id_salt("files-to-download")
                     .show(ui, |ui| {
-                        if plan.fetch.is_empty() {
+                        if let Some(why) = &plan.refusal {
+                            ui.label(RichText::new(why).color(tone_error()));
+                        } else if plan.fetch.is_empty() {
                             ui.label(RichText::new("Nothing new to download.").color(tone_mut()));
                         }
                         for c in &plan.fetch {
@@ -577,6 +579,8 @@ fn download_bar(
     let picked = sel.cli || (!sel.guests.is_empty() && !sel.hosts.is_empty());
     let headline = if !picked {
         "Select a source and target".to_string()
+    } else if plan.refusal.is_some() {
+        "These versions do not work together".to_string()
     } else if plan.fetch.is_empty() && plan.installed.is_empty() && plan.queued == 0 {
         "No matching release".to_string()
     } else if plan.fetch.is_empty() {
