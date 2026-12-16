@@ -103,7 +103,7 @@ pub fn run(settings: &Settings, req: &Request<'_>, ui: &mut Ui) -> Result<u8, Bo
     let engine = match req.engine {
         Some(e) => e.to_string(),
         None => {
-            let me = std::env::current_exe()?;
+            let me = running_binary(std::process::id())?;
             let mut s = format!("{} diff --serve", shell_word(&me.display().to_string()));
             if req.flip_read > 0 {
                 s.push_str(&format!(" --flip-read {}", req.flip_read));
@@ -129,6 +129,21 @@ pub fn run(settings: &Settings, req: &Request<'_>, ui: &mut Ui) -> Result<u8, Bo
     Ok(u8::try_from(status.code().unwrap_or(128)).unwrap_or(1))
 }
 
+/// The binary process `pid` is running, as a path that names that very file.
+/// On Linux it is `/proc/<pid>/exe`, which still opens the original after a
+/// rebuild replaced the file at its old path (`current_exe` then reports
+/// "path (deleted)", or the replacement's path, and gdb's engine would start
+/// code that is not the running relift). Elsewhere it is `current_exe`.
+fn running_binary(pid: u32) -> std::io::Result<PathBuf> {
+    if cfg!(target_os = "linux") {
+        let link = PathBuf::from(format!("/proc/{pid}/exe"));
+        if link.exists() {
+            return Ok(link);
+        }
+    }
+    std::env::current_exe()
+}
+
 fn shell_word(s: &str) -> String {
     if s.chars()
         .all(|c| c.is_ascii_alphanumeric() || "/._-+".contains(c))
@@ -142,6 +157,37 @@ fn shell_word(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_binary_replaced_while_it_runs_is_still_the_one_that_starts() {
+        let dir = std::env::temp_dir().join(format!("relift-diff-exe-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("prog");
+        // The original sleeps and exits 0; the replacement exits 1 at once.
+        std::fs::copy(relift_build::find_tool("sleep").unwrap(), &exe).unwrap();
+        let mut child = std::process::Command::new(&exe).arg("30").spawn().unwrap();
+        std::fs::remove_file(&exe).unwrap();
+        std::fs::copy(relift_build::find_tool("false").unwrap(), &exe).unwrap();
+        let by_path = std::process::Command::new(&exe)
+            .arg("0.01")
+            .status()
+            .unwrap();
+        assert_eq!(by_path.code(), Some(1), "the path names the replacement");
+        let by_pid = running_binary(child.id()).unwrap();
+        let st = std::process::Command::new(by_pid)
+            .arg("0.01")
+            .status()
+            .unwrap();
+        assert_eq!(
+            st.code(),
+            Some(0),
+            "the running process's own binary starts"
+        );
+        child.kill().unwrap();
+        child.wait().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn the_three_spellings_resolve() {
