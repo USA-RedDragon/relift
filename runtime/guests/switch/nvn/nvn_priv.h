@@ -1990,9 +1990,14 @@ void nvn_vk_game_dev_sites(char *out, size_t size, double frames);
 
 typedef struct nvn_cmd {
     uint32_t op;
+    /** @brief Queue-relative store compiled at recording time. Zero retains the ordinary command handler. */
+    uint32_t edit;
     uint64_t x[8];
     uint64_t d[8];
 } nvn_cmd;
+
+/** @brief Resolve immutable scalar arguments to an edit on the eventual replay queue. */
+uint32_t nvn_record_edit(const nvn_cmd *e);
 
 /** @brief The commands of one NVNcommandHandle. */
 /** @brief A test's choice (-1: read it again). */

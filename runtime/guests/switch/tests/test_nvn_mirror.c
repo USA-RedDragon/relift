@@ -7,6 +7,7 @@
 #include <sys/mman.h>
 #include "nvn/nvn_module.h"
 #include "nvn/nvn_mirror_index.h"
+#include "nvn/nvn_sched.h"
 #include "nvn/nvn_priv.h"
 #include "nvn/nvn_vk.h"
 #include "nvn/nvn_watch.h"
@@ -3896,6 +3897,34 @@ TEST(nvn_a_scissored_clear_renders_only_the_scissor_and_keeps_the_pixels_outside
     if (!v)
         return;
     CHECK_EQ(nvn_vk_clear_check(&r, v), 0);
+    uint8_t *reference = nvn_vk_read_rgba8(&r, v);
+    CHECK(reference != NULL);
+    if (!reference)
+        return;
+    float colors[][4] = { { 1, 0, 0, 1 }, { 0, 1, 0, 1 } };
+    nvn_cmdset frozen = { .bytes = (uint8_t *)colors, .nbytes = sizeof colors };
+    nvn_cmd clear = { .op = NVN_CMD_CLEAR_COLOR, .x = { 0, 0, NVN_SNAP, 15 } };
+    nvn_cmd image = { .op = NVN_CMD_BIND_IMAGE, .x = { 0, 1, 2, 77 } };
+    nvn_cmd rect = { .op = NVN_CMD_SET_SCISSOR, .x = { 0, 2, 2, 3, 3 } };
+    nvn_sched_item items[] = { { &image, &frozen }, { &rect, &frozen } };
+    r.s = &frozen;
+    CHECK_EQ(nvn_vk_cmd(&r, &clear), RL_OK);
+    nvn_vk_end_rendering();
+    image.edit = nvn_record_edit(&image);
+    rect.edit = nvn_record_edit(&rect);
+    CHECK(image.edit && rect.edit);
+    int rc;
+    CHECK_EQ(nvn_state_packet(&r, items, 2, &rc), 2);
+    CHECK_EQ(rc, RL_OK);
+    clear.x[2] |= sizeof colors[0];
+    CHECK_EQ(nvn_vk_cmd(&r, &clear), RL_OK);
+    nvn_vk_end_rendering();
+    uint8_t *actual = nvn_vk_read_rgba8(&r, v);
+    CHECK(actual != NULL);
+    if (actual)
+        CHECK_EQ(memcmp(actual, reference, 8 * 8 * 4), 0);
+    free(actual);
+    free(reference);
     CHECK(nvn_vk_flush(&r));
 }
 
