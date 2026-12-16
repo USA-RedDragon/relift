@@ -538,7 +538,7 @@ pub fn program_c(p: &Program<'_>) -> String {
             c_string(p.rdp_variants)
         }
     );
-    s.push_str("extern const uint8_t rl_n64_rom[];\nextern const size_t rl_n64_rom_len;\nextern const rl_rsp_image *const rl_n64_rsp_images[];\nextern const uint32_t rl_n64_rsp_count;\nRL_TEXT_BOUNDS_DEFINE()\nextern int relift_info_main(void);\nextern const rl_n64_renderer rl_n64_prdp;\n");
+    s.push_str("extern const uint8_t rl_n64_rom[];\nextern const size_t rl_n64_rom_len;\nextern const rl_rsp_image *const rl_n64_rsp_images[];\nextern const uint32_t rl_n64_rsp_count;\nRL_TEXT_BOUNDS_DEFINE()\nextern int relift_info_main(void);\n#if defined(__wasi__)\n#define RL_N64_RENDERER NULL\n#else\nextern const rl_n64_renderer rl_n64_prdp;\n#define RL_N64_RENDERER &rl_n64_prdp\n#endif\n");
     let mobile = |s: &mut String, header: &str, sig: &str, init: &str, dir: &str| {
         let _ = write!(
             s,
@@ -567,13 +567,13 @@ pub fn program_c(p: &Program<'_>) -> String {
             "rom_path".to_string()
         }
         Entry::Main => {
-            s.push_str("int main(int argc, char **argv)\n{\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return relift_info_main();\n");
+            s.push_str("#if defined(__wasi__)\nint rl_wasi_boot(void)\n{\n    int argc = 0;\n    char **argv = NULL;\n#else\nint main(int argc, char **argv)\n{\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return relift_info_main();\n#endif\n");
             c_string(p.rom_path)
         }
     };
     let _ = write!(
         s,
-        "    rl_n64_program prog = {{ rl_n64_rom, rl_n64_rom_len, units, {}u, code, {}u, rl_n64_rsp_images, rl_n64_rsp_count, {}, {}u, {:#x}u, {rom_path}, &rl_n64_prdp, picture }};\n    int status = rl_n64_main(&prog, argc, argv);\n{}    return status;\n}}\n",
+        "    rl_n64_program prog = {{ rl_n64_rom, rl_n64_rom_len, units, {}u, code, {}u, rl_n64_rsp_images, rl_n64_rsp_count, {}, {}u, {:#x}u, {rom_path}, RL_N64_RENDERER, picture }};\n    int status = rl_n64_main(&prog, argc, argv);\n{}    return status;\n}}\n",
         p.units.len(),
         p.code.len(),
         c_string(p.title),
@@ -707,7 +707,11 @@ mod tests {
         });
         assert!(p.contains("units[] = { &rl_unit_n64_s0 }"), "{p}");
         assert!(p.contains("picture[] = { \"upscale=2x\", NULL };"), "{p}");
-        assert!(p.contains("&rl_n64_prdp, picture }"), "{p}");
+        assert!(p.contains("RL_N64_RENDERER, picture }"), "{p}");
+        assert!(
+            p.contains("#if defined(__wasi__)\nint rl_wasi_boot(void)"),
+            "{p}"
+        );
         assert!(
             p.contains("const char *const rl_n64_rdp_variants = NULL;"),
             "{p}"
@@ -727,7 +731,10 @@ mod tests {
         });
         assert!(app.contains("int rl_ios_main(int argc"), "{app}");
         assert!(app.contains("rl_ios_documents_dir()"), "{app}");
-        assert!(app.contains("0x80001000u, rom_path, &rl_n64_prdp"), "{app}");
+        assert!(
+            app.contains("0x80001000u, rom_path, RL_N64_RENDERER"),
+            "{app}"
+        );
         assert!(
             app.contains("rl_n64_rdp_variants = \"0123 0=1\\012\";"),
             "{app}"

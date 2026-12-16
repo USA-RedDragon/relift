@@ -63,3 +63,15 @@ float rl_ports_read(rl_control_ref ref)
     (void)ref;
     return 0.0f;
 }
+
+bool rl_report_unknown(uint64_t key, const char *tag, const char *fmt, ...)
+{
+    (void)key;
+    va_list ap;
+    va_start(ap, fmt);
+    fprintf(stderr, "%s: unknown ", tag);
+    vfprintf(stderr, fmt, ap);
+    fputc('\n', stderr);
+    va_end(ap);
+    return false;
+}
