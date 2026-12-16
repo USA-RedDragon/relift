@@ -7482,7 +7482,12 @@ bool nvn_draw_indirect_settle(replay *r, uint64_t guest, uint64_t size)
     /* k 1: only batches already submitted may write the bytes; waiting for them leaves the batch being recorded open.
      * Bytes in a pool mirror are read as other mirrored CPU reads are (nvn_vk_reading_guest): their writers are waited
      * for and the device's bytes a readback still owes land, with no submit of the batch being recorded. */
-    return k == 2 && !mirror ? true : k ? nvn_vk_reading_guest(guest, size) : nvn_vk_flush(r);
+    bool ok = k == 2 && !mirror ? true : k ? nvn_vk_reading_guest(guest, size) : nvn_vk_flush(r);
+    /* Waiting for the writer leaves on-demand pages inaccessible. Resolve small argument blocks now,
+     * without a signal on the first load. Don't walk the holes of a large strided multi-draw. */
+    if (ok && mirror && size <= 20)
+        nvn_mirror_resolve(guest, size);
+    return ok;
 }
 
 void nvn_draw_indirect_counts(uint64_t out[3])
