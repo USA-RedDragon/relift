@@ -854,6 +854,22 @@ TEST(vi_droppable_and_history)
     CHECK_EQ(state, 3);
 }
 
+TEST(vi_vsync_600_ticks_stay_on_grid_after_a_late_wake)
+{
+    vi_clock c;
+    const int64_t start = 1234567890;
+    vi_clock_init(&c, start, false);
+    int64_t deadline = vi_clock_after(&c, start);
+    for (int64_t tick = 1; tick <= 600; tick++) {
+        CHECK_EQ(deadline, start + tick * VI_VSYNC_NS);
+        int64_t wake = deadline + (tick == 300 ? 5000000 : 46000);
+        deadline = vi_clock_after(&c, wake);
+        if (tick == 300)
+            CHECK_EQ(deadline, start + 301 * VI_VSYNC_NS);
+    }
+    CHECK_EQ(deadline, start + 601 * VI_VSYNC_NS);
+}
+
 TEST(vi_vsync_timeline)
 {
     struct timespec ts;

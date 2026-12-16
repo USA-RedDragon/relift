@@ -377,6 +377,8 @@ hos_revent *vi_vsync_event(bool start);
  * so a frame shown at a vsync and the event the guest waits on line up.
  */
 int64_t vi_vsync_after(int64_t t);
+/** @brief Wait for an absolute host CLOCK_MONOTONIC deadline, independent of guest fixed-step time. */
+void vi_wait_until(int64_t at);
 
 /**
  * @brief The vsync at time t (a time on the grid) has fired: the input script moves to its number, counted from

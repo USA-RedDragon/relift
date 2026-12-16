@@ -15623,15 +15623,6 @@ static int pace_mode(void)
     return pace.mode;
 }
 
-static void sleep_until(int64_t at)
-{
-    int64_t now = now_ns();
-    if (at > now) {
-        struct timespec d = { (time_t)((at - now) / 1000000000ll), (long)((at - now) % 1000000000ll) };
-        nanosleep(&d, NULL);
-    }
-}
-
 /** @brief When present k is shown: after its call's vsync, its GPU work and the present before it (waits for the GPU). */
 static int64_t pace_shown(uint64_t k)
 {
@@ -15661,7 +15652,7 @@ static void pace_present(uint32_t interval, uint64_t source)
     int64_t at = nvn_vsync_after(now > earliest ? now : earliest);
     pace.last = at;
     if (mode == 2) {
-        sleep_until(at);
+        nvn_vsync_wait(at);
         return;
     }
     uint32_t i = pace.n % PACE_RING;
@@ -15747,7 +15738,7 @@ void nvn_pace_acquire(uint32_t textures)
     int64_t t0 = now_ns();
     nvn_core_leave();
     int64_t at = pace_shown(pace.n - 1 - keep);
-    sleep_until(at);
+    nvn_vsync_wait(at);
     nvn_core_return();
     atomic_fetch_add_explicit(&g_pace_ns, (uint64_t)(now_ns() - t0), memory_order_relaxed);
     nvn_vk_tline_span('V', t0, now_ns(), "acquire");
@@ -15769,7 +15760,7 @@ void nvn_pace_settle_now(void)
     int64_t t0 = now_ns();
     nvn_core_leave();
     int64_t at = pace_shown(pace.deferred_k);
-    sleep_until(at);
+    nvn_vsync_wait(at);
     nvn_core_return();
     atomic_fetch_add_explicit(&g_pace_ns, (uint64_t)(now_ns() - t0), memory_order_relaxed);
     nvn_vk_tline_span('V', t0, now_ns(), "deferred");
