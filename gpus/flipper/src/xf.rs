@@ -277,7 +277,7 @@ pub fn transform(st: &State, c: &Config, raw: &[f32]) -> Vert {
     let pos = [raw[0], raw[1], raw[2]];
     let (proj, mv, idx) = project(st, c, raw);
     #[cfg(test)]
-    SHADED.update(|n| n + 1);
+    SHADED.set(SHADED.get() + 1);
     let vector = |off: usize| [raw[off], raw[off + 1], raw[off + 2]];
     let raw_normal = vector(at(1));
     let transform_vector = |v: V3| {
