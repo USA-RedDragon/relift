@@ -1,5 +1,6 @@
 //! relift launcher: winit window rendering `Launcher` through egui-wgpu.
 //! `--screenshot <file.png>` also writes the first settled frame and exits.
+//! `--build-settings <project>` opens that project's Build settings first.
 
 use std::sync::Arc;
 
@@ -405,6 +406,7 @@ fn run(#[cfg(target_os = "android")] app: winit::platform::android::activity::An
     let mut size = winit::dpi::LogicalSize::new(960, 640);
     let mut pad = None::<String>;
     let mut dark = None;
+    let mut build_settings = None::<std::path::PathBuf>;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--size" => {
@@ -431,6 +433,7 @@ fn run(#[cfg(target_os = "android")] app: winit::platform::android::activity::An
             }
             "--dump" => dump = true,
             "--pad" => pad = args.next(),
+            "--build-settings" => build_settings = args.next().map(Into::into),
             "--dark" => dark = Some(true),
             "--light" => dark = Some(false),
             _ => {}
@@ -484,6 +487,9 @@ fn run(#[cfg(target_os = "android")] app: winit::platform::android::activity::An
     let root = components_dir.or_else(relift_launcher::default_components_root);
     launcher.components = relift_launcher::Manager::desktop(root, index.as_deref(), preview);
     launcher.restore_preferences();
+    if let Some(project) = &build_settings {
+        launcher.open_build_settings(project);
+    }
     launcher.start_checks(index.as_deref());
 
     let mut app = App {
