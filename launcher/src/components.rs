@@ -88,6 +88,7 @@ pub(crate) fn version_key(v: &str) -> Option<semver::Version> {
 pub struct Catalog {
     /// The newest version of each component, in index order.
     pub components: Vec<Component>,
+    pub(crate) prereleases: BTreeSet<String>,
 }
 
 impl Catalog {
@@ -136,6 +137,7 @@ pub struct Plan {
     pub fetch: Vec<Component>,
     /// Picked and already installed at this version.
     pub installed: Vec<Component>,
+    pub queued: usize,
 }
 
 impl Plan {

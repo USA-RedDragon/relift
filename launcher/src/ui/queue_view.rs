@@ -933,6 +933,32 @@ mod tests {
     }
 
     #[test]
+    fn published_cli_card_and_apple_requirements_follow_the_catalog() {
+        let (dir, index) = crate::manager::tests::release("ui-apple");
+        for name in ["releases.json", "SHA256SUMS"] {
+            let path = dir.join(name);
+            let data = std::fs::read_to_string(&path)
+                .unwrap()
+                .replace("runtime-gb-linux-x64", "runtime-gb-ios-arm64");
+            crate::fixture_file(path, data).unwrap();
+        }
+        let mut mgr = Manager::new(
+            Some(dir.join("root")),
+            Some(&index),
+            std::sync::Arc::new(crate::FileTransport),
+        );
+        mgr.set_host("linux-x64");
+        let text = frames(&mut QueueView::default(), &mut mgr, Tab::Get, 3);
+        for label in [
+            "relift CLI · Stable",
+            "Get launcher",
+            "Apple SDKs and signing tools require a Mac and are not included.",
+        ] {
+            assert!(text.contains(label), "{label} missing: {text}");
+        }
+    }
+
+    #[test]
     fn get_components_lists_only_what_the_index_offers_and_asks_for_a_pick() {
         let dir =
             std::env::temp_dir().join(format!("relift-launcher-ui-idx-{}", std::process::id()));
@@ -965,6 +991,8 @@ mod tests {
         assert!(!text.contains("Nintendo"), "only what the release lists");
         // Ticking a source and a target is what makes a file appear in the plan, and only that.
         mgr.selection.guests.insert("gb".into());
+        let partial = frames(&mut view, &mut mgr, Tab::Get, 3);
+        assert!(partial.contains("Select a source and target"), "{partial}");
         mgr.selection.hosts.insert("linux-x64".into());
         let text = frames(&mut view, &mut mgr, Tab::Get, 3);
         assert!(text.contains("1 file · 5.0 MB"), "{text}");
