@@ -132,6 +132,17 @@ class Extract(unittest.TestCase):
         self.assertTrue((self.dest / "Headers").is_symlink())
         self.assertEqual((self.dest / "usr/include/api.h").read_bytes(), b"api")
 
+    def test_xip_deduplicates_across_platforms(self):
+        data = b"typedef int sample_type;\n"
+        placeholder = b"NULLcanary".ljust(len(data), b"\0")
+        first = entry(sdk("iPhoneSimulator") + "usr/include/stdio.h", data)
+        second = entry(sdk("MacOSX") + "usr/include/stdio.h", placeholder)
+        linked = [item[:36] + b"000002" + item[42:] for item in (first, second)]
+        self.source.write_bytes(xip(linked))
+        result = self.extract()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.dest / "usr/include/stdio.h").read_bytes(), data)
+
     def test_reject_unsafe_sdk_prefix(self):
         for prefix in ("/absolute/", "../"):
             with self.subTest(prefix=prefix):

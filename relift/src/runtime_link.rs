@@ -622,7 +622,7 @@ fn unpack(file: &Path, into: &Path) -> Result<(), String> {
 }
 
 /// The extra runtime sources, flags and libraries of one build.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub struct Extras {
     pub vk: Vec<PathBuf>,
     pub window: Option<PathBuf>,

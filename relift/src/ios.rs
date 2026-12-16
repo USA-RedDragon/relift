@@ -63,6 +63,25 @@ pub(crate) const TARGETS: [Target; 2] = [
     },
 ];
 
+pub(crate) const MAC_TARGETS: [Target; 2] = [
+    Target {
+        name: "macos-arm64",
+        triple: "aarch64-apple-darwin",
+        sdk: "macosx",
+        clang: "arm64-apple-macos13.0",
+        platform: "MacOSX",
+        sdk_dir: "arm64-macos",
+    },
+    Target {
+        name: "macos-x64",
+        triple: "x86_64-apple-darwin",
+        sdk: "macosx",
+        clang: "x86_64-apple-macos13.0",
+        platform: "MacOSX",
+        sdk_dir: "x86_64-macos",
+    },
+];
+
 /// The iOS target named `name`, if it is one.
 #[must_use]
 pub fn target(name: &str) -> Option<Target> {
@@ -74,6 +93,7 @@ pub fn target(name: &str) -> Option<Target> {
 pub struct Xcode {
     pub clang: PathBuf,
     pub sysroot: PathBuf,
+    pub(crate) link: Vec<String>,
 }
 
 fn xcrun(args: &[&str]) -> Option<String> {
@@ -90,7 +110,11 @@ impl Xcode {
     /// Not on macOS, or Xcode without the target's SDK.
     pub fn find(t: Target) -> Result<Self, BoxError> {
         if !cfg!(target_os = "macos") {
-            return Err(format!("target {}: builds on macOS with Xcode", t.name).into());
+            return Err(format!(
+                "target {}: provide --apple-sdk with your {}.sdk or Xcode archive",
+                t.name, t.platform
+            )
+            .into());
         }
         let missing = || {
             format!(
@@ -103,6 +127,7 @@ impl Xcode {
         Ok(Self {
             clang: clang.into(),
             sysroot: sysroot.into(),
+            link: Vec::new(),
         })
     }
 }
@@ -266,13 +291,27 @@ impl IosBuild {
         if !valid_bundle_id(&bundle_id) {
             return Err(format!("package.ios-id {bundle_id}: not a bundle identifier").into());
         }
-        let xcode = Xcode::find(target)?;
-        let deps = Deps::find(&cache, target)?;
-        let (signing, profiles) = if target.simulator() {
-            (Signing::AdHoc, Vec::new())
-        } else {
-            find_signing(settings, &bundle_id, &cache.join("ios"))?
+        let xcode = match crate::apple::select(&cache, target, None)? {
+            Some(sysroot) => Xcode {
+                clang: crate::build::tool(&settings.toolchain.clang, "clang")
+                    .ok_or("Apple SDK builds need clang on PATH or toolchain.clang")?,
+                link: crate::apple::portable::flags(&cache, &sysroot, target)?,
+                sysroot,
+            },
+            None => Xcode::find(target)?,
         };
+        let deps =
+            if target.sdk == "macosx" && !cache.join("sdk/sdl3").join(target.sdk_dir).exists() {
+                Deps::default()
+            } else {
+                Deps::find(&cache, target)?
+            };
+        let (signing, profiles) =
+            if target.simulator() || target.sdk == "macosx" || !cfg!(target_os = "macos") {
+                (Signing::AdHoc, Vec::new())
+            } else {
+                find_signing(settings, &bundle_id, &cache.join("ios"))?
+            };
         Ok(Self {
             target,
             xcode,
@@ -323,8 +362,37 @@ impl IosBuild {
     /// The system libraries and frameworks a program links.
     #[must_use]
     pub fn libs(&self) -> Vec<String> {
-        let mut v: Vec<String> = ["-lm", "-liconv", "-lc++"].map(String::from).into();
-        for f in FRAMEWORKS {
+        let mut v = self.xcode.link.clone();
+        v.extend(["-lm", "-liconv", "-lc++"].map(String::from));
+        let frameworks = if self.target.sdk == "macosx" {
+            if self.deps.sdl3_lib.as_os_str().is_empty() {
+                return v;
+            }
+            &[
+                "AppKit",
+                "AudioToolbox",
+                "AVFoundation",
+                "Carbon",
+                "Cocoa",
+                "CoreAudio",
+                "CoreFoundation",
+                "CoreGraphics",
+                "CoreHaptics",
+                "CoreMedia",
+                "CoreVideo",
+                "ForceFeedback",
+                "Foundation",
+                "GameController",
+                "IOKit",
+                "IOSurface",
+                "Metal",
+                "QuartzCore",
+                "UniformTypeIdentifiers",
+            ][..]
+        } else {
+            FRAMEWORKS
+        };
+        for f in frameworks {
             v.push("-framework".into());
             v.push((*f).into());
         }
@@ -333,7 +401,7 @@ impl IosBuild {
 }
 
 /// What the static SDL3 and MoltenVK need from the system.
-const FRAMEWORKS: &[&str] = &[
+pub(crate) const FRAMEWORKS: &[&str] = &[
     "AVFoundation",
     "AudioToolbox",
     "CoreAudio",
@@ -342,6 +410,7 @@ const FRAMEWORKS: &[&str] = &[
     "CoreGraphics",
     "CoreHaptics",
     "CoreMotion",
+    "CoreMedia",
     "CoreVideo",
     "Foundation",
     "GameController",
@@ -794,6 +863,10 @@ fn executable(_: &Path) -> std::io::Result<()> {
 
 fn sign(b: &IosBuild, app: &Path, work: &Path) -> Result<String, BoxError> {
     match &b.signing {
+        Signing::AdHoc if !cfg!(target_os = "macos") => {
+            crate::apple::sign(app)?;
+            Ok("signed ad hoc; device installation needs a development signature and provisioning profile".into())
+        }
         Signing::AdHoc => {
             run(
                 relift_proc::command("codesign")

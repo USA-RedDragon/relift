@@ -91,6 +91,9 @@ pub enum Command {
         /// A host target to build for; repeat for several. Default: this host.
         #[arg(long)]
         target: Vec<String>,
+        /// Use and remember your SDK folder or Xcode .xip/.dmg for this Apple target.
+        #[arg(long, value_name = "PATH", requires = "target")]
+        apple_sdk: Option<PathBuf>,
         /// Code mods to build in, in order: mod directories (Atmosphere or
         /// Ryujinx layout) or .ips and .pchtxt files, comma-separated or
         /// repeated. Later mods apply over earlier ones; two mods that
