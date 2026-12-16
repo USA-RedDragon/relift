@@ -4,9 +4,37 @@
  */
 #include "nvn/nvn_priv.h"
 #include "nvn/nvn_pipe.h"
+#include "nvn/nvn_sched.h"
 #include "tc.h"
 
 #include <string.h>
+
+TEST(nvn_state_packet_preserves_bind_order_and_stops_before_work)
+{
+    static nvn_gfx a, b;
+    nvn_gfx_init(&a);
+    b = a;
+    replay serial = { .st = &a }, packet = { .st = &b };
+    nvn_cmd ops[] = {
+        { .op = NVN_CMD_BIND_TEXTURE, .x = { 0, 1, 3, 0x123456 } },
+        { .op = NVN_CMD_BIND_UNIFORM_BUFFER, .x = { 0, 0, 2, 0x2000, 128 } },
+        { .op = NVN_CMD_BIND_TEXTURE, .x = { 0, 1, 3, 0x654321 } },
+        { .op = NVN_CMD_DRAW_ELEMENTS },
+        { .op = NVN_CMD_BIND_VERTEX_BUFFER, .x = { 0, 0, 0x4000, 256 } },
+    };
+    nvn_sched_item items[5];
+    for (unsigned i = 0; i < 5; i++)
+        items[i] = (nvn_sched_item){ &ops[i], NULL };
+    for (unsigned i = 0; i < 3; i++)
+        CHECK_EQ(nvn_draw_cmd(&serial, &ops[i]), RL_OK);
+    int rc;
+    CHECK_EQ(nvn_state_packet(&packet, items, 5, &rc), 3);
+    CHECK_EQ(rc, RL_OK);
+    CHECK_EQ(memcmp(&a, &b, sizeof a), 0);
+    CHECK_EQ(nvn_state_packet(&packet, items + 3, 2, &rc), 0);
+    CHECK_EQ(nvn_state_packet(&packet, items + 4, 1, &rc), 1);
+    CHECK_EQ(b.vb[0].addr, 0x4000);
+}
 
 TEST(nvn_wide_lines_stop_only_when_the_draw_needs_them)
 {

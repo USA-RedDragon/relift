@@ -14429,6 +14429,22 @@ static bool op_store_only(uint32_t op)
 
 bool nvn_op_store_only(uint32_t op) { return op_store_only(op); }
 
+uint32_t nvn_state_packet(replay *r, const nvn_sched_item *items, uint32_t n, int *rc)
+{
+    *rc = RL_OK;
+    uint32_t i = 0;
+    for (; i < n && op_store_only(items[i].e->op); i++) {
+        if (__atomic_load_n(&g_want_retire, __ATOMIC_ACQUIRE))
+            break;
+        r->s = items[i].s;
+        r->pos++;
+        *rc = run_one(r, items[i].e);
+        if (*rc != RL_OK)
+            return i + 1;
+    }
+    return i;
+}
+
 /**
  * @brief RELIFT_NVN_STORE_FAST (on; 0 off; always on in player packages): a store-only command (op_store_only) skips
  * the per-command present yield, the chunk check (a clock read) and the split-any check. Nothing is recorded between
@@ -14683,7 +14699,33 @@ static bool sched_defer(void *user, uint32_t *word, uint32_t value, bool add)
 }
 
 static const nvn_sched_ops sched_ops = { sched_exec,     sched_flush,    sched_word,  sched_note,
-                                         sched_signaled, sched_finished, sched_settled, sched_defer };
+                                         sched_signaled, sched_finished, sched_settled, sched_defer, NULL };
+
+/** @brief A leading fast store paid the UBO barrier and established this queue's pools and replay context.
+ * Batch the rest until the existing yield boundary. A full command still pays the owed chunk check. */
+static int sched_packet(nvn_sched_run *run)
+{
+    if (!pump_gate.run || pump_gate.run >= NVN_STORE_FAST_RUN_MAX || !op_store_only(run->items[run->pos + 1].e->op))
+        return RL_OK;
+    if (NVN_ATTR_ON() || kind_on() || op_times_on() || nvn_stats_on() || nvn_label_on() || nvn_vk_count_on ||
+        nvn_trace_active || nvn_trace_watching || nvn_pool_migrations_due())
+        return RL_OK;
+    uint32_t left = run->n - run->pos - 1;
+    uint32_t room = NVN_STORE_FAST_RUN_MAX - pump_gate.run;
+    replay *r = &((vk_run *)run->user)->r;
+    int rc;
+    uint32_t count = nvn_state_packet(r, run->items + run->pos + 1, left < room ? left : room, &rc);
+    run->pos += count;
+    pump_gate.run += count;
+    srun.cur += count;
+    store_fast_n += count;
+    tm.cmds += count;
+    ab.cmds += count;
+    r->pos = run->pos;
+    watch_op = run->items[run->pos].e->op;
+    nvn_span_cmd(watch_op);
+    return rc;
+}
 
 /**
  * @brief sched_note for the direct pump: the same r->pos and r->seq, with nvn_trace_order called only while a frame
@@ -14700,7 +14742,7 @@ static inline __attribute__((always_inline)) void sched_note_direct(void *user, 
 }
 
 static const nvn_sched_ops sched_ops_direct = { sched_exec,     sched_flush,    sched_word,    sched_note_direct,
-                                                sched_signaled, sched_finished, sched_settled, sched_defer };
+                                                sched_signaled, sched_finished, sched_settled, sched_defer, sched_packet };
 
 /** @brief Pumps passed to the direct loop (sched_pump_direct), counted for the A/B's engaged line. */
 static uint64_t sched_direct_pumps;
