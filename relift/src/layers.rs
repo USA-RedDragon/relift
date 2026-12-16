@@ -260,7 +260,12 @@ pub(crate) fn compile_layers(
             .unwrap_or(src);
         out.join("obj").join(tag).join(stem).with_extension("o")
     };
-    let shared = cross.is_some() || !cfg!(windows);
+    // ld64.lld cannot partial-link Mach-O objects (-r).
+    let shared = match cross {
+        Some(cross::Build::Ios(i)) => i.xcode.link.is_empty(),
+        Some(cross::Build::Android(_)) => true,
+        None => !cfg!(windows),
+    };
     let (kept, lifted): (Vec<&PathBuf>, Vec<&PathBuf>) = lifted.iter().partition(|f| {
         layers.share_lifted && shared && f.file_name().is_some_and(|n| n != "unit.c")
     });

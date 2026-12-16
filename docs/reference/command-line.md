@@ -445,6 +445,9 @@ Options:
       --target <TARGET>
           A host target to build for; repeat for several. Default: this host
 
+      --apple-sdk <PATH>
+          Use and remember your SDK folder or Xcode .xip/.dmg for this Apple target
+
       --mods <MOD>
           Code mods to build in, in order: mod directories (Atmosphere or Ryujinx layout) or .ips and .pchtxt files, comma-separated or repeated. Later mods apply over earlier ones; two mods that write different bytes at one address are refused. For GB, GBC or GBA ROMs, IPS, UPS or BPS ROM-hack patches, applied in order
 

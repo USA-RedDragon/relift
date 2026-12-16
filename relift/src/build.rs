@@ -2444,6 +2444,7 @@ pub(crate) fn build_project(
     let os = match &cross {
         None => std::env::consts::OS,
         Some(crate::cross::Build::Android(_)) => "android",
+        Some(crate::cross::Build::Ios(i)) if i.target.sdk == "macosx" => "macos",
         Some(crate::cross::Build::Ios(_)) => "ios",
     };
     if let Some(why) = fp_mxcsr_os_refusal(os).filter(|_| settings.emit.fp_mxcsr_entry) {
@@ -3129,7 +3130,8 @@ fn package(settings: &Settings, req: &PackageRequest<'_>, ui: &mut Ui) -> Result
         }
         _ => None,
     };
-    if let Some(i) = req.ios {
+    let mac = req.ios.filter(|i| i.target.sdk == "macosx");
+    if let Some(i) = req.ios.filter(|i| i.target.sdk != "macosx") {
         let home = crate::ios::home(req.exe, req.name, label)?;
         let data = req.import.filter(|_| settings.package.ios_data == "bundle");
         let app = crate::ios::package(
@@ -3175,7 +3177,7 @@ fn package(settings: &Settings, req: &PackageRequest<'_>, ui: &mut Ui) -> Result
         shaders: &shaders,
         fonts: fonts.as_deref(),
     };
-    if let Some(p) = crate::macapp::package(settings, &request, ui)? {
+    if let Some(p) = crate::macapp::package(settings, &request, mac, ui)? {
         ui.summary(&Line::new().text(format!("  app: {}", p.path.display())));
         ui.summary(&Line::new().text(format!(
             "  bundled: {}; {}",
@@ -3190,6 +3192,9 @@ fn package(settings: &Settings, req: &PackageRequest<'_>, ui: &mut Ui) -> Result
                 (Some(_), true) => "Developer ID signature, notarized and stapled".to_string(),
             }
         )));
+    }
+    if mac.is_some() {
+        return Ok(());
     }
     if let Some(p) = crate::appimage::package(settings, &request, ui)? {
         let libs: Vec<&str> = p.bundled.iter().map(|b| b.soname.as_str()).collect();

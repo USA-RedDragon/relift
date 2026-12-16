@@ -82,8 +82,8 @@ fn main() -> ExitCode {
             (sysroot.as_deref(), extra),
             &mut ui,
         ),
-        Command::Build { target, mods, dev, .. } => {
-            relift::build::run_build(&settings, target, mods, *dev, &mut ui)
+        Command::Build { target, mods, dev, apple_sdk, .. } => {
+            apple_sdk.as_deref().map(|p|relift::apple::remember(&settings,target,p)).transpose().and_then(|_|relift::build::run_build(&settings, target, mods, *dev, &mut ui))
         }
         Command::Push { target, device } => {
             relift::push::run_push(&settings, target, device.as_deref(), &mut ui)

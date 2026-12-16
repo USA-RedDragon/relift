@@ -14,6 +14,7 @@ import shutil
 import stat
 import struct
 import subprocess
+import tempfile
 import xml.etree.ElementTree as ET
 import zlib
 
@@ -114,8 +115,9 @@ def consume(stream, size, out=None):
         size -= len(data)
 
 
-def cpio(stream):
+def cpio(stream, shared):
     """Xcode uses portable ASCII (odc) cpio without record alignment."""
+    offsets = {}
     while True:
         header = exact(stream, 76)
         if header[:6] != b"070707":
@@ -132,7 +134,23 @@ def cpio(stream):
             while stream.read(MIB):
                 pass
             return
-        yield name[:-1].decode(), mode, size
+        body = stream
+        if stat.S_ISREG(mode) and int(header[36:42], 8) > 1:
+            # Xcode deduplicates across SDKs. Later members of a (device,
+            # inode) group contain NULLcanary padding, not the file bytes.
+            key = header[6:18]
+            if key in offsets:
+                offset, original = offsets[key]
+                if size != original:
+                    raise ValueError("inconsistent XIP hard link length")
+                consume(stream, size)
+            else:
+                offset = shared.seek(0, io.SEEK_END)
+                offsets[key] = offset, size
+                consume(stream, size, shared)
+            shared.seek(offset)
+            body = shared
+        yield name[:-1].decode(), mode, size, body
 
 
 def link_target(stream, size, relative):
@@ -154,14 +172,14 @@ def link_target(stream, size, relative):
     return target
 
 
-def extract_tree(stream, records, platform, dest):
+def extract_tree(records, platform, dest):
     pattern = re.compile(
         rf"(?:^|/)Contents/Developer/Platforms/{platform}\.platform/Developer/SDKs/"
         rf"{platform}(?:[0-9.]+)?\.sdk/"
     )
     root = None
     links = []
-    for name, mode, size in records:
+    for name, mode, size, stream in records:
         match = pattern.search(name)
         if not match:
             consume(stream, size)
@@ -235,7 +253,7 @@ def extract_dmg(source, platform, dest):
     with subprocess.Popen(
         [tool, "x", "-so", *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE
     ) as data:
-        extract_tree(data.stdout, records, platform, dest)
+        extract_tree(((*record, data.stdout) for record in records), platform, dest)
         if data.stdout.read(1) or data.wait():
             raise ValueError("7-Zip could not decode the DMG")
 
@@ -247,7 +265,8 @@ def extract(source, platform, dest):
             extract_dmg(source, platform, dest)
         elif source.suffix.lower() == ".xip":
             with source.open("rb") as archive, io.BufferedReader(ChunkReader(pbzx(archive)), MIB) as stream:
-                extract_tree(stream, cpio(stream), platform, dest)
+                with tempfile.TemporaryFile(dir=dest.parent) as shared:
+                    extract_tree(cpio(stream, shared), platform, dest)
         else:
             raise ValueError("expected an Xcode .xip or .dmg")
     except BaseException:

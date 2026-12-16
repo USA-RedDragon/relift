@@ -5,6 +5,7 @@ pub mod a64;
 pub mod android;
 pub mod appimage;
 pub mod appimage_runtime;
+pub mod apple;
 pub mod build;
 pub mod cli;
 pub mod coverage;

@@ -37,11 +37,13 @@ pub fn target(name: &str) -> Result<Option<Target>, BoxError> {
     if let Some(t) = android::target(name) {
         return Ok(Some(Target::Android(t)));
     }
-    if let Some(t) = ios::target(name) {
+    if let Some(t) =
+        ios::target(name).or_else(|| ios::MAC_TARGETS.into_iter().find(|t| t.name == name))
+    {
         return Ok(Some(Target::Ios(t)));
     }
     Err(format!(
-        "target {name}: unknown; try host, android-arm64, android-x64, ios-arm64 or ios-sim-arm64"
+        "target {name}: unknown; try host, macos-arm64, macos-x64, android-arm64, android-x64, ios-arm64 or ios-sim-arm64"
     )
     .into())
 }
@@ -137,6 +139,7 @@ impl Build {
     pub fn entry(&self) -> Entry {
         match self {
             Self::Android(_) => Entry::Android,
+            Self::Ios(i) if i.target.sdk == "macosx" => Entry::Main,
             Self::Ios(_) => Entry::Ios,
         }
     }
@@ -156,7 +159,21 @@ impl Build {
     pub fn extras(&self, rt: &Path, with_vk: bool) -> std::io::Result<Extras> {
         match self {
             Self::Android(a) => crate::runtime_link::android_extras(rt, &a.deps, a.target, with_vk),
-            Self::Ios(i) => crate::runtime_link::ios_extras(rt, &i.deps, with_vk),
+            Self::Ios(i) => {
+                let mac = i.target.sdk == "macosx";
+                if mac && i.deps.sdl3_lib.as_os_str().is_empty() && !with_vk {
+                    return Ok(Extras::default());
+                }
+                let mut e = crate::runtime_link::ios_extras(rt, &i.deps, with_vk)?;
+                if mac {
+                    e.host
+                        .retain(|p| !p.ends_with("ios_sdl3.c") && !p.ends_with("data_sdl3.c"));
+                }
+                if !i.xcode.link.is_empty() {
+                    e.host.push(rt.join("host/apple_availability.c"));
+                }
+                Ok(e)
+            }
         }
     }
 
@@ -183,6 +200,16 @@ mod tests {
         assert!(ANDROID_LIBS.contains(&"-Wl,-Bsymbolic"));
         assert!(ANDROID_LIBS.contains(&"-Wl,--pack-dyn-relocs=relr"));
         assert!(ANDROID_LIBS.contains(&"-Wl,--use-android-relr-tags"));
+    }
+
+    #[test]
+    fn supplied_apple_targets_parse() {
+        use clap::Parser;
+        for t in ["macos-arm64", "macos-x64", "ios-arm64"] {
+            let args = ["relift", "build", "--target", t, "--apple-sdk", "local.sdk"];
+            crate::cli::Cli::try_parse_from(args).unwrap();
+            assert!(target(t).unwrap().is_some());
+        }
     }
 
     #[test]

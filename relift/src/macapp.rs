@@ -395,10 +395,17 @@ fn notarize(notary: &Notary, zip: &Path) -> Result<String, BoxError> {
 pub fn package(
     settings: &Settings,
     req: &Request,
+    cross: Option<&crate::ios::IosBuild>,
     ui: &mut Ui,
 ) -> Result<Option<Packaged>, BoxError> {
     let (signing, notary) = plan(settings)?;
-    if !cfg!(target_os = "macos") || settings.package.appimage == "never" {
+    if cross.is_some()
+        && !cfg!(target_os = "macos")
+        && (signing.identity.is_some() || notary.is_some())
+    {
+        return Err("off-Mac signing supports ad hoc only; use a Mac for keychain identities or notarization".into());
+    }
+    if (cross.is_none() && !cfg!(target_os = "macos")) || settings.package.appimage == "never" {
         return Ok(None);
     }
     let image = std::fs::read(req.exe)?;
@@ -412,6 +419,7 @@ pub fn package(
         .join("app")
         .join(format!("build-{}", crate::appimage_runtime::unique()));
     let job = Job {
+        portable: cross.filter(|_| !cfg!(target_os = "macos")),
         signing: &signing,
         notary: notary.as_ref(),
         req,
@@ -425,6 +433,7 @@ pub fn package(
 }
 
 struct Job<'a> {
+    portable: Option<&'a crate::ios::IosBuild>,
     signing: &'a Signing,
     notary: Option<&'a Notary>,
     req: &'a Request<'a>,
@@ -435,6 +444,7 @@ struct Job<'a> {
 
 fn assemble(job: &Job, out: &Path, scratch: &Path, ui: &mut Ui) -> Result<Packaged, BoxError> {
     let Job {
+        portable,
         signing,
         notary,
         req,
@@ -454,26 +464,28 @@ fn assemble(job: &Job, out: &Path, scratch: &Path, ui: &mut Ui) -> Result<Packag
     relift_cache::write_if_changed(&real, &std::fs::read(req.exe)?)?;
     crate::appimage::set_mode(&real, 0o755)?;
     let mut done = Vec::new();
-    bundle_libs(req.exe, &frameworks, &real, &mut done, &macos)?;
-    let rpaths = parse_rpaths(&run(
-        relift_proc::command("otool").arg("-l").arg(&real),
-        "otool -l",
-    )?);
-    for r in rpaths.iter().filter(|r| !r.starts_with('@')) {
-        run(
-            relift_proc::command("install_name_tool")
-                .args(["-delete_rpath", r])
-                .arg(&real),
-            "install_name_tool -delete_rpath",
-        )?;
-    }
-    if !done.is_empty() {
-        run(
-            relift_proc::command("install_name_tool")
-                .args(["-add_rpath", "@executable_path/../Frameworks"])
-                .arg(&real),
-            "install_name_tool -add_rpath",
-        )?;
+    if portable.is_none() {
+        bundle_libs(req.exe, &frameworks, &real, &mut done, &macos)?;
+        let rpaths = parse_rpaths(&run(
+            relift_proc::command("otool").arg("-l").arg(&real),
+            "otool -l",
+        )?);
+        for r in rpaths.iter().filter(|r| !r.starts_with('@')) {
+            run(
+                relift_proc::command("install_name_tool")
+                    .args(["-delete_rpath", r])
+                    .arg(&real),
+                "install_name_tool -delete_rpath",
+            )?;
+        }
+        if !done.is_empty() {
+            run(
+                relift_proc::command("install_name_tool")
+                    .args(["-add_rpath", "@executable_path/../Frameworks"])
+                    .arg(&real),
+                "install_name_tool -add_rpath",
+            )?;
+        }
     }
     let (romfs, dlc) = match req.import {
         Some(i) => crate::gamedata::write_images(i, &resources, true)?,
@@ -505,17 +517,23 @@ fn assemble(job: &Job, out: &Path, scratch: &Path, ui: &mut Ui) -> Result<Packag
         &resources.join(ICON_FILE),
         &crate::icon::icns(info.identity.icon.as_ref(), name),
     )?;
-    for f in &done {
-        sign(signing, &frameworks.join(f))?;
+    if let Some(build) = portable {
+        crate::apple::portable::launcher(build, &script, scratch)?;
+        crate::apple::sign(&real)?;
+        crate::apple::sign(&app)?;
+    } else {
+        for f in &done {
+            sign(signing, &frameworks.join(f))?;
+        }
+        sign(signing, &real)?;
+        sign(signing, &app)?;
+        run(
+            relift_proc::command("codesign")
+                .args(["--verify", "--strict", "--deep", "--verbose=2"])
+                .arg(&app),
+            "codesign --verify",
+        )?;
     }
-    sign(signing, &real)?;
-    sign(signing, &app)?;
-    run(
-        relift_proc::command("codesign")
-            .args(["--verify", "--strict", "--deep", "--verbose=2"])
-            .arg(&app),
-        "codesign --verify",
-    )?;
     let mut notarized = false;
     if let Some(n) = notary {
         let zip = scratch.join(format!("{slug}.zip"));

@@ -820,7 +820,7 @@ built 85 functions, 0 instructions not lifted, 1.6 s in all
 no AppImage built: appimagetool is not on PATH (get it from https://github.com/AppImage/appimagetool/releases or your package manager, or set toolchain.appimagetool; package.appimage=never silences this)
 ```
 
-An Android build before the SDL3 and Opus libraries for it are built, and an iOS build on a host that is not a Mac:
+An Android build before the SDL3 and Opus libraries for it are built, and an iOS build without a selected SDK:
 
 ```text
 $ relift build --target android-arm64
@@ -830,7 +830,7 @@ relift build: ~/.cache/relift/sdk/sdl3/aarch64-android/lib/libSDL3.so: not found
 
 ```text
 $ relift build --target ios-arm64
-relift build: target ios-arm64: builds on macOS with Xcode
+relift build: target ios-arm64: provide --apple-sdk with your iPhoneOS.sdk or Xcode archive
 # exit status 1
 ```
 
@@ -856,7 +856,7 @@ relift build: ~/.cache/relift/projects/acid/import/rom.gb: No such file or direc
 | `build: no clang or zig on PATH` | no C compiler | install clang or zig, or set `toolchain.clang` |
 | `build: toolchain.X: P is not a file` or `is not on PATH` | a `toolchain.*` setting names nothing | fix the key or clear it |
 | `no AppImage built: appimagetool is not on PATH` | Linux without `appimagetool` | install it, or set `package.appimage=never` |
-| `build: target ios-arm64: builds on macOS with Xcode` | an iOS build on another host | build on a Mac |
+| `build: target ios-arm64: provide --apple-sdk with your iPhoneOS.sdk or Xcode archive` | no SDK selected for iOS | [supply an SDK](packaging.md#supplying-an-apple-sdk-on-the-command-line) or select Xcode on a Mac |
 | `build: ...libSDL3.so: not found; build SDL3, libopus ...` | an Android build without the prebuilt libraries | run the `android_deps.py` command in the message |
 | `build: lifting failed (exit status: N)` after another line | the lift step failed; the line above it is the cause | fix that line first |
 | `window and audio: SDL3 not found, building headless and silent` | no SDL3 or libopus | install them to get a window and sound; a headless build works without |

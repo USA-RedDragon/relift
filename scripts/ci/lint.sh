@@ -7,6 +7,7 @@ scripts/ci/conflict-markers.sh
 scripts/ci/ignored-tracked.sh
 bash scripts/ci/install-zig-test.sh
 bash scripts/ci/lavapipe-fetch-test.sh
+python3 -I runtime/tools/cross/test_apple_sdk.py
 
 cargo fmt --all --check
 cargo fmt --manifest-path check/Cargo.toml --all --check

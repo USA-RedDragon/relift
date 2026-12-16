@@ -256,6 +256,7 @@ pub fn dispatch(cmd: &Command, settings: &Settings) -> Result<bool, BoxError> {
             target,
             mods,
             dev,
+            ..
         } if target.is_empty() && !dev && cfg!(target_os = "linux") => {
             let project = match library {
                 Some(name) => projects

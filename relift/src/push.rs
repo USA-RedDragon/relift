@@ -565,7 +565,7 @@ pub fn run_push(
     add_shader_tables(&out, target, &mut entries, &mut local)?;
     let bytes: u64 = entries.iter().map(|e| e.size).sum();
     let what = match crate::cross::target(target)? {
-        Some(crate::cross::Target::Ios(_)) => {
+        Some(crate::cross::Target::Ios(t)) if t.sdk != "macosx" => {
             let bundle = if settings.package.ios_id.is_empty() {
                 crate::ios::default_bundle_id(&name)
             } else {
@@ -610,7 +610,9 @@ pub fn run_push(
             }
             dir
         }
-        None => return Err("relift push needs --target ios-arm64 or android-arm64".into()),
+        Some(crate::cross::Target::Ios(_)) | None => {
+            return Err("relift push needs --target ios-arm64 or android-arm64".into());
+        }
     };
     ui.done(
         row,

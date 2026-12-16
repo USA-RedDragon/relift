@@ -139,6 +139,41 @@ that SDL3, and the AppImage asks for glibc 2.28 or newer. Without it the
 program is built with the host compiler and asks for the host's glibc (the
 build summary prints it).
 
+## Supplying an Apple SDK on the command line
+
+On a Mac the default build still uses the selected developer tools. For
+an explicit Apple target on another host, point `relift build` at your own
+SDK. relift does not download Xcode or distribute Apple files.
+
+```sh
+relift build --target macos-arm64 --apple-sdk /path/to/MacOSX.sdk
+relift build --target macos-x64
+relift build --target ios-arm64 --apple-sdk /path/to/iPhoneOS.sdk
+relift build --target ios-sim-arm64 --apple-sdk /path/to/Xcode.xip
+```
+
+Use a macOS 13+ or iOS 15+ SDK with the target architecture, headers and
+link stubs intact. Each platform's validated path is remembered under
+`<cache>/apple/`. Repeat `--apple-sdk` to replace it. An Xcode `.xip` or
+`.dmg` you already have also works: Python 3 extracts just the selected
+SDK into that cache. DMGs additionally need `7zz` or `7z` and a supported,
+unencrypted filesystem. Use only trusted archives: extraction checks the
+XIP payload digest, not Apple's signature. If the format is unsupported,
+provide the extracted `.sdk` folder instead.
+
+Cross builds use Clang (`toolchain.clang` or `PATH`), LLVM's `ld64.lld`
+and, off Mac, `rcodesign` from apple-codesign (MPL-2.0) on `PATH`.
+Off-Mac bundles are signed ad hoc. This is not Developer ID signing or
+notarization. A physical iPhone still needs a development signature and
+provisioning profile; use the Mac workflow below for installation.
+
+The Apple SDK does not include SDL3, Opus or MoltenVK. Provide static
+libraries built for the target under `<cache>/sdk/{sdl3,opus,moltenvk}/`
+using `arm64-ios`, `arm64-ios-sim`, `arm64-macos` or `x86_64-macos` as the
+next directory, with `include/` and `lib/libSDL3.a`, `lib/libopus.a` or
+`lib/libMoltenVK.a` respectively. iOS requires SDL3 and Opus. macOS can
+also build headless without them. Switch rendering requires MoltenVK.
+
 ## macOS: app bundle
 
 The program goes into `Contents/MacOS` behind a launcher script that sets
