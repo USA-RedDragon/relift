@@ -296,8 +296,10 @@ extern RL_RUNTIME_API uint8_t *rl_addr_tbl[RL_SLOT_COUNT];
  * guest without windows, whose index is the address.
  */
 #define RL_CODE_WIN_SHIFT 22u
-/** @brief The guest address bits code windows cover. */
+/** @brief The guest address bits code windows cover. Set consistently for all runtime and guest objects. */
+#ifndef RL_CODE_WIN_BITS
 #define RL_CODE_WIN_BITS 47u
+#endif
 /** @brief The window map of rl_dispatch_windows, NULL without windows. */
 extern RL_RUNTIME_API uint32_t *rl_code_win;
 /** @brief The compact dispatch index of guest address a under code windows; UINT64_MAX when a's window has no code. */
