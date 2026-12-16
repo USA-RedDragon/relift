@@ -432,33 +432,51 @@ void nvn_track_change_hook(nvn_track_change_fn *fn)
     __atomic_store_n(&hos.vm.change_hook, &g_vm_hook, __ATOMIC_RELEASE);
 }
 
+#if defined(__linux__)
+#ifndef MREMAP_DONTUNMAP
+#define MREMAP_DONTUNMAP 4
+#endif
 /**
- * @brief Moves host page `page` (guest address) to scratch slot b and makes it writable there, so its bytes can be
- * written while every other thread's access to the guest address faults (it is unmapped meanwhile); NULL when it
- * cannot be moved. Signal safe.
+ * @brief Keep the guest address reserved throughout a scratch move. Otherwise a concurrent mmap (including a
+ * mirror shadow) can take the hole, and restoring the page makes that allocation alias live guest memory.
+ * DONTUNMAP leaves the source mapping in place without its pages: protect it first so a reader faults instead
+ * of seeing zeros. Even a pending page can land before its protection pass. An unsupported move uses the
+ * caller's no-move path.
  */
+static uint8_t *to_scratch(uint8_t *guest, size_t len, uint8_t *slot, int prot)
+{
+    if (mprotect(guest, len, PROT_NONE) != 0)
+        return NULL;
+    if (mremap(guest, len, len, MREMAP_MAYMOVE | MREMAP_FIXED | MREMAP_DONTUNMAP, slot) != slot) {
+        if (prot != PROT_NONE)
+            mprotect(guest, len, prot);
+        return NULL;
+    }
+    if (mprotect(slot, len, PROT_READ | PROT_WRITE) != 0) {
+        mprotect(slot, len, prot);
+        mremap(slot, len, len, MREMAP_MAYMOVE | MREMAP_FIXED | MREMAP_DONTUNMAP, guest);
+        return NULL;
+    }
+    return slot;
+}
+#endif
 /** @brief Moves aside so far (move_aside, run_aside): each a remap there and back. */
 static uint64_t g_moves;
 
 uint64_t nvn_track_moves(void) { return __atomic_load_n(&g_moves, __ATOMIC_RELAXED); }
 
-static uint8_t *move_aside(uint64_t page, int b)
+/** @brief Moves a pending or read-only page into slot b for a signal-safe write. */
+static uint8_t *move_aside(uint64_t page, int b, bool pending)
 {
 #if defined(__linux__)
     __atomic_add_fetch(&g_moves, 1, __ATOMIC_RELAXED);
     uint64_t hp = hos.vm.host_page;
     uint8_t *slot = g_scratch + (uint64_t)b * hp;
-    void *p = mremap(hos.vm.base + page, (size_t)hp, (size_t)hp, MREMAP_MAYMOVE | MREMAP_FIXED, slot);
-    if (p != slot)
-        return NULL;
-    if (mprotect(slot, (size_t)hp, PROT_READ | PROT_WRITE) != 0) {
-        mremap(slot, (size_t)hp, (size_t)hp, MREMAP_MAYMOVE | MREMAP_FIXED, hos.vm.base + page);
-        return NULL;
-    }
-    return slot;
+    return to_scratch(hos.vm.base + page, (size_t)hp, slot, pending ? PROT_NONE : PROT_READ);
 #else
     (void)page;
     (void)b;
+    (void)pending;
     return NULL;
 #endif
 }
@@ -504,7 +522,7 @@ static bool land_page(chunk *ck, uint64_t c, uint32_t k, int cause)
         return true;
     }
     int b = scratch_take();
-    uint8_t *work = b >= 0 ? move_aside(page, b) : NULL;
+    uint8_t *work = b >= 0 ? move_aside(page, b, true) : NULL;
     if (!work) {
         if (b >= 0)
             scratch_put(b);
@@ -618,7 +636,7 @@ bool nvn_track_write_quiet(uint64_t addr, void (*fn)(uint8_t *at, void *user), v
         fn(vm->base + addr, user);
     } else {
         int b = scratch_take();
-        uint8_t *work = b >= 0 ? move_aside(p * hp, b) : NULL;
+        uint8_t *work = b >= 0 ? move_aside(p * hp, b, false) : NULL;
         if (!work) {
             if (b >= 0)
                 scratch_put(b);
@@ -660,14 +678,7 @@ static uint8_t *run_aside(uint64_t page, uint64_t n)
         g_run_scratch = p;
     }
     __atomic_add_fetch(&g_moves, 1, __ATOMIC_RELAXED);
-    void *p = mremap(hos.vm.base + page, (size_t)len, (size_t)len, MREMAP_MAYMOVE | MREMAP_FIXED, g_run_scratch);
-    if (p != g_run_scratch)
-        return NULL;
-    if (mprotect(g_run_scratch, (size_t)len, PROT_READ | PROT_WRITE) != 0) {
-        mremap(g_run_scratch, (size_t)len, (size_t)len, MREMAP_MAYMOVE | MREMAP_FIXED, hos.vm.base + page);
-        return NULL;
-    }
-    return g_run_scratch;
+    return to_scratch(hos.vm.base + page, (size_t)len, g_run_scratch, PROT_READ);
 #else
     (void)page;
     (void)n;
@@ -755,7 +766,7 @@ bool nvn_track_write_quiet_range(uint64_t addr, uint64_t size,
             for (uint32_t j = k; j < e && ok; j++) {
                 uint64_t pg = (p0 + (j - k0)) * hp, a = pg > lo ? pg : lo, b = pg + hp < hi ? pg + hp : hi;
                 int sb = scratch_take();
-                uint8_t *w = sb >= 0 ? move_aside(pg, sb) : NULL;
+                uint8_t *w = sb >= 0 ? move_aside(pg, sb, false) : NULL;
                 if (!w) {
                     if (sb >= 0)
                         scratch_put(sb);
