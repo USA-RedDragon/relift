@@ -38,4 +38,23 @@ for src in "${core[@]}" runtime/guests/gc/gxcopy.c "$host"/*.c "$BUILD/shaders.c
   objects+=("$obj")
 done
 llvm-ar rcs "$BUILD/librelift-ps4.a" "${objects[@]}"
-echo "Built $BUILD/librelift-ps4.a and $OPENGNM/libopengnm.a"
+
+# Use FreeBSD's x86-64 C ABI, but take libc and startup only from OpenOrbis.
+target=x86_64-unknown-freebsd
+CARGO_TARGET_DIR="$BUILD/cargo" CARGO_PROFILE_RELEASE_PANIC=abort \
+  cargo build --target "$target" --manifest-path gpus/flipperc/Cargo.toml \
+    --release --no-default-features --locked
+flipper=$BUILD/cargo/$target/release/librelift_gpu_flipperc.a
+# Exercise this exact archive with the host libc before linking it into the ELF.
+clang "${base[@]}" gpus/flipperc/tests/c/rlfl_run.c "$host/personality.c" "$flipper" -lm -o "$BUILD/rlfl_run"
+"$BUILD/rlfl_run" gpus/flipper/src/testdata/lesson08-frame1.fifo "$BUILD"
+for stage in vert frag; do
+  spirv-val --target-env vulkan1.2 "$BUILD/$stage.spv"
+done
+clang "${orbis[@]}" "${base[@]}" -c "$host/tests/link.c" -o "$BUILD/link.o"
+ld.lld -pie --gc-sections -z max-page-size=0x4000 -T "$sdk/link.x" -L"$sdk/lib" \
+  "$sdk/lib/crt1.o" "$BUILD/link.o" "$BUILD/librelift-ps4.a" "$OPENGNM/libopengnm.a" \
+  "$flipper" -lunwind -lc -lkernel -lSceGnmDriver -lSceVideoOut -lScePad -lSceUserService \
+  -o "$BUILD/gamecube.elf"
+echo "Built $BUILD/librelift-ps4.a, $OPENGNM/libopengnm.a and $flipper"
+echo "Linked synthetic GameCube program: $BUILD/gamecube.elf"
