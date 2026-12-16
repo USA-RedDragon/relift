@@ -40,13 +40,13 @@ part_of() {
 
 args=()
 count=0
+list=$(meta_jq '.workspace_members as $m | .packages[] | select(.id as $i | $m | index($i)) | [.name, (.manifest_path | rtrimstr("/Cargo.toml"))] | @tsv')
 while IFS=$'\t' read -r name dir; do
   [ "$name" != relift ] || continue
   count=$((count + 1))
   [ "$part" = all ] || [ "$(part_of "${dir#"$ROOT"/}")" = "$(echo "$part" | sed -e s/-emitted$// -e s/-wii$// -e s/-[0-9]$//)" ] || continue
   args+=(-p "$name")
-done < <(cargo metadata --no-deps --format-version 1 --locked |
-  jq -r '.workspace_members as $m | .packages[] | select(.id as $i | $m | index($i)) | [.name, (.manifest_path | rtrimstr("/Cargo.toml"))] | @tsv')
+done <<<"$list"
 [ ${#args[@]} -gt 0 ] || { echo "no crates in part $part ($count crates in the workspace)" >&2; exit 1; }
 
 case $part in

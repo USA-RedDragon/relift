@@ -42,14 +42,14 @@ part_of() {
 
 args=()
 declare -A seen=()
+list=$(meta_jq '.workspace_members as $m | .packages[] | select(.id as $i | $m | index($i)) | [.name, (.manifest_path | rtrimstr("/Cargo.toml"))] | @tsv')
 while IFS=$'\t' read -r name dir; do
   p=$(part_of "${dir#"$ROOT"/}")
   seen[$p]=$((${seen[$p]:-0} + 1))
   [ "$p" != elsewhere ] || continue
   [ "$part" = all ] || [ "$p" = "$(echo "$part" | sed -e s/-emitted$// -e s/-wii$// -e s/-[0-9]$//)" ] || continue
   args+=(-p "$name")
-done < <(cargo metadata --no-deps --format-version 1 --locked |
-  jq -r '.workspace_members as $m | .packages[] | select(.id as $i | $m | index($i)) | [.name, (.manifest_path | rtrimstr("/Cargo.toml"))] | @tsv')
+done <<<"$list"
 [ "${seen[elsewhere]:-0}" -eq 5 ] || { echo "tests-workspace.sh: ${seen[elsewhere]:-0} crates tested elsewhere, want 5 (relift, the 3 x86 crates, relift-linux)" >&2; exit 1; }
 [ ${#args[@]} -gt 0 ] || { echo "tests-workspace.sh: no crates in part $part" >&2; exit 1; }
 echo "part $part: $((${#args[@]} / 2)) crates (cpus ${seen[cpus]:-0}, switch ${seen[switch]:-0}, core ${seen[core]:-0}, handhelds ${seen[handhelds]:-0}, gc ${seen[gc]:-0}, wiiu ${seen[wiiu]:-0}, rest ${seen[rest]:-0})"
