@@ -552,7 +552,9 @@ static bool make(void)
     memset(t.dims.map, 0, 4ull * t.ntex);
     free(t.dims_host);
     t.dims_host = dims_shadow_on() ? calloc(t.ntex ? t.ntex : 1, 4) : NULL;
-    VkDescriptorBufferInfo bi = { t.dims.buf, 0, VK_WHOLE_SIZE };
+    /* Exactly ntex words, so OpArrayLength of the table is the length of every sampled image array the shaders clamp
+     * texture ids to (the layout's descriptorCount is ntex too). */
+    VkDescriptorBufferInfo bi = { t.dims.buf, 0, 4ull * t.ntex };
     VkWriteDescriptorSet w = { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
                                .dstSet = t.set,
                                .dstBinding = DIMS_BINDING,
@@ -574,14 +576,17 @@ static bool make(void)
     t.tex_target = calloc(t.ntex, sizeof *t.tex_target);
     t.tex_layer = calloc(t.ntex, sizeof *t.tex_layer);
     t.tex_layers = calloc(t.ntex, sizeof *t.tex_layers);
-    uint32_t pinned = t.ntex - t.ntex / 16, dyn = t.ntex - pinned;
+    /* The last slot is never handed out: it stays null (fill_samplers), and a handle read from memory whose id is past
+     * the arrays reads it (the translator clamps ids to the dims table's length, which is ntex words). */
+    uint32_t usable = t.ntex - 1;
+    uint32_t pinned = usable - usable / 16, dyn = usable - pinned;
     t.ring_n = dyn / 2;
-    t.ring_lo = t.ntex - t.ring_n;
+    t.ring_lo = usable - t.ring_n;
     t.slot_seq = calloc(t.ntex, sizeof *t.slot_seq);
     t.slot_ser = calloc(t.ntex, sizeof *t.slot_ser);
     t.dyn_of = calloc(pinned ? pinned : 1, sizeof *t.dyn_of);
     t.ring_owner = calloc(t.ntex, sizeof *t.ring_owner);
-    bool slots_ok = nvn_slots_init(&t.slots, t.ntex - t.ring_n, 1u << 20, pinned) && t.slot_seq && t.slot_ser && t.dyn_of &&
+    bool slots_ok = nvn_slots_init(&t.slots, usable - t.ring_n, 1u << 20, pinned) && t.slot_seq && t.slot_ser && t.dyn_of &&
                     t.ring_owner;
     t.is_synced = calloc(t.ntex, sizeof *t.is_synced);
     sd.dirty = calloc(t.ntex, 1);
