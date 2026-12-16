@@ -821,6 +821,8 @@ enum { NVN_GATE_FAST = 1u, NVN_GATE_OWED_CHECK = 2u, NVN_STORE_FAST_RUN_MAX = 64
 unsigned nvn_pump_gate_before(nvn_pump_gate *g, uint32_t op, bool fast_allowed);
 /** @brief Whether op's replay handler only stores the command's values into the replay state. */
 bool nvn_op_store_only(uint32_t op);
+/** @brief The list nvn_op_store_only's table is made from: op by op, the handlers that only store. For tests. */
+bool nvn_op_store_only_listed(uint32_t op);
 /** @brief Scheduler pumps made through the direct loop (RELIFT_NVN_SCHED_DIRECT) since the start. */
 uint64_t nvn_vk_sched_direct_pumps(void);
 /** @brief Deferred binds that found their snapshot entry at the cursor, by a search, and slots stored by the direct

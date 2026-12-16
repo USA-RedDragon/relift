@@ -14387,7 +14387,7 @@ static bool pump_exact_on(void)
  * records no Vulkan work, submits nothing, reads no guest or GPU memory and changes no batch flag. Such commands
  * (about 12k of Ocarina's 15.5k a present: plain binds and fixed-function sets) take the store-only fast path.
  */
-static bool op_store_only(uint32_t op)
+static bool op_listed_store_only(uint32_t op)
 {
     switch (op) {
     case NVN_CMD_BIND_UNIFORM_BUFFER:
@@ -14440,7 +14440,31 @@ static bool op_store_only(uint32_t op)
     }
 }
 
+/**
+ * @brief op_listed_store_only as a table, filled from the list on first use: the scheduler asks it 3 to 4 times per
+ * command (gate, packet, run note), and the switch was a call each time (6% of battle replay samples with its
+ * callers' tests). Only the replay thread asks, under the NVN lock; the flag is released after the table is full.
+ */
+static uint8_t store_tab[NVN_CMD_COUNT];
+static bool store_tab_full;
+
+static __attribute__((noinline, cold)) void store_tab_fill(void)
+{
+    for (uint32_t op = 0; op < NVN_CMD_COUNT; op++)
+        store_tab[op] = op_listed_store_only(op);
+    __atomic_store_n(&store_tab_full, true, __ATOMIC_RELEASE);
+}
+
+static inline __attribute__((always_inline)) bool op_store_only(uint32_t op)
+{
+    if (__builtin_expect(!__atomic_load_n(&store_tab_full, __ATOMIC_ACQUIRE), 0))
+        store_tab_fill();
+    return op < NVN_CMD_COUNT && store_tab[op];
+}
+
 bool nvn_op_store_only(uint32_t op) { return op_store_only(op); }
+
+bool nvn_op_store_only_listed(uint32_t op) { return op_listed_store_only(op); }
 
 /** @brief The offset travels with the immutable command, not the guest address that can be recycled underneath it.
  * An unencodable command keeps its original validation and failure position. */

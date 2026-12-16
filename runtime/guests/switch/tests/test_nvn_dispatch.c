@@ -1387,6 +1387,20 @@ static uint32_t gate_stream(uint32_t *ops, uint32_t cap, uint32_t draws, uint32_
     return n;
 }
 
+/** The scheduler's store-only test answers from a table: for every op, and for numbers past the last op, it gives
+ * the listed answer, before and after the table is first used. */
+TEST(nvn_store_only_table_matches_the_list_for_every_op)
+{
+    for (uint32_t pass = 0; pass < 2; pass++)
+        for (uint32_t op = 0; op < NVN_CMD_COUNT + 64u; op++)
+            CHECK_EQ(nvn_op_store_only(op), nvn_op_store_only_listed(op));
+    CHECK(!nvn_op_store_only(UINT32_MAX));
+    uint32_t listed = 0;
+    for (uint32_t op = 0; op < NVN_CMD_COUNT; op++)
+        listed += nvn_op_store_only_listed(op);
+    CHECK(listed > 30);
+}
+
 /**
  * With the store-only fast path, a chunk that comes due anywhere (inside a run of binds, at a draw, at an update, in
  * a run longer than the gate's limit) is handed off after exactly the same recorded commands as without it: the same
