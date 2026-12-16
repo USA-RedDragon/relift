@@ -22,4 +22,5 @@ done < <(git ls-files -s -- scripts)
 
 scripts/ci/all-stops.sh
 scripts/ci/workflow-pins-test.sh
+python3 -I scripts/ci/test_release_manifest.py
 scripts/ci/zero-tests-self.sh
