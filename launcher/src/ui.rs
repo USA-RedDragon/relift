@@ -174,12 +174,17 @@ fn install_fonts(ctx: &Context) {
     let mut fonts = egui::FontDefinitions::default();
     let mut names = fonts.families[&egui::FontFamily::Proportional].clone();
     // Resolve the platform face once. Fall back to the bundled fonts without fontconfig.
-    if let Some(bytes) = relift_proc::command("fc-match")
-        .args(["-f", "%{file}", "Noto Sans:bold"])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .and_then(|o| std::fs::read(String::from_utf8(o.stdout).ok()?).ok())
+    // Tests use the bundled fonts so measured layouts match on every host.
+    if let Some(bytes) = (!cfg!(test))
+        .then(|| {
+            relift_proc::command("fc-match")
+                .args(["-f", "%{file}", "Noto Sans:bold"])
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .and_then(|o| std::fs::read(String::from_utf8(o.stdout).ok()?).ok())
+        })
+        .flatten()
     {
         fonts
             .font_data
@@ -1580,7 +1585,7 @@ mod tests {
         let raw = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
-                Vec2::new(360., 800.),
+                Vec2::new(300., 800.),
             )),
             ..Default::default()
         };
@@ -1788,7 +1793,7 @@ mod tests {
 
     #[test]
     fn activity_header_and_download_controls_fit_both_widths() {
-        for (width, height, line, selector_y) in [(1280., 800., 61., 464.), (390., 844., 53., 457.)]
+        for (width, height, line, selector_y) in [(1280., 800., 61., 458.), (390., 844., 53., 457.)]
         {
             let mut launcher = Launcher {
                 queue_open: true,
