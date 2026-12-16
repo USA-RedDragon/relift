@@ -6,6 +6,17 @@ fn set(b: &mut [u8], i: usize, n: usize) {
     b[i..i + 4].copy_from_slice(&(n as u32).to_be_bytes());
 }
 #[test]
+fn nod_rejects_wii_before_reading_partitions() {
+    use nod::read::DiscReader;
+    let mut d = image();
+    set(&mut d, 0x18, 0x5d1c_9ea3);
+    let err = DiscReader::new_from_cloneable_read(Cursor::new(d), &Default::default())
+        .err()
+        .expect("Wii is disabled");
+    assert!(err.to_string().contains("Wii support is disabled"), "{err}");
+}
+
+#[test]
 fn identifies_gamecube_not_wii() {
     use relift_gc_formats::disc::is_gamecube;
     let mut header = [0; 32];
