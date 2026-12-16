@@ -207,13 +207,13 @@ Options:
 ```text
 Import a decrypted game dump into a project.
 
-The dump is a .nup file, or a directory holding base/{exefs,romfs}, updates/<version>/{exefs,romfs} and dlc/<title id>/<index>/romfs (or exefs/ and romfs/ directly). The romfs is not extracted: a .nup's is read in place (keep the .nup where it is), a tree's becomes one image file. Encrypted dumps are refused: convert them with a separate tool first. A Game Boy or Game Boy Color cartridge ROM (.gb, .gbc) is imported as it is; its battery save stays next to it as a .sav file.
+The dump is a .nup file, or a directory holding base/{exefs,romfs}, updates/<version>/{exefs,romfs} and dlc/<title id>/<index>/romfs (or exefs/ and romfs/ directly). The romfs is not extracted: a .nup's is read in place (keep the .nup where it is), a tree's becomes one image file. Encrypted dumps are refused: convert them with a separate tool first. A Game Boy or Game Boy Color cartridge ROM (.gb, .gbc) is imported as it is; its battery save stays next to it as a .sav file. A GameCube disc is imported into the cache with its DOL and apploader. Wii discs are not supported.
 
 Usage: relift import [OPTIONS] <DUMP>
 
 Arguments:
   <DUMP>
-          The .nup file, dump directory or cartridge ROM
+          The .nup file, dump directory, GameCube disc image or cartridge ROM
 
 Options:
       --as <PRODUCT>
