@@ -5,6 +5,7 @@
 
 #include <gccore.h>
 #include <wiiuse/wpad.h>
+#include <network.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -45,6 +46,9 @@ int main(void)
 
 	VIDEO_Init();
 	GXRModeObj *mode = VIDEO_GetPreferredMode(NULL);
+	printf("wiiboot: video progressive %d component %d mode %u %ux%u\n", (int)CONF_GetProgressiveScan(),
+	       (int)VIDEO_HaveComponentCable(), (unsigned)mode->viTVMode, (unsigned)mode->fbWidth,
+	       (unsigned)mode->xfbHeight);
 	u32 *xfb = MEM_K0_TO_K1(SYS_AllocateFramebuffer(mode));
 	VIDEO_Configure(mode);
 	bars(xfb, mode);
@@ -57,6 +61,8 @@ int main(void)
 	u32 type = 0xff;
 	WPAD_ScanPads();
 	printf("wiiboot: wpad probe %d type %u\n", (int)WPAD_Probe(0, &type), (unsigned)type);
+	/* The console has no network: libogc's net_init must fail, not wait. */
+	printf("wiiboot: net init %d\n", (int)net_init());
 	for (int i = 0; i < 3; i++)
 		VIDEO_WaitVSync();
 	printf("wiiboot: frame drawn\n");

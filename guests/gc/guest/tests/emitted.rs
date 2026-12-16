@@ -251,6 +251,9 @@ fn wii_libogc_boots_through_ios_and_draws_a_frame() {
         "wiiboot: es title 0 ",
         "wiiboot: sysconf 0 ",
         "wiiboot: wpad init 0",
+        // 480p: SYSCONF's progressive scan on, the component cable in, so libogc picks TVNtsc480Prog (mode 2).
+        "wiiboot: video progressive 1 component 1 mode 2 640x480",
+        "wiiboot: net init -",
         "wiiboot: frame drawn",
     ] {
         assert!(text.contains(want), "{want:?} missing from:\n{text}");
