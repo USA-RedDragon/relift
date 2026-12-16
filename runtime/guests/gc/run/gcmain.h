@@ -54,6 +54,7 @@ typedef struct rl_gc_program {
     const rl_gc_code_region *traced;
     /** @brief How many regions. */
     uint32_t traced_count;
+    rl_gc_model model;
 } rl_gc_program;
 
 /**

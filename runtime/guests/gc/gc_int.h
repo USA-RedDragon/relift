@@ -5,7 +5,7 @@
 #ifndef RELIFT_GC_INT_H
 #define RELIFT_GC_INT_H
 
-#include "gc.h"
+#include "hollywood.h"
 #include <stdio.h>
 
 /** @brief One EXI channel's registers. */
@@ -63,7 +63,22 @@ bool rl_gc_zelda_boot(rl_gc *m, uint32_t hash);
 bool rl_gc_zelda_mail(rl_gc *m, uint32_t value);
 void rl_gc_zelda_next(rl_gc *m);
 
+void rl_gc_hw_write(rl_gc *m, uint32_t offset, uint32_t value);
+uint32_t rl_gc_hw_read(rl_gc *m, uint32_t offset);
+void rl_gc_hw_update(rl_gc *m, uint64_t before);
+
 struct rl_gc {
+    rl_gc_model model;
+    uint8_t *mem2;
+    struct rl_wii_ios *ios;
+    struct {
+        uint32_t reg[128];
+        void *user;
+        void (*request)(void *, uint32_t);
+        void (*poll)(void *);
+        uint32_t timer_bias;
+        bool armed;
+    } hw;
     rl_gc_zelda zelda;
     rl_gc_di di;
     /** @brief SI channels and transfer RAM, host control indices and the next poll. */

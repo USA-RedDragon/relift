@@ -18,12 +18,14 @@ static uint64_t rtc_start(void)
     return unix_s > 946684800u ? unix_s - 946684800u : 0;
 }
 
-rl_gc *rl_gc_create(void)
+rl_gc *rl_gc_create(void) { return rl_gc_create_model(RL_GC_GAMECUBE); }
+
+rl_gc *rl_gc_create_model(rl_gc_model model)
 {
     uint8_t *mem1 = calloc(1, RL_GC_MEM1_SIZE);
     if (!mem1)
         return NULL;
-    rl_gc *m = rl_gc_create_on(mem1);
+    rl_gc *m = rl_gc_create_model_on(model, mem1);
     if (!m) {
         free(mem1);
         return NULL;
@@ -32,10 +34,23 @@ rl_gc *rl_gc_create(void)
     return m;
 }
 
-rl_gc *rl_gc_create_on(uint8_t *mem1)
+rl_gc *rl_gc_create_on(uint8_t *mem1) { return rl_gc_create_model_on(RL_GC_GAMECUBE, mem1); }
+
+rl_gc *rl_gc_create_model_on(rl_gc_model model, uint8_t *mem1)
 {
     rl_gc *m = calloc(1, sizeof *m);
     if (m) {
+        m->model = model;
+        if (model == RL_GC_WII) {
+            m->mem2 = calloc(1, RL_GC_MEM2_SIZE);
+            if (!m->mem2) {
+                free(m);
+                return NULL;
+            }
+            m->hw.reg[0x34 / 4] = 0x40000000;
+            m->hw.reg[0x194 / 4] = UINT32_MAX;
+            m->hw.reg[0xe4 / 4] = 0xffdf3f;
+        }
         m->mem1 = mem1;
         m->rtc_base = rtc_start();
         /* IPL SRAM audio mode. A blank settings area is mono; the SDK
@@ -63,6 +78,7 @@ void rl_gc_destroy(rl_gc *m)
     if (m->di.file)
         fclose(m->di.file);
     free(m->uart);
+    free(m->mem2);
     if (m->owns_mem1)
         free(m->mem1);
     free(m);
@@ -344,6 +360,8 @@ static void cp_write(rl_gc *m, uint32_t a, unsigned n, uint32_t v)
 static uint32_t intsr_now(const rl_gc *m)
 {
     uint32_t v = m->intsr;
+    if (m->hw.reg[0x30 / 4] & m->hw.reg[0x34 / 4])
+        v |= RL_GC_PI_IPC;
     for (unsigned i = 0; i < 3; ++i) {
         uint32_t csr = m->exi.ch[i].csr;
         if (csr & (csr >> 1) & 0x405u)
@@ -426,6 +444,9 @@ void rl_gc_set_pe_feedback(rl_gc *m, rl_gc_pe_feedback_fn *fn, void *user)
 
 uint32_t rl_gc_read(rl_gc *m, uint32_t a, unsigned n)
 {
+    if (m->model == RL_GC_WII && n == 4 && (a & 0x3f7ffe03) == 0x0d000000 && (a >> 30 == 0 || a >> 30 == 3)) {
+        return rl_gc_hw_read(m, a & 511);
+    }
     if (n == 4 && !(a & 3) && a >= 0xcc006400 && a < 0xcc006500)
         return rl_gc_si_read(m, (a - 0xcc006400) / 4);
     if (n == 4 && !(a & 3) && a >= 0xcc006000 && a < 0xcc006028)
@@ -489,6 +510,8 @@ void rl_gc_set_now(rl_gc *m, uint64_t tb)
 {
     uint64_t before = m->now, field = tb / RL_GC_VI_FIELD;
     m->now = tb;
+    if (m->model == RL_GC_WII)
+        rl_gc_hw_update(m, before);
     rl_gc_di_update(m);
     rl_gc_si_update(m);
     rl_gc_audio_update(m);
@@ -575,6 +598,10 @@ void rl_gc_gather(rl_gc *m, unsigned n, uint32_t value)
 
 void rl_gc_write(rl_gc *m, uint32_t a, unsigned n, uint32_t v)
 {
+    if (m->model == RL_GC_WII && n == 4 && (a & 0x3f7ffe03) == 0x0d000000 && (a >> 30 == 0 || a >> 30 == 3)) {
+        rl_gc_hw_write(m, a & 511, v);
+        return;
+    }
     if (n == 4 && !(a & 3) && a >= 0xcc006400 && a < 0xcc006500) {
         rl_gc_si_write(m, (a - 0xcc006400) / 4, v);
         return;
