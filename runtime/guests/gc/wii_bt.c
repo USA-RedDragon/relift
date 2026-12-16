@@ -4,6 +4,8 @@
  */
 #include "wii_bt.h"
 #include "wii_remote.h"
+#include <relift/audio.h>
+#include <relift/pad_audio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -18,6 +20,8 @@ typedef struct queue {
 } queue;
 typedef struct link_state {
     rl_wii_remote remote;
+    rl_audio_out *audio;
+    unsigned rate;
     unsigned handle, peer[2];
     bool requested, connected, incoming, configured[2], accepted[2];
     uint8_t id;
@@ -42,12 +46,39 @@ static void address(uint8_t *p, unsigned handle)
     if (!handle)
         p[0] = 1;
 }
+static void stop(link_state *l)
+{
+    rl_audio_close(l->audio);
+    if (l->remote.rumble)
+        rl_pad_haptics(l->handle - 1, 0, &(rl_haptic){0});
+}
+
+static void play(link_state *l, bool previous)
+{
+    rl_wii_remote *r = &l->remote;
+    if (previous != r->rumble)
+        rl_pad_haptics(l->handle - 1, 0, &(rl_haptic){r->rumble ? 1.0f : 0.0f, 160, 0, 320});
+    if (!r->frames)
+        return;
+    if (l->rate != r->rate) {
+        rl_audio_close(l->audio);
+        l->audio = rl_audio_open(r->rate, 2);
+        l->rate = r->rate;
+        rl_audio_pause(l->audio, false);
+    }
+    int16_t stereo[80];
+    for (unsigned i = 0; i < r->frames; i++)
+        stereo[2 * i] = stereo[2 * i + 1] = r->samples[i];
+    rl_audio_write(l->audio, stereo, r->frames);
+}
+
 static void reset(rl_wii_bt *bt)
 {
     bt->events.count = bt->acl.count = 0;
     bt->scan = false;
     for (unsigned i = 0; i < SLOTS; i++) {
         link_state *l = bt->links + i;
+        stop(l);
         *l = (link_state){.handle = i + 1};
         rl_wii_remote_init(&l->remote, RL_WII_NUNCHUK);
     }
@@ -59,7 +90,13 @@ rl_wii_bt *rl_wii_bt_create(void)
         reset(bt);
     return bt;
 }
-void rl_wii_bt_destroy(rl_wii_bt *bt) { free(bt); }
+void rl_wii_bt_destroy(rl_wii_bt *bt)
+{
+    if (bt)
+        for (unsigned i = 0; i < SLOTS; i++)
+            stop(&bt->links[i]);
+    free(bt);
+}
 
 static void push(queue *q, const uint8_t *p, unsigned n)
 {
@@ -179,7 +216,9 @@ static int outgoing(rl_wii_bt *bt, uint8_t *p, size_t n)
         signaling(bt, l, p + 8, n - 8);
     else if ((cid == CONTROL || cid == INTERRUPT) && n >= 11 && (p[8] == 0x52 || p[8] == 0xa2)) {
         uint8_t reply[23];
+        bool previous = l->remote.rumble;
         unsigned size = rl_wii_remote_output(&l->remote, p + 9, n - 9, reply + 1);
+        play(l, previous);
         if (p[8] == 0x52)
             acl(bt, l, l->peer[0], (uint8_t[]){0}, 1);
         report(bt, l, reply, size);
@@ -299,6 +338,7 @@ static int command(rl_wii_bt *bt, const uint8_t *p, size_t n)
         uint8_t e[11] = {0, h, 0};
         if (op == 0x406) {
             link_state *l = bt->links + h - 1;
+            stop(l);
             *l = (link_state){.handle = h};
             rl_wii_remote_init(&l->remote, RL_WII_NUNCHUK);
             e[3] = 0x16;
