@@ -35,6 +35,72 @@ RL_RUNTIME_API uint64_t rl_gc_cpu_read(rl_ctx *c, uint8_t *mem, uint64_t addr, u
 /** @brief A CPU write of size bytes of value (memory order, the first in the low byte) at addr, as rl_gc_cpu_read. */
 RL_RUNTIME_API void rl_gc_cpu_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size, uint64_t value);
 
+static inline int rl_gc_ps_input(uint64_t x)
+{
+    unsigned e = (unsigned)(x >> 52) & 2047u;
+    return !(x << 1) || (e - 897u <= 253u && !(x & 0x1fffffffu));
+}
+
+static inline double rl_gc_ps_double(uint64_t u)
+{
+    double x;
+    memcpy(&x, &u, 8);
+    return x;
+}
+
+/* Widened normal singles have at most 24 significant bits, so their
+ * product is exact in binary64. An inexact sum can affect single rounding
+ * or FI/FR only on a single boundary or midpoint. Test the residual there
+ * and leave ambiguous cases to the full operation, never double-round. */
+static inline int rl_gc_ps_lane(unsigned kind, uint64_t a, uint64_t c, uint64_t b, uint64_t *out, unsigned *flags)
+{
+    if (!rl_gc_ps_input(a) || !rl_gc_ps_input(c) || (kind && !rl_gc_ps_input(b)))
+        return 0;
+    double p = rl_gc_ps_double(a) * rl_gc_ps_double(c);
+    double q = kind ? rl_gc_ps_double(b) : 0.0;
+    double s = kind ? p + q : p;
+    uint64_t bits;
+    memcpy(&bits, &s, 8);
+    if (!(bits << 1)) {
+        *flags = 0;
+        *out = bits;
+        return 1;
+    }
+    unsigned e = (unsigned)(bits >> 52) & 2047u;
+    if (e - 897u >= 253u)
+        return 0;
+    const uint64_t unit = UINT64_C(1) << 29;
+    uint64_t tail = bits & (unit - 1);
+    if (kind && !(tail & (unit / 2 - 1))) {
+        double big = __builtin_fabs(p) >= __builtin_fabs(q) ? p : q;
+        double small = __builtin_fabs(p) >= __builtin_fabs(q) ? q : p;
+        if (s - big != small)
+            return 0;
+    }
+    unsigned up = tail > unit / 2 || (tail == unit / 2 && (bits & unit));
+    *out = (bits - tail) + (up ? unit : 0);
+    *flags = (up << 18) | ((tail != 0) << 17);
+    return 1;
+}
+
+/** @brief Commit a normal-range pair only after both lanes succeed. The
+ * first lane supplies FPRF, FI, FR and the inexact sticky exception. */
+static inline int rl_gc_ps(unsigned kind, uint64_t a0, uint64_t a1, uint64_t c0, uint64_t c1, uint64_t b0, uint64_t b1, uint64_t *d0, uint64_t *d1, uint32_t *fpscr)
+{
+    unsigned flags, unused;
+    uint64_t x, y;
+    uint32_t f = *fpscr;
+    if ((f & 0xff) || !rl_gc_ps_lane(kind, a0, c0, b0, &x, &flags) || !rl_gc_ps_lane(kind, a1, c1, b1, &y, &unused))
+        return 0;
+    unsigned cc = x << 1 ? (x >> 63 ? 8 : 4) : (x >> 63 ? 18 : 2);
+    if ((flags & 0x20000) && !(f & 0x2000000))
+        f |= 0x82000000u;
+    f = (f & ~0x6007f000u) | ((f & 0x1f80700) ? 0x20000000u : 0) | flags | (cc << 12);
+    *fpscr = f;
+    *d0 = x;
+    *d1 = y;
+    return 1;
+}
 /** @brief Advance devices at the first RAM access of a paired instruction. */
 RL_RUNTIME_API void rl_gc_psq_clock(void);
 

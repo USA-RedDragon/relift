@@ -228,6 +228,22 @@ static uint64_t leaf(rl_ctx *c, uint8_t *mem)
 
 static const rl_fn_entry fns[] = {{0x80003100u, 4, 0, prog}, {0x80003200u, 8, 0, leaf}};
 
+TEST(gc_paired_mul_add_checks_both_lanes_before_committing)
+{
+    uint64_t one = UINT64_C(0x3ff0000000000000), half_ulp = UINT64_C(0x3e70000000000000);
+    uint64_t x = 7, y = 9;
+    uint32_t flags = 0;
+    CHECK(!rl_gc_ps(1, one, one, one, UINT64_C(0x7ff0000000000001), 0, 0, &x, &y, &flags));
+    CHECK(x == 7 && y == 9 && flags == 0);
+    CHECK(rl_gc_ps(1, one, one, one, one, half_ulp, one, &x, &y, &flags));
+    CHECK_EQ(x, one);
+    CHECK_EQ(y, UINT64_C(0x4000000000000000));
+    CHECK_EQ(flags, 0x82024000u);
+    /* 1 + 2^-100 is not exactly one. Falling back preserves FI and XX. */
+    CHECK(!rl_gc_ps(1, one, one, one, one, UINT64_C(0x39b0000000000000), 0, &x, &y, &flags));
+    CHECK_EQ(flags, 0x82024000u);
+}
+
 TEST(gc_cached_float_pairs_preserve_payloads_and_flush_tiny_stores)
 {
     uint8_t bytes[] = {0xaa, 0, 0, 0, 1, 0x7f, 0x80, 0, 1, 0xbb};

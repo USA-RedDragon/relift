@@ -215,7 +215,7 @@ pub trait Frontend {
     /// know.
     fn intrinsic(&self, name: &str, args: &[String]) -> Option<String>;
 
-    /// Optional side-effect-free predicate and equivalent C register update for
+    /// Optional predicate (no effects on failure) and equivalent C update for
     /// a straight-line instruction. The emitter retains the IR as fallback and
     /// supplies the tick and sync. Only use registers live in the supplied IR.
     fn guarded_body(
