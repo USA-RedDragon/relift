@@ -482,7 +482,7 @@ void rl_gc_boot_cpu(rl_ctx *c)
         {539, 0x0000002Au},  /* DBAT1L */
     };
     if (g_m && g_m->model == RL_GC_WII) {
-        c->spr[spr_slot(1011)] |= 0x82000000u; /* HID4: extended BATs */
+        c->spr[spr_slot(1011)] = 0x83900000u; /* HID4: extended BATs */
         c->spr[spr_slot(560)] = c->spr[spr_slot(568)] = 0x90001fffu;
         c->spr[spr_slot(561)] = c->spr[spr_slot(569)] = 0x10000002u;
         c->spr[spr_slot(570)] = 0xd0001fffu;
@@ -492,6 +492,8 @@ void rl_gc_boot_cpu(rl_ctx *c)
     c->hid2 = 0xE0000000u;
     for (size_t i = 0; i < sizeof boot / sizeof boot[0]; i++)
         c->spr[spr_slot(boot[i].spr)] = boot[i].v;
+    if (g_m && g_m->model == RL_GC_WII)
+        c->spr[spr_slot(1008)] |= 0x200;
 }
 
 /* MSR[EE]. */

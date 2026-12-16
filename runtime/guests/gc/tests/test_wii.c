@@ -26,6 +26,25 @@ TEST(wii_mem2_bounds_and_hollywood_clock)
     rl_gc_destroy(m);
 }
 
+TEST(wii_gather_writes_mem2_and_progressive_vi_is_double_clocked)
+{
+    rl_gc *m = rl_gc_create_model(RL_GC_WII);
+    CHECK(m != NULL);
+    rl_gc_write(m, RL_GC_PI_FIFO_BASE, 4, 0x10001000);
+    rl_gc_write(m, RL_GC_PI_FIFO_END, 4, 0x10001020);
+    rl_gc_write(m, RL_GC_PI_FIFO_WP, 4, 0x10001000);
+    for (unsigned i = 0; i < 8; i++)
+        rl_gc_write(m, RL_GC_GATHER_PIPE, 4, 0x12345678);
+    CHECK_EQ(rl_gc_ram(m, 0x10001000, 32)[31], 0x78);
+    CHECK_EQ(rl_gc_mem1(m)[0x101f], 0);
+    CHECK_EQ(rl_gc_read(m, 0xcc00206e, 2) & 1, 1);
+    rl_gc_write(m, RL_GC_VI_DI0, 2, 0x1001);
+    CHECK_EQ(rl_gc_vi_next(m), 2027025);
+    rl_gc_write(m, 0xcc00206c, 2, 1);
+    CHECK_EQ(rl_gc_vi_next(m), 1013512);
+    rl_gc_destroy(m);
+}
+
 static void request(void *user, uint32_t addr) { *(uint32_t *)user = addr; }
 
 TEST(wii_ipc_ack_and_reply_have_separate_latches)

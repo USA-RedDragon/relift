@@ -40,12 +40,14 @@ static uint64_t program_handler(rl_ctx *c, uint8_t *ram)
 
 static uint64_t callbacks(rl_ctx *c, uint8_t *ram)
 {
-    expect(c->r[3], 0x80003100);
+    bool wii = ram[0x18] == 0x5d;
+    expect(c->r[3], wii ? 0x80004000 : 0x80003100);
     expect(ram[0x1200000], 0x47);
     expect(ram[0x8000], 0);
-    word(ram + 0x3100, 0x81200004);
-    word(ram + 0x3104, 0x81200008);
-    word(ram + 0x3108, 0x8120000c);
+    uint8_t *table = ram + (wii ? 0x4000 : 0x3100);
+    word(table, 0x81200004);
+    word(table + 4, 0x81200008);
+    word(table + 8, 0x8120000c);
     return c->lr;
 }
 
@@ -76,7 +78,7 @@ static uint64_t request(rl_ctx *c, uint8_t *ram)
     expect(c->r[5], 0x8130000c);
     word(ram + 0x1300004, 0x80008000);
     word(ram + 0x1300008, 4);
-    word(ram + 0x130000c, 0x2480);
+    word(ram + 0x130000c, ram[0x18] == 0x5d ? 0x2480 / 4 : 0x2480);
     c->r[3] = ram[0x4000]++ == 1;
     return c->lr;
 }
@@ -121,7 +123,7 @@ TEST(gc_disc_read_overwrites_armed_texture_pages)
     rl_vm_destroy(&vm);
 }
 
-TEST(gc_bs2_runs_callbacks_and_copies_disc_data)
+static void bs2(rl_gc_model model)
 {
     static const rl_guest_desc guest = {.name = "gc-test", .page_size = 0x1000, .address_bits = 32, .tick_hz = RL_GC_CPU_HZ};
     CHECK_EQ(rl_core_init(&guest, rl_ppc_cpu()), 0);
@@ -136,10 +138,13 @@ TEST(gc_bs2_runs_callbacks_and_copies_disc_data)
     struct rl_thread *t = rl_thread_alloc();
     CHECK(t != NULL);
     rl_thread_bind(t);
-    rl_gc *m = rl_gc_create();
+    rl_gc *m = rl_gc_create_model(model);
     rl_gc_run_attach(m);
     uint8_t image[0x2484] = "GN4E01";
-    word(image + 28, 0xc2339f3d);
+    if (model == RL_GC_WII)
+        word(image + 24, 0x5d1c9ea3);
+    else
+        word(image + 28, 0xc2339f3d);
     word(image + 0x2450, 0x81200000);
     word(image + 0x2454, 32);
     image[0x2460] = 0x47;
@@ -161,3 +166,6 @@ TEST(gc_bs2_runs_callbacks_and_copies_disc_data)
     rl_gc_destroy(m);
     CHECK_EQ(remove(path), 0);
 }
+
+TEST(gc_bs2_runs_callbacks_and_copies_disc_data) { bs2(RL_GC_GAMECUBE); }
+TEST(wii_bs2_handles_word_offsets_and_preserves_low_memory) { bs2(RL_GC_WII); }

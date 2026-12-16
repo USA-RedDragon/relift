@@ -28,7 +28,7 @@ void rl_gc_dsp_reset(rl_gc *m)
     m->dsp_image = m->dsp_pb = m->dsp_output = 0;
     m->dsp_control &= ~0x80u;
     reply(m, RL_GC_DSP_BOOT_MAIL, false);
-    m->dsp_mail_at += RL_GC_DSP_BOOT_DELAY;
+    m->dsp_mail_at += rl_gc_ticks(m, RL_GC_DSP_BOOT_DELAY);
 }
 
 /* The boot ROM takes command/value pairs. Identify the uploaded instruction

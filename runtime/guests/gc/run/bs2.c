@@ -37,7 +37,9 @@ bool rl_gc_bs2(rl_gc *m, rl_ctx *c, uint8_t *mem, uint32_t *entry)
 {
     uint8_t h[32], *ram = rl_gc_mem1(m);
     memset(ram, 0, RL_GC_MEM1_SIZE);
-    if (!rl_gc_disc_read(m, 0, ram, 32) || word(ram + 28) != 0xc2339f3d || !rl_gc_disc_read(m, 0x2440, h, sizeof h))
+    bool wii = m->model == RL_GC_WII;
+    if (!rl_gc_disc_read(m, 0, ram, 32) || (wii ? word(ram + 24) != 0x5d1c9ea3 : word(ram + 28) != 0xc2339f3d) ||
+        !rl_gc_disc_read(m, 0x2440, h, sizeof h))
         return false;
     uint32_t code = word(h + 20);
     uint64_t size = (uint64_t)code + word(h + 24);
@@ -46,7 +48,7 @@ bool rl_gc_bs2(rl_gc *m, rl_ctx *c, uint8_t *mem, uint32_t *entry)
     /* GameCube BS2 register values and low-memory layout (YAGCD ch. 4,
      * Dolphin Boot_BS2Emu). Country is the disc's region, not host locale. */
     bool pal = strchr("PDFISXUY", ram[3]) != NULL;
-    c->r[1] = pal ? 0x815edca8 : 0x81566550;
+    c->r[1] = wii ? 0x816ffff0 : pal ? 0x815edca8 : 0x81566550;
     c->r[2] = pal ? 0x814b5b20 : 0x81465cc0;
     c->r[13] = pal ? 0x814b4fc0 : 0x81465320;
     store(ram + 0x20, 0x0d15ea5e);
@@ -56,20 +58,20 @@ bool rl_gc_bs2(rl_gc *m, rl_ctx *c, uint8_t *mem, uint32_t *entry)
     store(ram + 0xcc, pal);
     store(ram + 0xd0, 0x01000000);
     store(ram + 0xf0, RL_GC_MEM1_SIZE);
-    store(ram + 0xf8, RL_GC_BUS_HZ);
-    store(ram + 0xfc, RL_GC_CPU_HZ);
+    rl_gc_boot_globals(m);
     store(ram + 0x300, 0x4c000064);
     store(ram + 0x800, 0x4c000064);
     store(ram + 0xc00, 0x4c000064);
-    uint64_t ticks = m->rtc_base * RL_GC_TB_HZ;
+    uint64_t ticks = m->rtc_base * rl_gc_ticks(m, RL_GC_TB_HZ);
     store(ram + 0x30d8, (uint32_t)(ticks >> 32));
     store(ram + 0x30dc, (uint32_t)ticks);
     if (ram[8])
         m->di.audio_config = 0x10 | (ram[9] ? ram[9] & 15 : 10);
-    if (!invoke(c, mem, word(h + 16), 0x80003100, code))
+    uint32_t table = wii ? 0x4000 : 0x3100;
+    if (!invoke(c, mem, word(h + 16), RL_GC_MEM1_CACHED + table, code))
         return false;
     /* The first section can overwrite the callback table. */
-    uint32_t init = word(ram + 0x3100), main_fn = word(ram + 0x3104), close_fn = word(ram + 0x3108);
+    uint32_t init = word(ram + table), main_fn = word(ram + table + 4), close_fn = word(ram + table + 8);
     uint8_t *args = ram + 0x1300000;
     store(args, 0x4e800020); /* optional report callback: blr */
     if (!invoke(c, mem, init, REPORT, code))
@@ -81,14 +83,15 @@ bool rl_gc_bs2(rl_gc *m, rl_ctx *c, uint8_t *mem, uint32_t *entry)
             if (!invoke(c, mem, close_fn, 0, code))
                 return false;
             *entry = (uint32_t)c->r[3];
-            if ((*entry & 3) || !*entry || rl_gc_mem1_offset(*entry, 4) < 0)
+            if ((*entry & 3) || !*entry || !rl_gc_ram(m, *entry, 4))
                 return false;
             fprintf(stderr, "relift-gc: apploader completed %u reads, FST %#x, entry %#x\n", i, word(ram + 0x38), *entry);
             return true;
         }
         uint32_t len = word(args + 8);
-        int64_t at = rl_gc_mem1_offset(word(args + 4), len);
-        if (at < 0 || !rl_gc_disc_read(m, word(args + 12), ram + at, len))
+        uint8_t *dest = rl_gc_ram(m, word(args + 4), len);
+        uint64_t offset = (uint64_t)word(args + 12) << (wii ? 2 : 0);
+        if (!dest || offset > m->di.size || !rl_gc_disc_read(m, offset, dest, len))
             return false;
     }
     return false;

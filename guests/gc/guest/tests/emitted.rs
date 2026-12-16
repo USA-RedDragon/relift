@@ -174,6 +174,32 @@ fn build_and_run(
         .collect()
 }
 
+/// A devkitPPC build from source, using libogc's Wii cache routines.
+#[test]
+#[ignore = "requires devkitPPC and Wii libogc"]
+fn wii_mem2_timer() {
+    let dir = scratch("wii-mem2");
+    run_ok(
+        relift_proc::command("sh")
+            .arg(root().join("guests/gc/formats/tests/prog/build-wii.sh"))
+            .arg(&dir),
+        "Wii libogc probe",
+    );
+    let dol = std::fs::read(dir.join("wii.dol")).expect("Wii DOL");
+    let main = MAIN_C.replace("RL_GC_GAMECUBE", "RL_GC_WII");
+    let cc = relift_build::find_tool("clang").expect("clang");
+    let exe = build_with_main(&cc, &dol, &dir, &runtime(&dir), &[], &main, &[]);
+    let uart = dir.join("uart.txt");
+    run_gpu(
+        relift_proc::command(exe).arg("--uart").arg(&uart),
+        "Wii probe",
+    );
+    assert_eq!(
+        std::fs::read(uart).expect("UART"),
+        b"Wii main: MEM2 timer ok\r"
+    );
+}
+
 /// Links the objects an earlier [`build`] left in `dir/obj` again.
 fn link_only(cc: &Path, dir: &Path, rt: &[PathBuf], extra: &[String]) -> PathBuf {
     let mut objs: Vec<PathBuf> = std::fs::read_dir(dir.join("obj"))
