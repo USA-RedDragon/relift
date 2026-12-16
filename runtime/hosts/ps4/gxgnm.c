@@ -613,7 +613,7 @@ void ps4_gx_copy(const rlfl_copy *c)
             int sy = ry - (int)top + (int)yy;
             memcpy(words + (size_t)yy * rwid, srcimg + (size_t)sy * W + rx, (size_t)rwid * 4);
         }
-        gx_memory mem = {g_mem1, g_mem1_size, NULL};
+        gx_memory mem = {.bytes = g_mem1, .size = g_mem1_size};
         gx_source src = {(const uint8_t *)words, (uint32_t)rwid, (uint32_t)rh, top, bottom, c};
         if (c->to_texture)
             gx_texture_copy(mem, &src);
