@@ -697,11 +697,14 @@ static void copy_whole(rl_present *p, rlvk_handle from, rlvk_handle to, uint32_t
                          RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
 }
 
-/** @brief The format of the images the frame is scaled from: the swapchain's own encoding, so the blit passes bytes. */
+int32_t rl_present_slot_format(int32_t swapchain_format)
+{
+    return is_srgb(swapchain_format) ? RLVK_FORMAT_R8G8B8A8_SRGB : RLVK_FORMAT_R8G8B8A8_UNORM;
+}
+
 static int32_t source_format(const rl_present *p)
 {
-    return is_srgb(__atomic_load_n(&p->sc_format, __ATOMIC_RELAXED)) ? RLVK_FORMAT_R8G8B8A8_SRGB
-                                                                      : RLVK_FORMAT_R8G8B8A8_UNORM;
+    return rl_present_slot_format(__atomic_load_n(&p->sc_format, __ATOMIC_RELAXED));
 }
 
 uint32_t rl_present_overlay_blend(uint32_t frame, uint32_t over)

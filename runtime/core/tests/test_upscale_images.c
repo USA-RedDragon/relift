@@ -11,6 +11,7 @@
 #include "changemask.h"
 #include "core.h"
 #include "framegen.h"
+#include "present.h"
 #include "vendorup.h"
 #include "ffx.h"
 #include "ffxfi.h"
@@ -161,7 +162,7 @@ static img image(uint32_t w, uint32_t h, VkFormat f, uint32_t bpp)
                              .samples = VK_SAMPLE_COUNT_1_BIT,
                              .usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT |
                                       VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT };
-    if (f == VK_FORMAT_E5B9G9R9_UFLOAT_PACK32)
+    if (f == VK_FORMAT_E5B9G9R9_UFLOAT_PACK32 || f == VK_FORMAT_R8G8B8A8_SRGB || f == VK_FORMAT_B8G8R8A8_SRGB)
         ci.usage &= ~VK_IMAGE_USAGE_STORAGE_BIT;
     T.vkCreateImage(T.dev, &ci, NULL, &m.image);
     VkMemoryRequirements rq;
@@ -2199,7 +2200,7 @@ typedef enum ho_kind { HO_CAMERA, HO_CUT, HO_SCENE, HO_NO_HUDLESS } ho_kind;
 
 /** @brief One run of game frames through capture and make, as the layer and the presenter do. */
 typedef struct ho_run {
-    VkFormat format;
+    VkFormat swapchain_format;
     uint32_t n;
     const ho_kind *kind;
     /** @brief Game frame k's previous frame is frame prev[k] (NULL: k - 1), to break the pair chain. */
@@ -2251,7 +2252,7 @@ static void read_handed(uint64_t image, VkImageLayout layout, uint32_t w, uint32
 }
 
 /**
- * @brief Runs r->n game frames: frame k presented as colour 0x10101 * (k + 1) in r->format at HO_W x HO_H, the game's
+ * @brief Runs r->n game frames: frame k presented as colour RGBA(k + 1, 64, 128, 255) at HO_W x HO_H, the game's
  * scene colour (the upscaler's input) a different colour at render size, the game's motion -2 render pixels in x with
  * a jitter of 0.25 then 0.75 render pixels (motion jittered), depth 0.9 reversed. False when the fake was not loaded.
  */
@@ -2287,13 +2288,14 @@ static bool ho_play(ho_run *r)
     fill(&d, depth);
     fill(&scene, scene_px);
     fill(&up, ui_px);
+    VkFormat slot_format = (VkFormat)rl_present_slot_format(r->swapchain_format);
     img fr[8];
     const float vp[16] = { 1.5f, 0, 0, 0, 0, 2.0f, 0, 0, 0, 0, 0, 0.1f, 0, 0, 1, 0 };
     const float still[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
     for (uint32_t k = 0; k < r->n; k++) {
-        fr[k] = image(HO_W, HO_H, r->format, 4);
+        fr[k] = image(HO_W, HO_H, slot_format, 4);
         for (int i = 0; i < HO_W * HO_H; i++)
-            px[i] = 0xff000000u | 0x10101u * (k + 1);
+            px[i] = 0xff804000u | (k + 1);
         fill(&fr[k], px);
         to_transfer_src(fr[k].image);
     }
@@ -2335,8 +2337,8 @@ static bool ho_play(ho_run *r)
         if (!k)
             continue;
         uint32_t p = r->prev ? (uint32_t)r->prev[k] : k - 1;
-        rl_fg_frame fp = { (uint64_t)(uintptr_t)fr[p].image, r->format, HO_W, HO_H };
-        rl_fg_frame fc = { (uint64_t)(uintptr_t)fr[k].image, r->format, HO_W, HO_H };
+        rl_fg_frame fp = { (uint64_t)(uintptr_t)fr[p].image, fr[p].format, HO_W, HO_H };
+        rl_fg_frame fc = { (uint64_t)(uintptr_t)fr[k].image, fr[k].format, HO_W, HO_H };
         uint64_t out[RL_FG_MADE_MAX] = { 0 };
         begin();
         r->made[k] = rl_fg_make(&dev, (uint64_t)(uintptr_t)T.cb, rl_fg_latest(), &fp, &fc, 1, NULL, out);
@@ -2370,26 +2372,26 @@ static bool ho_play(ho_run *r)
     return true;
 }
 
-TEST(framegen_dlss_backbuffer_is_the_presented_frame_in_its_format)
+TEST(framegen_dlss_backbuffer_uses_rgba_slot_for_bgra_swapchain)
 {
     static ho_run r;
     static const ho_kind kinds[] = { HO_CAMERA, HO_CAMERA, HO_CAMERA };
-    r = (ho_run){ .format = VK_FORMAT_B8G8R8A8_SRGB, .n = 3, .kind = kinds };
+    r = (ho_run){ .swapchain_format = VK_FORMAT_B8G8R8A8_SRGB, .n = 3, .kind = kinds };
     if (!ho_play(&r))
         return;
-    CHECK(r.got_n == 2);
+    CHECK(r.made[2] && r.got_n == 2);
     const rl_fg_vendor_frame *g = &r.got[1];
     CHECK(g->width == HO_W && g->height == HO_H);
-    CHECK(g->color_format == VK_FORMAT_B8G8R8A8_SRGB);
-    /* The bytes of the presented frame (frame 2), not the upscaler's scene colour input. */
-    CHECK(r.color[0] == 0xff030303u && r.color[HO_W * HO_H - 1] == 0xff030303u);
+    CHECK(g->color_format == VK_FORMAT_R8G8B8A8_SRGB);
+    /* The RGBA bytes of slot 2, with distinct red and blue, not the upscaler's scene colour input. */
+    CHECK(r.color[0] == 0xff804003u && r.color[HO_W * HO_H - 1] == 0xff804003u);
 }
 
 TEST(framegen_dlss_motion_is_in_output_pixels_without_jitter)
 {
     static ho_run r;
     static const ho_kind kinds[] = { HO_CAMERA, HO_CAMERA, HO_CAMERA };
-    r = (ho_run){ .format = VK_FORMAT_R8G8B8A8_UNORM, .n = 3, .kind = kinds };
+    r = (ho_run){ .swapchain_format = VK_FORMAT_R8G8B8A8_UNORM, .n = 3, .kind = kinds };
     if (!ho_play(&r))
         return;
     CHECK(r.got_n == 2);
@@ -2409,7 +2411,7 @@ TEST(framegen_dlss_makes_still_camera_pairs_with_zero_motion)
 {
     static ho_run r;
     static const ho_kind kinds[] = { HO_CAMERA, HO_CAMERA, HO_SCENE, HO_SCENE, HO_CAMERA };
-    r = (ho_run){ .format = VK_FORMAT_R8G8B8A8_UNORM, .n = 5, .kind = kinds };
+    r = (ho_run){ .swapchain_format = VK_FORMAT_R8G8B8A8_UNORM, .n = 5, .kind = kinds };
     if (!ho_play(&r))
         return;
     /* The first pair seeds; every later pair is made, scene-only or not, and none resets the generator. */
@@ -2427,7 +2429,7 @@ TEST(framegen_dlss_scene_only_pair_hands_zero_motion_and_depth)
 {
     static ho_run r;
     static const ho_kind kinds[] = { HO_CAMERA, HO_CAMERA, HO_SCENE };
-    r = (ho_run){ .format = VK_FORMAT_R8G8B8A8_UNORM, .n = 3, .kind = kinds };
+    r = (ho_run){ .swapchain_format = VK_FORMAT_R8G8B8A8_UNORM, .n = 3, .kind = kinds };
     if (!ho_play(&r))
         return;
     CHECK(r.made[2] && r.got_n == 2);
@@ -2445,7 +2447,7 @@ TEST(framegen_dlss_resets_only_at_a_start_a_cut_or_a_broken_chain)
     static const ho_kind kinds[] = { HO_CAMERA, HO_CAMERA, HO_CAMERA, HO_CUT, HO_CAMERA, HO_CAMERA, HO_CAMERA };
     /* Frame 6's pair starts at frame 4, not frame 5: the generator last saw frame 5. */
     static const int prev[] = { 0, 0, 1, 2, 3, 4, 4 };
-    r = (ho_run){ .format = VK_FORMAT_R8G8B8A8_UNORM, .n = 7, .kind = kinds, .prev = prev };
+    r = (ho_run){ .swapchain_format = VK_FORMAT_R8G8B8A8_UNORM, .n = 7, .kind = kinds, .prev = prev };
     if (!ho_play(&r))
         return;
     CHECK(!r.made[1] && r.made[2] && !r.made[3] && !r.made[4] && r.made[5] && !r.made[6]);
@@ -2459,11 +2461,12 @@ TEST(framegen_dlss_hudless_is_the_upscaled_scene_before_the_ui)
 {
     static ho_run r;
     static const ho_kind kinds[] = { HO_CAMERA, HO_CAMERA, HO_CAMERA };
-    r = (ho_run){ .format = VK_FORMAT_R8G8B8A8_UNORM, .n = 3, .kind = kinds };
+    r = (ho_run){ .swapchain_format = VK_FORMAT_B8G8R8A8_UNORM, .n = 3, .kind = kinds };
     if (!ho_play(&r))
         return;
     CHECK(r.made[2] && r.got_n == 2);
     const rl_fg_vendor_frame *g = &r.got[1];
+    CHECK(g->color_format == VK_FORMAT_R8G8B8A8_UNORM);
     CHECK((g->flags & RL_FG_VF_HUDLESS) && g->hudless && g->hudless != g->color);
     /* The upscaler's output (the scene before the game's UI), not the presented frame. */
     CHECK(r.hudless[0] == 0xff0000ffu && r.hudless[HO_W * HO_H - 1] == 0xff0000ffu);
@@ -2473,7 +2476,7 @@ TEST(framegen_dlss_without_a_frame_before_its_ui_hands_no_hudless)
 {
     static ho_run r;
     static const ho_kind kinds[] = { HO_NO_HUDLESS, HO_NO_HUDLESS, HO_NO_HUDLESS };
-    r = (ho_run){ .format = VK_FORMAT_R8G8B8A8_UNORM, .n = 3, .kind = kinds };
+    r = (ho_run){ .swapchain_format = VK_FORMAT_R8G8B8A8_UNORM, .n = 3, .kind = kinds };
     if (!ho_play(&r))
         return;
     CHECK(r.made[2] && r.got_n == 2);

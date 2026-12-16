@@ -448,7 +448,7 @@ typedef struct vendor_fg {
     bool failed, reported;
     rl_ffx_image color, motion, depth, uv;
     made_image hudless;
-    /** @brief The presented frame in its own format (DLSS), and the descriptors of the motion pass. */
+    /** @brief The presentation slot in its own format (DLSS), and the descriptors of the motion pass. */
     made_image backbuffer;
     side mvec;
     /** @brief The last field's depth and camera, held through the game's still-camera frames (scene only). */
@@ -1070,7 +1070,7 @@ static bool plain_fit(made_image *m, uint32_t w, uint32_t h, int32_t format, boo
     memset(m, 0, sizeof *m);
     rlvk_image_create_info ci = {
         .sType = RLVK_ST_IMAGE_CREATE_INFO,
-        /* Mutable: a vendor generator views it as the UNORM sibling of the presented format, as it does the output. */
+        /* Mutable: a vendor generator views it as the UNORM sibling of the slot format, as it does the output. */
         .flags = RLVK_IMAGE_CREATE_MUTABLE_FORMAT_BIT,
         .imageType = RLVK_IMAGE_TYPE_2D,
         .format = encode ? RLVK_FORMAT_R8G8B8A8_SRGB : format,
@@ -1079,7 +1079,7 @@ static bool plain_fit(made_image *m, uint32_t w, uint32_t h, int32_t format, boo
         .arrayLayers = 1,
         .samples = RLVK_SAMPLE_COUNT_1_BIT,
         .tiling = RLVK_IMAGE_TILING_OPTIMAL,
-        .usage = RLVK_IMAGE_USAGE_SAMPLED_BIT | RLVK_IMAGE_USAGE_TRANSFER_DST_BIT,
+        .usage = RLVK_IMAGE_USAGE_SAMPLED_BIT | RLVK_IMAGE_USAGE_TRANSFER_DST_BIT | RLVK_IMAGE_USAGE_TRANSFER_SRC_BIT,
         .initialLayout = RLVK_IMAGE_LAYOUT_UNDEFINED,
     };
     if (G.vk.vkCreateImage(G.vk.device, &ci, NULL, &m->image) != RLVK_SUCCESS)
@@ -1361,7 +1361,7 @@ static bool vendor_pixels(uint64_t cmd, vendor_fg *v)
 
 /**
  * @brief A provider owns history across calls. One dispatch per presenter fence, including the reset frame. The kind
- * that wants the real inputs (DLSS) gets the presented frame in its own format as the back buffer, the game's depth
+ * that wants the real inputs (DLSS) gets the presentation slot as the back buffer, the game's depth
  * as written at the output size, motion in output pixels with the jitter taken out, the frame before its UI (else
  * the presented frame) and the camera. A frame of the game's that carries no motion (a still camera: the scene before
  * its UI only) is handed with zero motion and the last field's depth and camera; it resets nothing. The generator
@@ -1389,7 +1389,7 @@ static bool vendor_make(rl_vendor_kind kind, uint64_t cmd, const field *f, bool 
     uint64_t color = v->color.image;
     int32_t color_format = RLVK_FORMAT_R8G8B8A8_UNORM;
     if (real) {
-        /* The presented frame as it is, in the swapchain image's own format (its sRGB or UNORM view). */
+        /* Copy the presentation slot byte for byte, before the final blit to the swapchain. */
         if (!plain_fit(&v->backbuffer, w, h, cur->format, false))
             return false;
         to_layout(cmd, v->backbuffer.image, RLVK_IMAGE_LAYOUT_UNDEFINED, general, 0, write);
@@ -1445,7 +1445,7 @@ static bool vendor_make(rl_vendor_kind kind, uint64_t cmd, const field *f, bool 
         to_layout(cmd, v->depth.image, general, sampled, write, shader);
         to_layout(cmd, v->uv.image, general, sampled, RW, shader);
         flags = VF_DEPTH | VF_MOTION | (v->depth_inverted ? VF_DEPTH_INVERTED : 0) | (v->has_camera ? VF_CAMERA : 0);
-        /* The upscaled scene before the game's UI, in the presented frame's format. Without that split, none: the
+        /* The upscaled scene before the game's UI, in the slot's format. Without that split, none: the
          * presented frame as the scene would have the generator move the UI with it. */
         hudless = f->has_hudless && f->hl_w == w && f->hl_h == h &&
                   plain_fit(&v->hudless, w, h, cur->format, f->linear_scene);

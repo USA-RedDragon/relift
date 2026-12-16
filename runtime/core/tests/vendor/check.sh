@@ -40,7 +40,7 @@ export RELIFT_TEST_FG_REAL=1
 unset RELIFT_TEST_FG_REAL
 # What DLSS Frame Generation is handed: the fake keeps each frame for the test to check.
 export RELIFT_TEST_FG_FRAMES=$dir/frames
-for t in backbuffer_is_the_presented_frame_in_its_format motion_is_in_output_pixels_without_jitter \
+for t in backbuffer_uses_rgba_slot_for_bgra_swapchain motion_is_in_output_pixels_without_jitter \
     makes_still_camera_pairs_with_zero_motion scene_only_pair_hands_zero_motion_and_depth \
     resets_only_at_a_start_a_cut_or_a_broken_chain hudless_is_the_upscaled_scene_before_the_ui \
     without_a_frame_before_its_ui_hands_no_hudless; do

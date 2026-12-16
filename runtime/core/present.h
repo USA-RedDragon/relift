@@ -126,6 +126,9 @@ void rl_present_set_overlay(rl_present *p, const rl_present_overlay *ov);
 /** @brief The overlay's blend of one pixel, as the GPU pass does it: premultiplied over, frame and result as RGBA8 words. */
 uint32_t rl_present_overlay_blend(uint32_t frame, uint32_t over);
 
+/** @brief Slots match the swapchain's encoding but always use RGBA. The final blit handles BGRA surfaces. */
+int32_t rl_present_slot_format(int32_t swapchain_format);
+
 /** @brief A presenter-owned image a GPU guest layer fills with its picture (rl_present_slot_begin). */
 typedef struct rl_present_slot {
     /** @brief VkImage: RGBA8, TRANSFER_SRC and TRANSFER_DST usage, same device and queue family as the core's. */
@@ -192,6 +195,8 @@ bool rl_present_shown(rl_present *p, rl_present_rect *at, uint32_t *frame_w, uin
 rl_present *rl_window_presenter(rl_window *w);
 /** @brief The offscreen window backend (offscreen.c), which `video=offscreen` brings up. */
 const rl_window_backend *rl_offscreen_backend(void);
+/** @brief Tests: offer only BGRA surface formats. Set before opening the offscreen window, reset after closing. */
+void rl_offscreen_test_bgra(bool on);
 
 /** @brief Most recent virtual display refresh with a picture (monotonic ns). */
 int64_t rl_offscreen_flip_ns(void);

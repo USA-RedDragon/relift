@@ -1052,6 +1052,8 @@ static int framegen_body(void *arg)
     EXPECT(wait_for_draws(p, 1) == 1);
     EXPECT(pan_field(W, H, (float)SHIFT));
     EXPECT(rl_present_slot_begin(p, W, H, &s) && fill_slot(&s, c, W, H));
+    /* The first draw has established the swapchain. Even a BGRA surface must leave the slot RGBA. */
+    EXPECT(s.format == RLVK_FORMAT_R8G8B8A8_UNORM);
     __atomic_add_fetch(&g_fg_now, g_fg_gap, __ATOMIC_ACQ_REL);
     rl_present_slot_end(p, &s, W, H);
     bool hitch = g_fg_gap >= (uint64_t)RL_FG_HITCH_NS;
@@ -1107,6 +1109,14 @@ static void framegen_run(uint64_t gap)
 }
 
 TEST(framegen_presenter_shows_a_made_frame_between_two_game_frames) { framegen_run(16000000); }
+
+TEST(framegen_presenter_blits_rgba_slots_to_a_bgra_swapchain)
+{
+    /* Keep both draws on the original slots, not an interpolated image. */
+    rl_offscreen_test_bgra(true);
+    framegen_run((uint64_t)RL_FG_HITCH_NS + 50000000);
+    rl_offscreen_test_bgra(false);
+}
 
 TEST(framegen_presenter_makes_no_frame_across_a_hitch) { framegen_run((uint64_t)RL_FG_HITCH_NS + 50000000); }
 
