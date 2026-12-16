@@ -1824,8 +1824,11 @@ void rl_menu_filter_input(rl_input_snapshot *s, uint64_t now_ns)
     enum rl_input_owner owner = rl_menu_input_owner();
     if (owner == RL_OWNER_GAME)
         return;
-    if (owner == RL_OWNER_MEASURE)
-        rl_input_measure_sample(s, now_ns);
+    if (owner == RL_OWNER_MEASURE && rl_input_measure_sample(s, now_ns)) {
+        pthread_mutex_lock(&g.lock);
+        wake();
+        after();
+    }
     rl_input_snapshot quiet = { 0 };
     for (int i = 0; i < RL_INPUT_PADS; i++)
         quiet.pads[i].connected = s->pads[i].connected;

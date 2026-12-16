@@ -217,9 +217,9 @@ RL_RUNTIME_API void rl_input_dead_zone(rl_input_snapshot *s);
 RL_RUNTIME_API void rl_input_measure_begin(uint64_t now_ns);
 /**
  * @brief A host's raw snapshot, before dead zones and before a menu quiets it, while measuring (rl_input_measure_begin);
- * nothing otherwise. Any thread.
+ * nothing otherwise. True when the instruction or result changed and needs drawing. Any thread.
  */
-RL_RUNTIME_API void rl_input_measure_sample(const rl_input_snapshot *raw, uint64_t now_ns);
+RL_RUNTIME_API bool rl_input_measure_sample(const rl_input_snapshot *raw, uint64_t now_ns);
 /** @brief Whether a measure step is running. */
 RL_RUNTIME_API bool rl_input_measuring(void);
 /** @brief The measure step's state in words for the settings screen ("Let go of both sticks", the result). */

@@ -481,7 +481,13 @@ TEST(menu_measurement_claims_navigation_until_the_last_sample)
     CHECK_EQ(rl_menu_test_focus(), before);
     rl_menu_nav(RL_MENU_ACCEPT);
     CHECK(!rl_menu_capturing());
-    rl_input_measure_sample(&raw, 1 + RL_INPUT_MEASURE_NS);
+    uint32_t w, h;
+    int32_t dirty[4];
+    CHECK(rl_menu_pixels(&w, &h, dirty));
+    rl_menu_filter_input(&raw, 1 + RL_INPUT_MEASURE_MOVE_NS);
+    CHECK(rl_menu_pixels(&w, &h, dirty) && dirty[2] > 0);
+    rl_menu_filter_input(&raw, 1 + RL_INPUT_MEASURE_NS);
+    CHECK(rl_menu_pixels(&w, &h, dirty) && dirty[2] > 0);
     rl_menu_nav(RL_MENU_DOWN);
     CHECK(rl_menu_test_focus() != before);
     cleanup();
