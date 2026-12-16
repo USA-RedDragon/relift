@@ -253,7 +253,7 @@ mod tests {
             "third_party/libuv/include/uv.h".to_string(),
             "third_party/uvwasi/include/uvwasi.h".to_string(),
         ];
-        for os in ["linux", "macos", "windows", "android"] {
+        for os in ["linux", "macos", "android"] {
             for f in uv(os).unwrap() {
                 need.push(format!("third_party/libuv/src/{f}.c"));
             }
@@ -261,8 +261,28 @@ mod tests {
         for f in UVWASI {
             need.push(format!("third_party/uvwasi/src/{f}.c"));
         }
-        for n in need {
+        for n in &need {
             assert!(names.contains(n.as_str()), "{n} is missing from the pack");
+        }
+        // Nothing else of libuv's is shipped: a source the build does not
+        // link is code the release guard would have to vouch for.
+        let listed: std::collections::BTreeSet<String> = need
+            .into_iter()
+            .chain(["third_party/libuv/src/unix/relift-no-fsevents.c".to_string()])
+            .chain(["linux", "macos"].into_iter().flat_map(|os| {
+                uv(os)
+                    .unwrap()
+                    .into_iter()
+                    .map(|f| format!("third_party/libuv/src/{f}.c"))
+            }))
+            .collect();
+        for n in &names {
+            if n.starts_with("third_party/libuv/src/") && n.ends_with(".c") {
+                assert!(
+                    listed.contains(*n),
+                    "{n} is shipped but no WASI build links it"
+                );
+            }
         }
     }
 }
