@@ -270,6 +270,20 @@ static long long shader_syscr(void)
 
 #endif
 
+/* Count only relift's group loads. A driver may read its own disk cache on the calling thread. */
+static pthread_t group_caller;
+static unsigned group_reads, caller_reads;
+
+static void track_group_read(int event, uint32_t group, VkPipelineCache cache)
+{
+    (void)cache;
+    if (event == NVN_PIPE_GROUP_READ && group == 0xa0) {
+        group_reads++;
+        if (pthread_equal(group_caller, pthread_self()))
+            caller_reads++;
+    }
+}
+
 /**
  * A table program's pipelines go to its group's cache file (programs/<first key byte>.bin): during the warm-up the
  * group stays open and is written at its end; after it, a group a make reopened is written at a save (or after 5 s
@@ -317,15 +331,14 @@ TEST(nvn_pipe_a_program_keeps_its_pipelines_in_its_group_cache_file)
         if (pass)
             nvn_pipe_init();
         vals[0] = 0x52 + pass;
-#if defined(__linux__) && !defined(__ANDROID__)
-        long long before = shader_syscr(), start = shader_syscr();
-#endif
+        group_caller = pthread_self();
+        group_reads = caller_reads = 0;
+        nvn_pipe_group_hook_for_test(track_group_read);
         CHECK(m && nvn_pipe_compute(m->id, 1, map, vals) != NULL);
-#if defined(__linux__) && !defined(__ANDROID__)
-        long long end = shader_syscr();
-        CHECK(before >= 0 && start > before);
-        CHECK_EQ(end - start, start - before);
-#endif
+        nvn_pipe_group_hook_for_test(NULL);
+        CHECK_EQ(caller_reads, 0u);
+        if (pass)
+            CHECK_EQ(group_reads, 1u); /* the cold reopen actually exercised the loader */
     }
     nvn_pipe_save();
     magic = file_u64(path, 0);
