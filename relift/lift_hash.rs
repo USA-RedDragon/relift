@@ -347,6 +347,23 @@ pub fn linux_hash(root: &Path) -> io::Result<[u8; 32]> {
     )
 }
 
+/// Additional lifting inputs for the GameCube guest, including the GPU
+/// front end used by the boot trace.
+pub const GC_CRATES: &[&str] = &[
+    "guests/gc/guest",
+    "guests/gc/formats",
+    "gpus/flipper",
+    "gpus/nv",
+];
+
+/// Hash the GameCube-specific inputs alongside the shared lifting hash.
+///
+/// # Errors
+/// A lifting source cannot be read.
+pub fn gc_hash(root: &Path) -> io::Result<[u8; 32]> {
+    hash_files(root, &files_of(root, GC_CRATES.iter(), &[])?)
+}
+
 fn hash_files(root: &Path, files: &[PathBuf]) -> io::Result<[u8; 32]> {
     use sha2::{Digest as _, Sha256};
     let mut h = Sha256::new();

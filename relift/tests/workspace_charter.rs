@@ -81,8 +81,6 @@ const STANDALONE: &[&str] = &[
     "relift-gb-analyze",
     "relift-gb-tools",
     "relift-gba-tools",
-    "relift-gc",
-    "relift-gc-formats",
     "relift-gpu-flipper",
     "relift-gpu-latte",
     "relift-gpu-r700",
@@ -566,9 +564,10 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-gc",
-        why: "the GameCube guest: the Gekko frontend for the runtime's GameCube layer, HLE boot of a DOL into MEM1 and a bus with the EXI debug UART for the IR interpreter; not wired into relift yet",
+        why: "the GameCube guest: the Gekko frontend for the runtime's GameCube layer, HLE boot of a DOL into MEM1 and a bus with the EXI debug UART for the IR interpreter",
         normal: &[
             "relift-analyze",
+            "relift-cache",
             "relift-cpu-ppc",
             "relift-emit",
             "relift-gc-formats",
@@ -576,7 +575,7 @@ const CHARTERS: &[Charter] = &[
             "relift-guest",
             "relift-ir",
         ],
-        dev: &["png", "relift-build", "relift-cache", "relift-proc"],
+        dev: &["png", "relift-build", "relift-proc"],
         build: NONE,
     },
     Charter {
@@ -1109,6 +1108,8 @@ const CHARTERS: &[Charter] = &[
             "relift-gba",
             "relift-gba-analyze",
             "relift-gba-formats",
+            "relift-gc",
+            "relift-gc-formats",
             "relift-gpu-nv",
             "relift-gpu-sm86",
             "relift-gpu-table",

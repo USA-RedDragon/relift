@@ -1,0 +1,218 @@
+//! GameCube disc projects. The host program holds the code images used for
+//! dispatch validation. BS2 and DI read the mounted disc at run time.
+mod import;
+pub use import::{import, is_disc};
+
+use crate::cross;
+use crate::gb::Built;
+use crate::import::{BoxError, cache_root};
+use crate::layers::{Layers, compile_layers};
+use crate::settings::Settings;
+use crate::ui::Ui;
+use relift_cache::write_if_changed;
+use relift_progress::{Line, Paint, noun};
+use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
+
+const INCLUDE: &[&str] = &[
+    "core/include",
+    "core",
+    "cpus/ppc/include",
+    "cpus/ppc",
+    "guests/gc",
+    "guests/gc/run",
+    "guests/gc/run/include",
+    "../gpus/flipperc/include",
+];
+
+const LAYERS: Layers = Layers {
+    dirs: &["core", "cpus/ppc", "guests/gc", "guests/gc/run"],
+    lifted_inc: INCLUDE,
+    rt_inc: INCLUDE,
+    cache: "gc-runtime",
+    release_compiler: false,
+    libraries: Some(flipper),
+    lifted_defines: |_| vec!["-fno-strict-aliasing".into(), "-D_GNU_SOURCE".into()],
+    rt_defines: |_| vec!["-fno-strict-aliasing".into()],
+    ..Layers::BASE
+};
+
+fn flipper(
+    settings: &Settings,
+    rt: &Path,
+    _: Option<&str>,
+    _: bool,
+) -> Result<Vec<PathBuf>, BoxError> {
+    let dir = rt.join("../gpus/flipperc");
+    let target = crate::paths::canonical(cache_root(settings)?)?.join("gc-flipper");
+    let out = relift_proc::command("cargo")
+        .args(["build", "--locked", "--release", "--quiet", "--target-dir"])
+        .arg(&target)
+        .current_dir(&dir)
+        .output()
+        .map_err(|e| format!("building Flipper in {}: {e}", dir.display()))?;
+    if !out.status.success() {
+        return Err(format!("building Flipper: {}", String::from_utf8_lossy(&out.stderr)).into());
+    }
+    Ok(vec![target.join("release/librelift_gpu_flipperc.a")])
+}
+
+fn program(cdir: &Path, disc: &Path, dol: &[u8], app: &[u8]) -> Result<PathBuf, BoxError> {
+    let mut text = String::new();
+    for (symbol, file, bytes) in [("dol", "main.dol", dol), ("loader", "loader.bin", app)] {
+        write_if_changed(&cdir.join(file), bytes)?;
+        text.push_str(&relift_guest::blob::blob_c(
+            symbol,
+            &format!("c/{file}"),
+            bytes,
+        ));
+    }
+    let path = disc.to_str().ok_or("GameCube disc path is not UTF-8")?;
+    let literal: String = path.bytes().map(|b| format!("\\{b:03o}")).collect();
+    text.push_str(&format!(
+        "\n#define DISC \"{literal}\"\n#define DOL_LEN {}\n#define APP_LEN {}\n",
+        dol.len(),
+        app.len()
+    ));
+    text.push_str(include_str!("gc/program.c"));
+    let src = cdir.join("program.c");
+    write_if_changed(&src, text.as_bytes())?;
+    Ok(src)
+}
+
+/// Include the generated file list so a partially evicted cache is rebuilt.
+fn sources(cdir: &Path, mut key: Sha256) -> Result<(Vec<PathBuf>, [u8; 32]), BoxError> {
+    let mut files = Vec::new();
+    for name in ["dol", "app"] {
+        let dir = cdir.join(name);
+        if dir.is_dir() {
+            for entry in std::fs::read_dir(dir)? {
+                let path = entry?.path();
+                if path.extension().is_some_and(|ext| ext == "c" || ext == "h") {
+                    files.push(path);
+                }
+            }
+        }
+    }
+    files.sort();
+    for file in &files {
+        key.update(file.strip_prefix(cdir)?.as_os_str().as_encoded_bytes());
+        key.update(file.metadata()?.len().to_le_bytes());
+    }
+    files.retain(|file| file.extension().is_some_and(|ext| ext == "c"));
+    Ok((files, key.finalize().into()))
+}
+
+/// Callback discovery uses the region in the disc header as well as the
+/// apploader entry, code and trailer. Invalidate before updating either unit.
+fn units(import: &Path, cdir: &Path, dol: &[u8], loader: &[u8]) -> Result<Vec<PathBuf>, BoxError> {
+    let mut hash = Sha256::new();
+    let tool = relift_liftcache::sha256(env!("RELIFT_LIFT_HASH_GC").as_bytes());
+    hash.update(tool);
+    let (header, _) =
+        crate::guests::header::<32>(&import.join("disc.iso")).ok_or("missing disc header")?;
+    hash.update(header);
+    hash.update(Sha256::digest(dol));
+    hash.update(Sha256::digest(loader));
+    let stamp = cdir.join("gc.key");
+    let (files, key) = sources(cdir, hash.clone())?;
+    if std::fs::read(&stamp).ok().as_deref() == Some(&key) {
+        return Ok(files);
+    }
+    write_if_changed(&stamp, &[])?;
+    relift_gc::disc::emit(import, cdir)?;
+    let (files, key) = sources(cdir, hash)?;
+    write_if_changed(&stamp, &key)?;
+    Ok(files)
+}
+
+/// Build the project's disc for the host.
+///
+/// # Errors
+/// An unsupported target or mod, missing import, or a lift or build failure.
+pub fn build(
+    settings: &Settings,
+    mods: &[PathBuf],
+    release: bool,
+    target: Option<cross::Target>,
+    ui: &mut Ui,
+) -> Result<Built, BoxError> {
+    if target.is_some() || !mods.is_empty() {
+        return Err("GameCube supports native host builds without mods only".into());
+    }
+    let (name, out) = crate::build::project_out(settings)?;
+    let import = crate::build::import_dir(settings)?;
+    let disc = crate::paths::canonical(import.join("disc.iso"))?;
+    let dol = std::fs::read(import.join("main.dol"))?;
+    let loader = std::fs::read(import.join("apploader.img"))?;
+    let app = loader.get(32..).ok_or("truncated apploader")?;
+    let cdir = out.join("c");
+    std::fs::create_dir_all(&cdir)?;
+    let lock = relift_cache::lock_file(&out.join("gc.lock"))?;
+    lock.lock()?;
+    ui.title(&format!("relift build: {name} (GameCube)"));
+    let row = ui.row("DOL and apploader");
+    ui.begin(row, "lift");
+    let files = units(&import, &cdir, &dol, &loader)?;
+    ui.done(row, Line::new().text(noun(files.len() as u64, "file")));
+    let prog = program(&cdir, &disc, &dol, app)?;
+    let project = crate::projectfile::merged(Path::new("relift.toml"))?;
+    let game = project.get("game").ok_or("missing [game] table")?;
+    let title = game
+        .get("title")
+        .and_then(toml::Value::as_str)
+        .unwrap_or(&name);
+    let mut doc = relift_info::Info::new(env!("CARGO_PKG_VERSION"));
+    doc.identity.platform = "gc".into();
+    doc.identity.title_id = game
+        .get("title_id")
+        .and_then(toml::Value::as_str)
+        .map(String::from);
+    doc.identity.version = game
+        .get("version")
+        .and_then(toml::Value::as_integer)
+        .map(|v| v.to_string());
+    doc.identity.names.insert("default".into(), title.into());
+    doc.identity.default_language = doc.identity.first_language();
+    doc.save.kind = "raw".into();
+    doc.save.chip = Some("memory-card".into());
+    doc.save.location = Some("save".into());
+    crate::kind::stamp(&mut doc)?;
+    crate::cpu::stamp(&mut doc, settings, true)?;
+    let info = cdir.join(crate::info::C_FILE);
+    write_if_changed(&info, crate::info::c_file(&doc).as_bytes())?;
+    compile_layers(
+        settings,
+        &out,
+        &cdir,
+        (&files, &[prog, info]),
+        (&LAYERS, &[]),
+        (release, None),
+        ui,
+    )?;
+    let exe = out.join(crate::progname::program());
+    ui.summary(
+        &Line::new()
+            .paint(Paint::Green, "built")
+            .text(format!(" {}", exe.display())),
+    );
+    Ok(Built {
+        exe,
+        source: disc,
+        title: title.to_string(),
+        cross: None,
+    })
+}
+
+/// Build and run, forwarding the program's card, disc and UART options.
+///
+/// # Errors
+/// The build or the launch failed.
+pub fn run(settings: &Settings, args: &[String], ui: &mut Ui) -> Result<i32, BoxError> {
+    let built = build(settings, &[], false, None, ui)?;
+    Ok(relift_proc::command(built.exe)
+        .args(args)
+        .status()?
+        .code()
+        .unwrap_or(128))
+}

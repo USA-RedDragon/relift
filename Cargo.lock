@@ -1428,6 +1428,8 @@ dependencies = [
  "relift-gba",
  "relift-gba-analyze",
  "relift-gba-formats",
+ "relift-gc",
+ "relift-gc-formats",
  "relift-gpu-nv",
  "relift-gpu-sm86",
  "relift-gpu-table",
