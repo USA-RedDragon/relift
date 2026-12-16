@@ -1036,6 +1036,7 @@ pub fn runtime_ui(key: &str) -> SettingUi {
         "gpu.profile"
         | "profile"
         | "gpu.profile_memory"
+        | "gpu.breadcrumbs"
         | "present.flash"
         | "debug.gdb"
         | "debug.trace_fn"
@@ -1500,6 +1501,15 @@ pub fn runtime_settings() -> Vec<Setting> {
             "Times the GPU work of every batch with timestamps: render passes, dispatches, copies, clears, uploads and the layer's own work (the present copy, the upscaler), plus the time between batches and the presenter's own GPU work, and logs a ranking every 5 seconds. Each timestamp waits for the work before it, so the game runs slower while it is on. Off: no timestamps",
             Value::Bool(false),
             SettingKind::Bool,
+        ),
+        s(
+            "gpu.breadcrumbs",
+            "GPU breadcrumbs",
+            "NVN guests: writes one marker into a host buffer after each draw and dispatch, so a lost or hung GPU's stop report names the draws it had started and not finished. auto turns it on for AMD GPUs, where the marker is native and costs about 80 ns a draw, and off elsewhere (an NVIDIA driver pays about 0.2 us a draw); on and off force it",
+            Value::String("auto".into()),
+            SettingKind::Enum {
+                choices: ["auto", "on", "off"].map(String::from).into(),
+            },
         ),
         s(
             "gpu.profile_memory",
