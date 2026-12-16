@@ -604,6 +604,12 @@ RL_RUNTIME_API void rl_wstamp_free(rl_wstamp *w);
 RL_RUNTIME_API uint64_t rl_wstamp_arm(rl_wstamp *w, uint64_t addr, uint64_t size);
 /** @brief Stamps the pages of guest [addr, addr + size) as written: for a write that reaches the bytes another way. */
 RL_RUNTIME_API void rl_wstamp_wrote(rl_wstamp *w, uint64_t addr, uint64_t size);
+/** @brief Publish a logical write on a single-owner guest. On success the first direct read or write of any
+ * touched page calls land(user) before retrying. land must be fault-hook safe and write only the given range.
+ * Resolve before reusing the source or handing the range to a kernel I/O call. On failure write synchronously. */
+RL_RUNTIME_API bool rl_wstamp_defer(rl_wstamp *w, uint64_t addr, uint64_t size, void (*land)(void *), void *user);
+/** @brief Complete deferred writes to pages intersecting the range on the owning thread. */
+RL_RUNTIME_API void rl_wstamp_resolve(rl_wstamp *w, uint64_t addr, uint64_t size);
 /** @brief rl_dirty_mark in the marks of vm (nothing when it keeps none). */
 RL_RUNTIME_API void rl_dirty_mark_vm(const rl_vm *vm, uint64_t addr, uint64_t size);
 /** @brief True when vm keeps write marks. */
