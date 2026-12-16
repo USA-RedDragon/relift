@@ -172,6 +172,12 @@ fn finds_all_modules() {
     let files = modules(&mut Cursor::new(&d)).unwrap();
     assert_eq!(files[&7], FILE);
     assert_eq!(files[&8], f);
+    set(&mut d, 0x18, 0x5d1c_9ea3);
+    set(&mut d, 0x424, 0x440 / 4);
+    set(&mut d, 0x428, 0x40 / 4);
+    set(&mut d, 0x450, 0x500 / 4);
+    set(&mut d, 0x45c, 0x600 / 4);
+    assert_eq!(modules(&mut Cursor::new(&d)).unwrap(), files);
     d[0x600 + 128 + 16] = 0;
     assert!(modules(&mut Cursor::new(d)).is_err());
 }

@@ -61,8 +61,10 @@ pub fn import(settings: &Settings, path: &Path, ui: &mut Ui) -> Result<(), BoxEr
     copy_disc(source, &out)?;
     relift_cache::write_if_changed(&out.join("main.dol"), &boot.dol)?;
     relift_cache::write_if_changed(&out.join("apploader.img"), &boot.apploader)?;
+    let model = if boot.wii { "model = \"wii\"\n" } else { "" };
+    let console = if boot.wii { "Wii" } else { "GameCube" };
     let text = format!(
-        "# The project file, written by relift import.\n\n[game]\nguest = \"gc\"\ntitle = {}\ntitle_id = {}\nversion = {}\nimport_dir = {}\n",
+        "# The project file, written by relift import.\n\n[game]\nguest = \"gc\"\n{model}title = {}\ntitle_id = {}\nversion = {}\nimport_dir = {}\n",
         toml::Value::String(boot.title.clone()),
         toml::Value::String(boot.title_id),
         boot.version,
@@ -70,7 +72,7 @@ pub fn import(settings: &Settings, path: &Path, ui: &mut Ui) -> Result<(), BoxEr
     );
     let wrote = projectfile::write_stub(manifest, &text)?;
     ui.summary(&Line::new().paint(Paint::Green, "imported").text(format!(
-        " {} (GameCube), into {}{}, {}",
+        " {} ({console}), into {}{}, {}",
         boot.title,
         out.display(),
         if wrote { "; wrote relift.toml" } else { "" },

@@ -5,6 +5,8 @@ mod compressed;
 #[path = "gc/no_keys.rs"]
 mod no_keys;
 mod tiny;
+#[path = "gc/wii.rs"]
+mod wii;
 
 fn disc() -> Vec<u8> {
     let mut image = vec![0; 0x5000];
