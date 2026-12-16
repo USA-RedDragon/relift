@@ -98,6 +98,32 @@ TEST(nvn_replay_an_unhandled_command_is_not_a_raised_stop)
     CHECK(rc != RL_OK);
 }
 
+TEST(nvn_lost_draws_keep_submitted_batches_separate_from_unsubmitted_work)
+{
+    nvn_draw_history h = { 0 };
+    char out[4096];
+    nvn_draw_crumb d = { .args = 0xabcd, .index = 0x1000, .vertex = 0x2000, .vertex_size = 128,
+                        .instances = 14, .base = -12, .first = 3, .pipe = 0xbabe };
+    nvn_draw_remember(&h, 1, &d);
+    for (unsigned i = 0; i <= NVN_DRAW_TAIL; i++) {
+        d.count = 100 + i;
+        nvn_draw_remember(&h, 2, &d);
+    }
+    d.count = 999;
+    nvn_draw_remember(&h, 3, &d);
+    nvn_draw_history_text(&h, 1, 2, out, sizeof out);
+    CHECK(!strstr(out, "batch 1 "));
+    CHECK(strstr(out, "batch 2 submitted"));
+    CHECK(!strstr(out, "count=100 "));
+    CHECK(strstr(out, "count=101 instances=14 first=3 base=-12"));
+    CHECK(strstr(out, "args=0xabcd index=0x1000 vertex=0x2000+128"));
+    CHECK(strstr(out, "pipe=0xbabe"));
+    CHECK(strstr(out, "batch 3 not submitted"));
+    CHECK(strstr(out, "count=999 "));
+    nvn_draw_history_text(&h, 3, 3, out, sizeof out);
+    CHECK_EQ(out[0], 0);
+}
+
 TEST(nvn_indirect_draw_records_read_as_the_gl_commands)
 {
     uint8_t rec[20];

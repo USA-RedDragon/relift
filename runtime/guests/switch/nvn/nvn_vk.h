@@ -1457,6 +1457,28 @@ bool nvn_vk_flush(replay *r);
  * a later epoch was last used by work that has since been submitted and run to its end.
  */
 uint64_t nvn_vk_flush_epoch(void);
+/** @brief A copy, not pointers into modules and bindings which can be retired before device loss. */
+typedef struct {
+    uint64_t args, index, vertex, vertex_size, pipe;
+    uint32_t count, instances, first, instance_base, index_bytes;
+    int32_t base;
+    char vs[16], fs[16];
+} nvn_draw_crumb;
+
+#define NVN_DRAW_TAIL 8u
+typedef struct {
+    uint64_t seq, draws;
+    nvn_draw_crumb tail[NVN_DRAW_TAIL];
+} nvn_draw_batch;
+/** @brief One extra slot for work recorded but not yet accepted by the queue. */
+typedef struct {
+    nvn_draw_batch batches[NVN_SLOTS + 1];
+} nvn_draw_history;
+
+extern nvn_draw_history nvn_recent_draws;
+void nvn_draw_remember(nvn_draw_history *history, uint64_t seq, const nvn_draw_crumb *draw);
+void nvn_draw_history_text(const nvn_draw_history *history, uint64_t finished, uint64_t submitted, char *out, size_t cap);
+
 /** @brief The meaning of a VkDeviceFaultAddressTypeEXT value, for the fault report and stops. */
 const char *nvn_vk_fault_type(int type);
 /**
