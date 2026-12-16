@@ -1,6 +1,6 @@
 // Exercise the file picker, keyboard and actual canvas in a clean browser profile.
 import {spawn} from 'node:child_process';
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {resolve} from 'node:path';
 import {createServer} from 'node:http';
@@ -68,24 +68,12 @@ try {
         assert.equal(await evaluate('document.querySelector("output").textContent'), 'Exit 0');
         console.log('Chromium: Linux x86-64 stdout and exit match');
     }
-    if (pad) {
-        await pick(`${pad}/program.wasm`);
-        for (const [label,type] of [['idle',null],['pressed','keyDown'],['released','keyUp']]) {
-            if (type) await send('Input.dispatchKeyEvent',{type,code:'KeyZ',key:'z'});
-            await evaluate('new Promise(done=>{let n=0;function tick(){if(++n>12)done();else requestAnimationFrame(tick)}tick()})');
-            const pixels = await evaluate(`Array.from(document.querySelector('canvas').getContext('2d').getImageData(0,0,160,144).data.filter((_,i)=>i%4!==3))`);
-            assert.deepEqual(Buffer.from(pixels),readFileSync(`${pad}/${label}.rgb`));
-            const png = await evaluate(`document.querySelector('canvas').toDataURL().split(',')[1]`);
-            writeFileSync(`${pad}/browser-${label}.png`,Buffer.from(png,'base64'));
-            console.log(`Chromium: ${label} matches Wasmtime`);
-        }
-    }
     for (const spec of streams) {
         const [label, gba, width, height] = spec.split(':');
         await pick(`${gba}/program.wasm`);
         assert.equal(await evaluate('crossOriginIsolated'), true);
         const same = (a, b, what) => assert.ok(a.equals(b), `${what}: first difference at byte ${a.findIndex((v, i) => v !== b[i])}: ${a.subarray(0, 8).toString('hex')} vs ${b.subarray(0, 8).toString('hex')}, ${a.length} vs ${b.length}`);
-        const rgb = n => readFileSync(`${gba}/wasm-${String(n).padStart(2,'0')}.rgb`);
+        const rgb = (n, label) => readFileSync(existsSync(`${gba}/${label}.rgb`) ? `${gba}/${label}.rgb` : `${gba}/wasm-${String(n).padStart(2,'0')}.rgb`);
         const shown = async frames => {
             await evaluate(`new Promise(done=>{const from=relift.frames;(function wait(){if(relift.frames>=from+${frames})done();else setTimeout(wait,10)})()})`);
             const {n, px} = JSON.parse(await evaluate(`JSON.stringify({n:relift.frames,px:Array.from(document.querySelector('canvas').getContext('2d').getImageData(0,0,${width},${height}).data.filter((_,i)=>i%4!==3))})`));
@@ -93,7 +81,7 @@ try {
         };
         const matches = async (reference, what) => {
             const {px} = await shown(20);
-            same(px, rgb(reference), what);
+            same(px, rgb(reference, what), what);
         };
         await matches(40, 'idle');
         await send('Input.dispatchKeyEvent',{type:'keyDown',code:'KeyZ',key:'z'});
