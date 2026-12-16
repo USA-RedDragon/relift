@@ -509,6 +509,11 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
         && ty.params == [ValType::ExternRef, ValType::ExternRef]
     {
         "rlw_datetime(r,c->fp[1])".into()
+    } else if expr == "startWorkers(arg0, arg1, wbg_rayon_PoolBuilder.__wrap(arg2))"
+        && ty.params == [ValType::ExternRef, ValType::ExternRef, ValType::I32]
+        && ty.results == [ValType::ExternRef]
+    {
+        "rlw_start_workers(c,mem,c->fp[0],c->fp[1],c->fp[2])".into()
     } else if expr == "Atomics.waitAsync" {
         "rlw_wait_function(c)".into()
     } else if expr == "Atomics.waitAsync(arg0, arg1 >>> 0, arg2)"
