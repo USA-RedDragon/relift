@@ -923,6 +923,7 @@ mod tests {
             url: dir.join("a.bin").display().to_string(),
             size: Some(10),
             sha256: None,
+            mirrors: vec![],
             dest: dir.join(format!("out-{n}")),
         };
         mgr.queue().set_limit(1);

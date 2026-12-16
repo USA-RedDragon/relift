@@ -372,6 +372,46 @@ mod catalog_tests {
     }
 
     #[test]
+    fn mirrors_follow_the_release_address_and_must_be_https() {
+        let dir = tempfile::tempdir().unwrap();
+        let try_urls = |second: &str| {
+            let mut r = Vec::new();
+            let files: &[File] = &[("runtime-gb.tar.zst", 100, H)];
+            publish(
+                dir.path(),
+                &mut r,
+                "runtime-gb-v0.1.0",
+                (20, 20, 20),
+                &["linux-x64"],
+                files,
+            );
+            let path = dir.path().join("runtime-gb-v0.1.0/manifest.json");
+            let mut m: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            m["assets"][0]["urls"] =
+                serde_json::json!(["runtime-gb-v0.1.0/runtime-gb.tar.zst", second]);
+            let text = m.to_string();
+            crate::fixture_file(&path, &text).unwrap();
+            let last = r[0]["assets"].as_array().unwrap().len() - 1;
+            r[0]["assets"][last]["size"] = text.len().into();
+            catalog(&r, dir.path(), false)
+        };
+        let good = "https://r2.example/runtime-gb-v0.1.0/runtime-gb.tar.zst";
+        let c = try_urls(good).unwrap();
+        assert_eq!(c.components[0].mirrors, [good]);
+        assert!(c.components[0].url.ends_with("runtime-gb.tar.zst"));
+        for bad in [
+            "http://r2.example/x",
+            "ftp://r2.example/x",
+            "/etc/passwd",
+            "https://r2 .example/x",
+            "",
+        ] {
+            assert!(try_urls(bad).unwrap_err().contains("mirror"), "{bad}");
+        }
+    }
+
+    #[test]
     fn a_cli_manifest_must_name_the_right_host_for_each_file() {
         let dir = tempfile::tempdir().unwrap();
         let mut r = Vec::new();
@@ -987,6 +1027,8 @@ struct Listed {
     size: u64,
     sha256: String,
     host: Option<String>,
+    /// The address GitHub serves the file at, then mirrors with the same bytes.
+    urls: Option<Vec<String>>,
 }
 
 fn component_name(kind: Kind) -> &'static str {
@@ -1044,24 +1086,44 @@ fn rows(
             (Some(a), None) if a.size == l.size && l.size > 0 => a,
             _ => return Err(bad(&format!("does not match the file {}", l.name))),
         };
-        found.push((l, address(source, asset)?));
+        let url = address(source, asset)?;
+        let mut mirrors = Vec::new();
+        if let Some(urls) = &l.urls {
+            if urls.first() != Some(&asset.browser_download_url) {
+                return Err(bad(&format!(
+                    "lists a first address for {} that is not the release's",
+                    l.name
+                )));
+            }
+            for m in &urls[1..] {
+                let web = m.starts_with("https://") || (loopback(source) && loopback(m));
+                if !web || m.bytes().any(|b| b.is_ascii_control() || b == b' ') {
+                    return Err(bad(&format!("lists an unusable mirror for {}", l.name)));
+                }
+                mirrors.push(m.clone());
+            }
+        }
+        found.push((l, url, mirrors));
     }
-    let row = |kind, guest: Option<&str>, host: &str, l: &Listed, url: &str| Component {
-        kind,
-        guest: guest.map(str::to_owned),
-        host: host.into(),
-        version: tag.version.clone(),
-        url: url.into(),
-        size: l.size,
-        sha256: Some(l.sha256.to_ascii_lowercase()),
-        guest_label: guest.map(guest_label),
-        host_label: host_label(host).map(str::to_owned),
-        abi,
+    let row = |kind, guest: Option<&str>, host: &str, l: &Listed, url: &str, mirrors: &[String]| {
+        Component {
+            kind,
+            guest: guest.map(str::to_owned),
+            host: host.into(),
+            version: tag.version.clone(),
+            url: url.into(),
+            size: l.size,
+            sha256: Some(l.sha256.to_ascii_lowercase()),
+            guest_label: guest.map(guest_label),
+            host_label: host_label(host).map(str::to_owned),
+            abi,
+            mirrors: mirrors.to_vec(),
+        }
     };
     let mut out = Vec::new();
     match tag.kind {
         Kind::Cli => {
-            for (l, url) in &found {
+            for (l, url, mirrors) in &found {
                 let Some((Kind::Cli, None, host)) = identify(&l.name) else {
                     return Err(bad(&format!("lists {}, which is not a CLI file", l.name)));
                 };
@@ -1069,13 +1131,13 @@ fn rows(
                     return Err(bad(&format!("names the wrong host for {}", l.name)));
                 }
                 if host_label(host).is_some() {
-                    out.push(row(Kind::Cli, None, host, l, url));
+                    out.push(row(Kind::Cli, None, host, l, url, mirrors));
                 }
             }
         }
         Kind::Runtime => {
             let guest = tag.name.as_deref().unwrap_or_default();
-            let [(l, url)] = found.as_slice() else {
+            let [(l, url, mirrors)] = found.as_slice() else {
                 return Err(bad("must list exactly one runtime archive"));
             };
             if l.name != format!("runtime-{guest}.tar.zst") {
@@ -1087,15 +1149,22 @@ fn rows(
                     return Err(bad("lists a target twice"));
                 }
                 if host_label(host).is_some() {
-                    out.push(row(Kind::Runtime, Some(guest), host, l, url));
+                    out.push(row(Kind::Runtime, Some(guest), host, l, url, mirrors));
                 }
             }
         }
         Kind::Toolchain => {
-            let [(l, url)] = found.as_slice() else {
+            let [(l, url, mirrors)] = found.as_slice() else {
                 return Err(bad("must list exactly one toolchain archive"));
             };
-            out.push(row(Kind::Toolchain, tag.name.as_deref(), "any", l, url));
+            out.push(row(
+                Kind::Toolchain,
+                tag.name.as_deref(),
+                "any",
+                l,
+                url,
+                mirrors,
+            ));
         }
     }
     Ok(out)

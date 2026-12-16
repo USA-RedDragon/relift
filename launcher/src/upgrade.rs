@@ -196,6 +196,7 @@ impl Updates {
             url: offer.url.clone(),
             size: Some(offer.size),
             sha256: Some(offer.hash.clone()),
+            mirrors: vec![],
             dest,
         });
         self.state = Phase::Transfer(id);
