@@ -7,6 +7,7 @@ pub mod bindgen;
 pub mod cgen;
 mod direct;
 pub mod frontend;
+pub mod library;
 pub mod lift;
 pub mod wasi;
 

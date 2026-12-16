@@ -44,6 +44,8 @@ jobs:
           python3 scripts/ci/wasm-host.py target/debug/relift "$RUNNER_TEMP/pad"
           sh scripts/test-wasm-linux.sh "$PWD/target/debug/relift" "$RUNNER_TEMP/linux"
           sh scripts/ci/wasm-layout.sh "$RUNNER_TEMP/layout"
+          sh scripts/test-wasm-library.sh "$PWD/target/debug/relift" "$RUNNER_TEMP/library"
+          python3 scripts/ci/wasm-frames.py "$PWD/target/debug/relift" "$RUNNER_TEMP/gb" "$RUNNER_TEMP/pad/pad.gb" gb 160 144 40 10 24 0
           python3 scripts/ci/wasm-gba-rom.py "$RUNNER_TEMP/pad.gba"
           python3 scripts/ci/wasm-frames.py "$PWD/target/debug/relift" "$RUNNER_TEMP/gba" "$RUNNER_TEMP/pad.gba" gba 240 160 40 5 24 0
           python3 scripts/ci/wasm-n64-rom.py "$RUNNER_TEMP/pad.z64"
