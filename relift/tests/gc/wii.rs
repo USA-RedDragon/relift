@@ -180,11 +180,17 @@ fn wii_build_rel() {
         String::from_utf8_lossy(&out.stderr)
     );
     let c = cache.join("projects/sample/build/host/c");
-    assert!(
-        fs::read_to_string(c.join("program.c"))
-            .unwrap()
-            .contains("RL_GC_WII")
-    );
+    let program = fs::read_to_string(c.join("program.c")).unwrap();
+    // The Wii model, the apploader's own unit (not REL 1's) and the modules
+    // registered for OSLink before the machine starts.
+    for want in [
+        "RL_GC_WII",
+        "&rl_gc_app_unit",
+        "rl_gc_register_rels();",
+        "#include \"dol/rels.h\"",
+    ] {
+        assert!(program.contains(want), "{want} missing from program.c");
+    }
     assert!(
         fs::read_to_string(c.join("dol/rels.h"))
             .unwrap()

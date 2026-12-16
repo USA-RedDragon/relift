@@ -90,8 +90,19 @@ fn program(
 /// Include the generated file list so a partially evicted cache is rebuilt.
 fn sources(cdir: &Path, mut key: Sha256) -> Result<(Vec<PathBuf>, [u8; 32]), BoxError> {
     let mut files = Vec::new();
-    for name in ["dol", "app"] {
-        let dir = cdir.join(name);
+    let mut dirs = vec![cdir.join("dol"), cdir.join("app")];
+    for entry in std::fs::read_dir(cdir)? {
+        let path = entry?.path();
+        if path.is_dir()
+            && path.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                n.strip_prefix("rel")
+                    .is_some_and(|id| id.parse::<u32>().is_ok())
+            })
+        {
+            dirs.push(path);
+        }
+    }
+    for dir in dirs {
         if dir.is_dir() {
             for entry in std::fs::read_dir(dir)? {
                 let path = entry?.path();
@@ -112,7 +123,13 @@ fn sources(cdir: &Path, mut key: Sha256) -> Result<(Vec<PathBuf>, [u8; 32]), Box
 
 /// Callback discovery uses the region in the disc header as well as the
 /// apploader entry, code and trailer. Invalidate before updating either unit.
-fn units(import: &Path, cdir: &Path, dol: &[u8], loader: &[u8]) -> Result<Vec<PathBuf>, BoxError> {
+fn units(
+    import: &Path,
+    cdir: &Path,
+    dol: &[u8],
+    loader: &[u8],
+    modules: &std::collections::BTreeMap<u32, Vec<u8>>,
+) -> Result<Vec<PathBuf>, BoxError> {
     let mut hash = Sha256::new();
     let tool = relift_liftcache::sha256(env!("RELIFT_LIFT_HASH_GC").as_bytes());
     hash.update(tool);
@@ -121,13 +138,29 @@ fn units(import: &Path, cdir: &Path, dol: &[u8], loader: &[u8]) -> Result<Vec<Pa
     hash.update(header);
     hash.update(Sha256::digest(dol));
     hash.update(Sha256::digest(loader));
+    for (id, bytes) in modules {
+        hash.update(id.to_le_bytes());
+        hash.update(Sha256::digest(bytes));
+    }
     let stamp = cdir.join("gc.key");
     let (files, key) = sources(cdir, hash.clone())?;
     if std::fs::read(&stamp).ok().as_deref() == Some(&key) {
         return Ok(files);
     }
     write_if_changed(&stamp, &[])?;
-    relift_gc::disc::emit(import, cdir, tool)?;
+    // A module dropped from the disc leaves no directory behind to compile.
+    for entry in std::fs::read_dir(cdir)? {
+        let path = entry?.path();
+        let id = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .and_then(|n| n.strip_prefix("rel"))
+            .and_then(|id| id.parse::<u32>().ok());
+        if path.is_dir() && id.is_some_and(|id| !modules.contains_key(&id)) {
+            std::fs::remove_dir_all(&path)?;
+        }
+    }
+    relift_gc::disc::emit_with_rels(import, cdir, tool, modules)?;
     let (files, key) = sources(cdir, hash)?;
     write_if_changed(&stamp, &key)?;
     Ok(files)
@@ -158,18 +191,23 @@ pub fn build(
     let lock = relift_cache::lock_file(&out.join("gc.lock"))?;
     lock.lock()?;
     ui.title(&format!("relift build: {name} (GameCube)"));
-    let row = ui.row("DOL and apploader");
-    ui.begin(row, "lift");
-    let files = units(&import, &cdir, &dol, &loader)?;
-    ui.done(row, Line::new().text(noun(files.len() as u64, "file")));
+    // The disc's relocatable modules (loose, LZ11 or in RARC archives) are
+    // lifted with the DOL and registered for OSLink.
+    let modules = relift_gc_formats::disc::modules(&mut std::fs::File::open(&disc)?)?;
     let (header, _) = crate::guests::header::<32>(&disc).ok_or("missing disc header")?;
-    let prog = program(
-        &cdir,
-        &disc,
-        &dol,
-        app,
-        relift_gc_formats::disc::is_wii(&header),
-    )?;
+    let wii = relift_gc_formats::disc::is_wii(&header);
+    let row = ui.row("DOL, apploader and modules");
+    ui.begin(row, "lift");
+    let files = units(&import, &cdir, &dol, &loader, &modules)?;
+    ui.done(
+        row,
+        Line::new().text(format!(
+            "{}, {}",
+            noun(modules.len() as u64, "module"),
+            noun(files.len() as u64, "file")
+        )),
+    );
+    let prog = program(&cdir, &disc, &dol, app, wii)?;
     let project = crate::projectfile::merged(Path::new("relift.toml"))?;
     let game = project.get("game").ok_or("missing [game] table")?;
     let title = game
