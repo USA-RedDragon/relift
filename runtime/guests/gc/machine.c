@@ -48,6 +48,7 @@ rl_gc *rl_gc_create_model_on(rl_gc_model model, uint8_t *mem1, uint8_t *mem2)
                 free(m);
                 return NULL;
             }
+            m->stored[0x206f] = 1; /* Component cable connected. */
             m->hw.reg[0x34 / 4] = 0x40000000;
             m->hw.reg[0x194 / 4] = UINT32_MAX;
             m->hw.reg[0xe4 / 4] = 0xffdf3f;
@@ -64,7 +65,7 @@ rl_gc *rl_gc_create_model_on(rl_gc_model model, uint8_t *mem1, uint8_t *mem2)
         m->stored[0x5017] = 1; /* ARAM controller ready */
         m->stored[0x501b] = 156;
         m->stored[0x6c03] = 0x42; /* AIS 48 kHz, AID 32 kHz */
-        m->aid_next = 10116; /* AID clocks silent blocks even before DMA starts. */
+        m->aid_next = rl_gc_ticks(m, 10116); /* AID clocks silent blocks even before DMA starts. */
     }
     return m;
 }
@@ -305,9 +306,11 @@ static void cp_set_pair(rl_gc *m, uint32_t a, uint32_t v)
     put_be32(m->stored + (a & 0xFFFFu), (v << 16) | (v >> 16));
 }
 
+static uint32_t fifo_mask(const rl_gc *m) { return m->model == RL_GC_WII ? 0x1fffffe0u : 0x03ffffe0u; }
+
 static uint32_t cp_next(const rl_gc *m, uint32_t at)
 {
-    return at == cp_pair(m, CP_END) ? cp_pair(m, CP_BASE) : (at + 32u) & 0x03FFFFE0u;
+    return at == cp_pair(m, CP_END) ? cp_pair(m, CP_BASE) : (at + 32u) & fifo_mask(m);
 }
 
 static bool cp_stopped(const rl_gc *m)
@@ -351,13 +354,14 @@ static void cp_drain(rl_gc *m)
     while ((stored_u16(m, CP_CONTROL) & CP_READ) && cp_pair(m, CP_DISTANCE) && !cp_stopped(m)) {
         uint32_t at = cp_pair(m, CP_RP), base = cp_pair(m, CP_BASE), last = cp_pair(m, CP_END);
         uint32_t n = cp_pair(m, CP_DISTANCE);
-        if (at < base || at > last || last >= RL_GC_MEM1_SIZE || n > last - base + 32u) {
+        uint8_t *src = rl_gc_ram(m, at, 32);
+        if (!src || at < base || at > last || !rl_gc_ram(m, base, last - base + 32u) || n > last - base + 32u) {
             m->unmapped++;
             return;
         }
         if (m->gx_fn) {
             uint8_t burst[32];
-            memcpy(burst, m->mem1 + at, sizeof burst);
+            memcpy(burst, src, sizeof burst);
             m->gx_fn(m->gx_user, burst, sizeof burst);
         }
         cp_set_pair(m, CP_RP, cp_next(m, at));
@@ -381,7 +385,7 @@ static void cp_write(rl_gc *m, uint32_t a, unsigned n, uint32_t v)
             m->cp_watermarks &= (uint8_t)~b;
         } else if (k >= CP_BASE && k < CP_BREAK + 4u) {
             uint32_t reg = k & ~3u;
-            m->stored[k & 0xFFFFu] = b & mask[k & 3u];
+            m->stored[k & 0xFFFFu] = b & ((k & 3u) == 2 ? (fifo_mask(m) >> 24) : mask[k & 3u]);
             compare |= reg == CP_DISTANCE || reg == CP_LOW || reg == CP_HIGH;
             drain |= reg == CP_DISTANCE || reg == CP_BREAK || reg == CP_RP;
         } else if (k >= CP_CLEAR + 2u) {
@@ -583,12 +587,13 @@ static void set_stored_u32(rl_gc *m, uint32_t a, uint32_t v)
  * a wrap); the write pointer moves on, and back to the base after the FIFO's last block. */
 static void gp_burst(rl_gc *m)
 {
-    uint32_t base = stored_u32(m, RL_GC_PI_FIFO_BASE) & 0x03FFFFE0u;
-    uint32_t last = stored_u32(m, RL_GC_PI_FIFO_END) & 0x03FFFFE0u;
+    uint32_t base = stored_u32(m, RL_GC_PI_FIFO_BASE) & fifo_mask(m);
+    uint32_t last = stored_u32(m, RL_GC_PI_FIFO_END) & fifo_mask(m);
     uint32_t wp = stored_u32(m, RL_GC_PI_FIFO_WP);
-    uint32_t at = wp & 0x03FFFFE0u;
-    if ((uint64_t)at + 32u <= RL_GC_MEM1_SIZE)
-        memcpy(m->mem1 + at, m->gp_buf, 32);
+    uint32_t at = wp & fifo_mask(m);
+    uint8_t *dest = rl_gc_ram(m, at, 32);
+    if (dest)
+        memcpy(dest, m->gp_buf, 32);
     else
         m->unmapped++;
     m->gp_n = 0;
@@ -599,7 +604,7 @@ static void gp_burst(rl_gc *m)
     set_stored_u32(m, RL_GC_PI_FIFO_WP, wp);
     if (stored_u16(m, CP_CONTROL) & RL_GC_CP_CR_LINK) {
         cp_set_pair(m, CP_WP, cp_next(m, cp_pair(m, CP_WP)));
-        cp_set_pair(m, CP_DISTANCE, (cp_pair(m, CP_DISTANCE) + 32u) & 0x03FFFFE0u);
+        cp_set_pair(m, CP_DISTANCE, (cp_pair(m, CP_DISTANCE) + 32u) & fifo_mask(m));
         cp_watermarks(m);
         cp_drain(m);
     }

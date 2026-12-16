@@ -35,7 +35,7 @@ static void sample(rl_gc *m, rl_input_snapshot *s)
         }
         m->si.ready = true;
     }
-    rl_ports_script_frame(m->now / RL_GC_VI_FIELD);
+    rl_ports_script_frame(m->now / rl_gc_ticks(m, RL_GC_VI_FIELD));
     rl_input_sample(s);
 }
 
@@ -108,7 +108,7 @@ void rl_gc_si_update(rl_gc *m)
         return;
     uint32_t *r = m->si.reg;
     unsigned lines = r[POLL] >> 16 & 1023;
-    uint64_t period = lines ? lines * 2 * RL_GC_VI_HALF_LINE : RL_GC_VI_FIELD;
+    uint64_t period = rl_gc_ticks(m, lines ? lines * 2 * RL_GC_VI_HALF_LINE : RL_GC_VI_FIELD);
     m->si.next = m->now + period - (m->now - m->si.next) % period;
     rl_input_snapshot s;
     sample(m, &s);

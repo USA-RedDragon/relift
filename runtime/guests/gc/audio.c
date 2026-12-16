@@ -55,8 +55,8 @@ static void ar_dma(rl_gc *m)
 
 /* 108 MHz / 2248 or / 3372. One block is exactly 6744 or 10116 TB ticks;
  * the same numbers count eighth-ticks per individual streaming sample. */
-static unsigned aid_period(const rl_gc *m) { return (m->stored[0x6c03] & 64) ? 10116 : 6744; }
-static unsigned ais_period(const rl_gc *m) { return (m->stored[0x6c03] & 2) ? 6744 : 10116; }
+static unsigned aid_period(const rl_gc *m) { return (unsigned)rl_gc_ticks(m, (m->stored[0x6c03] & 64) ? 10116 : 6744); }
+static unsigned ais_period(const rl_gc *m) { return (unsigned)rl_gc_ticks(m, (m->stored[0x6c03] & 2) ? 6744 : 10116); }
 
 void rl_gc_ai_write(rl_gc *m, uint32_t offset, uint32_t value)
 {
@@ -79,14 +79,14 @@ void rl_gc_ai_write(rl_gc *m, uint32_t offset, uint32_t value)
 
 static void aid_reload(rl_gc *m)
 {
-    m->aid_addr = word(m, 0x5030) & 0x03ffffe0;
+    m->aid_addr = word(m, 0x5030) & (m->model == RL_GC_WII ? 0x1fffffe0 : 0x03ffffe0);
     m->aid_left = word(m, 0x5034) & 0x7fff;
     put(m, 0x5038, m->aid_left ? m->aid_left - 1 : 0);
 }
 
 static void aid_block(rl_gc *m)
 {
-    unsigned rate = aid_period(m) == 6744 ? 48042 : 32028;
+    unsigned rate = (m->stored[0x6c03] & 64) ? 32028 : 48042;
     if (rate != m->aid_rate) {
         rl_audio_close(m->audio);
         m->audio = rl_audio_open(rate, 2);
@@ -98,10 +98,11 @@ static void aid_block(rl_gc *m)
         rl_audio_write(m->audio, pcm, 8);
         return;
     }
-    if (m->aid_addr <= RL_GC_MEM1_SIZE - 32) {
+    const uint8_t *ram = rl_gc_ram(m, m->aid_addr, 32);
+    if (ram) {
         /* MEM1 has big-endian right then left; the host takes left then right. */
         for (unsigned i = 0; i < 16; i++) {
-            const uint8_t *p = m->mem1 + m->aid_addr + 2 * (i ^ 1);
+            const uint8_t *p = ram + 2 * (i ^ 1);
             pcm[i] = (int16_t)(p[0] << 8 | p[1]);
         }
     }
