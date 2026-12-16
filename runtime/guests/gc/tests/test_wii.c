@@ -34,7 +34,7 @@ TEST(wii_gather_writes_mem2_and_progressive_vi_is_double_clocked)
     rl_gc_write(m, RL_GC_PI_FIFO_END, 4, 0x10001020);
     rl_gc_write(m, RL_GC_PI_FIFO_WP, 4, 0x10001000);
     for (unsigned i = 0; i < 8; i++)
-        rl_gc_write(m, RL_GC_GATHER_PIPE, 4, 0x12345678);
+        rl_gc_write(m, RL_GC_GATHER_PIPE, 4, 0x2345678);
     CHECK_EQ(rl_gc_ram(m, 0x10001000, 32)[31], 0x78);
     CHECK_EQ(rl_gc_mem1(m)[0x101f], 0);
     CHECK_EQ(rl_gc_read(m, 0xcc00206e, 2) & 1, 1);
@@ -62,6 +62,24 @@ TEST(wii_reports_480p_and_widescreen_but_a_gamecube_never_does)
     rl_gc_set_widescreen(m, true);
     CHECK(!rl_gc_progressive(m));
     CHECK(!rl_gc_widescreen(m));
+    rl_gc_destroy(m);
+}
+
+TEST(wii_mirrors_the_flipper_devices_at_0xcd00)
+{
+    rl_gc *m = rl_gc_create_model(RL_GC_WII);
+    /* libogc on a Wii addresses EXI, SI, DI and the AI at 0xCD00xxxx. */
+    rl_gc_write(m, 0xcd006800, 4, 0x234);
+    CHECK_EQ(rl_gc_read(m, 0xcc006800, 4), 0x234);
+    CHECK_EQ(rl_gc_read(m, 0xcd006800, 4), 0x234);
+    rl_gc_write(m, 0xcd006c00, 4, 0x0042);
+    CHECK_EQ(rl_gc_read(m, 0xcc006c00, 4), 0x0042);
+    rl_gc_write(m, 0xcd006008, 4, 0x80);
+    CHECK_EQ(rl_gc_read(m, 0xcc006008, 4), rl_gc_read(m, 0xcd006008, 4));
+    rl_gc_destroy(m);
+    m = rl_gc_create();
+    rl_gc_write(m, 0xcd006800, 4, 0x234);
+    CHECK(rl_gc_read(m, 0xcc006800, 4) != 0x234);
     rl_gc_destroy(m);
 }
 

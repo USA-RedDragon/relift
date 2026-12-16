@@ -483,8 +483,18 @@ void rl_gc_set_pe_feedback(rl_gc *m, rl_gc_pe_feedback_fn *fn, void *user)
     m->pe_user = user;
 }
 
+/* A Wii's Flipper devices (PI at 0xCC003000 stays) are also at 0xCD00 + their offset from 0xCC00 (libogc's EXI at
+ * 0xCD006800, SI, DI and AI likewise); the Hollywood block below 0x200 and above 0x800000 is not an alias. */
+static uint32_t mirror(const rl_gc *m, uint32_t a)
+{
+    if (m->model == RL_GC_WII && (a >> 16) == 0xcd00 && (a & 0xffff) >= 0x2000 && (a & 0xffff) < 0x8000)
+        return 0xcc000000u | (a & 0xffffu);
+    return a;
+}
+
 uint32_t rl_gc_read(rl_gc *m, uint32_t a, unsigned n)
 {
+    a = mirror(m, a);
     if (m->model == RL_GC_WII && n == 4 && (a & 0x3f7ffe03) == 0x0d000000 && (a >> 30 == 0 || a >> 30 == 3)) {
         return rl_gc_hw_read(m, a & 511);
     }
@@ -664,6 +674,7 @@ void rl_gc_gather(rl_gc *m, unsigned n, uint32_t value)
 
 void rl_gc_write(rl_gc *m, uint32_t a, unsigned n, uint32_t v)
 {
+    a = mirror(m, a);
     if (m->model == RL_GC_WII && n == 4 && (a & 0x3f7ffe03) == 0x0d000000 && (a >> 30 == 0 || a >> 30 == 3)) {
         rl_gc_hw_write(m, a & 511, v);
         return;
