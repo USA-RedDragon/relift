@@ -90,6 +90,24 @@ class Build(unittest.TestCase):
         self.assertEqual(m["targets"], ["android-arm64", "linux-x64"])
         self.assertEqual([a["name"] for a in m["assets"]], ["runtime-gb.tar.zst"])
 
+    def test_runtime_may_carry_a_wasm32_pack_marked_by_its_target(self):
+        with tempfile.TemporaryDirectory() as d:
+            write(d, "runtime-gb.tar.zst", b"zzz")
+            write(d, "runtime-gb-wasm32.tar.zst", b"www")
+            m = rm.build("runtime-gb-v0.3.0", d, 20, ["linux-x64"])
+        self.assertEqual([a["name"] for a in m["assets"]], ["runtime-gb-wasm32.tar.zst", "runtime-gb.tar.zst"])
+        by = {a["name"]: a for a in m["assets"]}
+        self.assertEqual(by["runtime-gb-wasm32.tar.zst"]["target"], "wasm32-wasip1")
+        self.assertNotIn("target", by["runtime-gb.tar.zst"])
+        self.assertEqual(m["targets"], ["linux-x64"])
+
+    def test_a_wasm32_pack_of_another_guest_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            write(d, "runtime-gb.tar.zst", b"zzz")
+            write(d, "runtime-gba-wasm32.tar.zst", b"www")
+            with self.assertRaises(ValueError):
+                rm.build("runtime-gb-v0.3.0", d, 20, ["linux-x64"])
+
     def test_runtime_refuses_per_host_copies_and_missing_targets(self):
         with tempfile.TemporaryDirectory() as d:
             write(d, "runtime-gb.tar.zst", b"z")

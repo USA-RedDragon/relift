@@ -2,6 +2,8 @@
 # Assemble one component release in a clean tag checkout on Linux. No publishing.
 #   release-components.sh cli TAG DIR           DIR already holds the six relift-* executables
 #   release-components.sh runtime TAG DIR       writes DIR/runtime-<guest>.tar.zst (guest is in TAG)
+#   release-components.sh runtime-wasm TAG DIR  adds DIR/runtime-<guest>-wasm32.tar.zst: the runtime precompiled
+#                                               for the browser (needs zig and the wasm32-wasip1 Rust target)
 # Both write DIR/manifest.json (every asset's size and sha256, the ABI) and
 # DIR/SHA256SUMS, then check them against the files.
 set -euo pipefail
@@ -63,7 +65,24 @@ case $mode in
     args=(); for t in "${targets[@]}"; do args+=(--target "$t"); done
     manifest "${args[@]}"
     ;;
-  *) echo "usage: release-components.sh cli|runtime TAG OUTPUT-DIRECTORY" >&2; exit 2 ;;
+  runtime-wasm)
+    [[ $tag =~ ^runtime-([a-z0-9]+)-v ]] || { echo "a runtime release needs a runtime-<guest>-v tag, got $tag" >&2; exit 1; }
+    guest=${BASH_REMATCH[1]}
+    [[ $guest == gb ]] || { echo "no wasm32 runtime pack for $guest yet" >&2; exit 1; }
+    mkdir -p "$out"
+    target=$(mktemp -d -p "${RUNNER_TEMP:-$out}")
+    CARGO_TARGET_DIR=$target cargo build --release --locked --quiet --target wasm32-wasip1 \
+      --manifest-path "$root/guests/gb/devices/Cargo.toml"
+    python3 -I "$root/scripts/ci/wasm-runtime-pack.py" "$guest" "$root/runtime" \
+      "$target/wasm32-wasip1/release/librelift_gb_devices.a" "$out"
+    rm -rf "$target" "$out/relift-runtime-$guest-wasm32"
+    mv "$out/relift-runtime-$guest-wasm32.tar.zst" "$out/runtime-$guest-wasm32.tar.zst"
+    # Run after `runtime`: the manifest is written again with the same targets plus this asset.
+    test -s "$out/manifest.json" || { echo "run the runtime mode first" >&2; exit 1; }
+    args=(); for t in $(python3 -I -c 'import json,sys; print(*json.load(open(sys.argv[1]))["targets"])' "$out/manifest.json"); do args+=(--target "$t"); done
+    manifest "${args[@]}"
+    ;;
+  *) echo "usage: release-components.sh cli|runtime|runtime-wasm TAG OUTPUT-DIRECTORY" >&2; exit 2 ;;
 esac
 cd "$out"
 sha256sum --check --quiet SHA256SUMS
