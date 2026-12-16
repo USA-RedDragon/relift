@@ -1,0 +1,13 @@
+--- a/llvm/lib/Support/Unix/Process.inc
++++ b/llvm/lib/Support/Unix/Process.inc
+@@ -267,8 +267,9 @@
+ std::error_code Process::SafelyCloseFileDescriptor(int FD) {
+ #if defined(__wasi__)
+-  ::close(FD);
+-  return errnoAsErrorCode();
++  if (::close(FD) < 0)
++    return errnoAsErrorCode();
++  return std::error_code();
+ #else
+   // Create a signal set filled with *all* signals.
+   sigset_t FullSet, SavedSet;
