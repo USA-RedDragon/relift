@@ -72,6 +72,9 @@ typedef struct rl_mods {
     const uint16_t *exclusive;
 } rl_mods;
 
+/** @brief Check a non-null bundled table before reading its count or entries. Logs a rebuild hint on mismatch. */
+RL_RUNTIME_API bool rl_mods_valid_layout(const rl_mods *m);
+
 /**
  * @brief Chooses which mods are on, from their settings, and publishes their flags. on, when not NULL, receives one
  * flag per mod. Returns 0, or -1 after logging a layout mismatch or two exclusive mods being on.

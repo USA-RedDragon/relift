@@ -408,6 +408,26 @@ TEST(loader_adds_only_enabled_mod_memory_to_the_project_pool)
     remove_base();
 }
 
+TEST(loader_checks_the_mod_table_abi_before_budgeting_memory)
+{
+    static const rl_mod list[] = {{.key = "mod.one"}};
+    static const rl_mods stale = {.count = 1, .mods = list};
+    static const uint32_t extra[] = {64};
+    rl_switch_program p = g_program;
+    p.mods = &stale;
+    p.mod_memory_mib = extra;
+    char out[8192];
+    int status = 0;
+    fill_image();
+    g_mode = 0;
+    run_program(&p, out, sizeof out, &status);
+    CHECK(WIFEXITED(status));
+    CHECK_EQ(WEXITSTATUS(status), 1);
+    CHECK(strstr(out, "bundled mod ABI mismatch") != NULL);
+    CHECK(strstr(out, "application memory:") == NULL);
+    remove_base();
+}
+
 TEST(loader_returns_the_guest_fatal_status)
 {
     char out[8192];
