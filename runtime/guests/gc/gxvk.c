@@ -15,9 +15,9 @@
  * read as input attachments in rasterization order, VK_EXT/ARM rasterization_order_attachment_access), a fragment
  * shader pixel interlock on storage images (VK_EXT_fragment_shader_interlock), or plain storage images with this file
  * ordering the work: a draw's triangles whose pixels may overlap earlier unsynchronized ones get a barrier in between
- * (a by-region self-dependency). RELIFT_GC_PE=fetch|interlock|ordered picks one the device has. Culling and clipping
- * happened in the front end; the vertex program's clip y points up, so the viewport is flipped (negative height) to put
- * EFB row 0 at the top.
+ * (a by-region self-dependency; on Apple GPUs under MoltenVK, where one orders nothing, a new render pass).
+ * RELIFT_GC_PE=fetch|interlock|ordered picks one the device has. Culling and clipping happened in the front end; the
+ * vertex program's clip y points up, so the viewport is flipped (negative height) to put EFB row 0 at the top.
  */
 #include "gxvk.h"
 #include "gxcopy.h"
@@ -203,7 +203,27 @@ typedef struct gx_order_features {
 #define GX_STAGE_COMPUTE 0x800u
 #define GX_BY_REGION 0x1u
 
+/** @brief VkPhysicalDeviceDriverProperties (VK_KHR_driver_properties, core in Vulkan 1.2). */
+typedef struct gx_driver_properties {
+    int32_t sType;
+    void *pNext;
+    int32_t driver_id;
+    char name[256], info[256];
+    uint8_t conformance[4];
+} gx_driver_properties;
+
+#define GX_ST_DRIVER_PROPERTIES 1000196000
+/** @brief VK_DRIVER_ID_MOLTENVK. */
+#define GX_DRIVER_MOLTENVK 14
+
 static uint32_t g_pe;
+/**
+ * @brief Whether a pipeline barrier inside the render pass orders nothing on this device, so RLFL_PE_ORDERED ends the
+ * pass and begins it again instead (the pass's external dependencies order the halves). MoltenVK on Apple GPUs encodes
+ * no Metal barrier inside a render pass (its Metal feature memoryBarriers is off for the Apple GPU families) and
+ * restarts the Metal pass only for attachment feedback, which the storage-image access has none of.
+ */
+static bool g_restart_for_barriers;
 static gx_interlock_features g_interlock_on = { .sType = GX_ST_INTERLOCK_FEATURES, .pixel = 1 };
 static gx_order_features g_order_on = { .sType = GX_ST_ORDER_FEATURES, .color = 1 };
 
@@ -225,6 +245,30 @@ static bool has_ext(rl_vkdev_build *b, const char *name)
             found = !strcmp(e[i].name, name);
     free(e);
     return found;
+}
+
+/** @brief Whether the device is an Apple GPU under MoltenVK (PCI vendor 0x106b; VkPhysicalDeviceDriverProperties, asked
+ * only where the device has them: Vulkan 1.2, or VK_KHR_driver_properties). */
+static bool moltenvk_apple_gpu(rl_vkdev_build *b)
+{
+    typedef void(RLVK_CALL * props_fn)(rlvk_handle, void *);
+    props_fn props = (props_fn)b->gipa(b->instance, "vkGetPhysicalDeviceProperties");
+    props_fn props2 = (props_fn)b->gipa(b->instance, "vkGetPhysicalDeviceProperties2");
+    if (!props || !props2)
+        return false;
+    /* VkPhysicalDeviceProperties, which begins with apiVersion, driverVersion and vendorID. */
+    uint32_t head[256] = { 0 };
+    props(b->phys, head);
+    if (head[2] != 0x106b || (head[0] < RLVK_API_VERSION_1_2 && !has_ext(b, "VK_KHR_driver_properties")))
+        return false;
+    gx_driver_properties drv = { .sType = GX_ST_DRIVER_PROPERTIES };
+    struct {
+        int32_t sType;
+        void *pNext;
+        uint8_t properties[1024];
+    } p2 = { .sType = RLVK_ST_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &drv };
+    props2(b->phys, &p2);
+    return drv.driver_id == GX_DRIVER_MOLTENVK;
 }
 
 /** @brief The requirement hook: picks the EFB access (framebuffer fetch, else the interlock, else ordering) and enables
@@ -287,6 +331,7 @@ static bool gxvk_hook(void *user, rl_vkdev_build *b)
         }
     }
     g_pe = want;
+    g_restart_for_barriers = want == RLFL_PE_ORDERED && moltenvk_apple_gpu(b);
     return true;
 }
 
@@ -886,16 +931,22 @@ static bool ordered_mark(rl_gxvk *g, const rlfl_draw *dr, const float *v, bool t
     return hit;
 }
 
-/** @brief Waits for the fragment work recorded so far before the next (a by-region self-dependency). */
+/** @brief Waits for the fragment work recorded so far before the next: a by-region self-dependency, or where that
+ * orders nothing (g_restart_for_barriers), the end of the render pass and a new one. */
 static void ordered_barrier(rl_gxvk *g)
 {
+    g->stats.barriers++;
+    if (g_restart_for_barriers) {
+        pass_end(g);
+        pass_begin(g);
+        return;
+    }
     rlvk_memory_barrier mb = { .sType = RLVK_ST_MEMORY_BARRIER,
                                .srcAccessMask = GX_ACCESS_SHADER_WRITE,
                                .dstAccessMask = GXV_ACCESS_SHADER_READ | GX_ACCESS_SHADER_WRITE };
     g->d->vkCmdPipelineBarrier(g->cmd_draw, GXV_STAGE_FRAGMENT_SHADER, GXV_STAGE_FRAGMENT_SHADER, GX_BY_REGION, 1, &mb,
                                0, NULL, 0, NULL);
     memset(g->touched, 0, sizeof g->touched);
-    g->stats.barriers++;
 }
 
 static void dropped(rl_gxvk *g, const rlfl_draw *dr, const char *reason)
