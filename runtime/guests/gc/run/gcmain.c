@@ -162,7 +162,8 @@ int rl_gc_main(const rl_gc_program *p, int argc, char **argv)
     }
     if (rlfl_new && !getenv("RELIFT_GC_NO_GPU"))
         rl_gxvk_require();
-    static const rl_guest_desc guest = {.name = "gc", .page_size = 0x1000, .address_bits = 32, .tick_hz = RL_GC_CPU_HZ};
+    const uint32_t cpu_hz = p->model == RL_GC_WII ? RL_WII_CPU_HZ : RL_GC_CPU_HZ;
+    rl_guest_desc guest = {.name = "gc", .page_size = 0x1000, .address_bits = 32, .tick_hz = cpu_hz};
     if (rl_core_init(&guest, rl_ppc_cpu()) != 0)
         return 1;
     static rl_vm vm;
@@ -177,7 +178,13 @@ int rl_gc_main(const rl_gc_program *p, int argc, char **argv)
     }
     rl_fault_install(&vm);
     g_stamps = rl_wstamp_new(&vm, RL_GC_MEM1_CACHED, RL_GC_MEM1_SIZE);
-    rl_gc *m = rl_gc_create_on(vm.base + RL_GC_MEM1_CACHED);
+    uint8_t *mem2 = NULL;
+    if (p->model == RL_GC_WII) {
+        if (rl_vm_set(&vm, RL_GC_MEM2_CACHED, RL_GC_MEM2_SIZE, RL_VM_RW, 0, RL_VM_FRESH) != 0)
+            return 1;
+        mem2 = vm.base + RL_GC_MEM2_CACHED;
+    }
+    rl_gc *m = rl_gc_create_model_on(p->model, vm.base + RL_GC_MEM1_CACHED, mem2);
     if (!m) {
         fprintf(stderr, "relift-gc: cannot create the machine\n");
         return 1;
@@ -221,7 +228,7 @@ int rl_gc_main(const rl_gc_program *p, int argc, char **argv)
      * cycle per instruction and syncs after each block. The slice bounds
      * how late an interrupt pending while MSR[EE] was clear is taken once
      * an mtmsr sets it (10 us; rl_set_irq_mask is not lowered yet). */
-    rl_sched_config cfg = {.slice = RL_GC_CPU_HZ / 100000u};
+    rl_sched_config cfg = {.slice = cpu_hz / 100000u};
     rl_sched *s = rl_sched_create(&cfg);
     rl_sched_cpu *k = s ? rl_sched_add_cpu(s, 1) : NULL;
     if (!k || rl_sched_attach(k, t) != 0) {
@@ -262,7 +269,7 @@ int rl_gc_main(const rl_gc_program *p, int argc, char **argv)
          * (docs/abi.md, "The Gekko"): a switch drops the host frames above
          * the run loop, and each later return into one of them goes
          * through dispatch (returns elsewhere). */
-        double secs = (double)cyc / RL_GC_CPU_HZ;
+        double secs = (double)cyc / cpu_hz;
         fprintf(stderr,
                 "relift-gc: cycles %llu (%.3f guest s), interrupts %llu, switches at interrupts %llu, "
                 "returns elsewhere %llu (%.0f/s), misses %llu\n",

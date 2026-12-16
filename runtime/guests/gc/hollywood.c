@@ -22,10 +22,24 @@ static void latch(rl_gc *m, uint32_t events)
         m->hw.reg[FLAGS] |= IPC_IRQ;
 }
 
+static bool ready(const rl_gc *m)
+{
+    return m->model == RL_GC_WII && !(m->hw.reg[CTRL] & 6) && !(m->hw.reg[FLAGS] & IPC_IRQ);
+}
+
+bool rl_gc_ipc_ack(rl_gc *m)
+{
+    if (!ready(m))
+        return false;
+    m->hw.reg[CTRL] |= 2;
+    latch(m, 2);
+    return true;
+}
+
 bool rl_gc_ipc_reply(rl_gc *m, uint32_t physical)
 {
     uint32_t *r = m->hw.reg;
-    if (m->model != RL_GC_WII || (r[CTRL] & 6) || (r[FLAGS] & IPC_IRQ))
+    if (!ready(m))
         return false;
     r[REPLY] = physical;
     r[CTRL] |= 4;

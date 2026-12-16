@@ -105,7 +105,7 @@ typedef enum rl_gc_model { RL_GC_GAMECUBE, RL_GC_WII } rl_gc_model;
 #define RL_GC_PI_IPC (1u << 14)
 
 rl_gc *rl_gc_create_model(rl_gc_model model);
-rl_gc *rl_gc_create_model_on(rl_gc_model model, uint8_t *mem1);
+rl_gc *rl_gc_create_model_on(rl_gc_model model, uint8_t *mem1, uint8_t *mem2);
 
 /** @brief Why rl_gc_boot_dol refused a file. */
 typedef enum rl_gc_boot_err {

@@ -25,7 +25,7 @@ rl_gc *rl_gc_create_model(rl_gc_model model)
     uint8_t *mem1 = calloc(1, RL_GC_MEM1_SIZE);
     if (!mem1)
         return NULL;
-    rl_gc *m = rl_gc_create_model_on(model, mem1);
+    rl_gc *m = rl_gc_create_model_on(model, mem1, NULL);
     if (!m) {
         free(mem1);
         return NULL;
@@ -34,15 +34,16 @@ rl_gc *rl_gc_create_model(rl_gc_model model)
     return m;
 }
 
-rl_gc *rl_gc_create_on(uint8_t *mem1) { return rl_gc_create_model_on(RL_GC_GAMECUBE, mem1); }
+rl_gc *rl_gc_create_on(uint8_t *mem1) { return rl_gc_create_model_on(RL_GC_GAMECUBE, mem1, NULL); }
 
-rl_gc *rl_gc_create_model_on(rl_gc_model model, uint8_t *mem1)
+rl_gc *rl_gc_create_model_on(rl_gc_model model, uint8_t *mem1, uint8_t *mem2)
 {
     rl_gc *m = calloc(1, sizeof *m);
     if (m) {
         m->model = model;
         if (model == RL_GC_WII) {
-            m->mem2 = calloc(1, RL_GC_MEM2_SIZE);
+            m->owns_mem2 = !mem2;
+            m->mem2 = mem2 ? mem2 : calloc(1, RL_GC_MEM2_SIZE);
             if (!m->mem2) {
                 free(m);
                 return NULL;
@@ -78,7 +79,8 @@ void rl_gc_destroy(rl_gc *m)
     if (m->di.file)
         fclose(m->di.file);
     free(m->uart);
-    free(m->mem2);
+    if (m->owns_mem2)
+        free(m->mem2);
     if (m->owns_mem1)
         free(m->mem1);
     free(m);
@@ -110,6 +112,19 @@ int64_t rl_gc_mem1_offset(uint32_t a, uint32_t n)
     return phys;
 }
 
+uint8_t *rl_gc_ram(rl_gc *m, uint32_t addr, size_t size)
+{
+    if (size > RL_GC_MEM2_SIZE || addr >> 30 == 1)
+        return NULL;
+    uint32_t phys = addr & 0x3fffffffu;
+    if (phys < RL_GC_MEM1_SIZE && size <= RL_GC_MEM1_SIZE - phys)
+        return m->mem1 + phys;
+    uint32_t off = phys - 0x10000000u;
+    if (m->mem2 && off < RL_GC_MEM2_SIZE && size <= RL_GC_MEM2_SIZE - off)
+        return m->mem2 + off;
+    return NULL;
+}
+
 static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
 
 static void put_be32(uint8_t *p, uint32_t v)
@@ -133,8 +148,7 @@ rl_gc_boot_err rl_gc_boot_dol(rl_gc *m, const uint8_t *dol, size_t len, uint32_t
             continue;
         if (off < HEADER || (uint64_t)off + size > len)
             return RL_GC_BOOT_SECTION_OUTSIDE_FILE;
-        int64_t at = rl_gc_mem1_offset(addr, size);
-        if (at < 0)
+        if (!rl_gc_ram(m, addr, size))
             return RL_GC_BOOT_OUTSIDE_MEM1;
         if (i < TEXT && e >= addr && e - addr < size)
             entry_in_text = true;
@@ -142,13 +156,15 @@ rl_gc_boot_err rl_gc_boot_dol(rl_gc *m, const uint8_t *dol, size_t len, uint32_t
     if (!entry_in_text)
         return RL_GC_BOOT_ENTRY;
     uint32_t bss = be32(dol + 0xD8), bss_size = be32(dol + 0xDC);
-    if (bss_size && rl_gc_mem1_offset(bss, bss_size) < 0)
+    if (bss_size && !rl_gc_ram(m, bss, bss_size))
         return RL_GC_BOOT_OUTSIDE_MEM1;
     memset(m->mem1, 0, RL_GC_MEM1_SIZE);
+    if (m->mem2)
+        memset(m->mem2, 0, RL_GC_MEM2_SIZE);
     for (int i = 0; i < SECTIONS; i++) {
         uint32_t off = be32(dol + 4 * i), addr = be32(dol + 0x48 + 4 * i), size = be32(dol + 0x90 + 4 * i);
         if (size)
-            memcpy(m->mem1 + rl_gc_mem1_offset(addr, size), dol + off, size);
+            memcpy(rl_gc_ram(m, addr, size), dol + off, size);
     }
     /* Low-memory globals (YAGCD): boot magic, version, memory size, console
      * type (retail), arena top, simulated memory size, the clocks. */
@@ -158,10 +174,30 @@ rl_gc_boot_err rl_gc_boot_dol(rl_gc *m, const uint8_t *dol, size_t len, uint32_t
     put_be32(m->mem1 + 0x2C, 1);
     put_be32(m->mem1 + 0x34, 0x81700000u);
     put_be32(m->mem1 + 0xF0, RL_GC_MEM1_SIZE);
-    put_be32(m->mem1 + 0xF8, RL_GC_BUS_HZ);
-    put_be32(m->mem1 + 0xFC, RL_GC_CPU_HZ);
+    rl_gc_boot_globals(m);
     *entry = e;
     return RL_GC_BOOT_OK;
+}
+
+void rl_gc_boot_globals(rl_gc *m)
+{
+    bool wii = m->model == RL_GC_WII;
+    put_be32(m->mem1 + 0xf8, wii ? RL_WII_BUS_HZ : RL_GC_BUS_HZ);
+    put_be32(m->mem1 + 0xfc, wii ? RL_WII_CPU_HZ : RL_GC_CPU_HZ);
+    if (!wii)
+        return;
+    put_be32(m->mem1 + 0x2c, 0x21);
+    put_be32(m->mem1 + 0x3100, RL_GC_MEM1_SIZE);
+    put_be32(m->mem1 + 0x3104, RL_GC_MEM1_SIZE);
+    put_be32(m->mem1 + 0x3108, 0x81800000);
+    put_be32(m->mem1 + 0x3110, 0x817e0000);
+    put_be32(m->mem1 + 0x3118, RL_GC_MEM2_SIZE);
+    put_be32(m->mem1 + 0x311c, RL_GC_MEM2_SIZE);
+    put_be32(m->mem1 + 0x3120, 0x93400000);
+    put_be32(m->mem1 + 0x3124, 0x90000800);
+    put_be32(m->mem1 + 0x3128, 0x933e0000);
+    put_be32(m->mem1 + 0x3130, 0x933e0000);
+    put_be32(m->mem1 + 0x3134, 0x93400000);
 }
 
 uint8_t *rl_gc_lc(rl_gc *m) { return m->lc; }
@@ -177,15 +213,15 @@ int rl_gc_lc_dma(rl_gc *m, uint32_t dmau, uint32_t dmal)
         lines = 128;
     uint32_t n = lines * 32u, mem = dmau & ~31u, lc = (dmal & ~31u) & (RL_GC_LC_SIZE - 1u);
     /* MEM_ADDR is a physical address; accept the cached and uncached views too. */
-    uint32_t phys = mem >= RL_GC_MEM1_CACHED ? mem & 0x0FFFFFFFu : mem;
-    if ((uint64_t)phys + n > RL_GC_MEM1_SIZE)
+    uint8_t *ram = rl_gc_ram(m, mem, n);
+    if (!ram)
         return -1;
     for (uint32_t i = 0; i < n; i++) {
         uint32_t k = (lc + i) & (RL_GC_LC_SIZE - 1u);
         if (dmal & 0x10u)
-            m->lc[k] = m->mem1[phys + i];
+            m->lc[k] = ram[i];
         else
-            m->mem1[phys + i] = m->lc[k];
+            ram[i] = m->lc[k];
     }
     return 0;
 }
@@ -218,9 +254,10 @@ static uint64_t vi_due(const rl_gc *m, unsigned n)
     uint64_t hl = 2u * (uint64_t)(vct - 1u) + (hct > hlw ? 1u : 0u);
     if (hl >= RL_GC_VI_FRAME_HALF_LINES)
         return UINT64_MAX;
-    const uint64_t frame = (uint64_t)RL_GC_VI_FRAME_HALF_LINES * RL_GC_VI_HALF_LINE;
+    unsigned divisor = (stored_u16(m, 0xcc00206c) & 1) ? 2 : 1;
+    const uint64_t frame = rl_gc_ticks(m, (uint64_t)RL_GC_VI_FRAME_HALF_LINES * RL_GC_VI_HALF_LINE) / divisor;
     uint64_t since = m->vi_ack[n];
-    uint64_t t = since / frame * frame + hl * RL_GC_VI_HALF_LINE;
+    uint64_t t = since / frame * frame + rl_gc_ticks(m, hl * RL_GC_VI_HALF_LINE) / divisor;
     if (t <= since)
         t += frame;
     return t;
@@ -508,14 +545,14 @@ static uint32_t stored_u32(const rl_gc *m, uint32_t a)
 
 void rl_gc_set_now(rl_gc *m, uint64_t tb)
 {
-    uint64_t before = m->now, field = tb / RL_GC_VI_FIELD;
+    uint64_t before = m->now, field = tb / rl_gc_ticks(m, RL_GC_VI_FIELD);
     m->now = tb;
     if (m->model == RL_GC_WII)
         rl_gc_hw_update(m, before);
     rl_gc_di_update(m);
     rl_gc_si_update(m);
     rl_gc_audio_update(m);
-    if (!m->scanout || field <= before / RL_GC_VI_FIELD)
+    if (!m->scanout || field <= before / rl_gc_ticks(m, RL_GC_VI_FIELD))
         return;
     uint16_t control = stored_u16(m, 0xcc002002u);
     uint16_t picture = stored_u16(m, 0xcc002048u);
