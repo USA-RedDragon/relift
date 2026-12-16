@@ -68,6 +68,42 @@ static int clean_nand(const char *path,const struct stat *st,int flag,struct FTW
     (void)st;(void)flag;(void)walk;
     return remove(path);
 }
+TEST(wii_ios_stm_and_offline_devices)
+{
+    rl_wii_ios *s=start();
+    int sd=device(s,"/dev/sdio/slot0");
+    put(0x500,0xffff);
+    CHECK_EQ(call(s,6,sd,11,0,0,0x500,4),0);
+    CHECK_EQ(get(0x500),0);
+    CHECK_EQ(device(s,"/dev/net/ip/top"),-6);
+    CHECK_EQ(device(s,"/dev/net/kd/request"),-6);
+    CHECK_EQ(device(s,"/dev/wc24"),-6);
+    int stm=device(s,"/dev/stm/immediate");
+    int event=device(s,"/dev/stm/eventhook");
+    CHECK(stm>=0 && event>=0);
+    put(0x300,6);put(0x308,(uint32_t)event);put(0x30c,0x1000);put(0x318,0x500);put(0x31c,4);
+    mailbox=0;rl_ios_request(s,0x300);CHECK_EQ(mailbox,0);
+    rl_ios_event(s,0x20000);
+    CHECK_EQ(mailbox,0x300);CHECK_EQ(get(0x500),0x20000);
+    CHECK_EQ(call(s,6,stm,0x2003,0,0,0,0),0);
+    CHECK_EQ(rl_ios_power_request(s),0x2003);
+    rl_ios_free(s);
+}
+TEST(wii_ios_usb)
+{
+    rl_wii_ios *s=start();
+    int fd=device(s,"/dev/usb/oh1/57e/305");
+    CHECK(fd>=0);
+    vec(0,0x400,1);ram[0x400]=0x81;vec(1,0x420,2);ram[0x421]=32;vec(2,0x500,32);
+    put(0x600,7);put(0x608,(uint32_t)fd);put(0x60c,2);put(0x610,2);put(0x614,1);put(0x618,0x300);
+    mailbox=0;rl_ios_request(s,0x600);CHECK_EQ(mailbox,0);
+    for(unsigned i=0;i<6;i++) vec(i,0x800+i*32,2);
+    vec(6,0x900,3);ram[0x900]=3;ram[0x901]=12;
+    CHECK_EQ(call(s,7,fd,0,6,1,0x300,0),3);
+    mailbox=0;rl_ios_poll(s);
+    CHECK_EQ(mailbox,0x600);CHECK_EQ(get(0x604),6);CHECK_EQ(ram[0x500],14);
+    rl_ios_free(s);
+}
 TEST(wii_ios_isfs)
 {
     char dir[]="ios-test-XXXXXX";
