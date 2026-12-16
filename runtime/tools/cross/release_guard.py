@@ -11,7 +11,7 @@
   header (host libraries such as the Vulkan loader), devload.c (the
   hot-load path, built only with RL_HOTLOAD) and the N64 renderer's
   noload.h (which renames those calls in parallel-rdp to stubs that open
-  nothing). Code under `#if defined(RL_DEBUG_STUB)` (the GDB server, which
+  nothing). Comments are not code and are skipped. Code under `#if defined(RL_DEBUG_STUB)` (the GDB server, which
   places breakpoints by changing page protection) and under
   `#if defined(RL_NATIVE_EXEC)` (native execution, which maps guest code
   executable; core.h) is not checked: a player package builds with
@@ -87,6 +87,21 @@ def player_source(data):
     return b"\n".join(out)
 
 
+C_TOKEN = re.compile(rb'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|/\*.*?\*/|//(?:\\\n|[^\n])*', re.S)
+
+
+def without_comments(data):
+    """The source with each C comment blanked (its newlines kept, so line numbers hold). A comment names
+    MAP_JIT or dlopen without calling it; string and character literals are skipped so one holding `/*`
+    does not start a comment."""
+
+    def blank(m):
+        t = m.group(0)
+        return t if t[:1] in (b'"', b"'") else re.sub(rb"[^\n]", b" ", t)
+
+    return C_TOKEN.sub(blank, data)
+
+
 def scan_sources(root):
     bad = []
     for dp, dns, fns in os.walk(root):
@@ -96,7 +111,7 @@ def scan_sources(root):
                 continue
             path = os.path.join(dp, fn)
             with open(path, "rb") as f:
-                data = player_source(f.read())
+                data = without_comments(player_source(f.read()))
             tested = [(t.start(), t.end()) for t in PROTECT_TEST.finditer(data)]
             for m in EXEC_API.finditer(data):
                 if any(a <= m.start() and m.end() <= b for a, b in tested):

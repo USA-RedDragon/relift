@@ -67,6 +67,20 @@ class ReleaseGuard(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("dlopen outside hostlib.c", r.stderr)
 
+    def test_a_word_in_a_comment_passes(self):
+        text = '/* fork/exec with MAP_JIT pages; PROT_EXEC; dlopen("x") */\n// LoadLibraryW and MAP_JIT\nint f(void) { return 0; }\n'
+        self.assertEqual(guard("--sources", self.source(text)).returncode, 0)
+
+    def test_executable_memory_after_a_comment_fails(self):
+        r = guard("--sources", self.source("/* note */ void f(void) { mmap(0, 1, PROT_EXEC, MAP_JIT, -1, 0); } // x\n"))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("MAP_JIT", r.stderr)
+
+    def test_a_string_holding_a_comment_opener_does_not_hide_code(self):
+        r = guard("--sources", self.source('const char *s = "/*";\nvoid f(void) { dlopen("x", 0); }\n/* */\n'))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("2: dlopen outside hostlib.c", r.stderr)
+
     def test_load_library_in_a_runtime_source_fails(self):
         self.assertEqual(guard("--sources", self.source('void f(void) { LoadLibraryW(L"x"); }\n')).returncode, 1)
 
