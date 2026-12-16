@@ -32,8 +32,9 @@
 typedef struct rl_gxvk rl_gxvk;
 struct rl_wstamp;
 
-/** @brief Attach guest RAM and optional cached-window stamps. The caller keeps both alive and permits synchronous
- * writes by the copy sink; use the same memory as rlfl_new. */
+/** @brief Attach guest RAM and optional cached-window stamps. Use the same memory as rlfl_new. With stamps,
+ * one thread owns both renderer and RAM: a direct access can finish a pending texture copy. Keep the mapping and
+ * stamps alive until detaching or destroying the renderer. Untracked RAM is written synchronously. */
 void rl_gxvk_set_mem1(rl_gxvk *g, uint8_t *bytes, size_t size, struct rl_wstamp *stamps);
 
 /** @brief Access one CPU EFB word using the current BP PE_CONTROL, including changes since the last draw. */

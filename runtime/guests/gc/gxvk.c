@@ -5,7 +5,8 @@
  * One batch is two command buffers submitted together: uploads (new textures) first, then the draws. Draws record
  * into an open render pass over the EFB; vertices and register buffers go to host-visible arenas, one descriptor
  * set per draw. A copy to the XFB ends the pass, copies the rectangle to a readback buffer, clears what the copy
- * asks, submits and waits. Full arenas chain another block without submitting. The batch fence retires all blocks together.
+ * asks, submits and waits. Tracked texture copies can retain a pre-clear GPU snapshot instead, submitting only when
+ * needed. Full arenas chain another block without submitting. The batch fence retires all blocks together.
  *
  * The EFB is two R32_UINT images, the colour (the pixel format's packed word, 24 bits) and the depth (24 bits). The
  * fragment programs run the whole pixel engine on them themselves (z test, blend, logic op, dither, the format's store:
@@ -28,6 +29,11 @@
 #include "vkdev.h"
 
 #include <inttypes.h>
+#if defined(__linux__)
+#include <errno.h>
+#include <sys/eventfd.h>
+#include <unistd.h>
+#endif
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -78,7 +84,26 @@ typedef struct gx_arena {
     size_t used;
 } gx_arena;
 
+#if defined(__linux__)
+typedef struct gx_snapshot {
+    struct gx_snapshot *next;
+    rl_gxvk *owner;
+    rlfl_copy copy;
+    gx_source src;
+    rlvk_buf buf;
+    size_t span;
+    uint64_t batch;
+    bool pending;
+} gx_snapshot;
+#endif
+
 struct rl_gxvk {
+#if defined(__linux__)
+    gx_snapshot *snapshots, *job;
+    pthread_t worker;
+    int request, reply;
+    bool worker_live;
+#endif
     gx_memory mem;
     bool raw_capture, disable_copy_filter;
     pthread_mutex_t lock;
@@ -1114,9 +1139,138 @@ void rl_gxvk_draw(void *user, const rlfl_draw *dr)
 
 /* ---- copies ---- */
 
+#if defined(__linux__)
+/* The single MEM1 owner lends the renderer to this thread while blocked
+ * in a fault. Never enter Vulkan or reacquire the renderer lock from the
+ * fault handler. Eventfd read/write and pointer handoff are signal safe. */
+static void rendezvous(int fd, bool send)
+{
+    uint64_t word = 1;
+    ssize_t n;
+    do {
+        n = send ? write(fd, &word, sizeof word) : read(fd, &word, sizeof word);
+    } while (n < 0 && errno == EINTR);
+    if (n != sizeof word)
+        abort();
+}
+
+static void *copy_worker(void *arg)
+{
+    rl_gxvk *g = arg;
+    for (;;) {
+        rendezvous(g->request, false);
+        gx_snapshot *s = __atomic_load_n(&g->job, __ATOMIC_ACQUIRE);
+        if (!s)
+            return NULL;
+        if (s->batch == g->batch && !flush(g))
+            abort(); /* A published copy must never expose stale bytes. */
+        rl_vkdev_buf_invalidate(g->d, &s->buf);
+        gx_texture_copy((gx_memory){g->mem.bytes, g->mem.size, NULL}, &s->src);
+        s->pending = false;
+        __atomic_store_n(&g->job, NULL, __ATOMIC_RELEASE);
+        rendezvous(g->reply, true);
+    }
+}
+
+static void land_copy(void *arg)
+{
+    int saved = errno;
+    gx_snapshot *s = arg;
+    rl_gxvk *g = s->owner;
+    __atomic_store_n(&g->job, s, __ATOMIC_RELEASE);
+    rendezvous(g->request, true);
+    rendezvous(g->reply, false);
+    if (__atomic_load_n(&g->job, __ATOMIC_ACQUIRE))
+        abort();
+    errno = saved;
+}
+
+static bool start_copies(rl_gxvk *g)
+{
+    if (g->worker_live)
+        return true;
+    g->request = eventfd(0, EFD_CLOEXEC);
+    if (g->request < 0)
+        return false;
+    g->reply = eventfd(0, EFD_CLOEXEC);
+    if (g->reply >= 0 && !pthread_create(&g->worker, NULL, copy_worker, g)) {
+        g->worker_live = true;
+        return true;
+    }
+    if (g->reply >= 0)
+        close(g->reply);
+    close(g->request);
+    return false;
+}
+
+static void finish_copies(rl_gxvk *g)
+{
+    if (!g->worker_live)
+        return;
+    rl_wstamp_resolve(g->mem.stamps, RL_GC_MEM1_CACHED, g->mem.size);
+    rendezvous(g->request, true);
+    pthread_join(g->worker, NULL);
+    close(g->request);
+    close(g->reply);
+    g->worker_live = false;
+    while (g->snapshots) {
+        gx_snapshot *s = g->snapshots;
+        g->snapshots = s->next;
+        rl_vkdev_buf_free(g->d, &s->buf);
+        free(s);
+    }
+}
+
+/* A tight copy occupies a single interval. Keep stride gaps, clipped
+ * destinations and multisampling on the synchronous path. */
+static gx_snapshot *reserve_copy(rl_gxvk *g, const rlfl_copy *c, const gxv_rect2d *r, unsigned top, unsigned bottom)
+{
+    if (!g->mem.stamps || !c->to_texture || c->format > 12 || g->aa)
+        return NULL;
+    unsigned f = c->format, scale = c->half_scale ? 2 : 1;
+    unsigned tw = (f < 3 || (f >= 7 && f <= 10) ? 8 : 4) * scale;
+    unsigned th = (f == 0 ? 8 : 4) * scale;
+    unsigned row = ((r->width - 1) / tw + 1) * (f == 6 ? 64 : 32);
+    size_t span = (size_t)row * ((r->height - 1) / th + 1);
+    if (row != c->stride || c->dest > g->mem.size || span > g->mem.size - c->dest || !start_copies(g))
+        return NULL;
+    /* An overlapping predecessor may submit/reset the current batch. */
+    rl_wstamp_resolve(g->mem.stamps, RL_GC_MEM1_CACHED + c->dest, span);
+    size_t bytes = (size_t)r->width * (r->height + top + bottom) * 4;
+    gx_snapshot *s = g->snapshots;
+    while (s && s->pending)
+        s = s->next;
+    if (!s) {
+        s = calloc(1, sizeof *s);
+        if (!s)
+            return NULL;
+        s->next = g->snapshots;
+        g->snapshots = s;
+        s->owner = g;
+    }
+    if (s->buf.size < bytes) {
+        rlvk_buf buf = {0};
+        if (!rl_vkdev_buf_make(g->d, &buf, bytes, RLVK_BUFFER_USAGE_TRANSFER_DST_BIT, true, true))
+            return NULL;
+        rl_vkdev_buf_free(g->d, &s->buf);
+        s->buf = buf;
+    }
+    s->copy = *c;
+    s->src = (gx_source){s->buf.map, r->width, r->height, top, bottom, &s->copy};
+    s->span = span;
+    s->batch = g->batch;
+    return s;
+}
+#endif
+
+
+
 void rl_gxvk_set_mem1(rl_gxvk *g, uint8_t *bytes, size_t size, rl_wstamp *stamps)
 {
     pthread_mutex_lock(&g->lock);
+#if defined(__linux__)
+    finish_copies(g);
+#endif
     g->mem = (gx_memory){ bytes, size, stamps };
     pthread_mutex_unlock(&g->lock);
 }
@@ -1460,13 +1614,38 @@ void rl_gxvk_copy(void *user, const rlfl_copy *c)
     g->fmt = c->pixel_format;
     g->zfmt = (c->pe_control >> 3) & 7;
     g->aa = g->fmt == 2 && (c->gen_mode & (1u << 9));
-    if (!begin(g))
-        goto out;
     bool xfb = !c->to_texture && r.width && r.height;
     bool write_ram = g->mem.bytes && c->stride && r.width && r.height;
     unsigned top = write_ram && !(c->clamp & 1) && r.y > 0;
     unsigned bottom = write_ram && !(c->clamp & 2) && (uint32_t)r.y + r.height < RL_GXVK_EFB_H;
     gxv_rect2d area = { r.x, r.y - (int32_t)top, r.width, r.height + top + bottom };
+#if defined(__linux__)
+    gx_snapshot *s = write_ram ? reserve_copy(g, c, &r, top, bottom) : NULL;
+#endif
+    if (!begin(g))
+        goto out;
+#if defined(__linux__)
+    if (s) {
+        pass_end(g);
+        efb_barrier(g, GXV_STAGE_TRANSFER, GXV_ACCESS_TRANSFER_READ);
+        rlvk_buffer_image_copy region = { .imageSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+                                          .imageOffset = { area.x, area.y, 0 },
+                                          .imageExtent = { area.width, area.height, 1 } };
+        g->d->vkCmdCopyImageToBuffer(g->cmd_draw, g->efb[c->depth ? 1 : 0], RLVK_IMAGE_LAYOUT_GENERAL,
+                                     s->buf.buffer, 1, &region);
+        rlvk_memory_barrier mb = { .sType = RLVK_ST_MEMORY_BARRIER, .srcAccessMask = GXV_ACCESS_TRANSFER_WRITE,
+                                   .dstAccessMask = GXV_ACCESS_HOST_READ };
+        g->d->vkCmdPipelineBarrier(g->cmd_draw, GXV_STAGE_TRANSFER, GXV_STAGE_HOST | GXV_STAGE_FRAGMENT_SHADER |
+                                   GXV_STAGE_COLOR_ATTACHMENT_OUTPUT | GX_STAGE_COMPUTE, 0, 1, &mb, 0, NULL, 0, NULL);
+        record_clear(g, &r, c->pixel_format, c->clear_color, c->clear_alpha, c->clear_z, c->clear_rgba, c->clear_zvalue);
+        s->pending = rl_wstamp_defer(g->mem.stamps, RL_GC_MEM1_CACHED + c->dest, s->span, land_copy, s);
+        if (!s->pending && flush(g)) {
+            rl_vkdev_buf_invalidate(g->d, &s->buf);
+            gx_texture_copy(g->mem, &s->src);
+        }
+        goto out;
+    }
+#endif
     if (xfb || write_ram)
         record_readback(g, &area, write_ram && c->depth);
     record_clear(g, &r, c->pixel_format, c->clear_color, c->clear_alpha, c->clear_z, c->clear_rgba, c->clear_zvalue);
@@ -1895,6 +2074,9 @@ void rl_gxvk_destroy(rl_gxvk *g)
     if (!g)
         return;
     const rlvk_dev *d = g->d;
+#if defined(__linux__)
+    finish_copies(g);
+#endif
     if (g->recording)
         flush(g);
     rl_vkdev_wait_idle(d);
