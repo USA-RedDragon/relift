@@ -3,6 +3,12 @@ all-features = true
 
 [advisories]
 yanked = "deny"
+ignore = [
+    # paste is unmaintained, not vulnerable. The only path is nod (GameCube
+    # discs) -> polonius-the-crab -> higher-kinded-types -> paste, a
+    # proc-macro that runs at build time; nod 2.0.0-alpha.9 is its newest release.
+    { id = "RUSTSEC-2024-0436", reason = "unmaintained proc-macro reached only through nod" },
+]
 
 [licenses]
 # Only permissive licenses. GPL, AGPL and LGPL (any version) are absent from
