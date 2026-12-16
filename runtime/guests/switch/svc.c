@@ -451,6 +451,18 @@ static int dispatch(rl_ctx *c, uint32_t imm)
         if (x[2] == 4 && hos_read_u32(x[1], &result))
             rl_log(RL_LOG_ERROR, "guest", "svcBreak result 0x%x (module %u, description %u)", result, result & 0x1ffu,
                    (result >> 9) & 0x1fffu);
+        {
+            /* the callers above the break, so a guest abort names who asked for it without a debugger */
+            uint64_t lrs[12];
+            size_t n = hos_frame_chain(x[29], lrs, sizeof lrs / sizeof lrs[0]);
+            char line[12 * 20 + 1];
+            int at = 0;
+            for (size_t i = 0; i < n; i++)
+                at += snprintf(line + at, sizeof line - (size_t)at, " 0x%llx", (unsigned long long)lrs[i]);
+            line[at] = 0;
+            rl_log(RL_LOG_ERROR, "guest", "svcBreak callers (frame records from x29 0x%llx):%s",
+                   (unsigned long long)x[29], n ? line : " none");
+        }
         return rl_pend_exit_process(c, RL_EXIT_SOFTWARE);
     case 0x27:
         debug_string(x[0], x[1]);

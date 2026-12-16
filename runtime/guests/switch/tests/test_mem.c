@@ -798,3 +798,31 @@ TEST(code_memory_views_share_bytes_and_the_slave_is_run_time_code)
     CHECK_EQ(t_mem()[src + hp], 0x77);
     CHECK_EQ(t_mem()[src + 5], 0x5A);
 }
+
+/* The callers a svcBreak names: the guest's frame records from x29 (each the caller's frame pointer, then its return
+ * address), stopping at a null, unmapped, misaligned or non-ascending record, and at the limit. */
+TEST(frame_chain_follows_guest_frame_records_until_they_end)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000);
+    uint8_t *m = t_mem();
+    uint64_t f[4] = { heap + 0x1000, heap + 0x1100, heap + 0x1300, 0 };
+    uint64_t lr[3] = { 0x8001234, 0x8005678, 0xcb7813c };
+    for (int i = 0; i < 3; i++) {
+        memcpy(m + f[i], &f[i + 1], 8);
+        memcpy(m + f[i] + 8, &lr[i], 8);
+    }
+    uint64_t out[8];
+    CHECK_EQ(hos_frame_chain(f[0], out, 8), 3);
+    for (int i = 0; i < 3; i++)
+        CHECK_EQ(out[i], lr[i]);
+    CHECK_EQ(hos_frame_chain(f[0], out, 2), 2);
+    CHECK_EQ(hos_frame_chain(0, out, 8), 0);
+    CHECK_EQ(hos_frame_chain(f[0] + 4, out, 8), 0);
+    uint64_t back = f[0];
+    memcpy(m + f[1], &back, 8);
+    CHECK_EQ(hos_frame_chain(f[0], out, 8), 2);
+    uint64_t unmapped = 0x10;
+    memcpy(m + f[1], &unmapped, 8);
+    CHECK_EQ(hos_frame_chain(f[0], out, 8), 2);
+}
