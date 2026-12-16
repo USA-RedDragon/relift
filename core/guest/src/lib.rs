@@ -218,6 +218,14 @@ pub trait Frontend {
         None
     }
 
+    /// Whether `reg` can be read after the function that starts at `entry`
+    /// returns. A frontend whose frames are private to the function says no
+    /// for the registers its caller never looks at, and the return skips
+    /// their stores.
+    fn live_after_return(&self, _entry: u64, _reg: Reg) -> bool {
+        true
+    }
+
     /// Statements for a known call in a private ABI. The caller has saved
     /// dirty registers to their homes. Assign `rc` and update result homes.
     fn call_statement(&self, _target: u64) -> Option<String> {

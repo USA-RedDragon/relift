@@ -156,6 +156,12 @@ impl Abi {
         }
     }
 
+    /// Whether slot `slot` of the function at `entry` is one a caller reads
+    /// after the return: its results are, the rest of the frame is not.
+    pub(crate) fn reads_after_return(&self, entry: u64, slot: usize) -> bool {
+        self.functions.get(&entry).is_none_or(|f| slot < f.results)
+    }
+
     pub(crate) fn frame(&self, entry: u64, name: &str, piece: Option<usize>) -> (String, String) {
         let f = &self.functions[&entry];
         if piece.is_none() && f.local {
