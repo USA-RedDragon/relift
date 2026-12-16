@@ -102,8 +102,8 @@ main() {
   # One run per CI_WORK: the next lines clear the previous run's statuses, which another run still
   # writing there would lose (a second all.sh on the same host did exactly that to a long run).
   # The lock goes with the process, so a killed run never leaves it held.
-  exec 8>"$CI_WORK/all.lock"
-  flock -n 8 || {
+  exec {run_lock}>"$CI_WORK/all.lock"
+  flock -n "$run_lock" || {
     echo "all.sh: refused: another all.sh run uses $CI_WORK; give this one its own CI_WORK" >&2
     exit 97
   }
