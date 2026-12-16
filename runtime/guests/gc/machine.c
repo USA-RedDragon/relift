@@ -255,7 +255,7 @@ static uint64_t vi_due(const rl_gc *m, unsigned n)
     uint64_t hl = 2u * (uint64_t)(vct - 1u) + (hct > hlw ? 1u : 0u);
     if (hl >= RL_GC_VI_FRAME_HALF_LINES)
         return UINT64_MAX;
-    unsigned divisor = (stored_u16(m, 0xcc00206c) & 1) ? 2 : 1;
+    unsigned divisor = rl_gc_progressive(m) ? 2 : 1;
     const uint64_t frame = rl_gc_ticks(m, (uint64_t)RL_GC_VI_FRAME_HALF_LINES * RL_GC_VI_HALF_LINE) / divisor;
     uint64_t since = m->vi_ack[n];
     uint64_t t = since / frame * frame + rl_gc_ticks(m, hl * RL_GC_VI_HALF_LINE) / divisor;
@@ -555,6 +555,21 @@ static bool scanout_fits(const rl_gc *m, uint32_t a, uint64_t span)
     if (a + span <= RL_GC_MEM1_SIZE)
         return true;
     return m->mem2 && a >= RL_GC_MEM2_PHYS && a - RL_GC_MEM2_PHYS + span <= RL_GC_MEM2_SIZE;
+}
+
+bool rl_gc_progressive(const rl_gc *m)
+{
+    return m->model == RL_GC_WII && (stored_u16(m, 0xcc00206cu) & 1);
+}
+
+void rl_gc_set_widescreen(rl_gc *m, bool wide)
+{
+    m->widescreen = m->model == RL_GC_WII && wide;
+}
+
+bool rl_gc_widescreen(const rl_gc *m)
+{
+    return m->widescreen;
 }
 
 void rl_gc_set_now(rl_gc *m, uint64_t tb)

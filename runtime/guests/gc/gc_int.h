@@ -71,6 +71,7 @@ void rl_gc_boot_globals(rl_gc *m);
 
 struct rl_gc {
     rl_gc_model model;
+    bool widescreen;
     uint8_t *mem2;
     bool owns_mem2;
     struct rl_wii_ios *ios;
