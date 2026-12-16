@@ -241,7 +241,7 @@ boot.power-up-sequence.behavior	Behavior	boot
 boot.power-up-sequence.cgb0	CGB0	boot
 ppu.cgbdmg	Compatibility palettes	boot
 boot.power-up-sequence.scrapped-palette-switching-menu	Scrapped palette switching menu	boot
-boot.power-up-sequence.stadium-2	Stadium 2	boot
+boot.power-up-sequence.n64-emulation	Boot ROM of the Game Boy emulation in a Nintendo 64 title	boot
 boot.logo	Logo check	boot
 boot.power-up-sequence.legal-implications	Legal implications	boot
 boot.power-up-sequence.bypass	Bypass	boot

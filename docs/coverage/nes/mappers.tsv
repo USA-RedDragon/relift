@@ -57,8 +57,8 @@ id	name	group
 52	The Realtec 8213 and similar MMC3-based multicart circuit boards	plane 0: bootleg MMC3-based boards
 53	By Supervision 16-in-1 [p1]	plane 0: bootleg boards (not MMC3)
 54	Nestopia's source claims that iNES Mapper 054 was allocated for the board containing the multicart Novel Diamond 9999999-in-1	plane 0: unknown manufacturer
-55	The UNIF board BTL-MARIO1-MALEE2, used by several bootleg versions of the first Super Mario Brothers that add a great number of cheats	plane 0: bootleg boards (not MMC3)
-56	Reportedly represents a specific unlicensed reproduction of Super Mario Bros	plane 0: Kaiser
+55	A UNIF bootleg board, used by several bootleg cartridges that add a great number of cheats	plane 0: bootleg boards (not MMC3)
+56	Reportedly represents a specific unlicensed reproduction of a cartridge	plane 0: Kaiser
 57	Board of GK 47-in-1, 6-in-1 (SuperGK) (Disch's notes)	plane 0: bootleg boards (not MMC3)
 58	A number of simple NROM-/CNROM-based multicarts	plane 0: bootleg boards (not MMC3)
 59	A multicart with the UNIF board names BMC-T3H53 and BMC-D1038	plane 0: unknown manufacturer
