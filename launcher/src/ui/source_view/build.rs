@@ -134,7 +134,22 @@ pub(super) fn download(ui: &mut Ui, phone: bool, review: &Review) {
             "C compiler" => "https://releases.llvm.org/",
             "Android SDK" => "https://developer.android.com/studio",
             n if n.starts_with("Android NDK") => "https://developer.android.com/ndk/downloads",
-            n if n.starts_with("Xcode") => "https://developer.apple.com/xcode/",
+            n if n.starts_with("Xcode") => {
+                if cfg!(target_os = "macos") {
+                    ui.label("For iOS, install Xcode and open it once to finish setup.");
+                    ui.add_sized(
+                        [220., 44.],
+                        egui::Hyperlink::from_label_and_url(
+                            "Open Xcode in App Store…",
+                            "https://apps.apple.com/app/id497799835",
+                        ),
+                    )
+                    .nav();
+                } else {
+                    ui.label("Requires a Mac with Apple developer tools.");
+                }
+                continue;
+            }
             _ => {
                 ui.label("Check your relift installation and tool paths.");
                 continue;
@@ -549,6 +564,36 @@ pub(super) fn show(ui: &mut Ui, phone: bool, job: &Job, review: &Review, build: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn apple_tools_are_not_component_downloads() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::fixture_file(
+            dir.path().join("relift.toml"),
+            b"[library]\nnamespace='adder'\nguest='linux'\nroot='libadder.so'\nabi='abi.toml'\n",
+        )
+        .unwrap();
+        let mut review =
+            Review::library(crate::addons::Project::open(dir.path()).unwrap()).unwrap();
+        review.missing.push("Xcode (iphoneos)".into());
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let out = ctx.run_ui(Default::default(), |ui| download(ui, false, &review));
+        let labels = out
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) => Some(t.galley.text()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert!(!labels.contains(&"Open download page"), "{labels:?}");
+        assert!(labels.contains(&if cfg!(target_os = "macos") {
+            "Open Xcode in App Store…"
+        } else {
+            "Requires a Mac with Apple developer tools."
+        }));
+    }
+
     #[test]
     fn the_bottom_left_button_is_back_once_a_build_is_over() {
         for state in [
