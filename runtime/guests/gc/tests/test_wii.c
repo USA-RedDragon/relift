@@ -45,6 +45,26 @@ TEST(wii_gather_writes_mem2_and_progressive_vi_is_double_clocked)
     rl_gc_destroy(m);
 }
 
+TEST(wii_reports_480p_and_widescreen_but_a_gamecube_never_does)
+{
+    rl_gc *m = rl_gc_create_model(RL_GC_WII);
+    CHECK(!rl_gc_progressive(m));
+    CHECK(!rl_gc_widescreen(m));
+    rl_gc_write(m, 0xcc00206c, 2, 1);
+    CHECK(rl_gc_progressive(m));
+    rl_gc_write(m, 0xcc00206c, 2, 0);
+    CHECK(!rl_gc_progressive(m));
+    rl_gc_set_widescreen(m, true);
+    CHECK(rl_gc_widescreen(m));
+    rl_gc_destroy(m);
+    m = rl_gc_create();
+    rl_gc_write(m, 0xcc00206c, 2, 1);
+    rl_gc_set_widescreen(m, true);
+    CHECK(!rl_gc_progressive(m));
+    CHECK(!rl_gc_widescreen(m));
+    rl_gc_destroy(m);
+}
+
 static void request(void *user, uint32_t addr) { *(uint32_t *)user = addr; }
 
 TEST(wii_ipc_ack_and_reply_have_separate_latches)

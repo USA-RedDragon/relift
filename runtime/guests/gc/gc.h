@@ -145,6 +145,12 @@ typedef void rl_gc_scanout_fn(void *user, uint64_t field, uint32_t addr, uint32_
 void rl_gc_set_scanout(rl_gc *m, rl_gc_scanout_fn *fn, void *user);
 /** @brief The time base at which the next display interrupt not raised yet asserts; UINT64_MAX when none is enabled. */
 uint64_t rl_gc_vi_next(const rl_gc *m);
+/** @brief Whether a Wii runs the VI at 54 MHz (480p). Always false on a GameCube. */
+bool rl_gc_progressive(const rl_gc *m);
+/** @brief The Wii's 16:9 setting (the console's widescreen, from the host settings). The guest draws the same
+ * 640 pixel width; a host scales the frame to this aspect. Ignored, and false, on a GameCube. */
+void rl_gc_set_widescreen(rl_gc *m, bool wide);
+bool rl_gc_widescreen(const rl_gc *m);
 /** @brief Whether the CPU's external interrupt line is raised (PI INTSR & INTMR). */
 bool rl_gc_external(const rl_gc *m);
 
