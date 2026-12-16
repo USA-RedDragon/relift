@@ -83,6 +83,20 @@ TEST(wii_mirrors_the_flipper_devices_at_0xcd00)
     rl_gc_destroy(m);
 }
 
+TEST(wii_dicfg_reports_the_debug_uart_like_dolphin)
+{
+    /* libogc's stdio UART writes on a Wii only when DICFG's low byte is 1 (Dolphin's value, which keeps the
+     * bootrom descrambler off); a GameCube writes unless it is 0xFF. relift answers as Dolphin does on both. */
+    rl_gc *m = rl_gc_create_model(RL_GC_WII);
+    CHECK_EQ(rl_gc_read(m, 0xcd006024, 4) & 0xff, 1);
+    rl_gc_write(m, 0xcd006024, 4, 0xff);
+    CHECK_EQ(rl_gc_read(m, 0xcd006024, 4) & 0xff, 1);
+    rl_gc_destroy(m);
+    m = rl_gc_create();
+    CHECK(((rl_gc_read(m, 0xcc006024, 4)) & 0xff) != 0xff);
+    rl_gc_destroy(m);
+}
+
 static void request(void *user, uint32_t addr) { *(uint32_t *)user = addr; }
 
 TEST(wii_ipc_ack_and_reply_have_separate_latches)

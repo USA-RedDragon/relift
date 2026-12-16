@@ -52,6 +52,8 @@ rl_gc *rl_gc_create_model_on(rl_gc_model model, uint8_t *mem1, uint8_t *mem2)
             m->hw.reg[0x34 / 4] = 0x40000000;
             m->hw.reg[0x194 / 4] = UINT32_MAX;
             m->hw.reg[0xe4 / 4] = 0xffdf3f;
+            /* DICFG as Dolphin answers it (bootrom descrambler off): libogc's stdio UART writes on a Wii only then. */
+            m->di.reg[9] = 1;
         }
         m->mem1 = mem1;
         m->rtc_base = rtc_start();
