@@ -208,10 +208,10 @@ static struct {
     uint32_t cursor;
     uint64_t cursor_off;
     staging rb;
-    /* A sparse page bitmap can yield hundreds of small, disjoint copies in one bank. Avoid
-     * fencing every 64 ranges; the byte limit and cursor still split large readbacks. */
-    segment seg[1024];
-    uint32_t nseg;
+    /* A batch can scatter many small feedback counters. Splitting them forces the submitter to
+     * wait for each readback instead of handing the whole batch to the landing thread. */
+    segment *seg;
+    uint32_t nseg, capseg;
     uint64_t stat_up, stat_down, stat_syncs;
     /** @brief A mirror is tracked by write marks: its pages are found written at the takes (nvn_mirror_take). */
     bool marks;
@@ -1766,7 +1766,13 @@ bool nvn_mirror_record_readback(VkCommandBuffer cb)
             dst = mi.rb.buf;
         }
         uint64_t first = at;
-        while (ok && mi.cursor < mi.npending && at < cap && mi.nseg < sizeof mi.seg / sizeof *mi.seg) {
+        while (ok && mi.cursor < mi.npending && at < cap) {
+            /* Preserve the gaps: the guest can have newer bytes there. If growth fails, submit what
+             * fits and continue with the next bank, just as when the byte budget runs out. */
+            if (!grow((void **)&mi.seg, mi.nseg, &mi.capseg, sizeof *mi.seg)) {
+                ok = mi.nseg != 0;
+                break;
+            }
             span *s = &mi.pending[mi.cursor];
             uint64_t len = s->len - mi.cursor_off;
             if (len > cap - at)
