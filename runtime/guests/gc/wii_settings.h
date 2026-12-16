@@ -2,5 +2,4 @@
  * Construct a synthetic console for a disc region and host language. */
 #pragma once
 #include <stdint.h>
-void rl_wii_settings(uint8_t sys[16384], uint8_t text[256], char region,
-                     const char *locale);
+void rl_wii_settings(uint8_t sys[16384], uint8_t text[256], char region, const char *locale);
