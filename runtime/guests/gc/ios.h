@@ -7,6 +7,7 @@
 typedef struct rl_wii_ios rl_wii_ios;
 typedef struct rl_ios_bus {
     void *ctx;
+    const char *nand_root;
     uint8_t *(*map)(void *, uint32_t, size_t);
     bool (*reply)(void *, uint32_t);
     bool (*read_disc)(void *, uint64_t, void *, uint32_t);

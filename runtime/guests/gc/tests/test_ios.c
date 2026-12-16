@@ -2,6 +2,8 @@
  * @brief IOS wire tests: physical addresses, big-endian command blocks and replies. */
 #include "runner.h"
 #include "ios.h"
+#include <stdlib.h>
+#include <ftw.h>
 
 static uint8_t ram[0x8000];
 static uint32_t mailbox;
@@ -60,6 +62,41 @@ static int device(rl_wii_ios *ios, const char *path)
 static void vec(unsigned i,uint32_t addr,uint32_t n)
 {
     put(0x300+i*8,addr);put(0x304+i*8,n);
+}
+static int clean_nand(const char *path,const struct stat *st,int flag,struct FTW *walk)
+{
+    (void)st;(void)flag;(void)walk;
+    return remove(path);
+}
+TEST(wii_ios_isfs)
+{
+    char dir[]="ios-test-XXXXXX";
+    CHECK(mkdtemp(dir));
+    rl_wii_ios *s=rl_ios_create((rl_ios_bus){.map=map,.reply=reply,.read_disc=read_disc,.nand_root=dir});
+    int fs=device(s,"/dev/fs");
+    const char *path="/title/00010000/54455354/data/slot";
+    strcpy((char *)ram+0x406,path);
+    ram[0x446]=3; ram[0x449]=8;
+    CHECK_EQ(call(s,6,fs,9,0x400,76,0,0),0);
+    CHECK_EQ(call(s,6,fs,6,0x406,64,0x500,76),0);
+    CHECK_EQ(ram[0x549],8);
+    int fd=call(s,1,0,0x406,3,0,0,0);
+    CHECK(fd>=0);
+    put(0x600,0x12345678);
+    CHECK_EQ(call(s,4,fd,0x600,4,0,0,0),4);
+    CHECK_EQ(call(s,5,fd,0,0,0,0,0),0);
+    CHECK_EQ(call(s,3,fd,0x700,4,0,0,0),4);
+    CHECK_EQ(get(0x700),0x12345678);
+    CHECK_EQ(call(s,6,fd,11,0,0,0x800,8),0);
+    CHECK_EQ(get(0x800),4);CHECK_EQ(get(0x804),4);
+    CHECK_EQ(call(s,2,fd,0,0,0,0,0),0);
+    strcpy((char *)ram+0x900,"/title/00010000/54455354/data");
+    vec(0,0x900,64);vec(1,0xa00,4);vec(2,0xb00,13);vec(3,0xa00,4);put(0xa00,1);
+    CHECK_EQ(call(s,7,fs,4,2,2,0x300,0),0);
+    CHECK_EQ(get(0xa00),1);CHECK(!strcmp((char *)ram+0xb00,"slot"));
+    CHECK_EQ(call(s,6,fs,7,0x406,64,0,0),0);
+    rl_ios_free(s);
+    CHECK_EQ(nftw(dir,clean_nand,8,FTW_DEPTH|FTW_PHYS),0);
 }
 TEST(wii_ios_es_metadata_reload)
 {
