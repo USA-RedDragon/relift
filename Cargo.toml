@@ -118,6 +118,9 @@ wasmtime = { version = "=50.0.4", default-features = false, features = ["craneli
 write-fonts = "=0.56.0"
 zstd = { version = "=0.14.5", default-features = false }
 
+[patch.crates-io]
+nod = { path = "vendor/nod" }
+
 [profile.dev]
 debug = "line-tables-only"
 
