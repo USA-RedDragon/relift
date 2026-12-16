@@ -9,6 +9,7 @@ typedef struct rl_ios_bus {
     void *ctx;
     uint8_t *(*map)(void *, uint32_t, size_t);
     bool (*reply)(void *, uint32_t);
+    bool (*read_disc)(void *, uint64_t, void *, uint32_t);
 } rl_ios_bus;
 
 rl_wii_ios *rl_ios_create(rl_ios_bus bus);

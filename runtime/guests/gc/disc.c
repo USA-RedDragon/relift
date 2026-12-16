@@ -11,21 +11,31 @@ bool rl_gc_mount_disc(rl_gc *m, const char *path)
     FILE *f = fopen(path, "rb");
     if (!f)
         return false;
-    long end = fseek(f, 0, SEEK_END) ? -1 : ftell(f);
-    if (end < 32 || (uint64_t)end > UINT32_MAX) {
+#if defined(_WIN32)
+    int64_t end = _fseeki64(f, 0, SEEK_END) ? -1 : _ftelli64(f);
+#else
+    int64_t end = fseeko(f, 0, SEEK_END) ? -1 : ftello(f);
+#endif
+    if (end < 32) {
         fclose(f);
         return false;
     }
     if (m->di.file)
         fclose(m->di.file);
-    m->di = (rl_gc_di){.file = f, .size = (uint32_t)end};
+    m->di = (rl_gc_di){.file = f, .size = (uint64_t)end};
     return true;
 }
 
-bool rl_gc_disc_read(rl_gc *m, uint32_t offset, void *dest, uint32_t size)
+bool rl_gc_disc_read(rl_gc *m, uint64_t offset, void *dest, uint32_t size)
 {
     FILE *f = m->di.file;
-    if (!f || (uint64_t)offset + size > m->di.size || fseek(f, (long)offset, SEEK_SET))
+    if (!f || offset > m->di.size || size > m->di.size - offset)
+        return false;
+#if defined(_WIN32)
+    if (_fseeki64(f, (int64_t)offset, SEEK_SET))
+#else
+    if (fseeko(f, (off_t)offset, SEEK_SET))
+#endif
         return false;
     /* MEM1 can contain pages armed for texture write stamps. A kernel read
      * into one returns EFAULT instead of entering the user-mode fault hook.
@@ -75,7 +85,7 @@ static uint32_t execute(rl_gc *m)
             memcpy(to, info, n);
         } else if (at + n > d->size) {
             return 0x52100;
-        } else if (!rl_gc_disc_read(m, (uint32_t)at, to, n)) {
+        } else if (!rl_gc_disc_read(m, at, to, n)) {
             return 0x31100;
         }
         reg[5] += n;

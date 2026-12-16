@@ -30,11 +30,18 @@ static uint32_t get(unsigned offset)
     for (unsigned i = 0; i < 4; ++i) value = value * 256 + ram[offset+i];
     return value;
 }
+static bool read_disc(void *ctx, uint64_t offset, void *out, uint32_t n)
+{
+    (void)ctx;
+    if (!offset && n==32) {memset(out,0,32); memcpy(out,"TEST01",6);return true;}
+    if (offset==UINT64_C(0x100000004) && n==4) {memcpy(out,"wide",4);return true;}
+    return false;
+}
 static rl_wii_ios *start(void)
 {
     memset(ram,0,sizeof ram);
     mailbox = 0;
-    return rl_ios_create((rl_ios_bus){.map=map,.reply=reply});
+    return rl_ios_create((rl_ios_bus){.map=map,.reply=reply,.read_disc=read_disc});
 }
 static int call(rl_wii_ios *ios, uint32_t cmd, int fd, uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e)
 {
@@ -49,6 +56,22 @@ static int device(rl_wii_ios *ios, const char *path)
 {
     memcpy(ram+0x200,path,strlen(path)+1);
     return call(ios,1,0,0x200,0,0,0,0);
+}
+TEST(wii_ios_di)
+{
+    rl_wii_ios *s=start();
+    int fd=device(s,"/dev/di");
+    CHECK_EQ(call(s,6,fd,0x70,0x400,32,0x500,32),1);
+    CHECK(!memcmp(ram+0x500,"TEST01",6));
+    put(0x404,4);put(0x408,0x40000001);
+    CHECK_EQ(call(s,6,fd,0x71,0x400,32,0x500,4),1);
+    CHECK(!memcmp(ram+0x500,"wide",4));
+    CHECK_EQ(call(s,6,fd,0x71,0x400,32,0x500,3),-4);
+    CHECK_EQ(call(s,6,fd,0x71,0x400,32,0x7fff,4),-4);
+    CHECK_EQ(call(s,6,fd,0xab,0x400,32,0,0),1);
+    CHECK_EQ(call(s,6,fd,0x88,0x400,32,0x500,4),1);
+    CHECK_EQ(get(0x500),2);
+    rl_ios_free(s);
 }
 TEST(wii_ios_open_close_and_queued_replies)
 {

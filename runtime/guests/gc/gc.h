@@ -139,7 +139,7 @@ bool rl_gc_mount_card(rl_gc *m, const char *path);
  */
 bool rl_gc_mount_default_card(rl_gc *m, const char *dir);
 /** @brief Read a byte range from the mounted disc, without issuing guest DI commands. */
-bool rl_gc_disc_read(rl_gc *m, uint32_t offset, void *dest, uint32_t size);
+bool rl_gc_disc_read(rl_gc *m, uint64_t offset, void *dest, uint32_t size);
 /** @brief VI field number counts blank fields too. Height is per field, stride in bytes; odd is zero for progressive. */
 typedef void rl_gc_scanout_fn(void *user, uint64_t field, uint32_t addr, uint32_t odd, uint32_t width, uint32_t height, uint32_t stride);
 void rl_gc_set_scanout(rl_gc *m, rl_gc_scanout_fn *fn, void *user);

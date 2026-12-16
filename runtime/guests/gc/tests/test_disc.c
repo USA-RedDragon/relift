@@ -42,6 +42,27 @@ static uint64_t command(rl_gc *m, uint32_t op, uint32_t offset, uint32_t n)
     return done;
 }
 
+TEST(wii_partition_offsets_do_not_wrap_at_four_gib)
+{
+    const char *path = "wii-sparse-disc.iso";
+    FILE *out = fopen(path, "wbx");
+    CHECK(out);
+    uint64_t offset = UINT64_C(0x100000004);
+    CHECK_EQ(fseeko(out, offset, SEEK_SET), 0);
+    CHECK_EQ(fputc(42, out), 42);
+    CHECK_EQ(fclose(out), 0);
+    rl_gc *m = rl_gc_create();
+    bool mounted = m && rl_gc_mount_disc(m, path);
+    CHECK_EQ(remove(path), 0);
+    CHECK(mounted);
+    uint8_t byte = 0;
+    CHECK(rl_gc_disc_read(m, offset, &byte, 1));
+    CHECK_EQ(byte, 42);
+    offset = UINT64_MAX;
+    CHECK(!rl_gc_disc_read(m, offset, &byte, 1));
+    rl_gc_destroy(m);
+}
+
 TEST(gc_di_reads_charge_cold_blocks_but_prefetch_during_idle)
 {
     const char *path = "gc-di-timing.gcm";

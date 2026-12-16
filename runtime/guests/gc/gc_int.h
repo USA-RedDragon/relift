@@ -25,7 +25,8 @@ typedef struct rl_gc_exi {
 /** @brief DI status, cover, command, DMA and immediate registers, plus pending command. */
 typedef struct rl_gc_di {
     FILE *file;
-    uint32_t size, error, stream_start, stream_len;
+    uint64_t size;
+    uint32_t error, stream_start, stream_len;
     uint8_t audio_config;
     bool playing, stopped;
     uint32_t reg[10];
