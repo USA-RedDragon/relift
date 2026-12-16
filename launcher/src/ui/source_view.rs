@@ -18,6 +18,13 @@ pub(in crate::ui) fn tone_error() -> Color32 {
         Color32::from_rgb(198, 40, 40)
     }
 }
+pub(in crate::ui) fn tone_good() -> Color32 {
+    if crate::ui::DARK.get() {
+        Color32::from_rgb(94, 234, 212)
+    } else {
+        Color32::from_rgb(0, 119, 108)
+    }
+}
 const STEPS: [&str; 6] = [
     "Source",
     "Settings",
@@ -1084,11 +1091,7 @@ impl SourceView {
             && info.detected.is_some()
             && info.detected == info.selected(self.manual)
         {
-            let color = if DARK.get() {
-                Color32::from_rgb(94, 234, 212)
-            } else {
-                Color32::from_rgb(0, 119, 108)
-            };
+            let color = tone_good();
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.;
                 let (rect, _) = ui.allocate_exact_size(vec2(11., 14.), egui::Sense::hover());

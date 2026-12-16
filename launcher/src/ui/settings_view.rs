@@ -378,7 +378,18 @@ impl SettingsView {
             let prop = doc.get("x-relift-build-types")?.get(id)?;
             Some((Control::parse(prop)?, json_to_toml(prop.get("default")?)?))
         });
+        if let Ok(os) = std::env::var("RELIFT_APPLE_TARGET") {
+            view.select_os(&os);
+        }
         Ok(view)
+    }
+
+    /// Selects the first target of operating system `os`, if there is one.
+    /// `RELIFT_APPLE_TARGET` uses it so screenshots can draw an Apple target.
+    fn select_os(&mut self, os: &str) {
+        if let Some(i) = self.targets.iter().position(|t| t.os == os) {
+            self.selected = vec![i];
+        }
     }
 
     /// Settings for a new source (all defaults), or for the existing
@@ -571,6 +582,10 @@ fn note(ui: &mut egui::Ui, text: &str) {
 fn folder(ui: &mut egui::Ui, view: &mut SettingsView) {
     let Some(dir) = &view.project else { return };
     let path = dir.display().to_string();
+    let written = dir
+        .join("relift.toml")
+        .metadata()
+        .is_ok_and(|m| m.len() > 0);
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
             ui.set_width((ui.available_width() - 152.).max(60.));
@@ -621,6 +636,15 @@ fn folder(ui: &mut egui::Ui, view: &mut SettingsView) {
         }
     }
     ui.separator();
+    ui.label(
+        egui::RichText::new(if written {
+            "Using the existing relift.toml. The file will not be replaced."
+        } else {
+            "relift will create the folder if needed and write relift.toml when you build."
+        })
+        .size(13.)
+        .color(super::source_view::tone_good()),
+    );
 }
 
 fn choose_folder(view: &mut SettingsView, dir: std::path::PathBuf) -> Result<(), String> {
@@ -1042,6 +1066,53 @@ mod tests {
         assert_eq!(view.values["jobs"].as_integer(), Some(4));
         assert_eq!(std::fs::read_to_string(manifest).unwrap(), "jobs = 4");
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn folder_text(view: &mut SettingsView) -> String {
+        let ctx = egui::Context::default();
+        super::super::install_fonts(&ctx);
+        ctx.run_ui(egui::RawInput::default(), |ui| folder(ui, view))
+            .shapes
+            .into_iter()
+            .filter_map(|s| match s.shape {
+                egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn a_folder_with_nothing_written_says_relift_creates_it_at_build() {
+        let dir = scratch("note");
+        crate::fixture_file(dir.join("relift.toml"), "").unwrap();
+        let mut view = SettingsView::new(vec![], Some(&dir)).unwrap();
+        let fresh = folder_text(&mut view);
+        assert!(
+            fresh.contains(
+                "relift will create the folder if needed and write relift.toml when you build."
+            ),
+            "{fresh}"
+        );
+        crate::fixture_file(dir.join("relift.toml"), "jobs = 5\n").unwrap();
+        let existing = folder_text(&mut view);
+        assert!(existing.contains("Using the existing relift.toml. The file will not be replaced."));
+        assert!(!existing.contains("relift will create"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn apple_target_can_be_preselected_by_name_for_screenshots() {
+        let mut view = SettingsView::new(vec![], None).unwrap();
+        view.targets.push(Target {
+            id: "macos-arm64".into(),
+            os: "macOS".into(),
+            arch: "ARM64".into(),
+        });
+        view.select_os("macOS");
+        assert_eq!(view.targets[view.selected[0]].os, "macOS");
+        view.select_os("Nonsense");
+        assert_eq!(view.targets[view.selected[0]].os, "macOS");
     }
 
     fn scratch(name: &str) -> std::path::PathBuf {
