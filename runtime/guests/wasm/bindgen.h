@@ -53,6 +53,7 @@ rlw_val rlw_revoke_url(rl_ctx *c, uint8_t *mem);
 rlw_val rlw_image_data(rl_ctx *c, uint8_t *mem, rlw_val view, uint32_t width);
 rlw_val rlw_key_range(rl_ctx *c, uint8_t *mem, rlw_val lower, rlw_val upper);
 rlw_val rlw_error(rl_ctx *c, rlw_val message);
+rlw_val rlw_video_support(rl_ctx *c, rlw_val config);
 uint64_t rlw_console_bytes(rl_ctx *c, uint8_t *mem, const char *release);
 rlw_val rlw_log(rlw_realm *r, rlw_val value);
 rlw_val rlw_descriptor(rlw_realm *r, rlw_val obj, rlw_val key);

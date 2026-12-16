@@ -489,6 +489,8 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
     {
         let key = expr.strip_prefix("new ")?.strip_suffix("(arg0)")?;
         format!("rlw_method(c,host->global,\"{key}\",(rlw_val[]){{c->fp[0]}},1)")
+    } else if expr == "VideoEncoder.isConfigSupported(arg0)" && ty.params == [ValType::ExternRef] {
+        "rlw_video_support(c,c->fp[0])".into()
     } else if expr == "ResizeObserverEntry.prototype" {
         "rlw_object(r)".into()
     } else if expr == "Object.getOwnPropertyDescriptor(arg0, arg1)"

@@ -321,6 +321,46 @@ static uint64_t optional(rl_ctx *c, uint8_t *mem, rlw_val v)
     return RL_OK;
 }
 
+/* This host has no video codec backend. Return a capability result rather
+ * than failing the import or advertising an encoder it cannot construct. */
+rlw_val rlw_video_support(rl_ctx *c, rlw_val config)
+{
+    rlw_bindgen *host = c->host;
+    rlw_realm *r = host->realm;
+    rlw_val copy = rlw_object(r);
+    const char *fields[] = {"codec", "width", "height", "displayWidth", "displayHeight", "bitrate",
+                            "framerate", "hardwareAcceleration", "alpha", "bitrateMode", "latencyMode",
+                            "scalabilityMode", "contentHint"};
+    int valid = 1;
+    for (size_t i = 0; i < sizeof fields / sizeof *fields; i++) {
+        rlw_val value = rlw_get(r, config, fields[i]);
+        if (!i) {
+            const char *codec = rlw_str(r, value, NULL);
+            valid = codec && codec[strspn(codec, " \t\r\n")];
+        } else if (i <= 2) {
+            double d = rlw_num(r, value);
+            valid = valid && d >= 1 && d <= UINT32_MAX;
+        }
+        if (value != RLW_UNDEFINED)
+            rlw_set(r, copy, fields[i], value);
+    }
+    if (!valid) {
+        rlw_release(r, copy);
+        rlw_val reject, p = rlw_promise(r, NULL, &reject);
+        rlw_val error = rlw_instance(r, "TypeError");
+        rlw_release(r, rlw_call(r, reject, RLW_UNDEFINED, &error, 1));
+        rlw_release(r, error);
+        rlw_release(r, reject);
+        return p;
+    }
+    rlw_val result = rlw_object(r);
+    rlw_set(r, result, "config", copy);
+    rlw_set(r, result, "supported", RLW_FALSE);
+    rlw_val promise = rlw_resolved(r, result);
+    rlw_release(r, result);
+    return promise;
+}
+
 rlw_val rlw_error(rl_ctx *c, rlw_val message)
 {
     rlw_realm *r = ((rlw_bindgen *)c->host)->realm;

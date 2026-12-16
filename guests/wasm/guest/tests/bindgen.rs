@@ -2019,3 +2019,50 @@ int main(void) {
         "wasm-wait-worker-link",
     );
 }
+#[test]
+fn video_encoder_config_returns_a_capability_promise() {
+    run(
+        r#"(module
+      (import "./test_bg.js" "__wbg_0" (func (param externref) (result externref)))
+      (memory 1)
+      (func (export "noop"))
+      )"#,
+        r#"function __wbg_get_imports() {
+    const import0 = {
+        __wbg_0: function() {
+            const ret = VideoEncoder.isConfigSupported(arg0); return ret;
+        },
+    };
+}
+"#,
+        r#"
+#include <assert.h>
+#include <wasm.h>
+#include "bindgen.h"
+extern const rl_wasm_module t_module;
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module, &mem);
+    rlw_realm *r = rlw_realm_new();
+    rlw_bindgen host = {.realm = r, .global = rlw_object(r)};
+    c->host = &host;
+    assert(!rl_wasm_instantiate(c, mem));
+    uint64_t config=rlw_object(r), promise;
+    rlw_set(r,config,"codec",rlw_string(r,"vp09.00.10.08",13));
+    rlw_set(r,config,"width",rlw_number(r,640));
+    rlw_set(r,config,"height",rlw_number(r,480));
+    assert(!rl_wasm_call(c,mem,0,&config,&promise));
+    assert(rlw_promise_state(r,promise)==RLW_FULFILLED);
+    rlw_val result=rlw_promise_value(r,promise);
+    assert(rlw_get(r,result,"supported")==RLW_FALSE);
+    rlw_val actual=rlw_get(r,result,"config");
+    assert(actual!=config && rlw_num(r,rlw_get(r,actual,"width"))==640);
+    rlw_set(r,config,"width",rlw_number(r,0));
+    assert(!rl_wasm_call(c,mem,0,&config,&promise));
+    assert(rlw_promise_state(r,promise)==RLW_REJECTED);
+    rlw_realm_free(r);
+}
+"#,
+        "wasm-video-encoder-config-returns-a-capability-promise",
+    );
+}
