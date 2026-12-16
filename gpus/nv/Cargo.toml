@@ -10,9 +10,13 @@ publish.workspace = true
 [package.metadata.relift]
 band = "2"
 
+[features]
+default = ["std"]
+std = ["dep:serde_json", "dep:zstd"]
+
 [dependencies]
-serde_json = { workspace = true }
-zstd = { workspace = true }
+serde_json = { workspace = true, optional = true }
+zstd = { workspace = true, optional = true }
 
 [lints]
 workspace = true

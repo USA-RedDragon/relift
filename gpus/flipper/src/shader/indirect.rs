@@ -2,6 +2,8 @@
 //! three points used by the block LOD calculation follow the same fixed
 //! point path. Behavioural reference: Dolphin SW Tev.cpp:240-385,407-448.
 
+use alloc::vec::Vec;
+
 use super::{Config, G, GLSL_FABS, GLSL_SMAX, REGS_BP, TexAt, op, sample_map};
 use crate::config::Indirect;
 

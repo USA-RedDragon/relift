@@ -8,12 +8,23 @@
 //! Maxwell instructions, plus the pseudo-instructions of
 //! [`translate::pseudo`] where no SM86 form matches.
 
+#![cfg_attr(not(feature = "std"), no_std)]
+
+extern crate alloc;
+
+#[cfg(feature = "std")]
 pub mod fields;
+#[cfg(feature = "std")]
 mod inst;
+#[cfg(feature = "std")]
 pub mod lower64;
+#[cfg(feature = "std")]
 pub mod program;
 pub mod spirv;
+#[cfg(feature = "std")]
 pub mod translate;
 
+#[cfg(feature = "std")]
 pub use fields::Fields;
+#[cfg(feature = "std")]
 pub use inst::{CBank, Inst, Operand, RegMods, Sched, Swz, f16_to_f64, fmt_f64, fmt_hex};

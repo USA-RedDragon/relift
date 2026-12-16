@@ -12,6 +12,9 @@
 //! caller gives as a function from a physical address and a length to
 //! bytes.
 
+use alloc::vec;
+use alloc::vec::Vec;
+
 use crate::{Command, Decoder, Error};
 
 /// The first XF register address.

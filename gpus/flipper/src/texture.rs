@@ -19,7 +19,10 @@
 //! CMPR's in-between colours weigh the two ends 5/8 and 3/8 (Dolphin's
 //! observed behaviour, the oracle; its code is not used).
 
-use std::hash::{Hash, Hasher};
+use alloc::vec;
+use alloc::vec::Vec;
+
+use core::hash::{Hash, Hasher};
 
 /// Texture formats (BP 0x88 bits 20-23).
 pub const TF_I4: u32 = 0;
@@ -190,7 +193,7 @@ impl TexMap {
     /// The id of the decoded contents: a hash of the registers that shape
     /// the image and of its bytes.
     pub fn id(&self, bytes: &[u8]) -> u64 {
-        let mut h = std::collections::hash_map::DefaultHasher::new();
+        let mut h = siphasher::sip::SipHasher13::new();
         (self.width, self.height, self.format, self.addr).hash(&mut h);
         (self.mip_filter, self.tlut_format).hash(&mut h);
         bytes.hash(&mut h);

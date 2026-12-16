@@ -13,7 +13,14 @@ band = "2"
 [lib]
 doctest = false
 
+[features]
+default = ["std"]
+std = ["relift-gpu-nv/std"]
+
 [dependencies]
+hashbrown = { workspace = true }
+libm = { workspace = true }
+siphasher = { workspace = true }
 relift-gpu-nv = { workspace = true }
 
 [dev-dependencies]
