@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'">
 <title>relift | WebAssembly</title>
 <style>
 body { max-width: 42rem; margin: 8vh auto; padding: 1rem; background:#101920; color:#e5edf0; font:1rem/1.5 system-ui }
@@ -18,12 +18,117 @@ output { color:#8ae7bf } pre { white-space:pre-wrap; overflow-wrap:anywhere }
 <output>Waiting for a module</output>
 <canvas hidden width="160" height="144"></canvas>
 <pre></pre>
+<script type="text/plain" id="stream-worker">
+'use strict';
+// A blocking program: its own loop, never returning per frame. Its host channel is two files in /relift:
+// out (video messages from the guest) and in (input messages to the guest, which block until the page
+// answers). Shared memory: ctl[0] input sequence, ctl[1] key mask, ctl[2] stop; ctl[3] asks.
+onmessage = ({data: {bytes, args, sab}}) => {
+    const ctl = new Int32Array(sab);
+    let memory, seen = 0, inbuf = new Uint8Array(0), outbuf = new Uint8Array(0);
+    const view = () => new DataView(memory.buffer), mem = () => new Uint8Array(memory.buffer);
+    const exit = {};
+    const enc = args.map(s => new TextEncoder().encode(s + '\0'));
+    const files = {out: 4, in: 5};
+    const ESUCCESS = 0, EBADF = 8, ENOENT = 44;
+    function video() {
+        for (;;) {
+            if (outbuf.length < 8) return;
+            const n = new DataView(outbuf.buffer, outbuf.byteOffset).getUint32(4, true);
+            if (outbuf.length < 8 + n) return;
+            const body = outbuf.slice(8, 8 + n), kind = String.fromCharCode(outbuf[0]);
+            outbuf = outbuf.subarray(8 + n);
+            if (kind === 'V') {
+                const d = new DataView(body.buffer);
+                const pixels = body.slice(4);
+                postMessage({video: pixels.buffer, w: d.getUint16(0, true), h: d.getUint16(2, true)}, [pixels.buffer]);
+            }
+        }
+    }
+    function wait() {
+        postMessage({want: true});
+        for (;;) {
+            if (Atomics.load(ctl, 2)) return false;
+            if (Atomics.load(ctl, 0) !== seen) break;
+            Atomics.wait(ctl, 0, seen, 50);
+        }
+        seen = Atomics.load(ctl, 0);
+        const m = Atomics.load(ctl, 1);
+        inbuf = new Uint8Array([75, 0, 0, 0, 4, 0, 0, 0, m & 255, (m >> 8) & 255, (m >> 16) & 255, (m >>> 24) & 255]);
+        return true;
+    }
+    const wasi = {
+        args_sizes_get(n, len) { view().setUint32(n, enc.length, true); view().setUint32(len, enc.reduce((a, s) => a + s.length, 0), true); return 0; },
+        args_get(p, b) { for (const s of enc) { view().setUint32(p, b, true); mem().set(s, b); b += s.length; p += 4; } return 0; },
+        environ_sizes_get(n, len) { view().setUint32(n, 0, true); view().setUint32(len, 0, true); return 0; },
+        environ_get() { return 0; },
+        clock_time_get(id, precision, p) {
+            if (id !== 0 && id !== 1) return 28;
+            view().setBigUint64(p, BigInt(Math.floor((id === 0 ? Date.now() : performance.now()) * 1e6)), true);
+            return 0;
+        },
+        random_get(p, n) { for (let i = 0; i < n; i += 65536) crypto.getRandomValues(new Uint8Array(memory.buffer, p + i, Math.min(n - i, 65536))); return 0; },
+        fd_prestat_get(fd, p) { if (fd !== 3) return EBADF; view().setUint8(p, 0); view().setUint32(p + 4, 7, true); return 0; },
+        fd_prestat_dir_name(fd, p, n) { if (fd !== 3) return EBADF; mem().set(new TextEncoder().encode('/relift').subarray(0, n), p); return 0; },
+        path_open(dir, flags, p, n, oflags, base, inheriting, fdflags, out) {
+            const name = new TextDecoder().decode(new Uint8Array(memory.buffer, p, n));
+            if (dir !== 3 || !(name in files)) return ENOENT;
+            view().setUint32(out, files[name], true);
+            return 0;
+        },
+        fd_fdstat_get(fd, p) {
+            if (fd > 5) return EBADF;
+            mem().fill(0, p, p + 24);
+            mem()[p] = fd < 3 ? 2 : 4;
+            return 0;
+        },
+        fd_fdstat_set_flags() { return 0; },
+        fd_close(fd) { return fd <= 5 ? 0 : EBADF; },
+        fd_seek() { return 70; },
+        fd_read(fd, iovs, n, count) {
+            if (fd === 0) { view().setUint32(count, 0, true); return 0; }
+            if (fd !== 5) return EBADF;
+            if (!inbuf.length && !wait()) { view().setUint32(count, 0, true); return 0; }
+            let total = 0;
+            for (; n-- && inbuf.length; iovs += 8) {
+                const len = Math.min(view().getUint32(iovs + 4, true), inbuf.length);
+                mem().set(inbuf.subarray(0, len), view().getUint32(iovs, true));
+                inbuf = inbuf.subarray(len); total += len;
+            }
+            view().setUint32(count, total, true);
+            return 0;
+        },
+        fd_write(fd, iovs, n, count) {
+            if (fd !== 1 && fd !== 2 && fd !== 4) return EBADF;
+            let total = 0;
+            for (; n--; iovs += 8) {
+                const ptr = view().getUint32(iovs, true), len = view().getUint32(iovs + 4, true);
+                const chunk = new Uint8Array(memory.buffer, ptr, len);
+                if (fd === 4) {
+                    const joined = new Uint8Array(outbuf.length + len);
+                    joined.set(outbuf); joined.set(chunk, outbuf.length); outbuf = joined; video();
+                } else postMessage({log: new TextDecoder().decode(chunk)});
+                total += len;
+            }
+            view().setUint32(count, total, true);
+            return 0;
+        },
+        proc_exit(code) { exit.code = code; throw exit; },
+    };
+    WebAssembly.instantiate(bytes, {wasi_snapshot_preview1: wasi}).then(({instance}) => {
+        memory = instance.exports.memory;
+        postMessage({ready: true, w: instance.exports.relift_width(), h: instance.exports.relift_height(), ms: instance.exports.relift_frame_ms()});
+        try { instance.exports._start(); } catch (e) { if (e !== exit) { postMessage({error: String(e)}); return; } }
+        postMessage({exit: exit.code ?? 0});
+    }).catch(e => postMessage({error: String(e)}));
+};
+</script>
 <script>
 'use strict';
 const canvas = document.querySelector('canvas'), statusLine = document.querySelector('output');
 const log = document.querySelector('pre'), picker = document.querySelector('#file');
-const keys = ['KeyZ','KeyX','ShiftRight','Enter','ArrowRight','ArrowLeft','ArrowUp','ArrowDown'];
-let loaded, pad = 0, animation;
+const keys = ['KeyZ','KeyX','ShiftRight','Enter','ArrowRight','ArrowLeft','ArrowUp','ArrowDown','KeyS','KeyA'];
+let loaded, pad = 0, animation, worker;
 function key(event) {
     const bit = keys.indexOf(event.code);
     if (canvas.hidden || bit < 0) return;
@@ -34,6 +139,50 @@ function key(event) {
 addEventListener('keydown', key);
 addEventListener('keyup', key);
 addEventListener('blur', () => pad = 0);
+
+// A blocking program in a worker: the page answers each input request at the program's frame rate,
+// so the program's own loop never has to return. Needs a cross-origin isolated page (shared memory).
+async function stream(bytes, name, extra) {
+    if (!crossOriginIsolated) throw Error('This program needs a cross-origin isolated page (COOP same-origin, COEP require-corp)');
+    const sab = new SharedArrayBuffer(16), ctl = new Int32Array(sab);
+    worker?.terminate();
+    worker = new Worker(URL.createObjectURL(new Blob([document.querySelector('#stream-worker').textContent])));
+    const ctx = canvas.getContext('2d');
+    let interval = 16, next = performance.now(), image, waiting = false;
+    const release = () => {
+        waiting = false;
+        Atomics.store(ctl, 1, pad);
+        Atomics.add(ctl, 0, 1);
+        Atomics.notify(ctl, 0);
+    };
+    worker.onerror = e => { statusLine.textContent = 'Worker failed: ' + e.message; };
+    worker.onmessage = ({data}) => {
+        if (data.ready) {
+            canvas.width = data.w; canvas.height = data.h; canvas.hidden = false; interval = data.ms;
+            image = ctx.createImageData(data.w, data.h);
+            statusLine.textContent = 'Arrows · Z / X for A / B · Right Shift for Select · Enter for Start · S / A for R / L';
+        } else if (data.video) {
+            const rgb = new Uint8Array(data.video);
+            for (let i = 0, j = 0; i < rgb.length;) {
+                image.data[j++] = rgb[i++]; image.data[j++] = rgb[i++]; image.data[j++] = rgb[i++]; image.data[j++] = 255;
+            }
+            ctx.putImageData(image, 0, 0);
+            frames++;
+        } else if (data.want) {
+            waiting = true;
+        } else if (data.log) log.textContent += data.log;
+        else if ('exit' in data) statusLine.textContent = `Exit ${data.exit}`;
+        else if (data.error) statusLine.textContent = data.error;
+    };
+    let frames = 0;
+    window.relift = {get frames() { return frames; }};
+    function tick(t) {
+        if (waiting && t >= next) { next = Math.max(t, next + interval); release(); }
+        animation = requestAnimationFrame(tick);
+    }
+    worker.postMessage({bytes, args: [name, ...extra], sab});
+    animation = requestAnimationFrame(tick);
+}
 async function run(file) {
     cancelAnimationFrame(animation);
     canvas.hidden = true;
@@ -42,6 +191,10 @@ async function run(file) {
     statusLine.textContent = 'Loading';
     const args = [file.name, ...document.querySelector('#args').value.split(/\s+/).filter(Boolean)]
         .map(s => new TextEncoder().encode(s+'\0'));
+    const wasmBytes = await file.arrayBuffer();
+    const compiled = await WebAssembly.compile(wasmBytes);
+    if (WebAssembly.Module.exports(compiled).some(e => e.name === 'relift_width'))
+        return stream(wasmBytes, file.name, document.querySelector('#args').value.split(/\s+/).filter(Boolean));
     let memory;
     const bytes = () => new Uint8Array(memory.buffer);
     const get = p => new DataView(memory.buffer).getUint32(p,true);
@@ -79,7 +232,7 @@ async function run(file) {
         },
         proc_exit(code) { exit.code=code; throw exit; }
     };
-    const {instance} = await WebAssembly.instantiate(await file.arrayBuffer(),{wasi_snapshot_preview1:wasi});
+    const instance = await WebAssembly.instantiate(compiled,{wasi_snapshot_preview1:wasi});
     memory=instance.exports.memory;
     if (!instance.exports.relift_frame) {
         try { instance.exports._start(); } catch (e) { if (e!==exit) throw e; }

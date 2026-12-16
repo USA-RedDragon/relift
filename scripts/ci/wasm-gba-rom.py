@@ -39,7 +39,7 @@ op(0xE1D540B0)  # ldrh r4, [r5]
 op(0xE1E04004)  # mvn r4, r4
 op(0xE3C44CFC)  # bic r4, r4, #0xFC00
 op(0xE1A06002)  # mov r6, r2
-op(0xE3A07C96)  # mov r7, #38400
+op(0xE3A07C96)  # mov r7, #38400       240 x 160 pixels
 label("fill")
 op(0xE0879304)  # add r9, r7, r4, lsl #6
 op(0xE0C690B2)  # strh r9, [r6], #2
