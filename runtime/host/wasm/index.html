@@ -162,6 +162,9 @@ async function stream(bytes, name, extra) {
             image = ctx.createImageData(data.w, data.h);
             statusLine.textContent = 'Arrows · Z / X for A / B · Right Shift for Select · Enter for Start · S / A for R / L';
         } else if (data.video) {
+            if (data.w !== canvas.width || data.h !== canvas.height) {
+                canvas.width = data.w; canvas.height = data.h; image = ctx.createImageData(data.w, data.h);
+            }
             const rgb = new Uint8Array(data.video);
             for (let i = 0, j = 0; i < rgb.length;) {
                 image.data[j++] = rgb[i++]; image.data[j++] = rgb[i++]; image.data[j++] = rgb[i++]; image.data[j++] = 255;

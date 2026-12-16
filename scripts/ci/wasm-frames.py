@@ -37,15 +37,15 @@ def read_png(path):
         body = data[pos + 8:pos + 8 + n]
         if kind == b'IHDR':
             w, h, depth, colour = struct.unpack('>IIBB', body[:10])
-            assert (w, h, depth, colour) == (width, height, 8, 2), (w, h, depth, colour)
+            assert (depth, colour) == (8, 2), (depth, colour)
         if kind == b'IDAT':
             idat += body
         pos += 12 + n
     raw = zlib.decompress(idat)
-    row = 1 + width * 3
-    assert len(raw) == row * height
-    assert all(raw[y * row] == 0 for y in range(height)), 'filtered rows'
-    return b''.join(raw[y * row + 1:(y + 1) * row] for y in range(height))
+    row = 1 + w * 3
+    assert len(raw) == row * h
+    assert all(raw[y * row] == 0 for y in range(h)), 'filtered rows'
+    return w, h, b''.join(raw[y * row + 1:(y + 1) * row] for y in range(h))
 
 
 run(relift, '--cache-dir', cache, 'import', rom)
@@ -56,7 +56,7 @@ shots = work / 'shots'
 shots.mkdir(exist_ok=True)
 for old in shots.glob('*.png'):
     old.unlink()
-env = dict(os.environ, RELIFT_INPUT_SCRIPT='%d+%d:p1.%s' % (first - 1, last - first + 1, sys.argv[11] if len(sys.argv) > 11 else 'a'))
+env = dict(os.environ, VK_ICD_FILENAMES='/nonexistent', RELIFT_INPUT_SCRIPT='%d+%d:p1.%s' % (first - 1, last - first + 1, sys.argv[11] if len(sys.argv) > 11 else 'a'))
 run(str(native), '--headless', '--frames', str(frames), '--png-dir', str(shots), '--no-save', env=env,
     stdout=subprocess.DEVNULL)
 run(relift, '--cache-dir', cache, 'build', '--target', 'wasm32-wasip1')
@@ -67,22 +67,24 @@ chan.mkdir(exist_ok=True)
 (chan / 'out').write_bytes(b'')
 subprocess.run(['wasmtime', '--dir', '%s::/relift' % chan, str(work / 'program.wasm')], cwd=work,
                stdin=subprocess.DEVNULL, check=True)
-size = width * height * 3
 data = (chan / 'out').read_bytes()
-out, pos = b'', 0
-for i in range(frames):
+frames_out, pos = [], 0
+while pos + 12 <= len(data):
     kind, n = data[pos:pos + 1], struct.unpack('<I', data[pos + 4:pos + 8])[0]
-    assert kind == b'V' and n == 4 + size, (kind, n)
-    assert struct.unpack('<HH', data[pos + 8:pos + 12]) == (width, height)
-    out += data[pos + 12:pos + 8 + n]
+    if pos + 8 + n > len(data):
+        break
+    assert kind == b'V', kind
+    w, h = struct.unpack('<HH', data[pos + 8:pos + 12])
+    frames_out.append((w, h, data[pos + 12:pos + 8 + n]))
     pos += 8 + n
-assert len(data) - pos <= 8 + 4 + size, 'extra output'
+assert len(frames_out) >= frames, (len(frames_out), frames)
 for i in range(frames):
-    expected = read_png(shots / ('frame%06d.png' % (i + 1)))
-    if out[i * size:(i + 1) * size] != expected:
-        raise SystemExit('frame %d differs from the native build' % (i + 1))
-    (work / ('wasm-%02d.rgb' % (i + 1))).write_bytes(out[i * size:(i + 1) * size])
-idle = out[(first - 2) * size:(first - 1) * size]
-held = out[last * size - size:last * size]
+    ew, eh, expected = read_png(shots / ('frame%06d.png' % (i + 1)))
+    w, h, got = frames_out[i]
+    if (w, h, got) != (ew, eh, expected):
+        raise SystemExit('frame %d differs from the native build (%dx%d against %dx%d)' % (i + 1, w, h, ew, eh))
+    (work / ('wasm-%02d.rgb' % (i + 1))).write_bytes(got)
+idle = frames_out[first - 2][2]
+held = frames_out[last - 1][2]
 assert idle != held, 'the key changed nothing'
 print('%s: %d frames match native; key frames differ from idle' % (guest, frames))

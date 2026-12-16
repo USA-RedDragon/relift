@@ -46,7 +46,9 @@ jobs:
           sh scripts/ci/wasm-layout.sh "$RUNNER_TEMP/layout"
           python3 scripts/ci/wasm-gba-rom.py "$RUNNER_TEMP/pad.gba"
           python3 scripts/ci/wasm-frames.py "$PWD/target/debug/relift" "$RUNNER_TEMP/gba" "$RUNNER_TEMP/pad.gba" gba 240 160 40 5 24 0
-          node scripts/ci/wasm-browser.mjs google-chrome "$RUNNER_TEMP/hello/command.wasm" "$RUNNER_TEMP/pad" "$RUNNER_TEMP/linux/command.wasm" "$RUNNER_TEMP/gba"
+          python3 scripts/ci/wasm-n64-rom.py "$RUNNER_TEMP/pad.z64"
+          python3 scripts/ci/wasm-frames.py "$PWD/target/debug/relift" "$RUNNER_TEMP/n64" "$RUNNER_TEMP/pad.z64" n64 0 0 40 5 24 0
+          node scripts/ci/wasm-browser.mjs google-chrome "$RUNNER_TEMP/hello/command.wasm" "$RUNNER_TEMP/pad" "$RUNNER_TEMP/linux/command.wasm" "gba:$RUNNER_TEMP/gba:240:160" "n64:$RUNNER_TEMP/n64:640:480"
 
   release-guard:
     name: release builds load no code

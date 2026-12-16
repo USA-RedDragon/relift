@@ -173,12 +173,32 @@ pub fn build(
     target: Option<cross::Target>,
     ui: &mut Ui,
 ) -> Result<Built, BoxError> {
+    build_for(settings, mods, release, target, false, ui)
+}
+
+pub(crate) fn build_wasi(settings: &Settings, ui: &mut Ui) -> Result<(), BoxError> {
+    build_for(settings, &[], true, None, true, ui).map(|_| ())
+}
+
+fn build_for(
+    settings: &Settings,
+    mods: &[PathBuf],
+    release: bool,
+    target: Option<cross::Target>,
+    wasi: bool,
+    ui: &mut Ui,
+) -> Result<Built, BoxError> {
     if !mods.is_empty() {
         return Err("mods are not supported for Nintendo 64 ROMs yet".into());
     }
     let (bytes, project_title, rom_path) = project_rom()?;
     let rom = Rom::new(&bytes).map_err(|e| format!("{ROM_FILE}: {e}"))?;
     let (name, host_out) = crate::build::project_out(settings)?;
+    let host_out = if wasi {
+        host_out.with_file_name("wasm32-wasip1")
+    } else {
+        host_out
+    };
     let cross = target
         .map(|t| cross::Build::prepare(settings, t, &name, 0))
         .transpose()?;
@@ -193,7 +213,11 @@ pub fn build(
         title_of(&rom),
         rom.bytes.len() / 1024,
         cross.as_ref().map_or_else(
-            || format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
+            || if wasi {
+                "wasm32-wasip1".to_string()
+            } else {
+                format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH)
+            },
             |c| c.name().to_string()
         )
     ));
@@ -339,6 +363,16 @@ pub fn build(
         relift_cache::write_if_changed(&path, text.as_bytes())?;
         prog.push(path);
     }
+    if wasi {
+        let exe = compile_wasi(settings, (&out, &files, &prog))?;
+        ui.summary(&Line::new().text(format!("output: {}", exe.display())));
+        return Ok(Built {
+            exe,
+            source: PathBuf::from(rom_path),
+            title,
+            cross: None,
+        });
+    }
     let ports = relift_input::native_ports("n64")?;
     let mut doc = crate::info::n64_document(&title, &rom, game_settings.clone(), &picture, &ports);
     let defaults =
@@ -391,6 +425,58 @@ pub fn build(
 }
 
 /// The Nintendo 64 runtime, with parallel-rdp's C++ in its object.
+/// The program for `wasm32-wasip1`: the lifted CPU and RSP code, the machine
+/// and the single-CPU WASI frame host. The RDP draws nothing there (no
+/// Vulkan); the picture is what the console's VI scans out of RDRAM.
+fn compile_wasi(
+    settings: &Settings,
+    (out, lifted, prog): (&Path, &[PathBuf], &[PathBuf]),
+) -> Result<PathBuf, BoxError> {
+    let runtime = crate::build::runtime_dir(settings);
+    let exe = std::env::current_dir()?.join("program.wasm");
+    crate::wasm_c::compile(
+        settings,
+        &runtime,
+        &crate::wasm_c::Program {
+            out,
+            exe: &exe,
+            lifted,
+            prog,
+            include: &[
+                "core",
+                "core/include",
+                "cpus/mips",
+                "cpus/mips/include",
+                "cpus/rsp",
+                "cpus/rsp/include",
+                "guests/n64",
+                "guests/n64/run",
+                "guests/n64/run/include",
+            ],
+            sources: &[
+                "core/desc.c",
+                "core/dispatch.c",
+                "core/crash.c",
+                "core/sched.c",
+                "core/sync.c",
+                "core/thread.c",
+                "cpus/mips/mips.c",
+                "cpus/mips/cache.c",
+                "cpus/mips/fpu.c",
+                "cpus/mips/guard.c",
+                "cpus/mips/softfloat.c",
+                "cpus/mips/tlb.c",
+                "cpus/rsp/pipe.c",
+                "cpus/rsp/rsp.c",
+                "guests/n64/run/cpu.c",
+                "host/wasm/n64.c",
+            ],
+            globs: &["guests/n64/*.c"],
+        },
+    )?;
+    Ok(exe)
+}
+
 const N64_LAYERS: Layers = Layers {
     dirs: &LAYERS,
     lifted_inc: &[

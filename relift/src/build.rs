@@ -2978,11 +2978,14 @@ pub fn run_build(
         if guest.is_some_and(|g| g.key == "gba") {
             return crate::gba::build_wasi(settings, ui);
         }
+        if guest.is_some_and(|g| g.key == "n64") {
+            return crate::n64::build_wasi(settings, ui);
+        }
         if guest.is_some_and(|g| g.key == "linux") {
             return crate::wasm_linux::build(settings, ui);
         }
         return Err(
-            "wasm32-wasip1 needs a Game Boy or Game Boy Advance project, a static x86_64 Linux project or input.wasm"
+            "wasm32-wasip1 needs a Game Boy, Game Boy Advance or Nintendo 64 project, a static x86_64 Linux project or input.wasm"
                 .into(),
         );
     }
