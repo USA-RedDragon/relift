@@ -1,6 +1,6 @@
-//! Import a raw GameCube ISO/GCM without buffering the entire disc.
-use std::fs::{self, File};
-use std::io::{self, Seek};
+//! Cache the logical GameCube ISO without buffering the entire disc.
+use std::fs;
+use std::io::{self, Read, Seek, Write};
 use std::path::Path;
 
 use relift_gc_formats::disc;
@@ -14,27 +14,23 @@ use crate::ui::Ui;
 /// Probe by signature rather than the extension shared by other consoles.
 #[must_use]
 pub fn is_disc(path: &Path) -> bool {
-    if let Some((h, _)) = crate::guests::header::<32>(path) {
-        return disc::is_gamecube(&h) || disc::is_compressed(&h);
-    }
-    crate::guests::header::<4>(path).is_some_and(|(h, _)| disc::is_compressed(&h))
+    disc::is_disc(path)
 }
 
-/// Stage the copy beside its destination so re-importing the cached image
-/// cannot truncate the source, even through a hard link.
-fn copy_disc(mut source: File, out: &Path) -> io::Result<()> {
+/// Stream the logical disc through the cache so an unchanged image keeps its mtime.
+fn copy_disc(mut source: impl Read + Seek, out: &Path) -> io::Result<()> {
     source.rewind()?;
-    let temp = out.join(format!("disc.iso.{}.part", std::process::id()));
-    let mut file = File::create_new(&temp)?;
-    let result = io::copy(&mut source, &mut file).and_then(|_| {
-        drop(file);
-        drop(source);
-        fs::rename(&temp, out.join("disc.iso"))
-    });
-    if result.is_err() {
-        let _ = fs::remove_file(temp);
+    let mut file = relift_cache::StreamWriter::new(&out.join("disc.iso"))?;
+    let mut buf = vec![0; 1 << 16];
+    loop {
+        let n = source.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        file.write_all(&buf[..n])?;
     }
-    result
+    file.finish()?;
+    Ok(())
 }
 
 /// Import a disc into the project's cache and identify it in `relift.toml`.
@@ -43,7 +39,7 @@ fn copy_disc(mut source: File, out: &Path) -> io::Result<()> {
 /// The disc is unreadable, invalid or mismatched with the project's pin,
 /// or the cache or manifest cannot be written.
 pub fn import(settings: &Settings, path: &Path, ui: &mut Ui) -> Result<(), BoxError> {
-    let mut source = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut source = disc::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let boot = disc::boot(&mut source).map_err(|e| format!("{}: {e}", path.display()))?;
     let manifest = Path::new(projectfile::FILE);
     let pin = if manifest.try_exists()? {
