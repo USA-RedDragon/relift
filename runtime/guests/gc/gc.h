@@ -177,6 +177,8 @@ rl_gc_boot_err rl_gc_boot_dol(rl_gc *m, const uint8_t *dol, size_t len, uint32_t
 uint32_t rl_gc_read(rl_gc *m, uint32_t a, unsigned n);
 /** @brief A CPU write of n (1, 2 or 4) bytes of v at virtual address a outside plain MEM1. */
 void rl_gc_write(rl_gc *m, uint32_t a, unsigned n, uint32_t v);
+/** @brief Write 1, 2 or 4 bytes to the gather pipe in memory order (first byte low). */
+void rl_gc_gather(rl_gc *m, unsigned n, uint32_t value);
 
 /** @brief Next device wakeup in time-base ticks, or UINT64_MAX when idle. */
 uint64_t rl_gc_audio_next(const rl_gc *m);
