@@ -1,6 +1,34 @@
 # The GameCube guest
 
-- `formats/`: the DOL format (`relift-gc-formats`).
+## Build a disc
+
+From an empty project directory, with a GameCube disc image you own:
+
+```sh
+relift import ../disc.iso
+relift build
+relift run
+```
+
+Import recognizes a raw ISO or GCM by its header, not its extension.
+For GameCube discs, it also accepts RVZ, WIA, GCZ, CISO, WBFS and TGC
+containers. NFS is for Wii titles, not GameCube. Import
+writes `guest = "gc"` in `relift.toml` and caches `main.dol`, `apploader.img`
+and `disc.iso` together. Allow space for an uncompressed disc in the cache.
+Wii discs are not supported. No IPL dump is needed.
+
+The native build needs the source checkout, Cargo (for Flipper), a C compiler
+and Ninja. It lifts the DOL and the apploader separately. The executable
+boots from the cached disc even when launched outside the project. Keep that
+copy for disc reads; `--disc PATH` overrides the path for a matching image.
+Slot A uses the game's own card under `save/` in the working directory, or
+`RELIFT_SAVE` if set. Pass `--card PATH` for a raw card or `--no-card` for
+an empty slot. The CLI does not yet link REL modules or cross-compile this
+guest.
+
+## Source layout
+
+- `formats/`: disc and executable formats (`relift-gc-formats`).
 - `guest/`: the Gekko frontend, the HLE boot of a DOL, the interpreter's
   bus, the build-time boot trace and the lift of a DOL into C
   (`relift-gc`).
