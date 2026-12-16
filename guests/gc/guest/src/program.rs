@@ -395,7 +395,7 @@ fn lift_named(
     ))
 }
 
-fn emit(
+pub(crate) fn emit(
     fe: &Gekko,
     analyses: &[(&Module, relift_analyze::Analysis)],
     prefix: &str,
