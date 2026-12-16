@@ -489,7 +489,7 @@ fn relative_cases(o: &Object, roots: &mut Vec<Root>) {
     let mut tables = BTreeMap::new();
     for s in o.segments.iter().filter(|s| s.perm.exec) {
         for (i, w) in s.data.windows(7).enumerate() {
-            if w[0] != 0x48 || w[1] != 0x8d || w[2] & 0xc7 != 5 {
+            if !matches!(w[0], 0x48 | 0x4c) || w[1] != 0x8d || w[2] & 0xc7 != 5 {
                 continue;
             }
             let base = (w[2] >> 3) & 7;
@@ -497,6 +497,11 @@ fn relative_cases(o: &Object, roots: &mut Vec<Root>) {
             let disp = i32::from_le_bytes([w[3], w[4], w[5], w[6]]);
             let table = (pc + 7).wrapping_add_signed(i64::from(disp));
             let entry = tables.entry(table).or_insert(None);
+            // A LEA into r8-r15 marks the end of the preceding table too.
+            // The dispatch pattern below only matches low registers.
+            if w[0] == 0x4c {
+                continue;
+            }
             if s.data[i + 7..].windows(9).take(25).any(|op| {
                 let delta = (op[2] >> 3) & 7;
                 op[..2] == [0x48, 0x63]
@@ -1000,6 +1005,42 @@ mod tests {
                 .value,
             entry + 0x20
         );
+    }
+
+    #[test]
+    fn adjacent_relative_tables_stop_at_an_extended_register_base() {
+        // The second table is 20 bytes past the first. Reading its first
+        // offset from the wrong base seeds the JA at 35, splitting the
+        // branch from its CMP and hiding the bound from discovery.
+        let mut p = place(vec![input("tiny", Role::Main, TINY64)], Vec::new()).unwrap();
+        let o = &mut p.modules[0].object;
+        o.sections.clear();
+        o.segments.retain(|s| s.perm.exec);
+        let s = &mut o.segments[0];
+        let at = s.addr;
+        s.data = vec![0xc3; 128];
+        s.data[..16].copy_from_slice(&[
+            0x48, 0x8d, 0x0d, 121, 0, 0, 0, // lea rcx, [rip + 121]
+            0x48, 0x63, 0x04, 0xb9, // movsxd rax, [rcx + rdi*4]
+            0x48, 0x01, 0xc8, 0xff, 0xe0, // add rax, rcx; jmp rax
+        ]);
+        s.data[32..53].copy_from_slice(&[
+            0x83, 0xff, 6, 0x77, 25, // cmp edi, 6; ja default
+            0x4c, 0x8d, 0x05, 104, 0, 0, 0, // lea r8, [rip + 104]
+            0x49, 0x63, 0x3c, 0xb8, // movsxd rdi, [r8 + rdi*4]
+            0x4c, 0x01, 0xc7, 0xff, 0xe7, // add rdi, r8; jmp rdi
+        ]);
+        for i in 16i32..21 {
+            s.data.extend((i - 128).to_le_bytes());
+        }
+        for i in 55i32..62 {
+            s.data.extend((i - 148).to_le_bytes());
+        }
+        s.mem_size = s.data.len() as u64;
+        let mut roots = Vec::new();
+        relative_cases(o, &mut roots);
+        assert!(roots.iter().any(|r| r.addr == at + 16));
+        assert!(!roots.iter().any(|r| r.addr == at + 35));
     }
 
     #[test]
