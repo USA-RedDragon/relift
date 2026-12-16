@@ -88,10 +88,21 @@ typedef struct code_fn {
     uint64_t hash;
     /* Lifted from a traced region's bytes: checked at every entry. */
     bool traced;
+    uint32_t next;
 } code_fn;
 
 static code_fn *g_fns;
 static uint32_t g_fn_count;
+
+/* Repeated entries into traced exception vectors must check guest bytes on
+ * every call. Index candidates, not the result of that check. One-based
+ * links keep an empty table valid before init and fit in code_fn padding. */
+static uint32_t g_bucket[4096];
+
+static uint32_t bucket(uint64_t target)
+{
+    return ((uint32_t)target * UINT32_C(0x9e3779b9)) >> 20;
+}
 
 static uint64_t fnv(const uint8_t *p, uint32_t n)
 {
@@ -127,11 +138,12 @@ int rl_gc_code_init(const rl_unit *const *units, uint32_t count, const rl_gc_cod
     uint32_t n = 0;
     for (uint32_t u = 0; u < count; u++)
         n += units[u]->fn_count;
+    memset(g_bucket, 0, sizeof g_bucket);
+    g_fn_count = 0;
     free(g_fns);
     g_fns = calloc(n ? n : 1, sizeof *g_fns);
     if (!g_fns)
         return -1;
-    g_fn_count = 0;
     for (uint32_t u = 0; u < count; u++)
         for (uint32_t i = 0; i < units[u]->fn_count; i++) {
             code_fn *f = &g_fns[g_fn_count];
@@ -145,6 +157,13 @@ int rl_gc_code_init(const rl_unit *const *units, uint32_t count, const rl_gc_cod
             } else if (hash_of(f->e, &f->hash))
                 g_fn_count++;
         }
+    /* Prepend in reverse so duplicate targets keep registration order. */
+    for (uint32_t i = g_fn_count; i > 0; i--) {
+        code_fn *f = &g_fns[i - 1];
+        uint32_t slot = bucket(f->e->guest_addr);
+        f->next = g_bucket[slot];
+        g_bucket[slot] = i;
+    }
     return 0;
 }
 
@@ -176,7 +195,8 @@ static rl_fn miss(rl_ctx *c, uint64_t target)
     /* BS2 supplies the optional report callback outside lifted code. */
     if (target == 0x81300000 && !memcmp(rl_gc_mem1(g_m) + 0x1300000, "\x4e\x80\x00\x20", 4))
         return report_return;
-    for (uint32_t i = 0; i < g_fn_count; i++) {
+    for (uint32_t link = g_bucket[bucket(target)]; link; link = g_fns[link - 1].next) {
+        uint32_t i = link - 1;
         const code_fn *f = &g_fns[i];
         uint64_t h;
         if (f->e->guest_addr == target && hash_of(f->e, &h) && h == f->hash) {
