@@ -74,7 +74,7 @@ case $mode in
     CARGO_TARGET_DIR=$target cargo build --release --locked --quiet --target wasm32-wasip1 \
       --manifest-path "$root/guests/gb/devices/Cargo.toml"
     python3 -I "$root/scripts/ci/wasm-runtime-pack.py" "$guest" "$root/runtime" \
-      "$target/wasm32-wasip1/release/librelift_gb_devices.a" "$out"
+      "$target/wasm32-wasip1/release/librelift_gb_devices.a" "$out" "${tag##*-v}"
     rm -rf "$target" "$out/relift-runtime-$guest-wasm32"
     mv "$out/relift-runtime-$guest-wasm32.tar.zst" "$out/runtime-$guest-wasm32.tar.zst"
     # Run after `runtime`: the manifest is written again with the same targets plus this asset.
