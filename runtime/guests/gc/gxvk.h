@@ -8,7 +8,7 @@
  * state from the BP words of the register buffer: PE_ZMODE (0x40: enable bit 0, function bits 1-3, update bit 4),
  * PE_CMODE0 (0x41: blend enable bit 0, colour update bit 3, alpha update bit 4, destination factor bits 5-7, source
  * factor bits 8-10, subtract bit 11) and GEN_MODE (0x00: cull mode bits 14-15). Draws are batched into one submit
- * until a copy to the XFB (or a full arena), which waits for the GPU and keeps the copied rectangle as the frame.
+ * until a readback or explicit sync. Arena blocks grow on demand and are reused after the submit fence signals.
  *
  * RELIFT_GC_DUMP=<dir>:<N>[,<N>...] writes VI frame at field N (raw mode: display copy N) to <dir>/gc-frame-<N>.png.
  *

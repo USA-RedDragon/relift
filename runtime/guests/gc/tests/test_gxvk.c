@@ -336,8 +336,9 @@ static void large_draw(uint32_t count, uint32_t words, uint32_t expected_draws)
     s.d.vertex_count = count * 3;
     s.d.regs = regs;
     s.d.regs_words = REGS_WORDS + count * words;
+    rl_gxvk_stats before, st;
+    rl_gxvk_get_stats(g, &before);
     rl_gxvk_draw(g, &s.d);
-    rl_gxvk_stats st;
     rl_gxvk_get_stats(g, &st);
     CHECK_EQ(st.dropped, 0);
     CHECK_EQ(st.draws, expected_draws);
@@ -353,6 +354,8 @@ static void large_draw(uint32_t count, uint32_t words, uint32_t expected_draws)
     regs[REGS_WORDS] = 192;
     s.d.regs_words = REGS_WORDS + words;
     rl_gxvk_draw(g, &s.d);
+    rl_gxvk_get_stats(g, &st);
+    CHECK_EQ(st.submits, before.submits);
     uint32_t p = count - expected_draws;
     uint32_t x = p % 40 * 8 + p / (40 * 64) % 8, y = p / 40 % 64 * 8 + p / (40 * 64 * 8);
     CHECK_EQ(px(g, x, y), px(g, x + 320, y));
@@ -431,6 +434,37 @@ TEST(gxvk_builds_one_pipeline_per_key_and_uploads_a_texture_once)
     CHECK_EQ(st.draws, 4);
     CHECK_EQ(st.pipelines, 2);
     CHECK_EQ(st.textures, 1);
+    rl_gxvk_destroy(g);
+}
+
+TEST(gxvk_draw_arena_grows_without_submitting_and_recycles_after_readback)
+{
+    rl_gxvk *g = up();
+    if (!g)
+        return;
+    static scene s;
+    scene_init(&s, &FULL);
+    s.d.scissor[3] = 1;
+    for (unsigned frame = 0; frame < 2; frame++) {
+        rl_gxvk_stats before, after;
+        rl_gxvk_get_stats(g, &before);
+        /* Exceed both the old 8 MiB register buffer and 1024 descriptor sets.
+         * Keep the first and last pixels alive across every block switch. */
+        for (unsigned i = 0; i < 1100; i++) {
+            s.d.scissor[0] = i ? 2 : 1;
+            s.d.scissor[2] = s.d.scissor[0] + 1;
+            s.regs[0x1000] = i;
+            s.regs[0x1200] = (i == 0) != (frame == 0) ? 0x00FFFFFFu : 0xFFFFFFFFu;
+            rl_gxvk_draw(g, &s.d);
+        }
+        rl_gxvk_get_stats(g, &after);
+        CHECK_EQ(after.draws, before.draws + 1100);
+        CHECK_EQ(after.submits, before.submits);
+        CHECK(near(px(g, 1, 0), frame ? 0x000000FFu : 0xFF0000FFu, 1));
+        CHECK(near(px(g, 2, 0), frame ? 0xFF0000FFu : 0x000000FFu, 1));
+        rl_gxvk_get_stats(g, &after);
+        CHECK_EQ(after.submits, before.submits + 2);
+    }
     rl_gxvk_destroy(g);
 }
 
