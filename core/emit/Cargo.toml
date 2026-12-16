@@ -12,7 +12,6 @@ band = "2"
 
 [dependencies]
 relift-guest = { workspace = true }
-relift-host = { workspace = true }
 relift-ir = { workspace = true }
 relift-proc = { workspace = true }
 

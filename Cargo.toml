@@ -57,7 +57,6 @@ relift-sms = { path = "guests/sms/guest" }
 relift-sms-formats = { path = "guests/sms/formats" }
 relift-emit = { path = "core/emit" }
 relift-guest = { path = "core/guest" }
-relift-host = { path = "core/host" }
 relift-info = { path = "core/info" }
 relift-input = { path = "core/input" }
 relift-liftcache = { path = "core/liftcache" }
