@@ -16,9 +16,10 @@ static u32 yuy2(u8 y, u8 u, u8 v)
 
 static void bars(u32 *xfb, const GXRModeObj *mode)
 {
+	/* Colour bars as YUY2 pairs (Y0 Cb Y1 Cr): white, yellow, cyan, green, magenta, red, blue, black. */
 	static const u32 colors[8] = {
-		0xeb80eb80, 0xd292d210, 0xaa10aaa5, 0x9022903a,
-		0x6adc6acc, 0x51ef5155, 0x29f0296e, 0x10801080,
+		0xeb80eb80, 0xd210d292, 0xaaa5aa10, 0x903a9022,
+		0x6acc6adc, 0x515551ef, 0x29f0296e, 0x10801080,
 	};
 	unsigned w = mode->fbWidth / 2;
 	for (unsigned y = 0; y < mode->xfbHeight; y++)
