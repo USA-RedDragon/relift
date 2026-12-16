@@ -60,6 +60,8 @@ pub(crate) struct Layers {
     /// Whether a cross build's backends include the Vulkan loader's
     /// libraries.
     pub(crate) cross_vk: bool,
+    /// Whether the guest uses the game window and audio backends.
+    pub(crate) game_backends: bool,
     /// Whether the program links C++ code, and so the C++ library.
     pub(crate) cxx: bool,
     /// Defines of lifted files, by whether the build is a release one.
@@ -127,6 +129,7 @@ impl Layers {
         share_lifted: false,
         release_compiler: true,
         cross_vk: false,
+        game_backends: true,
         cxx: false,
         lifted_defines: no_defines,
         rt_defines: no_defines,
@@ -226,10 +229,13 @@ pub(crate) fn compile_layers(
         .collect();
     let mut extras = match cross {
         Some(c) => c.extras(&rt, layers.cross_vk)?,
+        None if !layers.game_backends => crate::runtime_link::Extras::default(),
         None => crate::runtime_link::extras(&rt, &croot)?,
     };
     extras.vk.clear();
-    ui.note(&Line::new().text(extras.note()));
+    if layers.game_backends {
+        ui.note(&Line::new().text(extras.note()));
+    }
     let rt_flags: Vec<String> = base
         .iter()
         .cloned()
