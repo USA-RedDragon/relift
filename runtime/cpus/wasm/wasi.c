@@ -108,11 +108,16 @@ static uvwasi_errno_t sizes(rl_ctx *c, uint8_t *mem, uint32_t pn, uint32_t ps, i
     return e;
 }
 
+/* coverage: wasm/wasi args_get */
 W(args_get) { READY(); RET(strings(c, mem, A32(0), A32(1), 0)); }
+/* coverage: wasm/wasi args_sizes_get */
 W(args_sizes_get) { READY(); RET(sizes(c, mem, A32(0), A32(1), 0)); }
+/* coverage: wasm/wasi environ_get */
 W(environ_get) { READY(); RET(strings(c, mem, A32(0), A32(1), 1)); }
+/* coverage: wasm/wasi environ_sizes_get */
 W(environ_sizes_get) { READY(); RET(sizes(c, mem, A32(0), A32(1), 1)); }
 
+/* coverage: wasm/wasi clock_res_get */
 W(clock_res_get)
 {
     READY();
@@ -121,6 +126,7 @@ W(clock_res_get)
     RET(e ? e : put64(c, mem, A32(1), t));
 }
 
+/* coverage: wasm/wasi clock_time_get */
 W(clock_time_get)
 {
     READY();
@@ -129,22 +135,33 @@ W(clock_time_get)
     RET(e ? e : put64(c, mem, A32(2), t));
 }
 
+/* coverage: wasm/wasi fd_advise */
 W(fd_advise) { (void)mem; READY(); RET(uvwasi_fd_advise(&g_wasi, A32(0), A64(1), A64(2), (uvwasi_advice_t)A32(3))); }
+/* coverage: wasm/wasi fd_allocate */
 W(fd_allocate) { (void)mem; READY(); RET(uvwasi_fd_allocate(&g_wasi, A32(0), A64(1), A64(2))); }
+/* coverage: wasm/wasi fd_close */
 W(fd_close) { (void)mem; READY(); RET(uvwasi_fd_close(&g_wasi, A32(0))); }
+/* coverage: wasm/wasi fd_datasync */
 W(fd_datasync) { (void)mem; READY(); RET(uvwasi_fd_datasync(&g_wasi, A32(0))); }
+/* coverage: wasm/wasi fd_sync */
 W(fd_sync) { (void)mem; READY(); RET(uvwasi_fd_sync(&g_wasi, A32(0))); }
+/* coverage: wasm/wasi fd_fdstat_set_flags */
 W(fd_fdstat_set_flags) { (void)mem; READY(); RET(uvwasi_fd_fdstat_set_flags(&g_wasi, A32(0), (uvwasi_fdflags_t)A32(1))); }
+/* coverage: wasm/wasi fd_fdstat_set_rights */
 W(fd_fdstat_set_rights) { (void)mem; READY(); RET(uvwasi_fd_fdstat_set_rights(&g_wasi, A32(0), A64(1), A64(2))); }
+/* coverage: wasm/wasi fd_filestat_set_size */
 W(fd_filestat_set_size) { (void)mem; READY(); RET(uvwasi_fd_filestat_set_size(&g_wasi, A32(0), A64(1))); }
+/* coverage: wasm/wasi fd_filestat_set_times */
 W(fd_filestat_set_times)
 {
     (void)mem;
     READY();
     RET(uvwasi_fd_filestat_set_times(&g_wasi, A32(0), A64(1), A64(2), (uvwasi_fstflags_t)A32(3)));
 }
+/* coverage: wasm/wasi fd_renumber */
 W(fd_renumber) { (void)mem; READY(); RET(uvwasi_fd_renumber(&g_wasi, A32(0), A32(1))); }
 
+/* coverage: wasm/wasi fd_fdstat_get */
 W(fd_fdstat_get)
 {
     CHECK(A32(1), UVWASI_SERDES_SIZE_fdstat_t);
@@ -155,6 +172,7 @@ W(fd_fdstat_get)
     RET(e);
 }
 
+/* coverage: wasm/wasi fd_filestat_get */
 W(fd_filestat_get)
 {
     CHECK(A32(1), UVWASI_SERDES_SIZE_filestat_t);
@@ -165,6 +183,7 @@ W(fd_filestat_get)
     RET(e);
 }
 
+/* coverage: wasm/wasi fd_prestat_get */
 W(fd_prestat_get)
 {
     CHECK(A32(1), UVWASI_SERDES_SIZE_prestat_t);
@@ -175,6 +194,7 @@ W(fd_prestat_get)
     RET(e);
 }
 
+/* coverage: wasm/wasi fd_prestat_dir_name */
 W(fd_prestat_dir_name)
 {
     CHECK(A32(1), A32(2));
@@ -213,11 +233,16 @@ static uvwasi_errno_t transfer(rl_ctx *c, uint8_t *mem, int write, int positiona
     return e ? e : put32(c, mem, out, n);
 }
 
+/* coverage: wasm/wasi fd_read */
 W(fd_read) { READY(); RET(transfer(c, mem, 0, 0)); }
+/* coverage: wasm/wasi fd_write */
 W(fd_write) { READY(); RET(transfer(c, mem, 1, 0)); }
+/* coverage: wasm/wasi fd_pread */
 W(fd_pread) { READY(); RET(transfer(c, mem, 0, 1)); }
+/* coverage: wasm/wasi fd_pwrite */
 W(fd_pwrite) { READY(); RET(transfer(c, mem, 1, 1)); }
 
+/* coverage: wasm/wasi fd_readdir */
 W(fd_readdir)
 {
     CHECK(A32(1), A32(2));
@@ -226,6 +251,7 @@ W(fd_readdir)
     RET(e ? e : put32(c, mem, A32(4), used));
 }
 
+/* coverage: wasm/wasi fd_seek */
 W(fd_seek)
 {
     READY();
@@ -234,6 +260,7 @@ W(fd_seek)
     RET(e ? e : put64(c, mem, A32(3), at));
 }
 
+/* coverage: wasm/wasi fd_tell */
 W(fd_tell)
 {
     READY();
@@ -244,12 +271,14 @@ W(fd_tell)
 
 #define PATH(p, n) CHECK(p, n)
 
+/* coverage: wasm/wasi path_create_directory */
 W(path_create_directory)
 {
     PATH(A32(1), A32(2));
     RET(uvwasi_path_create_directory(&g_wasi, A32(0), (const char *)mem + A32(1), A32(2)));
 }
 
+/* coverage: wasm/wasi path_filestat_get */
 W(path_filestat_get)
 {
     PATH(A32(2), A32(3));
@@ -261,6 +290,7 @@ W(path_filestat_get)
     RET(e);
 }
 
+/* coverage: wasm/wasi path_filestat_set_times */
 W(path_filestat_set_times)
 {
     PATH(A32(2), A32(3));
@@ -268,6 +298,7 @@ W(path_filestat_set_times)
                                        (uvwasi_fstflags_t)A32(6)));
 }
 
+/* coverage: wasm/wasi path_link */
 W(path_link)
 {
     PATH(A32(2), A32(3));
@@ -276,6 +307,7 @@ W(path_link)
                          (const char *)mem + A32(5), A32(6)));
 }
 
+/* coverage: wasm/wasi path_open */
 W(path_open)
 {
     PATH(A32(2), A32(3));
@@ -285,6 +317,7 @@ W(path_open)
     RET(e ? e : put32(c, mem, A32(8), fd));
 }
 
+/* coverage: wasm/wasi path_readlink */
 W(path_readlink)
 {
     PATH(A32(1), A32(2));
@@ -295,12 +328,14 @@ W(path_readlink)
     RET(e ? e : put32(c, mem, A32(5), used));
 }
 
+/* coverage: wasm/wasi path_remove_directory */
 W(path_remove_directory)
 {
     PATH(A32(1), A32(2));
     RET(uvwasi_path_remove_directory(&g_wasi, A32(0), (const char *)mem + A32(1), A32(2)));
 }
 
+/* coverage: wasm/wasi path_rename */
 W(path_rename)
 {
     PATH(A32(1), A32(2));
@@ -309,6 +344,7 @@ W(path_rename)
                            A32(5)));
 }
 
+/* coverage: wasm/wasi path_symlink */
 W(path_symlink)
 {
     PATH(A32(0), A32(1));
@@ -316,12 +352,14 @@ W(path_symlink)
     RET(uvwasi_path_symlink(&g_wasi, (const char *)mem + A32(0), A32(1), A32(2), (const char *)mem + A32(3), A32(4)));
 }
 
+/* coverage: wasm/wasi path_unlink_file */
 W(path_unlink_file)
 {
     PATH(A32(1), A32(2));
     RET(uvwasi_path_unlink_file(&g_wasi, A32(0), (const char *)mem + A32(1), A32(2)));
 }
 
+/* coverage: wasm/wasi poll_oneoff */
 W(poll_oneoff)
 {
     uint32_t in = A32(0), out = A32(1), n = A32(2);
@@ -343,21 +381,26 @@ W(poll_oneoff)
     RET(e ? e : put32(c, mem, A32(3), got));
 }
 
+/* coverage: wasm/wasi proc_exit */
 W(proc_exit)
 {
     c->exit_code = A32(0);
     return (uint64_t)rl_wasm_trap(c, mem, RL_WASM_TRAP_EXIT, 0);
 }
 
+/* coverage: wasm/wasi proc_raise */
 W(proc_raise) { (void)mem; READY(); RET(uvwasi_proc_raise(&g_wasi, (uvwasi_signal_t)A32(0))); }
+/* coverage: wasm/wasi sched_yield */
 W(sched_yield) { (void)mem; READY(); RET(uvwasi_sched_yield(&g_wasi)); }
 
+/* coverage: wasm/wasi random_get */
 W(random_get)
 {
     CHECK(A32(0), A32(1));
     RET(uvwasi_random_get(&g_wasi, mem + A32(0), A32(1)));
 }
 
+/* coverage: wasm/wasi sock_accept */
 W(sock_accept)
 {
     READY();
@@ -366,6 +409,7 @@ W(sock_accept)
     RET(e ? e : put32(c, mem, A32(2), fd));
 }
 
+/* coverage: wasm/wasi sock_recv */
 W(sock_recv)
 {
     READY();
@@ -388,6 +432,7 @@ W(sock_recv)
     RET(e);
 }
 
+/* coverage: wasm/wasi sock_send */
 W(sock_send)
 {
     READY();
@@ -401,4 +446,5 @@ W(sock_send)
     RET(e ? e : put32(c, mem, A32(4), n));
 }
 
+/* coverage: wasm/wasi sock_shutdown */
 W(sock_shutdown) { (void)mem; READY(); RET(uvwasi_sock_shutdown(&g_wasi, A32(0), (uvwasi_sdflags_t)A32(1))); }

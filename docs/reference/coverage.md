@@ -77,8 +77,8 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | switch | ipc | 2668 | 873 | 196 | 1599 | 0 | 32% |
 | switch | svc | 131 | 50 | 5 | 72 | 4 | 39% |
 | **switch** | all | **2799** | **923** | **201** | **1671** | **4** | **33%** |
-| wasm | sections | 13 | 13 | 0 | 0 | 0 | 100% |
-| **wasm** | all | **13** | **13** | **0** | **0** | **0** | **100%** |
+| wasm | wasi | 47 | 42 | 5 | 0 | 0 | 89% |
+| **wasm** | all | **47** | **42** | **5** | **0** | **0** | **89%** |
 | wiiu | formats | 34 | 20 | 3 | 11 | 0 | 58% |
 | wiiu | os | 258 | 0 | 0 | 196 | 62 | 0% |
 | **wiiu** | all | **292** | **20** | **3** | **207** | **62** | **8%** |
@@ -98,7 +98,7 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | **xboxone** | all | **1006** | **0** | **0** | **1006** | **0** | **0%** |
 | xboxseries | isa | 1492 | 0 | 0 | 1492 | 0 | 0% |
 | **xboxseries** | all | **1492** | **0** | **0** | **1492** | **0** | **0%** |
-| **all** | all | **30409** | **3775** | **529** | **25051** | **1054** | **12%** |
+| **all** | all | **30443** | **3804** | **534** | **25051** | **1054** | **12%** |
 <!-- /docgen:output -->
 
 "Implemented of applicable" leaves the `n/a` rows out. A `partial` row has a handler that stubs, ignores arguments or covers only some modes; its note in the table says what is missing.
@@ -277,7 +277,8 @@ How to read the numbers per guest:
 | switch | switch-examples (libnx examples) | missing | unclear | Would run lifted and headless: each example built as NRO or NSO, run with a scripted input and no display, compared with a stored log or frame hash from a native run on a reference build; harness not written | Covers threads, mutex, IPC to services, memory mapping, graphics and audio samples; most need services relift handles (hid, vi, nvdrv, audout); license varies per example so check each before copying anything |
 | switch | deko3d examples | missing | unclear | Would run lifted with the Vulkan forwarding path on lavapipe, compared by frame hash against a reference run; harness not written | Covers the deko3d GPU API on the Switch 1 path; not SVC coverage |
 | switch | SVC and IPC hardware test programs | missing | unclear | Nothing to run today; a console is not available. Expected outputs would have to come from the Switchbrew wiki and a console run, so relift writes its own (see the libnx test row) | A public conformance suite for SVC return codes and edge cases (bad handles, bad alignment, timeouts) was not found; the rows marked missing and partial in svc.tsv are the places such tests are needed |
-| wasm | WebAssembly core testsuite | partial | Apache-2.0 | Run the formats and guest spec tests with RELIFT_WASM_SPEC pointing to wast2json output. | Checks binary acceptance and refusal, then compares lifted modules against the suite's expected results. The fixtures are not bundled. |
+| wasm | WebAssembly core testsuite | partial | Apache-2.0 | Convert selected wast files with wast2json, then run guests/wasm/guest/tests/spec.rs against the expected results. | Runs selected spec files manually, including arithmetic, conversions, calls and control flow. |
+| wasm | relift command tests | partial | MIT | cargo test -p relift --test e2e_wasm | Command I/O, threads and optional offscreen WebGPU; cross builds need separate toolchains. |
 | wiiu | wut samples | missing | unclear (check per sample: mostly ISC/MIT, wut itself ZLIB-style) | Build each sample with wut and devkitPPC, run on a native Wii U to record the console log; compared against the lifted run once a CPU and coreinit layer exist. No harness yet. | Small programs: console output, threads, memory, GX2 triangle, vpad input, filesystem. First wiring target after a PowerPC CPU: hello and the thread samples. |
 | wiiu | wut tests (libwhb and wut test apps) | missing | unclear | Same as above; console text output compared by lines. | Covers coreinit threading, mutex, message queue, event and alarm behavior. |
 | wiiu | Wii U homebrew hello (guests/wiiu/formats fixture) | partial | unclear | cargo test -p relift-wiiu-formats parses, loads and checks the fixture RPX; nothing runs it. | Covers the RPX container and relocations only, no instruction runs. |
@@ -347,7 +348,7 @@ The inputs of the plan, derived from the code: the entries that apply, how many 
 | sms | 258 | 97 | 11 | 150 | 4 / 5 / 5 | modes cartridge: 28, modes VDP: 22, registers SG-1000 ports: 13 |
 | snes | 740 | 0 | 0 | 740 | 0 / 0 / 7 | coprocessors sa1.write: 69, registers ppu.write: 52, coprocessors spc7110.io: 44 |
 | switch | 2795 | 923 | 201 | 1671 | 2 / 2 / 3 | ipc set:sys: 150, ipc fsp-srv: 135, ipc pctl IParentalControlService: 129 |
-| wasm | 13 | 13 | 0 | 0 | 0 / 1 / 0 |  |
+| wasm | 47 | 42 | 5 | 0 | 0 / 2 / 0 |  |
 | wiiu | 230 | 20 | 3 | 207 | 0 / 1 / 3 | os kernel syscall (process table): 98, os RPL library (exports as a group): 66, os kernel fastcall: 32 |
 | windows | 577 | 532 | 37 | 8 | 1 / 0 / 4 | runtime Exceptions: 5, runtime Loader: 2, runtime Threads and the TEB: 1 |
 | xbox | 1239 | 0 | 0 | 1239 | 0 / 0 / 7 | gpu nv2a.pgraph: 139, kernel Ke: 67, kernel Rtl: 66 |
@@ -1626,18 +1627,30 @@ Status read from: the dispatch table in `runtime/guests/switch/svc.c`.
 
 ### WebAssembly
 
+The bar measures the WASI command imports below. It does not measure instruction coverage, WebGPU or the [Servo host](../../guests/wasm/README.md).
+
 <!-- docgen:output crate=relift-coverage bin=relift-coverage args="guest wasm" code=false -->
-#### wasm `sections`
+#### wasm `wasi`
 
-WebAssembly binary module sections. Source: WebAssembly Core Specification 2.0, https://www.w3.org/TR/wasm-core-2/binary/modules.html#sections, version 2.0. Scope: Validation and decoding of the 13 section kinds, not execution of individual instructions. Custom sections are skipped and the validator checks the data count.
+WASI Preview 1 and WASI threads command imports. Source: https://github.com/WebAssembly/WASI/blob/v0.1.0/phases/snapshot/witx/wasi_snapshot_preview1.witx and https://github.com/WebAssembly/wasi-threads (2026-12-16). Scope: The 46 Preview 1 imports plus wasi.thread-spawn. Counts host entry points, not opcode, WebGPU, component model or web platform support.
 
-Status read from: 12 `coverage:` marks.
+Status read from: 47 `coverage:` marks.
 
-13 entries: 13 implemented, 0 partial, 0 missing, 0 n/a.
+47 entries: 42 implemented, 5 partial, 0 missing, 0 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
-| module | 13 | 13 | 0 | 0 | 0 |
+| args | 2 | 2 | 0 | 0 | 0 |
+| clock | 2 | 2 | 0 | 0 | 0 |
+| environ | 2 | 2 | 0 | 0 | 0 |
+| fd | 21 | 20 | 1 | 0 | 0 |
+| path | 10 | 10 | 0 | 0 | 0 |
+| poll | 1 | 1 | 0 | 0 | 0 |
+| proc | 2 | 2 | 0 | 0 | 0 |
+| random | 1 | 1 | 0 | 0 | 0 |
+| sched | 1 | 1 | 0 | 0 | 0 |
+| sock | 4 | 0 | 4 | 0 | 0 |
+| threads | 1 | 1 | 0 | 0 | 0 |
 <!-- /docgen:output -->
 
 ### Wii U

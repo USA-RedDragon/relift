@@ -1,4 +1,6 @@
-# title: WebAssembly binary section notes
-# source: WebAssembly Core Specification 2.0, https://www.w3.org/TR/wasm-core-2/binary/modules.html#sections, version 2.0
-# scope: Exceptions to binary section coverage.
+# title: WebAssembly command import limitations
+# source: runtime/third_party/uvwasi/src/uvwasi.c and runtime/guests/wasm/run/threads.c
+# scope: Platform and host restrictions on WASI calls.
 table	status	ids	note
+wasi	partial	fd_readdir	The bundled uvwasi backend returns ENOSYS on Windows and Android.
+wasi	partial	sock_accept sock_recv sock_send sock_shutdown	The command launcher does not supply a listening socket or a connected socket preopen.

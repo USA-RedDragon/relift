@@ -40,6 +40,7 @@ static void *run(void *opaque)
     return NULL;
 }
 
+/* coverage: wasm/wasi thread-spawn */
 RL_LIFTED(rlw_wasi__thread_spawn)
 {
     uint32_t arg = (uint32_t)c->fp[0];

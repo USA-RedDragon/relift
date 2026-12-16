@@ -11,7 +11,7 @@ mkdir mygame && cd mygame
 relift import ~/dumps/game.gbc
 ```
 
-The argument is a Switch `.nup` or an extracted tree, or a `.gb`, `.gbc` or `.gba` ROM. The guest pages say what `import` finds in each: [Switch](../../guests/switch/README.md), [Game Boy](../../guests/gb/README.md) and [Game Boy Advance](../../guests/gba/README.md).
+The argument is a Switch `.nup` or an extracted tree, or a `.gb`, `.gbc` or `.gba` ROM. The guest pages say what `import` finds in each: [Switch](../../guests/switch/README.md), [Game Boy](../../guests/gb/README.md) and [Game Boy Advance](../../guests/gba/README.md). For a `.wasm` command or a web app, follow the [WebAssembly guide](../../guests/wasm/README.md) instead.
 
 ## Build and run
 

@@ -1,3 +1,3 @@
 # WebAssembly
 
-The parser validates WebAssembly 2.0 modules with threads. The guest lifts functions to C through the IR and runs them with a native host for wasm-bindgen values, events, workers and SDL input. The table measures binary sections, not instruction or browser API coverage.
+Rust, C, Zig and standalone Emscripten WASI commands run as native code. The command host supports `wasi.thread-spawn` and a separate offscreen `webgpu.h` subset. In the Servo host, a wasm-bindgen radar app shares linear memory with native Rayon workers under COOP and COEP. The coverage bar counts WASI command imports, not browser APIs or instructions.
