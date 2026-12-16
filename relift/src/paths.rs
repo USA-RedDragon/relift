@@ -30,35 +30,6 @@ fn is_drive_path(s: &str) -> bool {
     b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/')
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_wasi_starts_in_pwd_and_only_when_it_is_absolute() {
-        let pwd = || Some(std::ffi::OsString::from("/proj"));
-        assert_eq!(start_dir(pwd(), true), Some(PathBuf::from("/proj")));
-        assert_eq!(start_dir(pwd(), false), None);
-        assert_eq!(start_dir(Some("proj".into()), true), None);
-        assert_eq!(start_dir(None, true), None);
-    }
-
-    #[test]
-    fn a_verbatim_drive_path_becomes_plain() {
-        assert_eq!(
-            plain(PathBuf::from(r"\\?\C:\a\b")),
-            PathBuf::from(r"C:\a\b")
-        );
-    }
-
-    #[test]
-    fn other_paths_are_kept() {
-        for p in [r"\\?\UNC\host\share", r"C:\a", "/usr/lib", r"\\?\pipe"] {
-            assert_eq!(plain(PathBuf::from(p)), PathBuf::from(p));
-        }
-    }
-}
-
 /// Creates `path`, readable by this user alone where the host has modes.
 ///
 /// # Errors
@@ -92,5 +63,34 @@ pub fn enter_pwd() -> io::Result<()> {
     match start_dir(std::env::var_os("PWD"), cfg!(target_os = "wasi")) {
         Some(dir) => std::env::set_current_dir(dir),
         None => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_wasi_starts_in_pwd_and_only_when_it_is_absolute() {
+        let pwd = || Some(std::ffi::OsString::from("/proj"));
+        assert_eq!(start_dir(pwd(), true), Some(PathBuf::from("/proj")));
+        assert_eq!(start_dir(pwd(), false), None);
+        assert_eq!(start_dir(Some("proj".into()), true), None);
+        assert_eq!(start_dir(None, true), None);
+    }
+
+    #[test]
+    fn a_verbatim_drive_path_becomes_plain() {
+        assert_eq!(
+            plain(PathBuf::from(r"\\?\C:\a\b")),
+            PathBuf::from(r"C:\a\b")
+        );
+    }
+
+    #[test]
+    fn other_paths_are_kept() {
+        for p in [r"\\?\UNC\host\share", r"C:\a", "/usr/lib", r"\\?\pipe"] {
+            assert_eq!(plain(PathBuf::from(p)), PathBuf::from(p));
+        }
     }
 }
