@@ -114,7 +114,7 @@ struct rl_ctx {
     /** @brief Runtime thread object. */
     struct rl_thread *thread;
     /** @brief Dispatch table: one entry per guest address from disp_lo; NULL means miss. */
-    rl_fn *disp_table;
+    _Alignas(8) rl_fn *disp_table;
     /** @brief Lowest guest code address covered by disp_table. */
     uint64_t disp_lo;
     /** @brief Number of entries in disp_table. */
@@ -124,7 +124,7 @@ struct rl_ctx {
     /** @brief The machine's interrupt registers (rl_sm83_attach), or NULL. */
     const rl_sm83_ints *ints;
     /** @brief The lines the machine enables (IE), bits 0 to 4; the scheduler mask is these while ime is 1. */
-    uint8_t irq_lines;
+    _Alignas(8) uint8_t irq_lines;
     /** @brief Reserved, zero. */
     uint8_t reserved1[7];
 };

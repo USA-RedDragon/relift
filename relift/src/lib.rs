@@ -59,6 +59,8 @@ pub mod switch;
 pub mod total;
 pub mod ui;
 mod wasm;
+mod wasm_command;
+mod wasm_linux;
 pub mod windows;
 pub mod winres;
 pub mod xlate;

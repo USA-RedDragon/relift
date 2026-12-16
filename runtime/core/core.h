@@ -15,7 +15,9 @@
 #include <relift/abi_core.h>
 
 #include <pthread.h>
+#ifndef __wasm__
 #include <setjmp.h>
+#endif
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -762,6 +764,7 @@ RL_RUNTIME_API void rl_fault_log_word_sites(const char *what, uint64_t value);
 /** @brief Gives the calling host thread an alternate signal stack. Idempotent per thread. */
 RL_RUNTIME_API void rl_fault_thread_init(void);
 
+#ifndef __wasm__
 #if defined(_WIN32)
 /** @brief The jump buffer of a fault catcher: sigjmp_buf where the host has signals, jmp_buf on Windows. */
 typedef jmp_buf rl_fault_jmp;
@@ -789,6 +792,7 @@ typedef struct rl_fault_catch {
 RL_RUNTIME_API rl_fault_catch *rl_fault_arm(rl_fault_catch *c);
 /** @brief Disarms the catcher and restores prev. */
 RL_RUNTIME_API void rl_fault_disarm(rl_fault_catch *prev);
+#endif
 
 /**
  * @brief Called first at a guest fault, before any catcher, on the faulting

@@ -16,6 +16,35 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  wasm-host:
+    name: WebAssembly output in Wasmtime and Chromium
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup target add wasm32-wasip1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: wasm-host
+      - uses: ./.github/actions/install-zig
+      - name: Install Wasmtime
+        working-directory: ${{ runner.temp }}
+        run: |
+          name=wasmtime-v49.0.2-x86_64-linux
+          curl --retry 3 -fsSLo runtime.tar.xz "https://github.com/bytecodealliance/wasmtime/releases/download/v49.0.2/$name.tar.xz"
+          echo 'a4d6e9e3a5a60f527cf7793d674c48930c80c2e8977995b8a275cad3254b9322  runtime.tar.xz' | sha256sum -c -
+          tar xf runtime.tar.xz
+          echo "$PWD/$name" >> "$GITHUB_PATH"
+      - name: Lift, link, compare stdout and drive the browser keyboard
+        run: |
+          cargo build --locked -p relift
+          sh scripts/test-wasm-command.sh "$PWD/target/debug/relift" "$RUNNER_TEMP/hello"
+          python3 scripts/ci/wasm-host.py target/debug/relift "$RUNNER_TEMP/pad"
+          sh scripts/test-wasm-linux.sh "$PWD/target/debug/relift" "$RUNNER_TEMP/linux"
+          node scripts/ci/wasm-browser.mjs google-chrome "$RUNNER_TEMP/hello/command.wasm" "$RUNNER_TEMP/pad" "$RUNNER_TEMP/linux/command.wasm"
+
   release-guard:
     name: release builds load no code
     runs-on: ubuntu-latest

@@ -23,8 +23,8 @@
 #if !defined(__BYTE_ORDER__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
 #error "relift supports little-endian hosts only"
 #endif
-#if UINTPTR_MAX != UINT64_MAX
-#error "relift supports 64-bit hosts only"
+#if UINTPTR_MAX != UINT64_MAX && !defined(__wasm32__)
+#error "relift supports 64-bit native hosts and wasm32"
 #endif
 
 /**
@@ -140,7 +140,7 @@ typedef struct rl_ctx_common {
     /** @brief Runtime thread object. */
     struct rl_thread *thread;
     /** @brief Dispatch table: one entry per code granule of the CPU from disp_lo; NULL means miss. */
-    rl_fn *disp_table;
+    _Alignas(8) rl_fn *disp_table;
     /** @brief Lowest guest code address covered by disp_table. */
     uint64_t disp_lo;
     /** @brief Number of entries in disp_table. */
@@ -563,7 +563,12 @@ typedef struct rl_fn_map {
  * unit that names RL_TEXT_LO and RL_TEXT_HI. On Windows, exactly one
  * translation unit per image also expands RL_TEXT_BOUNDS_DEFINE().
  */
-#if defined(RL_COLD_TEXT) && defined(__ELF__) && defined(__x86_64__)
+#if defined(__wasm__)
+#define RL_TEXT_BOUNDS_DECLARE()
+#define RL_TEXT_BOUNDS_DEFINE()
+#define RL_TEXT_LO NULL
+#define RL_TEXT_HI NULL
+#elif defined(RL_COLD_TEXT) && defined(__ELF__) && defined(__x86_64__)
 #define RL_TEXT_BOUNDS_DECLARE()                                                                        \
     extern const char __start_relift_cold[] __attribute__((visibility("hidden")));                     \
     extern const char __stop_relift_cold[] __attribute__((visibility("hidden")))
@@ -805,8 +810,8 @@ typedef struct rl_dev_reply {
 } rl_dev_reply;
 
 _Static_assert(sizeof(rl_fn_entry) == 24, "rl_fn_entry size");
-_Static_assert(sizeof(rl_fn_info) == 48, "rl_fn_info size");
-_Static_assert(sizeof(rl_fn_map) == 56, "rl_fn_map size");
+_Static_assert(sizeof(rl_fn_info) == (sizeof(void *) == 4 ? 40 : 48), "rl_fn_info size");
+_Static_assert(sizeof(rl_fn_map) == (sizeof(void *) == 4 ? 40 : 56), "rl_fn_map size");
 _Static_assert(sizeof(rl_dev_hdr) == 16, "rl_dev_hdr size");
 _Static_assert(sizeof(rl_dev_hello) == 48, "rl_dev_hello size");
 _Static_assert(sizeof(rl_dev_lift_req) == 32, "rl_dev_lift_req size");

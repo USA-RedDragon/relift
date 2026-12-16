@@ -134,7 +134,7 @@ struct rl_ctx {
     /** @brief Runtime thread object. */
     struct rl_thread *thread;
     /** @brief Dispatch table: one entry per byte from disp_lo; NULL means miss. */
-    rl_fn *disp_table;
+    _Alignas(8) rl_fn *disp_table;
     /** @brief Lowest guest code address covered by disp_table. */
     uint64_t disp_lo;
     /** @brief Number of entries in disp_table. */
@@ -352,6 +352,15 @@ RL_RUNTIME_API uint64_t rl_x64_pad_resume(rl_ctx *c, uint8_t *mem);
  * RL_PENDING with the pending record set.
  */
 RL_RUNTIME_API int rl_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry);
+
+/** @brief RFLAGS from the context's flag bytes (bit 1 always set). */
+static inline uint64_t rl_x64_rflags(const rl_ctx *c)
+{
+    return (uint64_t)c->cf | 2u | (uint64_t)c->pf << 2 | (uint64_t)c->af << 4 | (uint64_t)c->zf << 6 |
+           (uint64_t)c->sf << 7 | (uint64_t)c->tf << 8 | (uint64_t)c->if_ << 9 | (uint64_t)c->df << 10 |
+           (uint64_t)c->of << 11 | (uint64_t)(c->iopl & 3u) << 12 | (uint64_t)c->nt << 14 | (uint64_t)c->rf << 16 |
+           (uint64_t)c->ac << 18 | (uint64_t)c->id << 21;
+}
 
 /** @brief The trapping instruction's RIP (rl_x64_eip, the intrinsic before every trap): c->pc. */
 static inline void rl_x64_eip(rl_ctx *c, uint64_t rip) { c->pc = rip; }

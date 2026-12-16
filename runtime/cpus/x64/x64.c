@@ -36,15 +36,6 @@ uint64_t rl_x64_xcr0(void) { return RL_X64_XF_X87 | RL_X64_XF_SSE; }
 
 uint32_t rl_x64_cpuid_1_edx(void) { return 0x178BFBFFu; }
 
-/** @brief RFLAGS from the context's flag bytes (bit 1 always set). */
-static uint64_t rflags(const rl_ctx *c)
-{
-    return (uint64_t)c->cf | 2u | (uint64_t)c->pf << 2 | (uint64_t)c->af << 4 | (uint64_t)c->zf << 6 |
-           (uint64_t)c->sf << 7 | (uint64_t)c->tf << 8 | (uint64_t)c->if_ << 9 | (uint64_t)c->df << 10 |
-           (uint64_t)c->of << 11 | (uint64_t)(c->iopl & 3u) << 12 | (uint64_t)c->nt << 14 | (uint64_t)c->rf << 16 |
-           (uint64_t)c->ac << 18 | (uint64_t)c->id << 21;
-}
-
 /** @brief Sets the context's flag bytes from RFLAGS f. */
 static void set_rflags(rl_ctx *c, uint64_t f)
 {
@@ -93,7 +84,7 @@ static void regs(const rl_ctx *c, char *buf, size_t n)
     }
     if (k < n)
         snprintf(buf + k, n - k, "rip %016llx  rflags %08llx  fs_base %016llx  gs_base %016llx  mxcsr %08x\n",
-                 (unsigned long long)c->pc, (unsigned long long)rflags(c), (unsigned long long)c->fs_base,
+                 (unsigned long long)c->pc, (unsigned long long)rl_x64_rflags(c), (unsigned long long)c->fs_base,
                  (unsigned long long)c->gs_base, c->mxcsr);
 }
 
@@ -234,7 +225,7 @@ int rl_x64_trap(rl_ctx *c, uint8_t *mem, uint32_t code)
 {
     if (code == RL_X64_TRAP_SYSCALL) {
         c->r[1] = c->pc;
-        c->r[11] = rflags(c) & ~(uint64_t)(1u << 16);
+        c->r[11] = rl_x64_rflags(c) & ~(uint64_t)(1u << 16);
     }
     if (g_trap)
         return g_trap(c, mem, code);
@@ -287,7 +278,7 @@ void rl_x64_regs_get(const rl_ctx *c, rl_x64_regs *r)
     memset(r, 0, sizeof *r);
     memcpy(r->r, c->r, sizeof r->r);
     r->rip = c->pc;
-    r->rflags = rflags(c);
+    r->rflags = rl_x64_rflags(c);
     r->es = c->seg[0];
     r->cs = c->seg[1];
     r->ss = c->seg[2];

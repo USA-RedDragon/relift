@@ -3,8 +3,8 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#include <sys/syscall.h>
 #include <unistd.h>
+#include "raw_write.h"
 
 static long sc6(long nr, long a, long b, long c, long d, long e, long f, uint64_t *rcx)
 {
@@ -18,13 +18,6 @@ static long sc6(long nr, long a, long b, long c, long d, long e, long f, uint64_
     return r;
 }
 
-static long sc3(long nr, long a, long b, long c)
-{
-    long r;
-    __asm__ volatile("syscall" : "=a"(r) : "0"(nr), "D"(a), "S"(b), "d"(c) : "rcx", "r11", "memory", "cc");
-    return r;
-}
-
 static uint64_t gs_word;
 static uint64_t fs_word;
 
@@ -33,9 +26,8 @@ int main(void)
     uint64_t rcx = 0;
     long pid = sc3(SYS_getpid, 0, 0, 0);
     printf("getpid matches %d\n", pid == getpid());
-    const char msg[] = "raw write\n";
     fflush(stdout);
-    printf("write returned %ld\n", sc3(SYS_write, 1, (long)msg, sizeof msg - 1));
+    printf("write returned %ld\n", raw_write());
     fflush(stdout);
     void *m = (void *)sc6(SYS_mmap, 0, 8192, 3, 0x22, -1, 0, &rcx);
     printf("mmap ok %d, rcx is the next instruction %d\n", (long)m > 0, rcx != 0);

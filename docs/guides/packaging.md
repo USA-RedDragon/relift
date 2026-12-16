@@ -17,6 +17,7 @@ title, kept apart from the file name.
 |---|---|
 | Linux | the program and `<project>.AppImage` beside it |
 | macOS | `<project>.app`, signed, optionally notarized |
+| WebAssembly (`--target wasm32-wasip1`) | a local `.wasm` module for a browser or standalone runtime; [supported inputs](#webassembly-output) |
 | Android (`--target android-arm64` or `android-x64`) | a signed APK |
 | iOS (`--target ios-arm64` or `ios-sim-arm64`) | an app signed for a device, or ad hoc for the simulator |
 | [PlayStation 4](#playstation-4-gamecube-host) | No `relift build` target. The separate cross-build produces a GameCube host library. |
@@ -185,6 +186,38 @@ with `toolchain.codesign-identity` under the hardened runtime and a secure
 timestamp, or ad hoc when there is none. The program needs no entitlement.
 `package.notarize` submits a zip of the bundle with the `package.notarize-*`
 API key and staples the ticket to the bundle, so it opens offline.
+
+## WebAssembly output
+
+`relift build --target wasm32-wasip1` builds a local module, not a web
+service. Use Zig with wasm tail calls and, for Game Boy, the pinned Rust
+compiler with `rustup target add wasm32-wasip1`. From an imported Game Boy
+project, build without `--dev` or mods. The resulting `program.wasm`
+contains the input cartridge: keep it private. In a separate directory
+without a project, a WASI command named `input.wasm` can also be lifted
+through C and linked as `command.wasm`. A static x86-64 Linux project also
+produces `command.wasm` for a narrow subset: a single fixed-address image
+below 64 MiB, with `write` to stdout or stderr, `exit` and `exit_group`.
+The freestanding `x86_64_syscall` corpus variant exercises this path;
+there is no Linux loader, libc startup, argument stack or `mmap` support.
+
+Open `runtime/host/wasm/index.html` locally in Chromium and select the
+trusted **compiled module**. The page reads it with the file picker and
+never fetches inputs. Commands take space-separated arguments and print
+output and exit status. Game Boy uses arrows, Z and X for A and B, right
+Shift for Select and Enter for Start. The browser calls `relift_frame` once
+per frame; the result is an RGB888 offset in exported memory, zero on stop.
+
+For standalone execution, use `wasmtime command.wasm a b`. For Game Boy,
+pipe one byte per frame into `wasmtime program.wasm`; each output frame is
+160 by 144 packed RGB888 pixels. Set bits from low to high for A, B,
+Select, Start, Right, Left, Up and Down. EOF stops the program.
+
+This experimental target covers the synthetic cartridge and simple
+single-threaded commands, not general desktop or graphics APIs. The lifted
+WASI command supports arguments, writing, descriptor status/seek/close and
+exit, with a 64 MiB guest memory limit. No filesystem grants, audio,
+persistent saves, hot loading or GPU support yet.
 
 ## Android: APK
 
