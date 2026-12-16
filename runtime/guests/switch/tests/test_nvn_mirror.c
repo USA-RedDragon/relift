@@ -5056,6 +5056,24 @@ static bool od_clean(const nvn_mirror_check *k)
     return !k->unresolved && !k->stale_upload && !k->stale_bind && !k->stale_map && !k->dropped_gpu;
 }
 
+TEST(nvn_mirror_indirect_arguments_are_readable_after_settle_without_a_fault)
+{
+    od_env e;
+    od_boot(&e);
+    if (!e.up) {
+        od_end();
+        return;
+    }
+    uint64_t first = 8 * e.hp;
+    CHECK(run_copy(&e.r, e.gpu, e.gpu + first, 64));
+    CHECK(nvn_track_pend_any(e.at + first, 20));
+    CHECK(nvn_draw_indirect_settle(&e.r, e.at + first, 20));
+    CHECK(!nvn_track_pend_any(e.at + first, 20));
+    CHECK_EQ(rl_ld32(e.m, e.at + first), 101u);
+    CHECK_EQ(rl_ld32(e.m, e.at + first + 16), 105u);
+    od_end();
+}
+
 /**
  * On demand, the device's write does not reach guest memory when its batch completes: its page is no access, and the
  * CPU's first read of it, with no NVN sync, faults, lands the piece and reads the device's word.
