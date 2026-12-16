@@ -21,6 +21,8 @@ static const char *const labels[] = {"Host language",
                                      "Simplified Chinese",
                                      "Traditional Chinese",
                                      "Korean"};
+static const char *const bar_places[] = {"above", "below"};
+static const char *const bar_labels[] = {"Above the screen", "Below the screen"};
 void rl_wii_declare_settings(void)
 {
     static const rl_setting_def defs[] = {
@@ -45,7 +47,19 @@ void rl_wii_declare_settings(void)
          .description = "The aspect ratio reported to Wii games at startup.",
          .def_int = 1,
          .apply = RL_APPLY_START,
-         .env = "RELIFT_WII_WIDESCREEN"}};
+         .env = "RELIFT_WII_WIDESCREEN"},
+        {.key = "wii.sensor_bar",
+         .type = RL_SETTING_ENUM,
+         .label = "Sensor bar position",
+         .page = "Console",
+         .order = 40,
+         .help = "Where the Wii's sensor bar sits: above or below the screen",
+         .description = "The console's sensor bar setting; Wii Remote pointing is aimed to match it.",
+         .apply = RL_APPLY_START,
+         .env = "RELIFT_WII_SENSOR_BAR",
+         .choices = bar_places,
+         .choice_labels = bar_labels,
+         .nchoices = 2}};
     rl_settings_declare_runtime();
     rl_settings_declare(defs, sizeof defs / sizeof defs[0]);
 }
@@ -111,6 +125,7 @@ void rl_wii_settings(uint8_t sys[16384], uint8_t text[256], char region, const c
     if (selected)
         locale = codes[selected];
     bool wide = rl_setting_bool("system.widescreen");
+    uint8_t bar_above = rl_setting_enum("wii.sensor_bar") == 0;
     const char *area = "USA", *game = "US";
     uint8_t country = 49, code = 1;
     bool pal = false;
@@ -152,7 +167,7 @@ void rl_wii_settings(uint8_t sys[16384], uint8_t text[256], char region, const c
         const char *name;
         unsigned type, size;
         uint8_t value;
-    } items[] = {{0x3fb8, "BT.BAR", BYTE, 1, 1},
+    } items[] = {{0x3fb8, "BT.BAR", BYTE, 1, bar_above},
                  {0x3fba, "BT.MOT", BYTE, 1, 1},
                  {0x3fbc, "BT.SPKV", BYTE, 1, 88},
                  {0x3fbe, "BT.SENS", LONG, 4, 3},

@@ -155,8 +155,11 @@ void rl_wii_controls_sample(rl_wii_controls *c, unsigned i, const rl_input_snaps
     int32_t wheel;
     if (!i && rl_mouse_pointer(&x, &y, &held, &pressed, &wheel) &&
         (!pad->gyro_valid || s->pointer.dx || s->pointer.dy || held)) {
-        c->x[i] = (1 - x) * 1023;
-        c->y[i] = y * 767;
+        /* The picture is 560 by 420 camera units (Nintendo's DPD convention, wiiuse ir.c's 4:3 box), mirrored in x,
+         * its centre 110 units below the camera's centre with the sensor bar above the screen, above it when below. */
+        float bar = rl_setting_enum("wii.sensor_bar") ? -110.0f : 110.0f;
+        c->x[i] = 512 + (0.5f - x) * 560;
+        c->y[i] = 384 + bar + (y - 0.5f) * 420;
         out->visible = true;
     } else if (pad->gyro_valid) {
         float dt = limit((float)(ms - c->last[i]), 50);

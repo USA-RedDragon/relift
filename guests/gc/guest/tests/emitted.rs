@@ -312,18 +312,28 @@ fn wii_wpad_reads_buttons_ir_and_the_nunchuk() {
     std::fs::create_dir_all(&dir).expect("the program folder is creatable");
     let main = MAIN_C.replace("RL_GC_GAMECUBE", "RL_GC_WII");
     let exe = build_with_main(&cc, WPAD, &dir, &rt, &gpu_link(&lib), &main, &[]);
-    let uart = dir.join("uart.txt");
     let script = std::env::var("RELIFT_GC_WPAD_SCRIPT").unwrap_or_else(|_| WPAD_SCRIPT.into());
-    run_gpu(
-        relift_proc::command(&exe)
-            .env("RELIFT_INPUT_SCRIPT", script)
-            .env("RELIFT_SAVE", dir.join("save"))
-            .env("RELIFT_GC_FRAMES", "1200")
-            .arg("--uart")
-            .arg(&uart),
-        "Wii WPAD probe",
-    );
-    let text = String::from_utf8_lossy(&std::fs::read(&uart).expect("UART")).replace('\r', "\n");
+    // The console's sensor bar above the screen, then below it: the pointer covers the picture both ways.
+    for bar in ["above", "below"] {
+        let uart = dir.join(format!("uart-{bar}.txt"));
+        run_gpu(
+            relift_proc::command(&exe)
+                .env("RELIFT_INPUT_SCRIPT", &script)
+                .env("RELIFT_WII_SENSOR_BAR", bar)
+                .env("RELIFT_SAVE", dir.join(format!("save-{bar}")))
+                .env("RELIFT_GC_FRAMES", "1200")
+                .arg("--uart")
+                .arg(&uart),
+            "Wii WPAD probe",
+        );
+        let text =
+            String::from_utf8_lossy(&std::fs::read(&uart).expect("UART")).replace('\r', "\n");
+        check_wpad(&text);
+    }
+}
+
+/// The WPAD probe's report for [`WPAD_SCRIPT`].
+fn check_wpad(text: &str) {
     let lines: Vec<&str> = text.lines().collect();
     let pos = |want: &str| {
         lines
@@ -337,8 +347,10 @@ fn wii_wpad_reads_buttons_ir_and_the_nunchuk() {
     let a = pos("buttons 0008");
     let home = pos("buttons 0080");
     assert!(a < home && pos("wpad done") > home, "out of order:\n{text}");
-    // The pointer a quarter across, then three quarters across and lower: wiiuse's 560x420 pointer follows it
-    // (x 24 and 536 about its centre 280; its y is shifted by the sensor bar's place above the screen).
+    // The pointer at (1/4, 1/2), then (3/4, 3/4) of the picture: wiiuse's 560x420 pointer (which allows for
+    // the sensor bar's place) lands at (140, 210), then (420, 315). After a move its smoothing can settle
+    // exactly SMOOTH_IR_RADIUS (8) short of a dot pair that never jitters (`d < radius` never holds at 8),
+    // so the second point is allowed 12 units.
     let ir: Vec<(i32, i32)> = lines
         .iter()
         .filter_map(|l| l.strip_prefix("ir 1 "))
@@ -347,17 +359,13 @@ fn wii_wpad_reads_buttons_ir_and_the_nunchuk() {
             (n.next().expect("x"), n.next().expect("y"))
         })
         .collect();
-    let left = ir
-        .iter()
-        .find(|p| p.0 < 140)
-        .unwrap_or_else(|| panic!("no IR left:\n{text}"));
-    let right = ir
-        .iter()
-        .find(|p| p.0 > 420)
-        .unwrap_or_else(|| panic!("no IR right:\n{text}"));
+    let near = |x: i32, y: i32, d: i32| {
+        ir.iter()
+            .any(|p| (p.0 - x).abs() <= d && (p.1 - y).abs() <= d)
+    };
     assert!(
-        right.1 > left.1 + 100,
-        "IR {left:?} then {right:?}:\n{text}"
+        near(140, 210, 4) && near(420, 315, 12),
+        "IR {ir:?}:\n{text}"
     );
     // The Nunchuk stick pushed right (x near 255 from 128) with C (0x02) held.
     let pushed = lines.iter().any(|l| {

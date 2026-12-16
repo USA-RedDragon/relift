@@ -3,6 +3,7 @@
  */
 #include "runner.h"
 #include "wii_settings.h"
+#include <relift/settings.h>
 #include <string.h>
 
 static unsigned word(const uint8_t *p)
@@ -51,4 +52,18 @@ TEST(wii_settings_layout)
     }
     CHECK(!memcmp(text, "AREA=EUR\r\nMODEL=RVL-001(EUR)", 28));
     CHECK(strstr((char *)text, "VIDEO=PAL\r\n"));
+}
+
+TEST(wii_settings_sensor_bar_position)
+{
+    uint8_t b[16384], text[256];
+    rl_wii_declare_settings();
+    rl_wii_settings(b, text, 'E', "en_US.UTF-8");
+    const uint8_t *bar = b + word(b + word(b + 0x3fb8));
+    CHECK(!memcmp(bar, "\x65" "BT.BAR", 7));
+    CHECK_EQ(bar[7], 1); /* above the screen */
+    rl_settings_set("wii.sensor_bar", "below");
+    rl_wii_settings(b, text, 'E', "en_US.UTF-8");
+    CHECK_EQ(b[word(b + word(b + 0x3fb8)) + 7], 0);
+    rl_settings_set("wii.sensor_bar", "above");
 }
