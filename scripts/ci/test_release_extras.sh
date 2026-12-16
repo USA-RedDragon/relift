@@ -3,7 +3,9 @@
 # manifest signature skipping cleanly while their secrets are missing.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-w=$(mktemp -d "${TMPDIR:-$HOME/.cache}/extras.XXXXXX")
+work_parent=${TMPDIR:-$HOME/.cache}
+mkdir -p "$work_parent"
+w=$(mktemp -d "$work_parent/extras.XXXXXX")
 trap 'rm -rf "$w"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 git init -q "$w/r"; cd "$w/r"
