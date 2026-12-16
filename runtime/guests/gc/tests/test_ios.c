@@ -4,6 +4,7 @@
 #include "ios.h"
 #include <stdlib.h>
 #include <ftw.h>
+#include <unistd.h>
 
 static uint8_t ram[0x8000];
 static uint32_t mailbox;
