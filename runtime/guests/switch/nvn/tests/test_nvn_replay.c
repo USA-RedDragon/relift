@@ -202,6 +202,7 @@ TEST(nvn_a_lost_device_report_names_the_unfinished_draw_by_its_markers)
 {
     volatile uint32_t words[2] = { 0, 0 };
     nvn_crumb_test_reset();
+    nvn_crumb_test_force(1);
     nvn_crumb_test_attach(words);
     nvn_draw_crumb d = { .count = 36, .instances = 1 };
     memcpy(d.vs, "vs0123456789abcd", 16);
@@ -231,6 +232,7 @@ TEST(nvn_a_lost_device_report_names_the_unfinished_draw_by_its_markers)
     CHECK(!strstr(text, "vs0123456789abcd (first"));
     nvn_vk_test_clear_lost();
     nvn_crumb_test_attach(NULL);
+    nvn_crumb_test_force(-1);
     nvn_crumb_test_reset();
 }
 
