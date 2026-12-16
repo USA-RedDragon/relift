@@ -678,6 +678,7 @@ static bool sceneup_run(replay *r, vimg *v)
     if (!U.u || U.choice != choice) {
         rl_upscaler_free(U.u);
         U.u = rl_upscaler_new(&d, choice, RL_UPSCALE_IMAGES);
+        rl_upscaler_slot(U.u, g.slot);
         U.choice = choice;
         const char *mode = getenv("RELIFT_NVN_UI_DIFF");
         U.force_diff = mode && !strcmp(mode, "1");
@@ -805,10 +806,18 @@ VkImageView nvn_motion_native_target(replay *r, uint32_t layers, bool partial, u
     return U.attach;
 }
 
+_Static_assert(NVN_SLOTS <= RL_UPSCALE_SLOTS, "each batch slot needs its own descriptor pools in the scene upscaler");
+
+void nvn_motion_slot(uint32_t slot)
+{
+    rl_fg_slot(slot);
+    rl_upscaler_slot(U.u, slot);
+}
+
 void nvn_motion_reset(uint32_t slot)
 {
-    (void)slot;
-    rl_upscaler_retire(U.u);
+    rl_upscaler_retire_slot(U.u, slot);
+    rl_fg_capture_retire_slot(slot);
 }
 
 bool nvn_motion_native_area(VkRect2D *guest)

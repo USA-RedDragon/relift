@@ -40,6 +40,12 @@ bool rl_changemask_record(rl_changemask *m, uint64_t cmd, const rl_upscale_input
 /** @brief Says the GPU has finished everything recorded so far. */
 void rl_changemask_retire(rl_changemask *m);
 
+/** @brief The records that follow go into batch slot's descriptor pool (made on first use). */
+void rl_changemask_slot(rl_changemask *m, uint32_t slot);
+
+/** @brief The GPU has finished the batch of slot: resets only that slot's pool. */
+void rl_changemask_retire_slot(rl_changemask *m, uint32_t slot);
+
 /** @brief Frees m (the device must be idle for it); NULL does nothing. */
 void rl_changemask_free(rl_changemask *m);
 

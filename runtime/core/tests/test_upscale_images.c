@@ -2005,7 +2005,7 @@ static bool fg_one(const uint32_t *prev, const uint32_t *cur, const float *mv, c
     rl_fg_capture(&dev, (uint64_t)(uintptr_t)T.cb, &in);
     barrier_all();
     submit();
-    rl_fg_capture_retire();
+    rl_fg_capture_retire_slot(0);
     uint64_t field = rl_fg_latest();
     to_transfer_src(a.image);
     to_transfer_src(b.image);
@@ -2811,5 +2811,191 @@ TEST(motion_camera_resamples_a_dynamic_resolution_depth_to_the_picture)
     image_free(&vectors);
     image_free(&dep);
     CHECK(rl_settings_set("picture.upscaler", "auto") == RL_SETTING_OK);
+}
+
+/** @brief The descriptor pools the stages allocate from and reset, as the device calls them are seen. */
+static struct {
+    VkDescriptorPool allocated[64];
+    uint32_t nallocated;
+    VkDescriptorPool reset[64];
+    uint32_t nreset;
+} seen;
+
+static VkResult VKAPI_PTR watch_allocate(VkDevice dev, const VkDescriptorSetAllocateInfo *ai, VkDescriptorSet *sets)
+{
+    PFN_vkAllocateDescriptorSets real = (PFN_vkAllocateDescriptorSets)T.gdpa(dev, "vkAllocateDescriptorSets");
+    if (seen.nallocated < 64)
+        seen.allocated[seen.nallocated++] = ai->descriptorPool;
+    return real(dev, ai, sets);
+}
+
+static VkResult VKAPI_PTR watch_reset(VkDevice dev, VkDescriptorPool pool, VkDescriptorPoolResetFlags flags)
+{
+    PFN_vkResetDescriptorPool real = (PFN_vkResetDescriptorPool)T.gdpa(dev, "vkResetDescriptorPool");
+    if (seen.nreset < 64)
+        seen.reset[seen.nreset++] = pool;
+    return real(dev, pool, flags);
+}
+
+static PFN_vkVoidFunction VKAPI_PTR watch_gdpa(VkDevice dev, const char *name)
+{
+    if (!strcmp(name, "vkAllocateDescriptorSets"))
+        return (PFN_vkVoidFunction)watch_allocate;
+    if (!strcmp(name, "vkResetDescriptorPool"))
+        return (PFN_vkVoidFunction)watch_reset;
+    return T.gdpa(dev, name);
+}
+
+static rl_post_device watched_device(void)
+{
+    rl_post_device d = device();
+    PFN_vkGetDeviceProcAddr f = watch_gdpa;
+    memcpy(&d.get_device_proc_addr, &f, sizeof f);
+    return d;
+}
+
+static bool pool_in(const VkDescriptorPool *list, uint32_t n, VkDescriptorPool pool)
+{
+    for (uint32_t i = 0; i < n; i++)
+        if (list[i] == pool)
+            return true;
+    return false;
+}
+
+/**
+ * @brief Records one frame of choice (with the camera's motion made from depth when camera, which the scene stage
+ * records) into batch slot, and keeps the batch's pools (the ones its records allocated from or used) in held[].
+ */
+static bool record_in_slot(rl_upscaler *u, uint32_t slot, bool camera, VkDescriptorPool *held, uint32_t *nheld)
+{
+    enum { W_ = 48, H_ = 32 };
+    static uint32_t frame[W_ * H_];
+    static float depth[W_ * H_];
+    static uint16_t motion[W_ * H_ * 2];
+    static bool made;
+    static img color, dst, dep, mv;
+    if (!made) {
+        made = true;
+        for (int i = 0; i < W_ * H_; i++) {
+            frame[i] = 0xff808080u;
+            depth[i] = 0.5f;
+        }
+        color = image(W_, H_, VK_FORMAT_R8G8B8A8_UNORM, 4);
+        dst = image(2 * W_, 2 * H_, VK_FORMAT_R8G8B8A8_UNORM, 4);
+        dep = image(W_, H_, VK_FORMAT_R32_SFLOAT, 4);
+        mv = image(W_, H_, VK_FORMAT_R16G16_SFLOAT, 4);
+        fill(&color, frame);
+        fill(&dst, NULL);
+        fill(&dep, depth);
+        fill(&mv, motion);
+    }
+    rl_upscale_inputs ui = { .color = view_of(&color),
+                             .depth = view_of(&dep),
+                             .motion = view_of(&mv),
+                             .motion_scale = { 1.0f, 1.0f },
+                             .pre_exposure = 1.0f,
+                             .reset = true,
+                             .in = { 0, 0, W_, H_ },
+                             .out = view_of(&dst),
+                             .out_rect = { 0, 0, 2 * W_, 2 * H_ } };
+    if (camera) {
+        ui.motion = (rl_upscale_image){ 0 };
+        ui.camera_motion = true;
+        ui.clip_y_up = true;
+        ui.depth_minus_one = true;
+        float eye[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+        if (!rl_upscale_reprojection(eye, eye, ui.reproject))
+            return false;
+    }
+    uint32_t before = seen.nallocated;
+    rl_upscaler_slot(u, slot);
+    begin();
+    barrier_all();
+    bool ok = rl_upscaler_record(u, (uint64_t)(uintptr_t)T.cb, &ui);
+    barrier_all();
+    submit();
+    for (uint32_t i = before; i < seen.nallocated && *nheld < 16; i++)
+        if (!pool_in(held, *nheld, seen.allocated[i]))
+            held[(*nheld)++] = seen.allocated[i];
+    return ok;
+}
+
+/**
+ * @brief Two batches in flight, each with a record of choice: the reap of one must reset none of the pools the other
+ * still holds, and its own reap resets them (VUID-vkResetDescriptorPool-descriptorPool-00313).
+ */
+static void reap_leaves_the_other_batch_alone(uint32_t choice, bool camera)
+{
+    memset(&seen, 0, sizeof seen);
+    rl_post_device d = watched_device();
+    rl_upscaler *u = rl_upscaler_new(&d, choice, RL_UPSCALE_IMAGES);
+    CHECK(u != NULL);
+    VkDescriptorPool first[16], second[16];
+    uint32_t nfirst = 0, nsecond = 0;
+    CHECK(record_in_slot(u, 3, camera, first, &nfirst));
+    CHECK(record_in_slot(u, 7, camera, second, &nsecond));
+    CHECK(nfirst > 0 && nsecond > 0);
+    seen.nreset = 0;
+    rl_upscaler_retire_slot(u, 7);
+    for (uint32_t i = 0; i < nfirst; i++)
+        CHECK(!pool_in(seen.reset, seen.nreset, first[i]));
+    bool second_reset = false;
+    for (uint32_t i = 0; i < nsecond; i++)
+        second_reset = second_reset || pool_in(seen.reset, seen.nreset, second[i]);
+    CHECK(second_reset);
+    seen.nreset = 0;
+    rl_upscaler_retire_slot(u, 3);
+    bool first_reset = false;
+    for (uint32_t i = 0; i < nfirst; i++)
+        first_reset = first_reset || pool_in(seen.reset, seen.nreset, first[i]);
+    CHECK(first_reset);
+    rl_upscaler_free(u);
+}
+
+TEST(upscale_taa_pool_reset_waits_for_its_own_batch)
+{
+    if (start())
+        reap_leaves_the_other_batch_alone(RL_UPSCALE_TAA, false);
+}
+
+TEST(upscale_fsr2_pool_reset_waits_for_its_own_batch)
+{
+    if (start())
+        reap_leaves_the_other_batch_alone(RL_UPSCALE_FSR2, false);
+}
+
+TEST(upscale_fsr3_pool_reset_waits_for_its_own_batch)
+{
+    if (start())
+        reap_leaves_the_other_batch_alone(RL_UPSCALE_FSR3, false);
+}
+
+TEST(upscale_scene_pass_pool_reset_waits_for_its_own_batch)
+{
+    if (start())
+        reap_leaves_the_other_batch_alone(RL_UPSCALE_TAA, true);
+}
+
+TEST(upscale_retire_without_slots_still_resets_every_pool)
+{
+    if (!start())
+        return;
+    memset(&seen, 0, sizeof seen);
+    rl_post_device d = watched_device();
+    rl_upscaler *u = rl_upscaler_new(&d, RL_UPSCALE_TAA, RL_UPSCALE_IMAGES);
+    CHECK(u != NULL);
+    VkDescriptorPool first[16], second[16];
+    uint32_t nfirst = 0, nsecond = 0;
+    CHECK(record_in_slot(u, 0, true, first, &nfirst));
+    CHECK(record_in_slot(u, 5, true, second, &nsecond));
+    seen.nreset = 0;
+    rl_upscaler_retire(u);
+    bool first_reset = false, second_reset = false;
+    for (uint32_t i = 0; i < nfirst; i++)
+        first_reset = first_reset || pool_in(seen.reset, seen.nreset, first[i]);
+    for (uint32_t i = 0; i < nsecond; i++)
+        second_reset = second_reset || pool_in(seen.reset, seen.nreset, second[i]);
+    CHECK(first_reset && second_reset);
+    rl_upscaler_free(u);
 }
 #endif

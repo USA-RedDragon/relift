@@ -11,6 +11,7 @@
 #include "ffxfi.h"
 #include "post_data.h"
 #include "scenein.h"
+#include "slotpool.h"
 
 #include <relift/frame.h>
 #include <relift/sceneup.h>
@@ -464,9 +465,12 @@ static struct {
     field pending;
     uint64_t number;
     float prev_jitter[2];
-    /** @brief The capture side's constants and sets, one per guest frame of the last CAP_FRAMES (reset on reuse). */
+    /** @brief The capture side's constants and sets, one per guest frame in flight, up to CAP_FRAMES (reset when the last batch holding it is reaped). */
     side caps[CAP_FRAMES];
-    uint64_t cap_frame[CAP_FRAMES];
+    /** @brief The batch slots whose batches hold each capture side, the side this guest frame captures into, and its frame. */
+    rl_slot_ring cap_held;
+    uint64_t cap_frame;
+    uint32_t cap_cur;
     /** @brief The camera motion passes for captures made from a detected camera, one per guest frame as caps. */
     rl_scenein *scene[CAP_FRAMES];
     made_image made[RL_FG_MADE_MAX];
@@ -767,18 +771,27 @@ bool rl_fg_scene_attach(uint64_t token, uint64_t number, uint64_t previous)
     return ok;
 }
 
-/** @brief This guest frame's capture side (lock held, started): the one of CAP_FRAMES frames ago, reset. */
-static side *cap_side(void)
+/** @brief The batch slot being recorded (rl_fg_slot). */
+static uint32_t g_slot;
+
+void rl_fg_slot(uint32_t slot) { g_slot = slot; }
+
+/**
+ * @brief The place of this guest frame's capture side (lock held, started), held by the batch slot being recorded:
+ * the first side from the frame's own place in the ring that no unfinished batch holds; -1 when every side is held.
+ */
+static int32_t cap_entry(void)
 {
     uint64_t f = rl_frame_count();
-    uint32_t i = (uint32_t)(f % CAP_FRAMES);
-    if (G.cap_frame[i] != f + 1) {
-        G.vk.vkResetDescriptorPool(G.vk.device, G.caps[i].pool, 0);
-        G.caps[i].used = 0;
-        rl_scenein_retire(G.scene[i]);
-        G.cap_frame[i] = f + 1;
+    if (G.cap_frame != f + 1) {
+        int32_t pick = rl_slot_ring_pick(&G.cap_held, CAP_FRAMES, (uint32_t)(f % CAP_FRAMES));
+        if (pick < 0)
+            return -1;
+        G.cap_cur = (uint32_t)pick;
+        G.cap_frame = f + 1;
     }
-    return &G.caps[i];
+    rl_slot_ring_hold(&G.cap_held, G.cap_cur, g_slot);
+    return (int32_t)G.cap_cur;
 }
 
 static void capture(const rl_post_device *d, uint64_t cmd, const rl_upscale_inputs *in, bool tentative)
@@ -790,7 +803,8 @@ static void capture(const rl_post_device *d, uint64_t cmd, const rl_upscale_inpu
     if (!motion || !rw || !rh || !in->out.width || !in->out.height)
         return;
     pthread_mutex_lock(&g_mu);
-    side *cap = start(d) ? cap_side() : NULL;
+    int32_t entry = start(d) ? cap_entry() : -1;
+    side *cap = entry < 0 ? NULL : &G.caps[entry];
     if (!cap || cap->used + 1 > RECORDS) {
         pthread_mutex_unlock(&g_mu);
         return;
@@ -891,11 +905,12 @@ bool rl_motion_camera(const rl_post_device *d, uint64_t cmd, const rl_upscale_in
     bool ok = start(d);
     rl_scenein *sc = NULL;
     if (ok) {
-        (void)cap_side();
-        uint32_t i = (uint32_t)(rl_frame_count() % CAP_FRAMES);
-        if (!G.scene[i])
-            G.scene[i] = rl_scenein_new(d);
-        sc = G.scene[i];
+        int32_t i = cap_entry();
+        if (i >= 0) {
+            if (!G.scene[i])
+                G.scene[i] = rl_scenein_new(d);
+            sc = G.scene[i];
+        }
     }
     pthread_mutex_unlock(&g_mu);
     if (!sc || !rl_scenein_before(sc, cmd, in, staged, false) || !staged->motion.handle)
@@ -913,10 +928,16 @@ bool rl_fg_capture_camera(const rl_post_device *d, uint64_t cmd, const rl_upscal
     return rl_fg_latest() != before;
 }
 
-void rl_fg_capture_retire(void)
+void rl_fg_capture_retire_slot(uint32_t slot)
 {
     pthread_mutex_lock(&g_mu);
-    /* Each guest frame's captures have their own pool, reset when the frame CAP_FRAMES later takes it. */
+    uint32_t freed = G.started ? rl_slot_ring_release(&G.cap_held, CAP_FRAMES, slot) : 0;
+    for (uint32_t i = 0; i < CAP_FRAMES; i++)
+        if (freed & (1u << i)) {
+            G.vk.vkResetDescriptorPool(G.vk.device, G.caps[i].pool, 0);
+            G.caps[i].used = 0;
+            rl_scenein_retire(G.scene[i]);
+        }
     pthread_mutex_unlock(&g_mu);
 }
 

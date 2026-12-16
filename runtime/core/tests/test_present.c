@@ -905,7 +905,7 @@ static bool pan_field(uint32_t w, uint32_t h, float shift)
     bool ok = d->vkQueueSubmit(d->guest_queue, 1, &si, fence) == RLVK_SUCCESS;
     rl_vkdev_guest_queue_unlock();
     ok = ok && d->vkWaitForFences(d->device, 1, &fence, 1, ~(uint64_t)0) == RLVK_SUCCESS;
-    rl_fg_capture_retire();
+    rl_fg_capture_retire_slot(0);
     d->vkDestroyFence(d->device, fence, NULL);
     d->vkDestroyCommandPool(d->device, pool, NULL);
     rl_ffx_image_free(&vk, &mv);

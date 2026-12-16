@@ -274,6 +274,22 @@ RL_RUNTIME_API bool rl_upscaler_record(rl_upscaler *u, uint64_t cmd, const rl_up
 /** @brief Says the GPU has finished everything recorded so far, so the stage may reuse what those records held. */
 RL_RUNTIME_API void rl_upscaler_retire(rl_upscaler *u);
 
+/** @brief The batch slots a stage keeps descriptor pools for (rl_upscaler_slot). */
+#define RL_UPSCALE_SLOTS 16u
+
+/**
+ * @brief The records that follow go into the batch of slot (below RL_UPSCALE_SLOTS), whose descriptor pools hold their sets. A caller
+ * that keeps several batches in flight selects the slot it records and retires slots one by one (rl_upscaler_retire_slot);
+ * a caller with one batch at a time never needs either.
+ */
+RL_RUNTIME_API void rl_upscaler_slot(rl_upscaler *u, uint32_t slot);
+
+/**
+ * @brief The GPU has finished the batch of slot: the stage reuses what that batch's records held and nothing else.
+ * (Frame generation's captures are retired apart from it, by the caller that records them: framegen.h.)
+ */
+RL_RUNTIME_API void rl_upscaler_retire_slot(rl_upscaler *u, uint32_t slot);
+
 /** @brief Frees the stage (the device must be idle for it); NULL does nothing. */
 RL_RUNTIME_API void rl_upscaler_free(rl_upscaler *u);
 

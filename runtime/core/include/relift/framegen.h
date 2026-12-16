@@ -47,6 +47,15 @@ RL_RUNTIME_API bool rl_motion_camera(const rl_post_device *d, uint64_t cmd, cons
  */
 RL_RUNTIME_API void rl_fg_capture(const rl_post_device *d, uint64_t cmd, const rl_upscale_inputs *in);
 
+/**
+ * @brief The captures recorded from now on belong to the batch of slot. A caller with several batches in flight names the
+ * one it records; one with a single batch at a time never calls it (slot 0).
+ */
+RL_RUNTIME_API void rl_fg_slot(uint32_t slot);
+
+/** @brief The GPU has finished the batch of slot: the capture sides no other unfinished batch holds are reset. */
+RL_RUNTIME_API void rl_fg_capture_retire_slot(uint32_t slot);
+
 /** @brief Camera motion passes recorded so far (rl_motion_camera), for logs and tests. */
 RL_RUNTIME_API uint32_t rl_motion_passes(void);
 

@@ -15,6 +15,7 @@
 #include "core.h"
 #include "ffx.h"
 #include "fsr3_data.h"
+#include "slotpool.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -216,6 +217,7 @@ typedef struct cb_spd {
 struct rl_fsr3 {
     rl_ffx_vk vk;
     rlvk_handle sampler, pool, cb, cb_memory;
+    rl_slot_pools slots;
     uint8_t name_what[RL_FSR3_NAMES], name_image[RL_FSR3_NAMES];
     rl_ffx_pipeline modules[RL_FSR3_MODULES];
     rl_ffx_image images[R_COUNT];
@@ -234,6 +236,21 @@ static bool failed(rl_fsr3 *f, const char *what, rlvk_result r)
     rl_log(RL_LOG_WARN, "upscale", "the FSR 3 upscaler did not start: %s failed (VkResult %d)", what, (int)r);
     rl_fsr3_free(f);
     return false;
+}
+
+/** @brief Makes the current slot's descriptor pool. */
+static rlvk_result new_pool(rl_fsr3 *f)
+{
+    rlvk_descriptor_pool_size ps[4] = {
+        { RLVK_DESCRIPTOR_TYPE_SAMPLER, SETS * 2 },
+        { RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, SETS * 16 },
+        { RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE, SETS * 16 },
+        { RLVK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, SETS * 2 },
+    };
+    rlvk_descriptor_pool_create_info dp = {
+        .sType = RLVK_ST_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = SETS, .poolSizeCount = 4, .pPoolSizes = ps
+    };
+    return f->vk.vkCreateDescriptorPool(f->vk.device, &dp, NULL, &f->pool);
 }
 
 rl_fsr3 *rl_fsr3_new(const rl_post_device *d)
@@ -280,16 +297,7 @@ rl_fsr3 *rl_fsr3_new(const rl_post_device *d)
     rlvk_result r = f->vk.vkCreateSampler(f->vk.device, &si, NULL, &f->sampler);
     if (r != RLVK_SUCCESS)
         return failed(f, "vkCreateSampler", r), NULL;
-    rlvk_descriptor_pool_size ps[4] = {
-        { RLVK_DESCRIPTOR_TYPE_SAMPLER, SETS * 2 },
-        { RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, SETS * 16 },
-        { RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE, SETS * 16 },
-        { RLVK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, SETS * 2 },
-    };
-    rlvk_descriptor_pool_create_info dp = {
-        .sType = RLVK_ST_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = SETS, .poolSizeCount = 4, .pPoolSizes = ps
-    };
-    if ((r = f->vk.vkCreateDescriptorPool(f->vk.device, &dp, NULL, &f->pool)) != RLVK_SUCCESS)
+    if ((r = new_pool(f)) != RLVK_SUCCESS)
         return failed(f, "vkCreateDescriptorPool", r), NULL;
     rlvk_buffer_create_info bi = { .sType = RLVK_ST_BUFFER_CREATE_INFO,
                                    .size = CB_BYTES,
@@ -572,7 +580,7 @@ bool rl_fsr3_record(rl_fsr3 *f, uint64_t cmd, const rl_upscale_inputs *in)
             return false;
         }
     }
-    if (f->used + RL_FSR3_PASSES > SETS)
+    if (!f->pool || f->used + RL_FSR3_PASSES > SETS)
         return false;
     uint32_t opts = (in->hdr ? 1u : 0u) | (in->motion_display_size ? 0u : 2u) | (in->depth_inverted ? 4u : 0u) |
                     (in->sharpness > 0.0f ? 8u : 0u);
@@ -657,14 +665,33 @@ bool rl_fsr3_record(rl_fsr3 *f, uint64_t cmd, const rl_upscale_inputs *in)
     return true;
 }
 
+void rl_fsr3_slot(rl_fsr3 *f, uint32_t slot)
+{
+    if (!f)
+        return;
+    rl_slot_pools_select(&f->slots, slot, &f->pool, &f->used);
+    if (!f->pool)
+        new_pool(f);
+}
+
+void rl_fsr3_retire_slot(rl_fsr3 *f, uint32_t slot)
+{
+    if (!f)
+        return;
+    bool idle;
+    uint64_t pool = rl_slot_pools_reap(&f->slots, slot, &f->pool, &f->used, &idle);
+    if (pool)
+        f->vk.vkResetDescriptorPool(f->vk.device, pool, 0);
+    if (idle) {
+        rl_ffx_dump_retire(f->dump, &f->vk);
+        f->pending = false;
+    }
+}
+
 void rl_fsr3_retire(rl_fsr3 *f)
 {
-    if (!f || !f->pool)
-        return;
-    f->vk.vkResetDescriptorPool(f->vk.device, f->pool, 0);
-    rl_ffx_dump_retire(f->dump, &f->vk);
-    f->used = 0;
-    f->pending = false;
+    for (uint32_t slot = 0; slot < RL_SLOT_POOLS; slot++)
+        rl_fsr3_retire_slot(f, slot);
 }
 
 void rl_fsr3_free(rl_fsr3 *f)
@@ -680,8 +707,8 @@ void rl_fsr3_free(rl_fsr3 *f)
             f->vk.vkDestroyBuffer(f->vk.device, f->cb, NULL);
         if (f->cb_memory)
             f->vk.vkFreeMemory(f->vk.device, f->cb_memory, NULL);
-        if (f->pool)
-            f->vk.vkDestroyDescriptorPool(f->vk.device, f->pool, NULL);
+        for (uint64_t pool; (pool = rl_slot_pools_drain(&f->slots, &f->pool)) != 0;)
+            f->vk.vkDestroyDescriptorPool(f->vk.device, pool, NULL);
         if (f->sampler)
             f->vk.vkDestroySampler(f->vk.device, f->sampler, NULL);
     }

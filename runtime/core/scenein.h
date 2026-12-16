@@ -51,6 +51,12 @@ bool rl_scenein_save_ui(rl_scenein *s, uint64_t cmd, const rl_upscale_image *gue
 /** @brief Says the GPU has finished everything recorded so far. */
 void rl_scenein_retire(rl_scenein *s);
 
+/** @brief The records that follow go into batch slot's descriptor pool (made on first use). */
+void rl_scenein_slot(rl_scenein *s, uint32_t slot);
+
+/** @brief The GPU has finished the batch of slot: resets only that slot's pool. */
+void rl_scenein_retire_slot(rl_scenein *s, uint32_t slot);
+
 /** @brief Frees s (the device must be idle for it); NULL does nothing. */
 void rl_scenein_free(rl_scenein *s);
 

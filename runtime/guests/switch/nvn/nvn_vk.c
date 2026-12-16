@@ -4721,6 +4721,7 @@ static void use_slot(uint32_t s)
     nvn_astc_gpu_slot(s);
     nvn_texset_slot(s);
     nvn_dlss_slot(s);
+    nvn_motion_slot(s);
     nvn_counters_slot(s);
 }
 

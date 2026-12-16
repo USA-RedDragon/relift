@@ -118,8 +118,7 @@ void rl_fg_dues(int64_t last, int64_t now, int64_t lead, uint32_t shown, int64_t
 int64_t rl_fg_smooth(int64_t avg, int64_t sample);
 
 
-/** @brief The GPU has finished the captures recorded so far (rl_upscaler_retire). */
-void rl_fg_capture_retire(void);
+
 
 
 /** @brief The most frames a set shows (its game frame included): 2, FidelityFX makes the frame half-way only. */

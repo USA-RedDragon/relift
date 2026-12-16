@@ -20,6 +20,7 @@
 #include "xess.h"
 #include "fsr4.h"
 #include "scenein.h"
+#include "slotpool.h"
 #include "framegen.h"
 #include "hostlib.h"
 #include "post_data.h"
@@ -118,7 +119,10 @@ struct rl_upscaler {
     UPSCALE_FNS(UPSCALE_FN_FIELD)
 #undef UPSCALE_FN_FIELD
     rlvk_handle device, set_layout, layout, pipe, pipe_lanczos, pool, sampler;
-    rlvk_handle sets[SETS];
+    rlvk_handle sets[RL_SLOT_POOLS][SETS];
+    rl_slot_pools slots;
+    /** @brief The batch slot being recorded, and the slots (a bit each) whose batches hold records of this stage. */
+    uint32_t slot, held;
     rlvk_memory_properties mem;
     /** @brief FSR 1's buffer between its passes, and the one it replaced while records may still use it. */
     work_buf work, old;
@@ -365,6 +369,31 @@ static rlvk_result pipeline(rl_upscaler *u, const uint32_t *code, size_t bytes, 
     return r;
 }
 
+/** @brief Makes the current slot's descriptor pool and the sets its records take. */
+static rlvk_result new_pool(rl_upscaler *u)
+{
+    bool buffers = u->kind == RL_UPSCALE_BUFFERS, fsr = is_fsr1(u);
+    int32_t in_type = buffers ? RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER : RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    int32_t out_type = buffers ? RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER : RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    rlvk_descriptor_pool_size ps[3] = { { in_type, SETS }, { out_type, SETS }, { RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, SETS } };
+    rlvk_descriptor_pool_create_info dp = {
+        .sType = RLVK_ST_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = SETS, .poolSizeCount = fsr ? 3 : 2, .pPoolSizes = ps
+    };
+    rlvk_result r = u->vkCreateDescriptorPool(u->device, &dp, NULL, &u->pool);
+    if (r != RLVK_SUCCESS)
+        return r;
+    rlvk_handle layouts[SETS];
+    for (uint32_t i = 0; i < SETS; i++)
+        layouts[i] = u->set_layout;
+    rlvk_descriptor_set_allocate_info da = {
+        .sType = RLVK_ST_DESCRIPTOR_SET_ALLOCATE_INFO,
+        .descriptorPool = u->pool,
+        .descriptorSetCount = SETS,
+        .pSetLayouts = layouts,
+    };
+    return u->vkAllocateDescriptorSets(u->device, &da, u->sets[u->slots.cur]);
+}
+
 static bool make(rl_upscaler *u)
 {
     bool buffers = u->kind == RL_UPSCALE_BUFFERS, fsr = is_fsr1(u);
@@ -414,25 +443,9 @@ static bool make(rl_upscaler *u)
         if (r != RLVK_SUCCESS)
             return failed(u, "the compute pipeline", r);
     }
-    rlvk_descriptor_pool_size ps[3] = { { in_type, SETS }, { out_type, SETS }, { RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, SETS } };
-    rlvk_descriptor_pool_create_info dp = {
-        .sType = RLVK_ST_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = SETS, .poolSizeCount = fsr ? 3 : 2, .pPoolSizes = ps
-    };
-    r = u->vkCreateDescriptorPool(u->device, &dp, NULL, &u->pool);
+    r = new_pool(u);
     if (r != RLVK_SUCCESS)
-        return failed(u, "vkCreateDescriptorPool", r);
-    rlvk_handle layouts[SETS];
-    for (uint32_t i = 0; i < SETS; i++)
-        layouts[i] = u->set_layout;
-    rlvk_descriptor_set_allocate_info da = {
-        .sType = RLVK_ST_DESCRIPTOR_SET_ALLOCATE_INFO,
-        .descriptorPool = u->pool,
-        .descriptorSetCount = SETS,
-        .pSetLayouts = layouts,
-    };
-    r = u->vkAllocateDescriptorSets(u->device, &da, u->sets);
-    if (r != RLVK_SUCCESS)
-        return failed(u, "vkAllocateDescriptorSets", r);
+        return failed(u, "the descriptor pool", r);
     if (!buffers) {
         rlvk_sampler_create_info si = {
             .sType = RLVK_ST_SAMPLER_CREATE_INFO,
@@ -579,7 +592,7 @@ static bool work_fits(rl_upscaler *u, rlvk_size size)
         return false;
     }
     b.size = size;
-    if (u->used)
+    if (u->held)
         u->old = u->work;
     else
         buf_drop(u, &u->work);
@@ -728,10 +741,40 @@ bool rl_upscale_object_previous(const float previous[16], const float previous_m
 
 static bool record_choice(rl_upscaler *u, uint64_t cmd, const rl_upscale_inputs *in);
 
+/** @brief Puts the stage and every part of it that exists on the batch slot being recorded; false when it has no pool. */
+static bool sync_slot(rl_upscaler *u)
+{
+    u->held |= 1u << u->slot;
+    rl_slot_pools_select(&u->slots, u->slot, &u->pool, &u->used);
+    if (!u->pool)
+        new_pool(u);
+    rl_fsr2_slot(u->fsr2, u->slot);
+    rl_fsr3_slot(u->fsr3, u->slot);
+    rl_taa_slot(u->taa, u->slot);
+    rl_scenein_slot(u->scene, u->slot);
+    return u->pool != 0;
+}
+
+/** @brief The camera motion and decode passes on the slot being recorded, made when first asked for; NULL without. */
+static rl_scenein *scene_of(rl_upscaler *u)
+{
+    if (!u->scene && !(u->scene = rl_scenein_new(&u->dev)))
+        return NULL;
+    u->held |= 1u << u->slot;
+    rl_scenein_slot(u->scene, u->slot);
+    return u->scene;
+}
+
+void rl_upscaler_slot(rl_upscaler *u, uint32_t slot)
+{
+    if (u)
+        u->slot = slot % RL_SLOT_POOLS;
+}
+
 bool rl_upscaler_record(rl_upscaler *u, uint64_t cmd, const rl_upscale_inputs *in)
 {
     if (!u || !cmd || !in || !in->color.handle || !in->out.handle || !rect_inside(&in->in, &in->color) ||
-        !rect_inside(&in->out_rect, &in->out) || u->used == SETS)
+        !rect_inside(&in->out_rect, &in->out) || !sync_slot(u) || u->used == SETS)
         return false;
     bool motion = in->camera_motion && in->depth.handle && !in->motion.handle && rl_upscale_temporal(u->choice);
     /* External providers share a sampled RGBA16F input for RGB9E5, which has no FFX surface format. */
@@ -748,7 +791,7 @@ bool rl_upscaler_record(rl_upscaler *u, uint64_t cmd, const rl_upscale_inputs *i
     }
     if (u->kind != RL_UPSCALE_IMAGES)
         return false;
-    if (!u->scene && !(u->scene = rl_scenein_new(&u->dev)))
+    if (!scene_of(u))
         return false;
     rl_upscale_inputs staged;
     rl_upscale_inputs ask = *in;
@@ -768,7 +811,7 @@ bool rl_upscaler_record(rl_upscaler *u, uint64_t cmd, const rl_upscale_inputs *i
 
 static bool record_choice(rl_upscaler *u, uint64_t cmd, const rl_upscale_inputs *in)
 {
-    if (!rect_inside(&in->out_rect, &in->out) || u->used == SETS)
+    if (!rect_inside(&in->out_rect, &in->out) || !u->pool || u->used == SETS)
         return false;
     if ((u->choice == RL_UPSCALE_XESS || u->choice == RL_UPSCALE_FSR4) && in->depth.handle && in->motion.handle) {
         char why[256] = "missing Vulkan image or format";
@@ -804,7 +847,7 @@ static bool record_choice(rl_upscaler *u, uint64_t cmd, const rl_upscale_inputs 
     bool fsr = is_fsr1(u);
     if (fsr && !work_fits(u, (rlvk_size)in->out_rect.width * in->out_rect.height * 8))
         return false;
-    rlvk_handle set = u->sets[u->used++];
+    rlvk_handle set = u->sets[u->slots.cur][u->used++];
     rlvk_write_descriptor_set wr[3];
     rlvk_descriptor_buffer_info bi[3];
     rlvk_descriptor_image_info ii[2];
@@ -902,9 +945,7 @@ bool rl_sceneup_save_ui(rl_upscaler *u, uint64_t cmd, const rl_upscale_image *gu
     if (!u || !cmd || !guest || !guest->image || !guest->handle || guest->format != RLVK_FORMAT_R8G8B8A8_UNORM ||
         !rect_inside(&crop, guest) || u->kind != RL_UPSCALE_IMAGES)
         return false;
-    if (!u->scene)
-        u->scene = rl_scenein_new(&u->dev);
-    return u->scene && rl_scenein_save_ui(u->scene, cmd, guest, crop);
+    return scene_of(u) && rl_scenein_save_ui(u->scene, cmd, guest, crop);
 }
 
 bool rl_sceneup_finish(rl_upscaler *u, uint64_t cmd, const rl_upscale_image *native, const rl_upscale_image *guest)
@@ -912,24 +953,33 @@ bool rl_sceneup_finish(rl_upscaler *u, uint64_t cmd, const rl_upscale_image *nat
     if (!u || !cmd || !native || !native->handle || native->format != RLVK_FORMAT_R8G8B8A8_UNORM ||
         !native->width || !native->height || u->kind != RL_UPSCALE_IMAGES)
         return false;
-    if (!u->scene)
-        u->scene = rl_scenein_new(&u->dev);
-    return u->scene && rl_scenein_finish(u->scene, cmd, native, guest);
+    return scene_of(u) && rl_scenein_finish(u->scene, cmd, native, guest);
+}
+
+void rl_upscaler_retire_slot(rl_upscaler *u, uint32_t slot)
+{
+    if (!u)
+        return;
+    bool unused;
+    rl_slot_pools_reap(&u->slots, slot, &u->pool, &u->used, &unused);
+    u->held &= ~(1u << (slot % RL_SLOT_POOLS));
+    rl_fsr2_retire_slot(u->fsr2, slot);
+    rl_fsr3_retire_slot(u->fsr3, slot);
+    rl_taa_retire_slot(u->taa, slot);
+    rl_scenein_retire_slot(u->scene, slot);
+    if (!u->held) {
+        buf_drop(u, &u->old);
+        rl_dlss_retire(u->dlss);
+        rl_vendor_retire(&u->vendor);
+    }
 }
 
 void rl_upscaler_retire(rl_upscaler *u)
 {
-    if (!u)
-        return;
-    u->used = 0;
-    buf_drop(u, &u->old);
-    rl_fsr2_retire(u->fsr2);
-    rl_fsr3_retire(u->fsr3);
-    rl_taa_retire(u->taa);
-    rl_dlss_retire(u->dlss);
-    rl_vendor_retire(&u->vendor);
-    rl_scenein_retire(u->scene);
-    rl_fg_capture_retire();
+    for (uint32_t slot = 0; slot < RL_SLOT_POOLS; slot++) {
+        rl_upscaler_retire_slot(u, slot);
+        rl_fg_capture_retire_slot(slot);
+    }
 }
 
 void rl_upscaler_free(rl_upscaler *u)
@@ -948,8 +998,8 @@ void rl_upscaler_free(rl_upscaler *u)
     buf_drop(u, &u->work);
     if (u->sampler)
         u->vkDestroySampler(u->device, u->sampler, NULL);
-    if (u->pool)
-        u->vkDestroyDescriptorPool(u->device, u->pool, NULL);
+    for (uint64_t pool; (pool = rl_slot_pools_drain(&u->slots, &u->pool)) != 0;)
+        u->vkDestroyDescriptorPool(u->device, pool, NULL);
     if (u->pipe)
         u->vkDestroyPipeline(u->device, u->pipe, NULL);
     if (u->pipe_lanczos)
