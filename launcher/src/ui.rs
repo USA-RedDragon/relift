@@ -635,6 +635,9 @@ impl Launcher {
                 {
                     if self.queue_open {
                         self.queue_open = false;
+                        if !self.preferences_open {
+                            return;
+                        }
                     } else if self.updates.runtime.take().is_some()
                         || self.updates.graphics.take().is_some()
                     {
@@ -868,7 +871,10 @@ impl Launcher {
                     queue,
                     &self.components,
                 );
-                if source.open_addons() {
+                if std::mem::take(&mut source.components_requested) {
+                    self.queue_view.open_tab(components_view::Tab::Get);
+                    self.queue_open = true;
+                } else if source.open_addons() {
                     self.preferences_open = true;
                     self.addons.open();
                 } else if source.closed {
@@ -1725,6 +1731,58 @@ mod tests {
             frame(Some(Key::Escape));
             assert!(!frame(None).iter().any(|l| l == "App settings"));
             assert!(!launcher.components.checking());
+        }
+    }
+
+    #[test]
+    fn components_from_builder_returns_to_the_same_step() {
+        for (width, height) in [(1280., 800.), (390., 844.)] {
+            let mut launcher = Launcher::default();
+            let ctx = Context::default();
+            let mut q = Recorder::default();
+            let mut frame = |events| {
+                ctx.run_ui(
+                    egui::RawInput {
+                        events,
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            Vec2::new(width, height),
+                        )),
+                        ..Default::default()
+                    },
+                    |ui| launcher.show(ui, &Two, &mut q),
+                )
+                .shapes
+                .into_iter()
+                .filter_map(|s| match s.shape {
+                    egui::Shape::Text(t) => {
+                        Some((t.galley.text().to_owned(), t.pos + t.galley.size() * 0.5))
+                    }
+                    _ => None,
+                })
+                .collect::<std::collections::BTreeMap<_, _>>()
+            };
+            frame(vec![]);
+            frame(vec![key(Key::PageUp)]);
+            let labels = frame(vec![]);
+            let pos = labels["Components"];
+            assert!(pos.x < 80., "Components starts the builder header: {pos:?}");
+            assert!(pos.x < labels["Step 1 of 6"].x);
+            for pressed in [true, false] {
+                frame(vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: Default::default(),
+                    },
+                ]);
+            }
+            assert!(frame(vec![]).contains_key(crate::manager::NO_INDEX));
+            frame(vec![key(Key::Escape)]);
+            assert!(frame(vec![]).contains_key("Choose a source"));
+            assert!(q.0.is_empty());
         }
     }
 

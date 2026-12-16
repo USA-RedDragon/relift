@@ -30,6 +30,7 @@ const STEPS: [&str; 6] = [
 #[derive(Default)]
 pub(super) struct SourceView {
     pub(super) closed: bool,
+    pub(super) components_requested: bool,
     standalone: bool,
     /// The library title of the game a project screen belongs to, for the header's back control.
     pub(super) game: String,
@@ -502,13 +503,15 @@ impl SourceView {
         };
         let head = body.top() + 55.;
         let foot = (body.bottom() - 74.).max(head);
+        let shortcut = Rect::from_center_size(pos2(body.left() + 60., head - 27.), vec2(108., 44.));
         p.text(
-            pos2(body.left() + 16., head - 27.),
+            pos2(body.left() + 16., shortcut.center().y),
             Align2::LEFT_CENTER,
-            "New build",
-            bold(14.),
+            "Components",
+            egui::FontId::proportional(14.),
             tone_accent(),
         );
+        self.components_requested = button(ui, shortcut, "Components", Role::Header);
         let center = pos2(body.right() - 27., head - 27.);
         let close = Rect::from_center_size(center, vec2(44., 44.));
         for dy in [-6., 6.] {
