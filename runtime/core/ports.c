@@ -178,11 +178,8 @@ static bool parse_list(const char *text, binding *b, uint8_t *n)
     return true;
 }
 
-bool rl_ports_remove_button(char *text, const char *token, int pad)
+static bool remove_matches(char *text, binding button, int pad, bool whole_slot)
 {
-    binding button;
-    if (!text || !token || !parse_one(token, strlen(token), &button) || button.dev != DEV_PAD)
-        return false;
     int target = button.pad < 0 ? pad : button.pad;
     bool changed = false;
     char *out = text;
@@ -190,7 +187,8 @@ bool rl_ports_remove_button(char *text, const char *token, int pad)
         const char *end = strchr(p, ',');
         size_t n = end ? (size_t)(end - p) : strlen(p);
         binding b;
-        if (parse_one(p, n, &b) && b.dev == DEV_PAD && b.value == button.value && (b.pad < 0 ? pad : b.pad) == target) {
+        if (parse_one(p, n, &b) && b.dev == button.dev && (whole_slot || b.value == button.value) &&
+            (b.pad < 0 ? pad : b.pad) == target) {
             changed = true;
         } else if (n) {
             if (out != text)
@@ -204,6 +202,29 @@ bool rl_ports_remove_button(char *text, const char *token, int pad)
     }
     *out = 0;
     return changed;
+}
+
+bool rl_ports_remove_button(char *text, const char *token, int pad)
+{
+    binding button;
+    return text && token && parse_one(token, strlen(token), &button) && button.dev == DEV_PAD &&
+           remove_matches(text, button, pad, false);
+}
+
+bool rl_ports_rebind(char *out, size_t size, const char *current, const char *token, int pad)
+{
+    binding button;
+    if (!current || strlen(current) >= size || !parse_one(token, strlen(token), &button))
+        return false;
+    strcpy(out, current);
+    remove_matches(out, button, pad, true);
+    size_t used = strlen(out);
+    if (used + (used != 0) + strlen(token) >= size)
+        return false;
+    if (used)
+        out[used++] = ',';
+    strcpy(out + used, token);
+    return rl_ports_valid_binding(out);
 }
 
 static int pad_of(const char *id)
