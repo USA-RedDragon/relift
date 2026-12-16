@@ -317,10 +317,26 @@ ci_tree_record() {
 # renamed test). A crate with no doc tests sets doctest = false and a target
 # with no tests test = false, so cargo never starts an empty harness.
 ci_no_zero_tests() {
-  grep -qE '^running 0 tests$' "$1" || return 0
-  echo "ci: a test binary ran 0 tests (here with the line before it):" >&2
-  grep -B2 -E '^running 0 tests$' "$1" | grep -vE '^(--|running 0 tests)$' >&2
-  return 1
+  # A test may execute another test binary deliberately. Its inherited output
+  # is not a cargo-started harness (diff's replaced-executable test does this
+  # on multicall hosts). Only inspect the first count after each cargo header.
+  # Before any recognized header, quiet logs retain the conservative check.
+  awk '
+    { gsub(/\033\[[0-9;]*m/, ""); sub(/\r$/, "") }
+    /^[[:space:]]*Running .+ \(.+\)$/ || /^[[:space:]]*Doc-tests / {
+      header = $0; headers = 1; count = 1; next
+    }
+    /^running [0-9]+ tests?$/ {
+      if ((count || !headers) && $2 == 0) {
+        print "ci: a test binary ran 0 tests:"
+        if (header != "") print header
+        print $0
+        bad = 1
+      }
+      count = 0
+    }
+    END { exit bad }
+  ' "$1" >&2
 }
 # cargo: marks a successful build, test, check or run for ci_tree_record. A
 # cargo test that runs any test binary with 0 tests fails (ci_no_zero_tests);

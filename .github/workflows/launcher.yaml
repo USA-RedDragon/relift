@@ -80,7 +80,9 @@ jobs:
       - name: Linux build tools
         if: runner.os == 'Linux'
         run: |
-          . scripts/ci/lib.sh
+          launcher_dir=$PWD
+          . ../scripts/ci/lib.sh
+          cd "$launcher_dir"
           ci_apt_sources
           sudo apt-get "${APT_SOURCE_OPTS[@]}" update
           sudo apt-get "${APT_SOURCE_OPTS[@]}" install -y libudev-dev imagemagick squashfs-tools
