@@ -1396,6 +1396,18 @@ static SDL_Keycode compact_key(void)
 
 /** @brief The compact menu key is down and no other key was pressed since: letting it go is RL_MENU_COMPACT. */
 static bool g_compact_armed;
+static rl_menu_repeat g_repeat;
+
+/** @brief Keyboard keycodes occupy the low word alone. Pad IDs are nonzero. */
+static uint64_t pad_source(SDL_JoystickID id, uint32_t control)
+{
+    return ((uint64_t)id << 32) | control;
+}
+
+static void menu_press(int nav, uint64_t source)
+{
+    rl_menu_nav(rl_menu_press(&g_repeat, nav, source, SDL_GetTicks()));
+}
 
 /** @brief The keys every guest gets (F1, F2, F11) and the menu's own input; true when the event was the menu's. */
 static bool menu_event(const SDL_Event *e)
@@ -1435,26 +1447,27 @@ static bool menu_event(const SDL_Event *e)
             return false;
         bool shift = (e->key.mod & SDL_KMOD_SHIFT) != 0;
         switch (k) {
-        case SDLK_UP: rl_menu_nav(RL_MENU_UP); break;
-        case SDLK_DOWN: rl_menu_nav(RL_MENU_DOWN); break;
-        case SDLK_LEFT: rl_menu_nav(RL_MENU_LEFT); break;
-        case SDLK_RIGHT: rl_menu_nav(RL_MENU_RIGHT); break;
+        case SDLK_UP: menu_press(RL_MENU_UP, k); break;
+        case SDLK_DOWN: menu_press(RL_MENU_DOWN, k); break;
+        case SDLK_LEFT: menu_press(RL_MENU_LEFT, k); break;
+        case SDLK_RIGHT: menu_press(RL_MENU_RIGHT, k); break;
         case SDLK_RETURN:
         case SDLK_KP_ENTER:
-        case SDLK_SPACE: rl_menu_nav(RL_MENU_ACCEPT); break;
+        case SDLK_SPACE: menu_press(RL_MENU_ACCEPT, k); break;
         case SDLK_ESCAPE:
         case SDLK_BACKSPACE:
-        case SDLK_AC_BACK: rl_menu_nav(RL_MENU_BACK); break;
-        case SDLK_TAB: rl_menu_nav(shift ? RL_MENU_PREV : RL_MENU_NEXT); break;
-        case SDLK_PAGEDOWN: rl_menu_nav(RL_MENU_NEXT); break;
-        case SDLK_PAGEUP: rl_menu_nav(RL_MENU_PREV); break;
-        case SDLK_Q: rl_menu_nav(RL_MENU_PREV); break;
-        case SDLK_E: rl_menu_nav(RL_MENU_NEXT); break;
+        case SDLK_AC_BACK: menu_press(RL_MENU_BACK, k); break;
+        case SDLK_TAB: menu_press(shift ? RL_MENU_PREV : RL_MENU_NEXT, k); break;
+        case SDLK_PAGEDOWN: menu_press(RL_MENU_NEXT, k); break;
+        case SDLK_PAGEUP: menu_press(RL_MENU_PREV, k); break;
+        case SDLK_Q: menu_press(RL_MENU_PREV, k); break;
+        case SDLK_E: menu_press(RL_MENU_NEXT, k); break;
         default: break;
         }
         return true;
     }
     case SDL_EVENT_KEY_UP:
+        rl_menu_release(&g_repeat, e->key.key);
         return open || (hotkeys_on() && (menu_key(e->key.key, false) || e->key.key == SDLK_F11));
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN: {
         int b = e->gbutton.button;
@@ -1464,33 +1477,35 @@ static bool menu_event(const SDL_Event *e)
         }
         if (!open)
             return false;
+        uint64_t source = pad_source(e->gbutton.which, e->gbutton.button);
         switch (b) {
-        case SDL_GAMEPAD_BUTTON_DPAD_UP: rl_menu_nav(RL_MENU_UP); break;
-        case SDL_GAMEPAD_BUTTON_DPAD_DOWN: rl_menu_nav(RL_MENU_DOWN); break;
-        case SDL_GAMEPAD_BUTTON_DPAD_LEFT: rl_menu_nav(RL_MENU_LEFT); break;
-        case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: rl_menu_nav(RL_MENU_RIGHT); break;
-        case SDL_GAMEPAD_BUTTON_SOUTH: rl_menu_nav(RL_MENU_ACCEPT); break;
+        case SDL_GAMEPAD_BUTTON_DPAD_UP: menu_press(RL_MENU_UP, source); break;
+        case SDL_GAMEPAD_BUTTON_DPAD_DOWN: menu_press(RL_MENU_DOWN, source); break;
+        case SDL_GAMEPAD_BUTTON_DPAD_LEFT: menu_press(RL_MENU_LEFT, source); break;
+        case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: menu_press(RL_MENU_RIGHT, source); break;
+        case SDL_GAMEPAD_BUTTON_SOUTH: menu_press(RL_MENU_ACCEPT, source); break;
         case SDL_GAMEPAD_BUTTON_EAST:
-        case SDL_GAMEPAD_BUTTON_START: rl_menu_nav(RL_MENU_BACK); break;
-        case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: rl_menu_nav(RL_MENU_PREV); break;
-        case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: rl_menu_nav(RL_MENU_NEXT); break;
-        case SDL_GAMEPAD_BUTTON_WEST: rl_menu_nav(RL_MENU_COMPACT); break;
+        case SDL_GAMEPAD_BUTTON_START: menu_press(RL_MENU_BACK, source); break;
+        case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: menu_press(RL_MENU_PREV, source); break;
+        case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: menu_press(RL_MENU_NEXT, source); break;
+        case SDL_GAMEPAD_BUTTON_WEST: menu_press(RL_MENU_COMPACT, source); break;
         default: break;
         }
         return true;
     }
     case SDL_EVENT_GAMEPAD_BUTTON_UP:
+        rl_menu_release(&g_repeat, pad_source(e->gbutton.which, e->gbutton.button));
         return open;
     case SDL_EVENT_GAMEPAD_AXIS_MOTION: {
         if (!open)
             return false;
-        static int last[2];
-        int which = e->gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY ? 0 : e->gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX ? 1 : -1;
-        if (which >= 0) {
-            int v = e->gaxis.value > 20000 ? 1 : e->gaxis.value < -20000 ? -1 : 0;
-            if (v && v != last[which])
-                rl_menu_nav(which == 0 ? (v > 0 ? RL_MENU_DOWN : RL_MENU_UP) : (v > 0 ? RL_MENU_RIGHT : RL_MENU_LEFT));
-            last[which] = v;
+        if (e->gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX || e->gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY) {
+            SDL_Gamepad *pad = SDL_GetGamepadFromID(e->gaxis.which);
+            int x = e->gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX ? e->gaxis.value : SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);
+            int y = e->gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY ? e->gaxis.value : SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
+            int nav = rl_menu_stick(&g_repeat, pad_source(e->gaxis.which, UINT32_MAX), x, y, SDL_GetTicks());
+            if (nav >= 0)
+                rl_menu_nav(nav);
         }
         return true;
     }
@@ -1690,6 +1705,8 @@ static bool dispatch_input(const SDL_Event *e)
         e->type != SDL_EVENT_GAMEPAD_BUTTON_UP && e->type != SDL_EVENT_GAMEPAD_AXIS_MOTION)
         return false;
     enum rl_input_owner owner = rl_menu_input_owner();
+    if (owner != RL_OWNER_MENU)
+        g_repeat.deadline = 0;
     if (owner != RL_OWNER_BIND)
         g_capture_back_down = 0;
     if (owner == RL_OWNER_GAME || owner == RL_OWNER_MENU)
@@ -1706,6 +1723,12 @@ static bool dispatch_input(const SDL_Event *e)
 
 static void handle(const SDL_Event *e)
 {
+    if (e->type == SDL_EVENT_WINDOW_FOCUS_LOST || e->type == SDL_EVENT_WILL_ENTER_BACKGROUND) {
+        g_repeat.deadline = 0;
+        if (rl_menu_input_owner() == RL_OWNER_POINTER)
+            rl_menu_pointer(3, 0, 0);
+    } else if (e->type == SDL_EVENT_GAMEPAD_REMOVED && (g_repeat.source >> 32) == e->gdevice.which)
+        g_repeat.deadline = 0;
     count_host(e);
     if (e->type == SDL_EVENT_SYSTEM_THEME_CHANGED)
         rl_menu_set_dark(SDL_GetSystemTheme() != SDL_SYSTEM_THEME_LIGHT);
@@ -1751,9 +1774,15 @@ static Sint32 wait_ms(void)
     if (SDL_HasJoystick())
         return 1;
 #endif
-    if (rl_mouse_captured() || rl_mouse_pointing())
-        return 10;
-    return 100;
+    Sint32 wait = rl_mouse_captured() || rl_mouse_pointing() ? 10 : 100;
+    if (g_repeat.deadline) {
+        uint64_t now = SDL_GetTicks();
+        if (now >= g_repeat.deadline)
+            return 0;
+        if (g_repeat.deadline - now < (uint64_t)wait)
+            wait = (Sint32)(g_repeat.deadline - now);
+    }
+    return wait;
 }
 
 static void sdl_run(bool (*done)(void *user), void *user)
@@ -1775,6 +1804,15 @@ static void sdl_run(bool (*done)(void *user), void *user)
             rl_menu_open(RL_MENU_SETTINGS, true);
         }
         menu_script();
+        if (g_repeat.deadline) {
+            if (rl_menu_input_owner() != RL_OWNER_MENU)
+                g_repeat.deadline = 0;
+            else {
+                int nav = rl_menu_tick(&g_repeat, SDL_GetTicks());
+                if (nav >= 0)
+                    rl_menu_nav(nav);
+            }
+        }
         wu_draw();
         wu_shots();
         if (rl_text_entry_active() && (g_te.dirty || rl_clock_ns() - __atomic_load_n(&g_te.drawn_ns, __ATOMIC_RELAXED) >=
