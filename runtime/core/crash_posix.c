@@ -17,6 +17,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(__linux__)
+#include <sys/prctl.h>
+#endif
 #include <sys/resource.h>
 #include <unistd.h>
 #if defined(__APPLE__)
@@ -111,7 +114,14 @@ static void no_core(void)
     if (keep && *keep && *keep != '0')
         return;
     struct rlimit none = { 1, 1 };
+#if defined(__linux__)
+    /* A hard zero limit blocks the change to 1, but does not stop a core_pattern pipe.
+     * Keep the original terminating signal and suppress the dump after writing the report. */
+    if (setrlimit(RLIMIT_CORE, &none) != 0)
+        (void)prctl(PR_SET_DUMPABLE, 0L, 0L, 0L, 0L);
+#else
     setrlimit(RLIMIT_CORE, &none);
+#endif
 }
 
 void rl_crash_signal(int sig, void *siginfo, void *ucontext) { rl_crash_signal_kind(sig, siginfo, ucontext, NULL); }

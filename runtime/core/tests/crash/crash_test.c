@@ -230,6 +230,10 @@ static int child(const char *mode)
     if (!strcmp(mode, "core")) {
         struct rlimit all = { RLIM_INFINITY, RLIM_INFINITY };
         setrlimit(RLIMIT_CORE, &all);
+    } else if (!strcmp(mode, "zero-core")) {
+        struct rlimit zero = { 0, 0 };
+        if (setrlimit(RLIMIT_CORE, &zero) != 0)
+            return 8;
     }
 #endif
     g_mode = !strcmp(mode, "ill") ? 1 : !strcmp(mode, "host") ? 2 : 0;
@@ -345,6 +349,13 @@ static int parent(const char *self)
     expect(r, "core: the report was written",
            strstr(r->out, "[relift crash] SIGSEGV") != NULL || strstr(r->out, "[relift crash] SIGBUS") != NULL);
     expect(r, "core: no core dump follows the report (it would take minutes for a game's address space)", !r->cored);
+#if defined(__linux__)
+    if (spawn(self, "zero-core", r) != 0)
+        return 1;
+    expect(r, "zero-core: original fault signal", r->signaled && (r->code == SIGSEGV || r->code == SIGBUS));
+    expect(r, "zero-core: report names the guest function", strstr(r->out, "guest::test::wild()") != NULL);
+    expect(r, "zero-core: no piped dump under a hard zero limit", !r->cored);
+#endif
 #endif
 
     if (spawn(self, "nomap", r) != 0)
