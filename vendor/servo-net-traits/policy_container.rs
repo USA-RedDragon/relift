@@ -8,7 +8,7 @@ use content_security_policy::CspList;
 use malloc_size_of_derive::MallocSizeOf;
 use serde::{Deserialize, Serialize};
 
-use crate::ReferrerPolicy;
+use crate::{Metadata, ReferrerPolicy};
 
 /// When a policy container is associated with a request, it has an additional state of "Client". As
 /// per the spec:
@@ -41,13 +41,87 @@ impl RequestPolicyContainer {
 pub struct PolicyContainer {
     /// <https://html.spec.whatwg.org/multipage/#policy-container-csp-list>
     pub csp_list: Option<CspList>,
+    pub opener_policy: OpenerPolicy,
     /// <https://html.spec.whatwg.org/multipage/#policy-container-embedder-policy>
     pub embedder_policy: EmbedderPolicy,
     /// <https://html.spec.whatwg.org/multipage/#policy-container-referrer-policy>
     pub referrer_policy: ReferrerPolicy,
 }
 
+/// <https://html.spec.whatwg.org/multipage/#cross-origin-opener-policy>
+#[derive(Clone, Copy, Debug, Default, Deserialize, MallocSizeOf, PartialEq, Serialize)]
+pub enum OpenerPolicy {
+    #[default]
+    UnsafeNone,
+    SameOriginAllowPopups,
+    SameOrigin,
+    NoopenerAllowPopups,
+}
+
+/// Both policy headers are single Structured Fields items, not lists.
+fn policy_token(metadata: &Metadata, name: &'static str) -> Option<sfv::Token> {
+    if !metadata.final_url.is_potentially_trustworthy() {
+        return None;
+    }
+    let mut fields = metadata.headers.as_ref()?.get_all(name).iter();
+    let field = fields.next()?;
+    if fields.next().is_some() {
+        return None;
+    }
+    let item: sfv::Item = sfv::Parser::new(field.as_bytes()).parse().ok()?;
+    match item.bare_item {
+        sfv::BareItem::Token(token) => Some(token),
+        _ => None,
+    }
+}
+
+impl OpenerPolicy {
+    pub fn from_response(metadata: &Metadata) -> Self {
+        match policy_token(metadata, "cross-origin-opener-policy").as_deref().map(|t| t.as_str()) {
+            Some("same-origin") => Self::SameOrigin,
+            Some("same-origin-allow-popups") => Self::SameOriginAllowPopups,
+            Some("noopener-allow-popups") => Self::NoopenerAllowPopups,
+            _ => Self::UnsafeNone,
+        }
+    }
+}
+
+impl EmbedderPolicy {
+    pub fn from_response(metadata: &Metadata) -> Self {
+        let value = match policy_token(metadata, "cross-origin-embedder-policy").as_deref().map(|t| t.as_str()) {
+            Some("require-corp") => EmbedderPolicyValue::RequireCorp,
+            Some("credentialless") => EmbedderPolicyValue::Credentialless,
+            _ => EmbedderPolicyValue::UnsafeNone,
+        };
+        Self { value }
+    }
+
+    pub fn is_compatible_with_cross_origin_isolation(&self) -> bool {
+        !matches!(self.value, EmbedderPolicyValue::UnsafeNone)
+    }
+}
+
 impl PolicyContainer {
+    /// <https://html.spec.whatwg.org/multipage/#cross-origin-isolated-capability>
+    pub fn allows_cross_origin_isolation(&self, metadata: &Metadata) -> bool {
+        let Some(headers) = &metadata.headers else { return true };
+        let origin = metadata.final_url.origin();
+        let origin = origin.ascii_serialization();
+        headers.get_all("permissions-policy").iter().all(|header| {
+            let Ok(dict) = sfv::Parser::new(header.as_bytes()).parse::<sfv::Dictionary>() else {
+                return true;
+            };
+            match dict.get("cross-origin-isolated") {
+                Some(sfv::ListEntry::InnerList(list)) => list.items.iter().any(|item| match &item.bare_item {
+                    sfv::BareItem::Token(token) => matches!(token.as_str(), "self" | "*"),
+                    sfv::BareItem::String(value) => value.as_str() == origin,
+                    _ => false,
+                }),
+                _ => true,
+            }
+        })
+    }
+
     pub fn set_csp_list(&mut self, csp_list: Option<CspList>) {
         self.csp_list = csp_list;
     }
@@ -81,5 +155,5 @@ pub enum EmbedderPolicyValue {
     UnsafeNone,
     /// "require-corp"
     RequireCorp,
-    // TODO "credentialless"
+    Credentialless,
 }

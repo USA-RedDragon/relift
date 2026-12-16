@@ -12,17 +12,17 @@ use crate::messaging::CommonScriptMsg;
 
 /// Messages used to control the worker event loops
 #[derive(MallocSizeOf)]
-pub(crate) enum WorkerScriptMsg {
+pub(crate) enum WorkerScriptMsg<T = StructuredSerializedData> {
     /// Common variants associated with the script messages
     Common(CommonScriptMsg),
     /// Message sent through Worker.postMessage
-    DOMMessage(MessageData),
+    DOMMessage(MessageData<T>),
 }
 
 #[derive(MallocSizeOf)]
-pub(crate) struct MessageData {
+pub(crate) struct MessageData<T = StructuredSerializedData> {
     pub origin: ImmutableOrigin,
-    pub data: Box<StructuredSerializedData>,
+    pub data: Box<T>,
     pub pipeline_id: PipelineId,
 }
 

@@ -677,12 +677,13 @@ impl WorkerGlobalScope {
             //
             // Step 1. If response's URL's scheme is "blob", then return a clone of response's URL's
             // blob URL entry's environment's policy container.
-            self.set_csp_list(parent_policy_container.csp_list.clone());
-            self.set_referrer_policy(parent_policy_container.get_referrer_policy());
+            *self.policy_container.borrow_mut() = Arc::new(parent_policy_container.clone());
             return;
         }
         // Step 3. Set result's CSP list to the result of parsing a response's Content Security Policies given response.
         self.set_csp_list(parse_csp_list_from_metadata(&metadata.headers));
+        Arc::make_mut(&mut self.policy_container.borrow_mut()).embedder_policy =
+            net_traits::policy_container::EmbedderPolicy::from_response(metadata);
         // Step 5. Set result's referrer policy to the result of parsing the `Referrer-Policy`
         // header given response. [REFERRERPOLICY]
         let referrer_policy = metadata
@@ -697,6 +698,12 @@ impl WorkerGlobalScope {
     #[expect(unsafe_code)]
     pub(crate) fn on_complete(&self, cx: &mut JSContext, script: Option<Script>) {
         // Step 1. If script is null or if script's error to rethrow is non-null, then:
+        // An isolated dedicated worker must opt into COEP before executing either
+        // classic or module code. Local URLs inherit their creator's policy above.
+        let script = script.filter(|_| {
+            self.globalscope.isolated_cluster().is_none() ||
+                self.policy_container().embedder_policy.is_compatible_with_cross_origin_isolation()
+        });
         let script = match script {
             Some(Script::Classic(script)) if !script.has_rethrow_error() => Script::Classic(script),
             Some(Script::Module(module)) if !module.has_rethrow_error() => Script::Module(module),
@@ -1138,6 +1145,11 @@ impl WorkerGlobalScopeMethods<crate::DomTypeHolder> for WorkerGlobalScope {
                 .ascii_serialization()
                 .into_owned(),
         )
+    }
+
+    /// <https://html.spec.whatwg.org/multipage/#dom-crossoriginisolated>
+    fn CrossOriginIsolated(&self) -> bool {
+        self.globalscope.isolated_cluster().is_some()
     }
 
     /// <https://w3c.github.io/webappsec-secure-contexts/#dom-windoworworkerglobalscope-issecurecontext>

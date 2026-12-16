@@ -17,7 +17,7 @@ use script_bindings::js::JS_NewObject;
 use script_bindings::reflector::reflect_weak_referenceable_dom_object;
 use script_bindings::structuredclone::StructuredData;
 use servo_base::id::{MessagePortId, MessagePortIndex};
-use servo_constellation_traits::{MessagePortImpl, PortMessageTask};
+use servo_constellation_traits::{MessagePortImpl, PortMessageData, PortMessageTask};
 
 use crate::dom::bindings::codegen::Bindings::EventHandlerBinding::EventHandlerNonNull;
 use crate::dom::bindings::codegen::Bindings::MessagePortBinding::{
@@ -154,7 +154,16 @@ impl MessagePort {
         }
 
         // Step 5
-        let data = structuredclone::write(cx, message, Some(transfer))?;
+        let global = self.global();
+        let local = global.isolated_cluster().is_some() &&
+            target_port.as_ref().is_some_and(|id| global.is_managing_port(id));
+        let data = if local {
+            PortMessageData::Local(Some(Box::new(structuredclone::write_local(
+                cx, &global, message, Some(transfer),
+            )?)))
+        } else {
+            PortMessageData::Serialized(Box::new(structuredclone::write(cx, message, Some(transfer))?))
+        };
 
         if doomed {
             // TODO: The spec says to optionally report such a case to a dev console.

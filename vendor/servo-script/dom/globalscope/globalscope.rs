@@ -65,7 +65,7 @@ use servo_base::id::{
 use servo_config::pref;
 use servo_constellation_traits::{
     BlobData, BlobImpl, BroadcastChannelMsg, ConstellationInterest, FileBlob, MessagePortImpl,
-    PortMessageTask, ScriptToConstellationChan, ScriptToConstellationMessage,
+    PortMessageData, PortMessageTask, ScriptToConstellationChan, ScriptToConstellationMessage,
     ScriptToConstellationSender, ServiceWorkerState,
 };
 use servo_url::{ImmutableOrigin, MutableOrigin, ServoUrl};
@@ -93,7 +93,7 @@ use crate::dom::bindings::conversions::{root_from_object, root_from_object_stati
 #[cfg(feature = "js_backtrace")]
 use crate::dom::bindings::error::LAST_EXCEPTION_BACKTRACE;
 use crate::dom::bindings::error::{
-    ErrorInfo, Fallible, report_pending_exception, take_and_report_pending_exception_for_api,
+    Error, ErrorInfo, Fallible, report_pending_exception, take_and_report_pending_exception_for_api,
 };
 use crate::dom::bindings::frozenarray::CachedFrozenArray;
 use crate::dom::bindings::inheritance::Castable;
@@ -304,6 +304,11 @@ pub(crate) struct GlobalScope {
     /// <https://console.spec.whatwg.org/#count>
     console_count_map: DomRefCell<HashMap<TracedDOMString, usize>>,
 
+    /// Top-level agent cluster which grants this global shared memory access.
+    /// Initialized before reflection, never inherited by shared or service workers.
+    #[no_trace]
+    isolated_cluster: OnceCell<PipelineId>,
+
     /// Is considered in a secure context
     inherited_secure_context: Option<bool>,
 
@@ -460,6 +465,7 @@ impl GlobalScope {
             console_group_stack: DomRefCell::new(Vec::new()),
             console_count_map: Default::default(),
             inherited_secure_context,
+            isolated_cluster: OnceCell::new(),
             unminified_js_dir: unminify_js.then(|| unminified_path("unminified-js")),
             byte_length_queuing_strategy_size_function: OnceCell::new(),
             count_queuing_strategy_size_function: OnceCell::new(),
@@ -483,7 +489,7 @@ impl GlobalScope {
     }
 
     /// Is this global managing a given port?
-    pub(super) fn is_managing_port(&self, port_id: &MessagePortId) -> bool {
+    pub(crate) fn is_managing_port(&self, port_id: &MessagePortId) -> bool {
         if let MessagePortState::Managed(_router_id, message_ports) =
             &*self.message_port_state.borrow()
         {
@@ -1221,7 +1227,14 @@ impl GlobalScope {
                 // consisting of all MessagePort objects in deserializeRecord.[[TransferredValues]],
                 // if any, maintaining their relative order.
                 // Note: both done in `structuredclone::read`.
-                if let Ok(ports) = structuredclone::read(cx, self, data, message_clone.handle_mut())
+                let result = match data {
+                    PortMessageData::Serialized(data) => structuredclone::read(cx, self, *data, message_clone.handle_mut()),
+                    PortMessageData::Local(data) => data
+                        .and_then(|data| data.downcast::<structuredclone::LocalMessage>().ok())
+                        .ok_or(Error::DataClone(None))
+                        .and_then(|data| structuredclone::read_local(cx, self, *data, message_clone.handle_mut())),
+                };
+                if let Ok(ports) = result
                 {
                     // Note: if this port is used to transfer a stream, we handle the events in Rust.
                     if let Some(transform) = cross_realm_transform.deref().as_ref() {
@@ -2951,6 +2964,16 @@ impl GlobalScope {
         );
     }
 
+    pub(crate) fn init_isolated_cluster(&self, cluster: Option<PipelineId>) {
+        if let Some(id) = cluster {
+            self.isolated_cluster.set(id).unwrap();
+        }
+    }
+
+    pub(crate) fn isolated_cluster(&self) -> Option<PipelineId> {
+        self.isolated_cluster.get().copied()
+    }
+
     pub(crate) fn inherited_secure_context(&self) -> Option<bool> {
         self.inherited_secure_context
     }
@@ -3120,9 +3143,9 @@ impl GlobalScope {
                 .map(|js| js.get())
                 .collect::<Vec<_>>());
 
-        let data = structuredclone::write(cx, value, Some(guard))?;
+        let data = structuredclone::write_local(cx, self, value, Some(guard))?;
 
-        structuredclone::read(cx, self, data, retval)?;
+        structuredclone::read_local(cx, self, data, retval)?;
 
         Ok(())
     }

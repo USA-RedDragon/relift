@@ -236,7 +236,20 @@ pub struct PortMessageTask {
     /// The origin of this task.
     pub origin: ImmutableOrigin,
     /// A data-holder for serialized data and transferred objects.
-    pub data: StructuredSerializedData,
+    pub data: PortMessageData,
+}
+
+/// Script owns the engine-specific clone. The constellation can move it but
+/// must never put its contents on the wire. A port moved across processes
+/// before delivery receives messageerror rather than serialized pointers.
+#[derive(Debug, Deserialize, MallocSizeOf, Serialize)]
+pub enum PortMessageData {
+    Serialized(Box<StructuredSerializedData>),
+    Local(
+        #[serde(skip)]
+        #[ignore_malloc_size_of = "Opaque script-owned clone storage"]
+        Option<Box<dyn std::any::Any + Send>>,
+    ),
 }
 
 /// The information needed by a global to process the transfer of a port.

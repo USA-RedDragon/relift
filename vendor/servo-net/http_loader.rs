@@ -1439,7 +1439,11 @@ async fn http_network_or_cache_fetch(
 
     // Step 8.4: If Cross-Origin-Embedder-Policy allows credentials with request returns false, then
     // set includeCredentials to false.
-    // TODO(#33616): Requires request's client object
+    let include_credentials = include_credentials && !(http_request.mode == RequestMode::NoCors &&
+        http_request.client.as_ref().is_some_and(|client| {
+            matches!(client.policy_container.embedder_policy.value, EmbedderPolicyValue::Credentialless)
+        }) && (http_request.redirect_taint_for_request() != RedirectTaint::SameOrigin ||
+            !matches!(&http_request.origin, Origin::Origin(origin) if *origin == http_request.current_url().origin())));
 
     // Step 8.5 Let contentLength be httpRequest’s body’s length, if httpRequest’s body is non-null;
     // otherwise null.
@@ -2122,7 +2126,8 @@ fn cross_origin_resource_policy_internal_check(
             // Do nothing.
             EmbedderPolicyValue::UnsafeNone => None,
             // Set policy to `same-origin`.
-            EmbedderPolicyValue::RequireCorp => Some("same-origin"),
+            EmbedderPolicyValue::Credentialless if !response.request_includes_credentials && matches!(for_navigation, ForNavigation::No) => None,
+            EmbedderPolicyValue::RequireCorp | EmbedderPolicyValue::Credentialless => Some("same-origin"),
         });
 
     // Step 5. Switch on policy:
