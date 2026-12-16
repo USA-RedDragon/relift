@@ -9,7 +9,7 @@
 #include <string.h>
 
 enum { NFD=24, QUEUE=64, INVALID=-4, NOENT=-6, FULL=-5 };
-typedef enum { UNUSED, FS, DI, ES, FILE_HANDLE, STM, HOOK, SD, USB } device;
+typedef enum { UNUSED, FS, DI, ES, FILE_HANDLE, STM, HOOK, SD, USB, NCD } device;
 enum { DEFERRED=INT32_MIN };
 typedef struct { uint8_t *data; uint32_t size,addr,fd; uint8_t endpoint; } waiting;
 struct rl_wii_ios {
@@ -56,6 +56,7 @@ static int open_path(rl_wii_ios *s,uint32_t addr,uint32_t mode)
     else if(!strcmp(path,"/dev/stm/eventhook")) type=HOOK;
     else if(!strcmp(path,"/dev/sdio/slot0") || !strcmp(path,"/dev/sdio")) type=SD;
     else if(!strcmp(path,"/dev/usb/oh1") || !strcmp(path,"/dev/usb/oh1/57e/305") || !strcmp(path,"/dev/usb/oh1/057e/0305")) type=USB;
+    else if(!strcmp(path,"/dev/net/ncd/manage")) type=NCD;
     else if(path[0]=='/' && strncmp(path,"/dev/",5)) type=FILE_HANDLE;
     else return NOENT;
     for (int i=0;i<NFD;i++) {
@@ -258,6 +259,12 @@ static int vectors(rl_wii_ios *s,uint32_t fd,uint32_t addr,const uint8_t *args)
     }
     device type=s->fd[fd];
     if(type==USB) return usb(s,fd,addr,op,v,ni,no);
+    if(type==NCD) {
+        /* The console has no network. GetLinkStatus (7): result 0, link LINK_NONE (2, Dolphin's WiiNetConfig.h).
+         * The socket device /dev/net/ip/top is absent, so libogc's net_init ends with an error at once. */
+        if(op!=7 || ni!=0 || no!=1 || v[0].n<8) return INVALID;
+        store(v[0].p,0);store(v[0].p+4,2);return 0;
+    }
     if(type==FS) return directory(storage(s),op,v,ni,no);
     if(type==ES) return es(s,op,v,ni,no);
     if(type==DI && op==0x8b && ni==3 && no==2 && v[4].n>=4) {

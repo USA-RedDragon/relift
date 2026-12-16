@@ -89,6 +89,21 @@ TEST(wii_ios_stm_and_offline_devices)
     CHECK_EQ(rl_ios_power_request(s),0x2003);
     rl_ios_free(s);
 }
+TEST(wii_ios_network_manager_reports_no_link)
+{
+    /* The console has no network: NCD's manager is there (an absent one makes libogc's net_init retry forever, as
+     * while IOS loads its network module) and reports no link; the socket device stays absent. */
+    rl_wii_ios *s=start();
+    int fd=device(s,"/dev/net/ncd/manage");
+    CHECK(fd>=0);
+    put(0x400,0xffffffff);put(0x404,0xffffffff);
+    vec(0,0x400,0x20);
+    CHECK_EQ(call(s,7,fd,7,0,1,0x300,0),0);
+    CHECK_EQ(get(0x400),0);
+    CHECK_EQ(get(0x404),2); /* LINK_NONE */
+    CHECK_EQ(device(s,"/dev/net/ip/top"),-6);
+    rl_ios_free(s);
+}
 TEST(wii_ios_usb)
 {
     rl_wii_ios *s=start();
