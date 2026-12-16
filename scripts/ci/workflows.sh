@@ -24,6 +24,7 @@ scripts/ci/all-stops.sh
 scripts/ci/workflow-pins-test.sh
 scripts/ci/release-workflows-test.sh
 python3 -I scripts/ci/test_release_manifest.py
+python3 -I scripts/ci/test_wasm_runtime_pack.py
 scripts/ci/test_release_extras.sh
 scripts/ci/fetch-test.sh
 scripts/ci/zero-tests-self.sh
