@@ -319,6 +319,14 @@ static int command(rl_wii_bt *bt, const uint8_t *p, size_t n)
             status(bt, op, 2);
             return (int)n;
         }
+        if (!rl_wii_controls_remote(h - 1)) {
+            /* A Remote that is off never answers the page: Page Timeout, no handle. */
+            status(bt, op, 0);
+            connected[0] = 4;
+            connected[1] = 0;
+            event(bt, 3, connected, sizeof connected);
+            return (int)n;
+        }
         link_state *l = bt->links + h - 1;
         l->connected = true;
         l->incoming = op == 0x409;
@@ -408,7 +416,8 @@ void rl_wii_bt_tick(rl_wii_bt *bt, uint64_t milliseconds)
     for (unsigned i = 0; i < SLOTS; i++) {
         link_state *l = bt->links + i;
         if (!l->connected) {
-            if (!l->requested && bt->scan && milliseconds >= bt->discover && bt->events.count < DEPTH) {
+            if (!l->requested && bt->scan && milliseconds >= bt->discover && bt->events.count < DEPTH &&
+                rl_wii_controls_remote(i)) {
                 uint8_t req[10] = {0, 0, 0, 0, 0, 0, 4, 0x25, 0, 1};
                 address(req, i + 1);
                 event(bt, 4, req, sizeof req);

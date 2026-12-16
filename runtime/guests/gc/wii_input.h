@@ -13,6 +13,8 @@ typedef struct rl_wii_controls {
 } rl_wii_controls;
 void rl_wii_controls_init(rl_wii_controls *c);
 enum rl_wii_extension rl_wii_controls_extension(unsigned player);
+/** @brief Whether player's Wii Remote is turned on (setting wii.pN.remote; only Remote 1 by default). */
+bool rl_wii_controls_remote(unsigned player);
 void rl_wii_controls_sample(rl_wii_controls *c, unsigned player, const rl_input_snapshot *s, uint64_t ms,
                             rl_wii_input *out);
 #endif

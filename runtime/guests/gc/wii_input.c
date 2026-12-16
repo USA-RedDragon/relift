@@ -18,7 +18,16 @@ static const char *const extensions[] = {"none", "nunchuk", "classic"};
      .choices = extensions,                                                                                            \
      .nchoices = 3,                                                                                                    \
      .page = "Controls"}
-static const rl_setting_def defs[] = {EXTENSION(1), EXTENSION(2), EXTENSION(3), EXTENSION(4)};
+#define REMOTE(N, ON)                                                                                                  \
+    {.key = "wii.p" #N ".remote",                                                                                      \
+     .type = RL_SETTING_BOOL,                                                                                          \
+     .label = "Wii Remote " #N " connected",                                                                           \
+     .description = "Whether this Wii Remote is turned on and asks the console to connect.",                         \
+     .apply = RL_APPLY_LIVE,                                                                                           \
+     .def_int = ON,                                                                                                    \
+     .page = "Controls"}
+static const rl_setting_def defs[] = {EXTENSION(1), EXTENSION(2), EXTENSION(3), EXTENSION(4),
+                                      REMOTE(1, 1),    REMOTE(2, 0),    REMOTE(3, 0),    REMOTE(4, 0)};
 static const char *const ports[] = {"p1", "p2", "p3", "p4"};
 
 enum {
@@ -77,7 +86,7 @@ static const rl_control_decl bindings[NCONTROLS] = {{"wii_left", 0, "gamepad:dpa
 
 void rl_wii_controls_init(rl_wii_controls *c)
 {
-    rl_settings_declare(defs, 4);
+    rl_settings_declare(defs, sizeof defs / sizeof defs[0]);
     for (unsigned i = 0; i < 4; i++) {
         if (rl_ports_find(ports[i], "wii_a") == RL_PORT_NONE) {
             rl_control_decl controls[NCONTROLS];
@@ -104,6 +113,7 @@ enum rl_wii_extension rl_wii_controls_extension(unsigned player)
 {
     return (enum rl_wii_extension)rl_setting_enum(defs[player].key);
 }
+bool rl_wii_controls_remote(unsigned player) { return player < 4 && rl_setting_bool(defs[4 + player].key); }
 static float limit(float x, float max) { return x >= 0 ? (x < max ? x : max) : 0; }
 static unsigned stick(float x) { return 128 + (int)(127 * x); }
 void rl_wii_controls_sample(rl_wii_controls *c, unsigned i, const rl_input_snapshot *s, uint64_t ms, rl_wii_input *out)

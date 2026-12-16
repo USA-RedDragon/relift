@@ -60,9 +60,53 @@ TEST(wii_bt_reset_scan_and_incoming_link)
     rl_wii_bt_destroy(bt);
 }
 
+/* Runs page scan for a second of guest time and counts the Remotes that ask to connect. */
+static unsigned remotes_asking(void)
+{
+    rl_wii_bt *bt = rl_wii_bt_create();
+    uint8_t p[260];
+    rl_wii_bt_transfer(bt, 0, (uint8_t[]){0x1a, 12, 1, 2}, 4);
+    unsigned n = 0;
+    for (uint64_t ms = 0; ms <= 1000; ms += 5) {
+        rl_wii_bt_tick(bt, ms);
+        int got;
+        while ((got = rl_wii_bt_transfer(bt, 0x81, p, sizeof p)) > 0)
+            n += p[0] == 4;
+    }
+    rl_wii_bt_destroy(bt);
+    return n;
+}
+
+TEST(wii_bt_only_connected_remotes_ask_to_connect)
+{
+    /* Remote 1 is on by default and the others are off, as a console with one Remote turned on. */
+    CHECK_EQ(remotes_asking(), 1);
+    rl_settings_set("wii.p1.remote", "false");
+    CHECK_EQ(remotes_asking(), 0);
+    rl_settings_set("wii.p2.remote", "true");
+    rl_settings_set("wii.p4.remote", "true");
+    CHECK_EQ(remotes_asking(), 2);
+    rl_settings_set("wii.p1.remote", "true");
+    rl_settings_set("wii.p2.remote", "false");
+    rl_settings_set("wii.p4.remote", "false");
+}
+
+TEST(wii_bt_paging_an_absent_remote_times_out)
+{
+    rl_wii_bt *bt = rl_wii_bt_create();
+    uint8_t p[260];
+    uint8_t connect[16] = {5, 4, 13, 3, 1, 0, 0, 0, 2};
+    CHECK(rl_wii_bt_transfer(bt, 0, connect, sizeof connect) == 16);
+    CHECK(rl_wii_bt_transfer(bt, 0x81, p, sizeof p) == 6 && p[0] == 15 && p[2] == 0);
+    /* Connection Complete with Page Timeout (0x04) and no handle in use. */
+    CHECK(rl_wii_bt_transfer(bt, 0x81, p, sizeof p) == 13 && p[0] == 3 && p[2] == 4);
+    rl_wii_bt_destroy(bt);
+}
+
 TEST(wii_bt_outgoing_link_l2cap_hid_and_flow_control)
 {
     rl_wii_bt *bt = rl_wii_bt_create();
+    rl_settings_set("wii.p2.remote", "true");
     uint8_t p[260];
     uint8_t connect[16] = {5, 4, 13, 2, 1, 0, 0, 0, 2};
     CHECK(rl_wii_bt_transfer(bt, 0, connect, sizeof connect) == 16);
@@ -97,4 +141,5 @@ TEST(wii_bt_outgoing_link_l2cap_hid_and_flow_control)
     CHECK(rl_pad_haptics_get(1, 0).low_amp == 1);
     rl_wii_bt_destroy(bt);
     CHECK(rl_pad_haptics_get(1, 0).low_amp == 0);
+    rl_settings_set("wii.p2.remote", "false");
 }
