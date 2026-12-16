@@ -68,6 +68,19 @@ pub struct Guest {
 /// whether a file is theirs.
 pub const GUESTS: &[Guest] = &[
     Guest {
+        key: "gc",
+        label: "GameCube",
+        input: "a GameCube disc image",
+        dev_build: true,
+        package: Package::Never,
+        sysroot: false,
+        is_input: crate::gc::is_disc,
+        import: |s, p, _, ui| crate::gc::import(s, p, ui),
+        build: crate::gc::build,
+        run: crate::gc::run,
+        report_root: None,
+    },
+    Guest {
         key: "gb",
         label: "Game Boy",
         input: "a cartridge ROM",

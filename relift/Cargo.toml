@@ -33,6 +33,8 @@ relift-cpu-sm83 = { workspace = true }
 relift-diff = { workspace = true }
 relift-emit = { workspace = true }
 relift-gb = { workspace = true }
+relift-gc = { workspace = true }
+relift-gc-formats = { workspace = true }
 relift-gb-analyze = { workspace = true }
 relift-gb-formats = { workspace = true }
 relift-gpu-nv = { workspace = true }

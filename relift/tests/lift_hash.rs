@@ -168,6 +168,20 @@ fn every_crate_a_lifting_crate_links_is_hashed() {
 }
 
 #[test]
+fn gamecube_boot_trace_inputs_move_the_disc_cache_key() {
+    let root = tree("gc-hash");
+    for c in lift_hash::GC_CRATES {
+        put(&root, &format!("{c}/src/lib.rs"), b"fn original() {}");
+    }
+    for c in lift_hash::GC_CRATES {
+        let before = lift_hash::gc_hash(&root).expect("GameCube hash");
+        put(&root, &format!("{c}/src/lib.rs"), b"fn changed() {}");
+        assert_ne!(before, lift_hash::gc_hash(&root).expect("GameCube hash"));
+    }
+    fs::remove_dir_all(root).expect("scratch");
+}
+
+#[test]
 fn the_real_tree_hashes_and_ignores_the_runtime() {
     let root = workspace();
     let files = lift_hash::files(&root).expect("files");

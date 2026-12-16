@@ -19,6 +19,7 @@ pub mod game_settings;
 pub mod gamedata;
 pub mod gb;
 pub mod gba;
+pub mod gc;
 pub mod guest_settings;
 pub mod guests;
 pub mod hints;

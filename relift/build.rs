@@ -29,6 +29,12 @@ fn main() {
     let h = lift_hash::hash(root).expect("the lifting sources can be read");
     let hex: String = h.iter().map(|b| format!("{b:02x}")).collect();
     println!("cargo:rustc-env=RELIFT_LIFT_HASH={hex}");
+    for c in lift_hash::GC_CRATES {
+        println!("cargo:rerun-if-changed=../{c}");
+    }
+    let gc = lift_hash::gc_hash(root).expect("the GameCube lifting sources can be read");
+    let gc_hex: String = gc.iter().map(|b| format!("{b:02x}")).collect();
+    println!("cargo:rustc-env=RELIFT_LIFT_HASH_GC={hex}{gc_hex}");
     let out =
         Path::new(&std::env::var_os("OUT_DIR").expect("cargo sets OUT_DIR")).join("runtime.pack");
     println!("cargo:rerun-if-changed=../runtime");
