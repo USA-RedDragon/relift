@@ -20,6 +20,23 @@ static void sysv_memset(rl_ctx *c, uint8_t *mem)
     c->r[0] = dst;
 }
 
+/* __memcpy_chk, __memmove_chk and __memset_chk(dst, src|byte, len, dstlen). */
+static void sysv_memmove_chk(rl_ctx *c, uint8_t *mem)
+{
+    if (c->r[1] < c->r[2])
+        embed_fault(c, IMPORT);
+    else
+        sysv_memmove(c, mem);
+}
+
+static void sysv_memset_chk(rl_ctx *c, uint8_t *mem)
+{
+    if (c->r[1] < c->r[2])
+        embed_fault(c, IMPORT);
+    else
+        sysv_memset(c, mem);
+}
+
 static void sysv_memchr(rl_ctx *c, uint8_t *mem)
 {
     uint64_t src = c->r[7], n = c->r[2];

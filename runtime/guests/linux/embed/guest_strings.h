@@ -22,12 +22,18 @@ static void sysv_dup(rl_ctx *c, uint8_t *mem, unsigned step)
 static void sysv_strdup(rl_ctx *c, uint8_t *mem) { sysv_dup(c, mem, 1); }
 static void sysv_wcsdup(rl_ctx *c, uint8_t *mem) { sysv_dup(c, mem, 4); }
 
-static void sysv_append(rl_ctx *c, uint8_t *mem, int append, unsigned step, uint64_t max)
+static void sysv_append(rl_ctx *c, uint8_t *mem, int append, unsigned step, uint64_t max, uint64_t room)
 {
     uint64_t dst = c->r[7], src = c->r[6];
     uint64_t off = append ? sysv_length(c, mem, dst, step, UINT64_MAX) * step : 0;
     uint64_t bytes = sysv_length(c, mem, src, step, max) * step;
-    if (c->pend.kind != RL_PEND_NONE || !sysv_range(c, dst + off, bytes + step, 1))
+    if (c->pend.kind != RL_PEND_NONE)
+        return;
+    if (off + bytes + step > room) {
+        embed_fault(c, IMPORT);
+        return;
+    }
+    if (!sysv_range(c, dst + off, bytes + step, 1))
         return;
     if (bytes)
         memmove(mem + dst + off, mem + src, bytes);
@@ -35,9 +41,15 @@ static void sysv_append(rl_ctx *c, uint8_t *mem, int append, unsigned step, uint
     c->r[0] = dst;
 }
 
-static void sysv_wcsncat(rl_ctx *c, uint8_t *mem) { sysv_append(c, mem, 1, 4, c->r[2]); }
-static void sysv_strcat(rl_ctx *c, uint8_t *mem) { sysv_append(c, mem, 1, 1, UINT64_MAX); }
-static void sysv_strcpy(rl_ctx *c, uint8_t *mem) { sysv_append(c, mem, 0, 1, UINT64_MAX); }
+static void sysv_wcsncat(rl_ctx *c, uint8_t *mem) { sysv_append(c, mem, 1, 4, c->r[2], UINT64_MAX); }
+static void sysv_strcat(rl_ctx *c, uint8_t *mem) { sysv_append(c, mem, 1, 1, UINT64_MAX, UINT64_MAX); }
+static void sysv_strcpy(rl_ctx *c, uint8_t *mem) { sysv_append(c, mem, 0, 1, UINT64_MAX, UINT64_MAX); }
+
+/* The fortified forms a distribution compiler (Ubuntu, Debian) emits when it
+ * knows the destination size: glibc aborts when the destination is too small,
+ * so a guest that would overflow faults instead of writing. */
+static void sysv_strcpy_chk(rl_ctx *c, uint8_t *mem) { sysv_append(c, mem, 0, 1, UINT64_MAX, c->r[2]); }
+static void sysv_strcat_chk(rl_ctx *c, uint8_t *mem) { sysv_append(c, mem, 1, 1, UINT64_MAX, c->r[2]); }
 
 static void sysv_strncpy(rl_ctx *c, uint8_t *mem)
 {
@@ -52,6 +64,14 @@ static void sysv_strncpy(rl_ctx *c, uint8_t *mem)
     if (len < n)
         memset(mem + dst + len, 0, n - len);
     c->r[0] = dst;
+}
+
+static void sysv_strncpy_chk(rl_ctx *c, uint8_t *mem)
+{
+    if (c->r[1] < c->r[2])
+        embed_fault(c, IMPORT);
+    else
+        sysv_strncpy(c, mem);
 }
 
 static void sysv_wcompare(rl_ctx *c, uint8_t *mem, int string)

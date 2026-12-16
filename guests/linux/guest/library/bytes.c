@@ -48,3 +48,25 @@ uint64_t exercise(uint64_t addr)
     free(dup);
     return 42;
 }
+#ifdef CHECKED
+/* Known destination size, run-time lengths: a fortifying compiler (Ubuntu,
+ * Debian) calls the __*_chk forms here. */
+uint64_t checked(uint64_t text, uint64_t n)
+{
+    const char *s = (const char *)(uintptr_t)text;
+    char buf[16];
+    memset(buf, 'x', n);
+    memcpy(buf, "0123456789abcdef", n);
+    memmove(buf + 1, buf, n - 1);
+    if (n > 15 || memcmp(buf, "0012345678", n < 10 ? n : 10))
+        return 1;
+    buf[n] = 0;
+    if (strcpy(buf, s) != buf || strcat(buf, s) != buf || strlen(buf) != 2 * strlen(s))
+        return 2;
+    uint64_t room = n;
+    __asm__("" : "+r"(room));
+    if (strncpy(buf, s, room) != buf || strcmp(buf, s))
+        return 3;
+    return 42;
+}
+#endif
