@@ -37,8 +37,8 @@ typedef struct scene {
     uint8_t tex[2 * 2 * 4];
 } scene;
 
-/** @brief Whether the renderer reaches the EFB by framebuffer fetch (the stand-in fragment program differs). */
-static bool g_fetch;
+/** @brief How the renderer reaches the EFB (the stand-in fragment program differs). */
+static uint32_t g_pe;
 
 static rl_gxvk *up(void)
 {
@@ -48,7 +48,7 @@ static rl_gxvk *up(void)
     if (!g)
         printf("    (no Vulkan device: skipped)\n");
     else
-        g_fetch = rl_gxvk_pe(g) == RLFL_PE_FETCH;
+        g_pe = rl_gxvk_pe(g);
     return g;
 }
 
@@ -87,8 +87,13 @@ static void scene_init(scene *s, const quad *q)
     d->key = 0x6a7e57;
     d->vert = gxvk_test_vert;
     d->vert_words = sizeof gxvk_test_vert / 4;
-    d->frag = g_fetch ? gxvk_test_frag_fetch : gxvk_test_frag_image;
-    d->frag_words = g_fetch ? sizeof gxvk_test_frag_fetch / 4 : sizeof gxvk_test_frag_image / 4;
+    /* Under the interlock the EFB's read-modify-write sits inside it, as in the generated programs. */
+    d->frag = g_pe == RLFL_PE_FETCH       ? gxvk_test_frag_fetch
+              : g_pe == RLFL_PE_INTERLOCK ? gxvk_test_frag_interlock
+                                          : gxvk_test_frag_image;
+    d->frag_words = g_pe == RLFL_PE_FETCH       ? sizeof gxvk_test_frag_fetch / 4
+                    : g_pe == RLFL_PE_INTERLOCK ? sizeof gxvk_test_frag_interlock / 4
+                                                : sizeof gxvk_test_frag_image / 4;
     d->prim = RLFL_TRIANGLES;
     d->vertices = s->v;
     d->vertex_count = 6;
