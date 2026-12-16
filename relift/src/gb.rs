@@ -529,6 +529,7 @@ fn build_for(
             "core/thread.c",
             "cpus/sm83/sm83.c",
             "guests/gb/exact/exact.c",
+            "host/wasm/channel.c",
             "host/wasm/gb.c",
             "host/wasm/support.c",
         ] {

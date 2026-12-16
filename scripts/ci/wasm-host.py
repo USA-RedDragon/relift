@@ -1,4 +1,4 @@
-"""Build the synthetic GB cartridge; verify its P1-driven palette in Wasmtime."""
+"""Build the synthetic GB cartridge; verify its P1-driven palette over the host channel in Wasmtime."""
 
 from pathlib import Path
 import runpy
@@ -27,10 +27,23 @@ for args in [['import', str(rom)], ['build', '--target', 'wasm32-wasip1']]:
     subprocess.run([str(Path(sys.argv[1]).resolve()), '--cache-dir', str(work / 'cache'), *args], cwd=work, check=True)
 module = work / 'program.wasm'
 size = 160 * 144 * 3
-frames = subprocess.run(['wasmtime', str(module)], input=bytes([0]*4+[1]*4+[0]*4), stdout=subprocess.PIPE, check=True).stdout
-assert len(frames) == size * 12, len(frames)
+keys = [0] * 4 + [1] * 4 + [0] * 4
+chan = work / 'channel'
+chan.mkdir(exist_ok=True)
+(chan / 'in').write_bytes(b''.join(b'K\0\0\0\4\0\0\0' + k.to_bytes(4, 'little') for k in keys))
+(chan / 'out').write_bytes(b'')
+subprocess.run(['wasmtime', '--dir', '%s::/relift' % chan, str(module)], cwd=work, stdin=subprocess.DEVNULL, check=True)
+data = (chan / 'out').read_bytes()
+frames, pos = [], 0
+while pos < len(data):
+    kind, n = data[pos:pos + 1], int.from_bytes(data[pos + 4:pos + 8], 'little')
+    assert kind == b'V' and n == 4 + size, (kind, n)
+    assert data[pos + 8:pos + 12] == bytes([160, 0, 144, 0])
+    frames.append(data[pos + 12:pos + 8 + n])
+    pos += 8 + n
+assert len(frames) == len(keys), len(frames)
 for i, label in [(3, 'idle'), (7, 'pressed'), (11, 'released')]:
-    rgb = frames[i*size:(i+1)*size]
+    rgb = frames[i]
     assert len(set(zip(*[iter(rgb)]*3))) == 2, label
     (work / (label + '.rgb')).write_bytes(rgb)
 assert (work/'idle.rgb').read_bytes() == (work/'released.rgb').read_bytes() != (work/'pressed.rgb').read_bytes()
