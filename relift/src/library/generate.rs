@@ -12,6 +12,7 @@ pub(super) fn sysv_service(name: &str) -> Option<&'static str> {
         "fminf@GLIBC_2.2.5" => Some("sysv_fminf"),
         "roundf@GLIBC_2.2.5" => Some("sysv_roundf"),
         "vswprintf@GLIBC_2.2.5" => Some("sysv_vswprintf"),
+        "__vswprintf_chk@GLIBC_2.4" => Some("sysv_vswprintf_chk"),
         "posix_memalign@GLIBC_2.2.5" => Some("sysv_posix_memalign"),
         "qsort@GLIBC_2.2.5" => Some("sysv_qsort"),
         "wcsnrtombs@GLIBC_2.2.5" => Some("sysv_wcsnrtombs"),
