@@ -173,6 +173,36 @@ static void pack(uint8_t *tile, unsigned i, unsigned format, const uint8_t p[4])
     tile[2 * i + 1] = (uint8_t)word;
 }
 
+/* Full, unscaled tiles: filter straight into the two-byte destination.
+ * With a tap sum <= 64 no channel can overflow the 8-bit output. Keep
+ * the source and destination formats constant within each tile loop. */
+static inline void filtered_tiles(uint8_t *out, const gx_source *s, unsigned y, bool rgb565)
+{
+    const uint8_t *top = source_row(s, (int)y - 1);
+    const uint8_t *mid = source_row(s, (int)y);
+    const uint8_t *bot = source_row(s, (int)y + 1);
+    const uint32_t *f = s->copy->filter;
+    for (unsigned x = 0; x < s->width; x += 4, out += 32) {
+        for (unsigned i = 0; i < 4; i++) {
+            uint8_t a[4], b[4], c[4];
+            unsigned fmt = rgb565 ? 1 : 3;
+            unpack(top, x + i, fmt, a);
+            unpack(mid, x + i, fmt, b);
+            unpack(bot, x + i, fmt, c);
+            unsigned r = (a[0] * f[0] + b[0] * f[1] + c[0] * f[2]) >> 6;
+            unsigned g = (a[1] * f[0] + b[1] * f[1] + c[1] * f[2]) >> 6;
+            if (rgb565) {
+                unsigned blue = (a[2] * f[0] + b[2] * f[1] + c[2] * f[2]) >> 6;
+                out[2 * i] = (uint8_t)((r & 0xf8) | (g >> 5));
+                out[2 * i + 1] = (uint8_t)(((g & 0x1c) << 3) | (blue >> 3));
+            } else {
+                out[2 * i] = (uint8_t)g;
+                out[2 * i + 1] = (uint8_t)r;
+            }
+        }
+    }
+}
+
 void gx_texture_copy(gx_memory mem, const gx_source *s)
 {
     const rlfl_copy *c = s->copy;
@@ -189,6 +219,17 @@ void gx_texture_copy(gx_memory mem, const gx_source *s)
     for (unsigned y = 0; y < rows; y++) {
         for (unsigned line = 0; line < th; line++) {
             unsigned sy = (y * th + line) * factor;
+            if (!c->half_scale && !c->gamma && !c->intensity && !(s->width & 3) &&
+                (uint64_t)c->filter[0] + c->filter[1] + c->filter[2] <= 64) {
+                if (fmt == 4 && c->pixel_format == 1) {
+                    filtered_tiles(row + line * 8, s, sy, true);
+                    continue;
+                }
+                if (fmt == 11 && c->pixel_format == 3) {
+                    filtered_tiles(row + line * 8, s, sy, false);
+                    continue;
+                }
+            }
             gx_filter_row(s, sy, a);
             if (c->half_scale)
                 gx_filter_row(s, sy + 1, b);
