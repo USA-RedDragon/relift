@@ -82,3 +82,75 @@ fn wii_trees() {
         fs::remove_dir_all(root).unwrap();
     }
 }
+/// An uncompressed raw group with the disc partition table, followed by two
+/// plaintext groups. Only the second partition is DATA.
+fn container(d: &[u8], rvz: bool) -> Vec<u8> {
+    use sha1::{Digest, Sha1};
+    let stride = if rvz { 12 } else { 8 };
+    let mut b = vec![0u8; 0x50200 + 2 * 0x7c04];
+    let len = b.len() as u32;
+    b[..4].copy_from_slice(if rvz { b"RVZ\x01" } else { b"WIA\x01" });
+    b[0x58..0xd8].copy_from_slice(&d[..0x80]);
+    let mut put = |i: usize, x: u32| b[i..i + 4].copy_from_slice(&x.to_be_bytes());
+    for (at, x) in [
+        (4, 0x1000000),
+        (8, 0x1000000),
+        (12, 0xdc),
+        (0x28, 0xb8000),
+        (0x30, len),
+        (0x48, 2),
+        (0x54, 0x200000),
+        (0xd8, 2),
+        (0xdc, 0x30),
+        (0xe4, 0x124),
+        (0xfc, 1),
+        (0x104, 0x184),
+        (0x108, 24),
+        (0x10c, 3),
+        (0x114, 0x19c),
+        (0x118, 3 * stride),
+        (0x134, 14),
+        (0x138, 1),
+        (0x13c, 1),
+        (0x140, 1),
+        (0x164, 22),
+        (0x168, 1),
+        (0x16c, 2),
+        (0x170, 1),
+        (0x188, 0x80),
+        (0x190, 0x4ff80),
+        (0x198, 1),
+        (0x19c, 0x80),
+        (0x1a0, 0x50000),
+        (0x40200, 2),
+        (0x40204, 0x40020 / 4),
+        (0x40220, 0x50000 / 4),
+        (0x40224, 1),
+        (0x40228, 0x90000 / 4),
+    ] {
+        put(at, x);
+    }
+    for i in 0..2 {
+        let at = 0x19c + ((i + 1) * stride) as usize;
+        put(at, (0x50200 + i * 0x7c04) / 4);
+        put(at + 4, 0x7c04);
+    }
+    b[0x57e08..][..d.len()].copy_from_slice(d);
+    for (at, range) in [(0xe8, 0x124..0x184), (16, 0x48..0x124), (0x34, 0..0x34)] {
+        let hash = Sha1::digest(&b[range]);
+        b[at..at + 20].copy_from_slice(&hash);
+    }
+    b
+}
+
+#[test]
+fn wii_containers() {
+    let d = image();
+    for rvz in [true, false] {
+        let root = tiny::scratch(&format!("wii-container-{rvz}"));
+        let file = root.join("disc.bin");
+        relift_cache::write_if_changed(&file, &container(&d, rvz)).unwrap();
+        check(&root, &file, &d);
+        fs::remove_dir_all(root).unwrap();
+    }
+}

@@ -15,7 +15,34 @@ For GameCube discs, it also accepts RVZ, WIA, GCZ, CISO, WBFS and TGC
 containers. NFS is for Wii titles, not GameCube. Import
 writes `guest = "gc"` in `relift.toml` and caches `main.dol`, `apploader.img`
 and `disc.iso` together. Allow space for an uncompressed disc in the cache.
-Wii discs are not supported. No IPL dump is needed.
+No IPL dump is needed.
+
+### Import a Wii game
+
+Pass `relift import ../extracted` the output of Dolphin's **Extract Entire
+Disc** or wit's extract command. The path can name the partition itself or
+its parent (`DATA/` or `data/`). Keep the original layout and file sizes:
+
+```text
+sys/boot.bin
+sys/bi2.bin
+sys/apploader.img
+sys/main.dol
+sys/fst.bin
+files/...
+```
+
+Alternatively, use `relift import ../disc.rvz` or `relift import ../disc.wia`.
+The container must store the game partition as plaintext groups. relift
+never decrypts a disc. For encrypted ISO, CISO or WBFS, extract the game
+with your own tool first. No ticket, key file or IOS firmware is needed.
+
+The project uses `guest = "gc"` and `model = "wii"`. Its cached `disc.iso`
+is the logical DATA partition, starting with `boot.bin`, not a full Wii ISO.
+Files keep their original positions; unextracted gaps read as zeroes.
+The update partition is not imported.
+
+### Native builds
 
 The native build needs the source checkout, Cargo (for Flipper), a C compiler
 and Ninja. It lifts the DOL and the apploader separately. The executable

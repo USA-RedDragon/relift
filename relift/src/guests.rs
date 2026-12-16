@@ -69,8 +69,8 @@ pub struct Guest {
 pub const GUESTS: &[Guest] = &[
     Guest {
         key: "gc",
-        label: "GameCube",
-        input: "a GameCube disc image",
+        label: "GameCube and Wii",
+        input: "a GameCube disc image or decrypted Wii partition",
         dev_build: true,
         package: Package::Never,
         sysroot: false,

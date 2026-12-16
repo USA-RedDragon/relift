@@ -1,6 +1,6 @@
 #![allow(clippy::new_ret_no_self)]
 #![warn(missing_docs)]
-//! GameCube-only build of nod. See VENDORED.md for the changes.
+//! GameCube and plaintext Wii WIA/RVZ payload reader. See VENDORED.md for the changes.
 //!
 //! Originally based on the C++ library [nod](https://github.com/AxioDL/nod),
 //! but with extended format support and many additional features.

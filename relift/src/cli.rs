@@ -40,7 +40,8 @@ pub enum Command {
     /// separate tool first. A Game Boy or Game Boy Color
     /// cartridge ROM (.gb, .gbc) is imported as it is; its battery save
     /// stays next to it as a .sav file. A GameCube disc is imported into
-    /// the cache with its DOL and apploader. Wii discs are not supported.
+    /// the cache with its DOL and apploader. For Wii, supply an extracted
+    /// game partition or an RVZ/WIA with plaintext partition data.
     Import {
         /// Import an AArch64 ELF shared object or x64 PE DLL as a library.
         #[arg(long = "as", value_parser = ["library"], requires = "abi", conflicts_with_all = ["update", "program", "system_data", "sysroot"])]
@@ -48,7 +49,7 @@ pub enum Command {
         /// TOML signature manifest for --as library.
         #[arg(long, requires = "product")]
         abi: Option<PathBuf>,
-        /// The .nup file, dump directory, GameCube disc image or cartridge ROM.
+        /// The .nup file, dump directory, GameCube disc, decrypted Wii partition or cartridge ROM.
         dump: PathBuf,
         /// The update version to apply, or `base` for the base alone
         /// (default: the newest update).

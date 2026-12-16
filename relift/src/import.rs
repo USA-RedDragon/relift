@@ -224,7 +224,7 @@ pub fn run(
     .map_err(|err| match err {
         relift_switch_formats::Error::Format(message) if dump.is_file() => {
             relift_switch_formats::Error::Format(format!(
-                "{message}; other inputs include cartridge ROMs and unencrypted GameCube discs (ISO, GCM, RVZ, WIA, GCZ, CISO, WBFS, TGC); Wii discs are not supported"
+                "{message}; other inputs include cartridge ROMs and unencrypted GameCube discs (ISO, GCM, RVZ, WIA, GCZ, CISO, WBFS, TGC); for Wii, use a decrypted extraction or RVZ/WIA; extract encrypted images with your own tool"
             ))
         }
         other => other,

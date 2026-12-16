@@ -58,7 +58,14 @@ pub fn open(path: &Path) -> Result<Box<dyn Image>> {
     if let Some(root) = tree::root(path) {
         return Ok(Box::new(tree::Tree::open(&root)?));
     }
-    if probe(path)? == Format::Nfs {
+    let format = probe(path)?;
+    if matches!(format, Format::Rvz | Format::Wia)
+        && let Some(partition) = nod::read::WiiPartition::open(path)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?
+    {
+        return Ok(Box::new(partition));
+    }
+    if format == Format::Nfs {
         return Err(wii());
     }
     if path.metadata()?.len() <= 32 {
