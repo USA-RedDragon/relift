@@ -36,12 +36,21 @@ static uint64_t g_zero(rl_ctx *c, uint8_t *mem) { (void)mem; c->x[0] = 0; return
 static uint64_t g_dtest(rl_ctx *c, uint8_t *mem) { c->x[0] = mem[c->x[0]]; return c->x[30]; }
 static uint64_t g_dwrite(rl_ctx *c, uint8_t *mem) { c->x[0] = mem[c->x[0] + 1]; return c->x[30]; }
 static uint64_t g_dfunc(rl_ctx *c, uint8_t *mem) { c->x[0] = mem[c->x[0] + 2]; return c->x[30]; }
+/* The byte of the object at the index in the first argument, and how many times the guest was asked. */
+static uint64_t byte_at_calls;
+static uint64_t g_byte_at(rl_ctx *c, uint8_t *mem)
+{
+    byte_at_calls++;
+    c->x[0] = mem[c->x[0] + c->x[1]];
+    return c->x[30];
+}
 
 static const char *const getter_names[] = {
     "nvnPolygonStateGetCullFace",          "nvnPolygonStateGetFrontFace",
     "nvnPolygonStateGetPolygonMode",       "nvnPolygonStateGetPolygonOffsetEnables",
     "nvnDepthStencilStateGetDepthTestEnable", "nvnDepthStencilStateGetDepthWriteEnable",
     "nvnDepthStencilStateGetDepthFunc",    "nvnDepthStencilStateGetStencilTestEnable",
+    "nvnBlendStateGetAdvancedOverlap",
 };
 #define NGETTERS (sizeof getter_names / sizeof getter_names[0])
 
@@ -62,7 +71,8 @@ static void boot(rl_ctx **cp, uint64_t *heap, uint64_t *cb)
     rl_ctx *c = *cp = t_boot(NULL);
     *heap = t_heap(c, 0x200000);
     c->sp = *heap + 0x100000;
-    static rl_fn const fns[1 + NGETTERS] = { loader, g_cull, g_front, g_mode, g_zero, g_dtest, g_dwrite, g_dfunc, g_zero };
+    static rl_fn const fns[1 + NGETTERS] = { loader, g_cull, g_front, g_mode, g_zero, g_dtest, g_dwrite, g_dfunc, g_zero,
+                                                  g_byte_at };
     uint64_t addrs[1 + NGETTERS];
     for (uint32_t i = 0; i < 1 + NGETTERS; i++)
         addrs[i] = t_code(i);
@@ -193,4 +203,34 @@ TEST(nvn_shadow_a_guest_write_to_the_object_after_its_bind_does_not_change_the_r
     CHECK_EQ(nvn_draw_fixed_key(&r, &k), RL_OK);
     CHECK_EQ(k.cull, 1);
     nvn_draw_shadow_force(-1);
+}
+/* The getter memo keeps an answer by the getter, the object's bytes and the arguments: for every object size it may
+ * hold, a change in the last byte alone (a part of the bytes no whole word covers) asks the guest again, and the
+ * same bytes again take the kept answer without a guest call. */
+TEST(nvn_getter_memo_tells_objects_apart_by_their_last_byte_at_every_size)
+{
+    unsetenv("RELIFT_NVN_GETTER_MEMO");
+    BOOT(c, heap, cb);
+    FINISH(s, c, cb);
+    nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    nvn_gfx_init(&st);
+    replay r = { .c = c, .mem = t_mem(), .s = s, .st = &st };
+    uint8_t blob[256];
+    for (uint32_t n = 1; n <= sizeof blob; n++) {
+        memset(blob, 0x5a, sizeof blob);
+        uint64_t at = n - 1, got = 99;
+        for (uint32_t v = 0; v < 3; v++) {
+            blob[n - 1] = (uint8_t)(n * 3 + v);
+            uint64_t calls = byte_at_calls;
+            CHECK_EQ(nvn_vk_getter(&r, "nvnBlendStateGetAdvancedOverlap", blob, n, &at, 1, 0, NULL, &got), RL_OK);
+            CHECK_EQ(got, (uint8_t)(n * 3 + v));
+            CHECK_EQ(byte_at_calls - calls, 1);
+            calls = byte_at_calls;
+            got = 99;
+            CHECK_EQ(nvn_vk_getter(&r, "nvnBlendStateGetAdvancedOverlap", blob, n, &at, 1, 0, NULL, &got), RL_OK);
+            CHECK_EQ(got, (uint8_t)(n * 3 + v));
+            CHECK_EQ(byte_at_calls - calls, 0);
+        }
+    }
 }
