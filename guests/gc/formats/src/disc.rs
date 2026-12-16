@@ -1,4 +1,5 @@
 //! GameCube boot images and FST / RARC walk. Only read selected extents.
+mod tree;
 use crate::dol::{Dol, HEADER_SIZE};
 use crate::rel::Rel;
 use nod::common::Format;
@@ -37,15 +38,26 @@ fn wii() -> io::Error {
 /// Probe the outer format only. The console inside a container is checked by [`open`].
 #[must_use]
 pub fn is_disc(path: &Path) -> bool {
-    probe(path).is_ok()
+    tree::root(path).is_some() || probe(path).is_ok()
 }
+
+fn is_wii(h: &[u8]) -> bool {
+    word(h, 0x18).ok() == Some(0x5d1c_9ea3)
+}
+
+/// A seekable logical disc or game partition.
+pub trait Image: Read + Seek {}
+impl<T: Read + Seek> Image for T {}
 
 /// Read the logical ISO bytes, independently of the source container.
 ///
 /// # Errors
 /// Unreadable, invalid or non-GameCube image. NFS is an encrypted Wii U
 /// Virtual Console format, so do not ask the reader to open its key file.
-pub fn open(path: &Path) -> Result<impl Read + Seek> {
+pub fn open(path: &Path) -> Result<Box<dyn Image>> {
+    if let Some(root) = tree::root(path) {
+        return Ok(Box::new(tree::Tree::open(&root)?));
+    }
     if probe(path)? == Format::Nfs {
         return Err(wii());
     }
@@ -60,7 +72,7 @@ pub fn open(path: &Path) -> Result<impl Read + Seek> {
     if disc.header().is_wii() || !disc.header().is_gamecube() {
         return Err(wii());
     }
-    Ok(disc)
+    Ok(Box::new(disc))
 }
 
 /// The three big-endian words after the apploader date and padding.
@@ -87,6 +99,7 @@ impl Apploader {
 
 /// Disc identity and executable files needed at build time.
 pub struct Boot {
+    pub wii: bool,
     pub title_id: String,
     pub title: String,
     pub version: u8,
@@ -102,7 +115,8 @@ pub fn boot(d: &mut (impl Read + Seek)) -> Result<Boot> {
     const LOADER: usize = 0x2440;
 
     let header = read(d, 0, 0x424)?;
-    if !is_gamecube(&header) {
+    let wii = is_wii(&header);
+    if !wii && !is_gamecube(&header) {
         return Err(bad());
     }
     let loader = Apploader::parse(&read(d, LOADER, 32)?)?;
@@ -110,7 +124,9 @@ pub fn boot(d: &mut (impl Read + Seek)) -> Result<Boot> {
         .checked_add(loader.body_size)
         .and_then(|n| n.checked_add(loader.trailer_size))
         .ok_or_else(bad)?;
-    let offset = word(&header, 0x420)?;
+    let offset = word(&header, 0x420)?
+        .checked_mul(if wii { 4 } else { 1 })
+        .ok_or_else(bad)?;
     if loader.body_size == 0 || offset < LOADER.checked_add(size).ok_or_else(bad)? {
         return Err(bad());
     }
@@ -128,6 +144,7 @@ pub fn boot(d: &mut (impl Read + Seek)) -> Result<Boot> {
         String::from_utf8_lossy(&bytes[..end]).trim().to_owned()
     };
     Ok(Boot {
+        wii,
         title_id: text(&header[..6]),
         title: text(&header[0x20..0x400]),
         version: header[7],
@@ -248,8 +265,10 @@ fn archive(out: &mut Modules, b: &[u8]) -> Result<()> {
 /// # Errors
 /// Invalid input, conflicting modules, or an extent over 64 MiB.
 pub fn modules(d: &mut (impl Read + Seek)) -> Result<Modules> {
-    let h = read(d, 0x424, 8)?;
-    let t = read(d, word(&h, 0)?, word(&h, 4)?)?;
+    let h = read(d, 0, 0x42c)?;
+    let scale = if is_wii(&h) { 4 } else { 1 };
+    let offset = |b: &[u8], i| word(b, i)?.checked_mul(scale).ok_or_else(bad);
+    let t = read(d, offset(&h, 0x424)?, offset(&h, 0x428)?)?;
     let table = slice(&t, 0, word(&t, 8)?.checked_mul(12).ok_or_else(bad)?)?;
     let mut out = Modules::new();
     for e in table.as_chunks::<12>().0.iter().skip(1) {
@@ -257,7 +276,7 @@ pub fn modules(d: &mut (impl Read + Seek)) -> Result<Modules> {
             continue;
         }
         let n = name(&t[table.len()..], word(e, 0)?)?;
-        let off = word(e, 4)?;
+        let off = offset(e, 4)?;
         let len = word(e, 8)?;
         if suffix(n, b".rel") {
             add(&mut out, read(d, off, len)?)?;
