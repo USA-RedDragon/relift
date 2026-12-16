@@ -1076,7 +1076,7 @@ mod tests {
             let (have, named) = probe(cc, &[flag(arch, &host.cpu, cc.len() > 1)]).unwrap();
             let (native, _) = probe(cc, &[flag(arch, "native", cc.len() > 1)]).unwrap();
             assert_eq!(named.as_deref(), Some(host.cpu.as_str()), "{cc:?}");
-            assert_eq!(have, native, "{cc:?}");
+            assert_eq!(isa_gap(&have, &native), Vec::<&String>::new(), "{cc:?}");
         }
         if arch == Arch::X86_64 {
             let v3 = resolve(parse("modern-pc", arch).unwrap(), arch, &zig).unwrap();
@@ -1085,6 +1085,31 @@ mod tests {
             let any = resolve(parse("any-pc", arch).unwrap(), arch, &clang).unwrap();
             assert_eq!(any.features, ["cx16"]);
         }
+    }
+
+    /// The macros `native` defines that the named CPU does not, less the ones that are not instruction
+    /// sets: `-march=native` reads the CPU's CET shadow stack bit (`__SHSTK__`), which no CPU's name
+    /// carries and which changes no instruction the lifted code can use.
+    fn isa_gap<'a>(have: &'a BTreeSet<String>, native: &'a BTreeSet<String>) -> Vec<&'a String> {
+        const NOT_AN_EXTENSION: &[&str] = &["__SHSTK__"];
+        native
+            .difference(have)
+            .filter(|m| !NOT_AN_EXTENSION.contains(&m.as_str()))
+            .collect()
+    }
+
+    #[test]
+    fn the_shadow_stack_bit_is_not_an_extension_the_name_must_carry() {
+        let set = |v: &[&str]| v.iter().map(|m| (*m).to_string()).collect::<BTreeSet<_>>();
+        let named = set(&["__AVX2__", "__BMI2__"]);
+        assert!(isa_gap(&named, &set(&["__AVX2__", "__BMI2__", "__SHSTK__"])).is_empty());
+        assert_eq!(
+            isa_gap(
+                &named,
+                &set(&["__AVX2__", "__BMI2__", "__AVX512F__", "__SHSTK__"])
+            ),
+            [&"__AVX512F__".to_string()]
+        );
     }
 
     fn scratch(tag: &str) -> std::path::PathBuf {
