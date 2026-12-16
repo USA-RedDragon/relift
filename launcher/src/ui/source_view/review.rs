@@ -596,9 +596,15 @@ mod tests {
         let cli = PathBuf::from(std::env::var_os("RELIFT_BINARY").unwrap());
         let info = inspect_source(&path).unwrap();
         assert_eq!(info.detected, Some("switch"));
-        let settings =
-            settings_view::open_step(Some(&cli), Some(dir.path()), &path, &info, info.detected)
-                .expect("real CLI settings");
+        let settings = settings_view::open_step(
+            Some(&cli),
+            Some(dir.path()),
+            &path,
+            &info,
+            info.detected,
+            None,
+        )
+        .expect("real CLI settings");
         let resources = Resources::open(&cli, &path, &settings).unwrap();
         let mut review = Review::new(
             &path,
@@ -632,9 +638,15 @@ mod tests {
         let path = PathBuf::from(std::env::var_os("RELIFT_GBC").unwrap());
         let cli = PathBuf::from(std::env::var_os("RELIFT_BINARY").unwrap());
         let info = inspect_source(&path).unwrap();
-        let mut settings =
-            settings_view::open_step(Some(&cli), Some(dir.path()), &path, &info, info.detected)
-                .unwrap();
+        let mut settings = settings_view::open_step(
+            Some(&cli),
+            Some(dir.path()),
+            &path,
+            &info,
+            info.detected,
+            None,
+        )
+        .unwrap();
         settings.values.insert(
             "package.appimage".into(),
             toml::Value::String("never".into()),
