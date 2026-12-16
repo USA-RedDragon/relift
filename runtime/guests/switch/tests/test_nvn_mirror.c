@@ -449,6 +449,35 @@ static void land_down(void)
     rl_settings_set("nvn.memory", "auto");
 }
 
+TEST(nvn_land_sparse_transform_feedback_words_are_handed_off_in_one_readback)
+{
+    land_env e;
+    bool up = land_up(&e);
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    CHECK(copy_prog_ready() && nvn_mirror_sync(&e.r, false) && nvn_vk_begin(&e.r));
+    VK(vkCmdBindPipeline)(g.cb, VK_PIPELINE_BIND_POINT_COMPUTE, copy_prog.pipe);
+    uint64_t first = 8 * e.hp;
+    for (uint32_t i = 0; i < 1281; i++) {
+        copy_push p = { e.gpu + 4 * (i % 64), e.gpu + first + 64 * i, 1 };
+        VK(vkCmdPushConstants)(g.cb, copy_prog.pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof p, &p);
+        VK(vkCmdDispatch)(g.cb, 1, 1, 1);
+        nvn_mirror_written_by(e.gpu + first + 64 * i, 4, NVN_MW_XFB);
+    }
+    nvn_vk_barrier(g.cb);
+    nvn_vk_land_hold(1);
+    uint64_t handed = nvn_vk_land_count(NVN_LANDRULE_RULES);
+    CHECK(nvn_vk_submit(&e.r));
+    bool async = nvn_vk_land_count(NVN_LANDRULE_RULES) == handed + 1 && nvn_vk_land_outstanding();
+    land_down();
+    for (uint32_t i = 0; i < 1281; i++) {
+        CHECK_EQ(rl_ld32(e.m, e.at + first + 64 * i), 101u + i % 64);
+        CHECK_EQ(rl_ld32(e.m, e.at + first + 64 * i + 4), 0u);
+    }
+    CHECK(async);
+}
+
 TEST(nvn_land_a_read_of_a_page_whose_landing_was_handed_off_waits_and_sees_the_device_bytes_and_the_queued_signal)
 {
     land_env e;
