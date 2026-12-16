@@ -47,7 +47,37 @@ typedef struct shared_memory {
     uint32_t refs;
     uint8_t *base;
     uint64_t max;
+    rl_wasm_memory_ops ops;
 } shared_memory;
+
+struct rl_wasm_shared *rl_wasm_external_memory(uint8_t *base, uint64_t size, uint64_t max,
+                                                const rl_wasm_memory_ops *ops)
+{
+    if (!base || size % PAGE || max % PAGE || size > max || !ops || !ops->grow || !ops->wait || !ops->notify)
+        return NULL;
+    shared_memory *m = calloc(1, sizeof *m);
+    if (!m || pthread_mutex_init(&m->mutex, NULL)) {
+        free(m);
+        return NULL;
+    }
+    m->refs = 1;
+    m->base = base;
+    m->max = max;
+    m->ops = *ops;
+    m->state.size = size;
+    m->state.lock = &m->mutex;
+    return &m->state;
+}
+
+void rl_wasm_publish_size(rl_ctx *c, uint64_t size)
+{
+    if (!c->shared || size > c->mem_max || size % PAGE)
+        return;
+    uint64_t old = rl_wasm_size(c);
+    while (old < size && !__atomic_compare_exchange_n(&c->shared->size, &old, size, 0,
+                                                       __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {}
+    c->mem_size = rl_wasm_size(c);
+}
 
 static void unreserve(uint8_t *mem, uint64_t max)
 {
@@ -70,7 +100,8 @@ void rl_wasm_shared_release(struct rl_wasm_shared *shared)
     shared_memory *m = (shared_memory *)shared;
     if (!__atomic_sub_fetch(&m->refs, 1, __ATOMIC_ACQ_REL)) {
         pthread_mutex_destroy(&m->mutex);
-        unreserve(m->base, m->max);
+        if (!m->ops.grow)
+            unreserve(m->base, m->max);
         free(m);
     }
 }
@@ -98,6 +129,9 @@ void rl_wasm_free(rl_ctx *c, uint8_t *mem)
 static uint32_t grow_shared(rl_ctx *c, uint8_t *mem, uint32_t delta)
 {
     struct rl_wasm_shared *s = c->shared;
+    const rl_wasm_memory_ops *ops = &((shared_memory *)s)->ops;
+    if (ops->grow)
+        return ops->grow(c, delta);
     pthread_mutex_lock(s->lock);
     uint64_t size = s->size;
     uint64_t old = size / PAGE, want = old + delta;
@@ -328,7 +362,8 @@ static unsigned bucket(const uint8_t *mem, uint64_t a) { return (unsigned)(((uin
 
 uint32_t rl_wasm_wait(rl_ctx *c, uint8_t *mem, uint64_t a, uint64_t expected, uint64_t timeout, uint64_t size)
 {
-    (void)c;
+    if (c->shared && ((shared_memory *)c->shared)->ops.wait)
+        return ((shared_memory *)c->shared)->ops.wait(a, expected, timeout, size);
     pthread_once(&g_wait_once, wait_init);
     unsigned b = bucket(mem, a);
     pthread_mutex_lock(&g_wait[b].lock);
@@ -409,7 +444,8 @@ void rl_wasm_wait_cancel(rl_wasm_waiter *w)
 
 uint32_t rl_wasm_notify(rl_ctx *c, uint8_t *mem, uint64_t a, uint32_t count)
 {
-    (void)c;
+    if (c->shared && ((shared_memory *)c->shared)->ops.notify)
+        return ((shared_memory *)c->shared)->ops.notify(a, count);
     pthread_once(&g_wait_once, wait_init);
     unsigned b = bucket(mem, a);
     uint64_t key = (uint64_t)(uintptr_t)(mem + a);

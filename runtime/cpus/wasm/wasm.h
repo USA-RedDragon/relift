@@ -74,6 +74,19 @@ RL_RUNTIME_API rl_ctx *rl_wasm_new_import(const rl_wasm_module *m, uint64_t page
  * on its own host thread. NULL when with's memory is not shared.
  */
 RL_RUNTIME_API rl_ctx *rl_wasm_new_sharing(const rl_wasm_module *m, const rl_ctx *with);
+/** @brief A backing store owned by another runtime. Its wait queue and growth
+ * operations must be shared by all agents, including non-lifted agents. */
+typedef struct rl_wasm_memory_ops {
+    uint32_t (*grow)(rl_ctx *, uint32_t);
+    uint32_t (*wait)(uint64_t, uint64_t, uint64_t, uint64_t);
+    uint32_t (*notify)(uint64_t, uint32_t);
+} rl_wasm_memory_ops;
+/** @brief Borrow a stable base address, with byte lengths. Returns one owned
+ * reference. The host keeps the mapping alive through the final use. */
+RL_RUNTIME_API struct rl_wasm_shared *rl_wasm_external_memory(uint8_t *base, uint64_t size, uint64_t max,
+                                                             const rl_wasm_memory_ops *ops);
+/** @brief Publish successful external growth, ignoring stale snapshots from other agents. */
+RL_RUNTIME_API void rl_wasm_publish_size(rl_ctx *c, uint64_t size);
 /** @brief Shared memory references outlive the originating instance (e.g. worker messages). */
 RL_RUNTIME_API void rl_wasm_shared_retain(struct rl_wasm_shared *shared);
 RL_RUNTIME_API void rl_wasm_shared_release(struct rl_wasm_shared *shared);
