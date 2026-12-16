@@ -17,6 +17,41 @@ static void fill(rl_gxvk *g, unsigned x, unsigned y, unsigned w, unsigned h, uin
     rl_gxvk_copy(g, &c);
 }
 
+TEST(gx_half_tiles_average_before_packing_and_repeat_the_last_row)
+{
+    uint32_t words[7][32];
+    for (unsigned i = 0; i < 7 * 32; i++)
+        words[i / 32][i % 32] = i * 0x9e3779b9u;
+    rlfl_copy c = { .filter = { 0, 64, 0 }, .half_scale = 1, .stride = 128 };
+    gx_source s = { (const uint8_t *)words, 32, 7, 0, 0, &c };
+    for (unsigned z = 0; z < 2; z++) {
+        c.format = z ? 1 : 4;
+        c.pixel_format = z ? 3 : 0;
+        uint8_t out[128];
+        memset(out, 0xcd, sizeof out);
+        gx_texture_copy((gx_memory){out, sizeof out, NULL}, &s);
+        for (unsigned y = 0; y < 4; y++) {
+            for (unsigned x = 0; x < 16; x++) {
+                unsigned p[3] = {0};
+                for (unsigned j = 0; j < 4; j++) {
+                    unsigned sy = 2 * y + j / 2;
+                    uint32_t w = words[sy > 6 ? 6 : sy][2 * x + j % 2];
+                    for (unsigned k = 0; k < 3; k++)
+                        p[k] += (w >> (16 - 8 * k)) & 255;
+                }
+                unsigned tw = z ? 8 : 4;
+                unsigned i = (x / tw) * 32 + 8 * y + (x % tw) * (z ? 1 : 2);
+                if (z) {
+                    CHECK_EQ(out[i], p[0] >> 2);
+                } else {
+                    unsigned word = (p[0] >> 5) << 11 | (p[1] >> 4) << 5 | (p[2] >> 5);
+                    CHECK_EQ(out[i] * 256u + out[i + 1], word);
+                }
+            }
+        }
+    }
+}
+
 TEST(gx_full_tiles_match_filtered_rows_including_partial_height)
 {
     uint32_t words[5][8];

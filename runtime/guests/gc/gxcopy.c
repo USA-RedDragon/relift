@@ -241,9 +241,56 @@ static void texture_generic(gx_memory mem, const gx_source *s)
             break;
     }
 }
+/* Identity filter and complete tile columns: average each 2x2 box
+ * directly into its destination, dropping unused channels for Z8. */
+static inline __attribute__((always_inline)) void half_tiles(gx_memory mem, const gx_source *s, bool z8)
+{
+    const rlfl_copy *c = s->copy;
+    unsigned tw = z8 ? 8 : 4;
+    uint8_t row[RL_GXVK_EFB_W * 4];
+    for (unsigned y = 0; y < s->height; y += 8) {
+        for (unsigned line = 0; line < 4; line++) {
+            const uint8_t *top = source_row(s, (int)(y + line * 2));
+            const uint8_t *bot = source_row(s, (int)(y + line * 2 + 1));
+            uint8_t *out = row + line * 8;
+            for (unsigned x = 0; x < s->width; x += 2 * tw, out += 32) {
+                for (unsigned i = 0; i < tw; i++) {
+                    unsigned col = x + 2 * i;
+                    uint8_t a[4], b[4], d[4], e[4];
+                    unpack(top, col, 0, a);
+                    unpack(top, col + 1, 0, b);
+                    unpack(bot, col, 0, d);
+                    unpack(bot, col + 1, 0, e);
+                    unsigned r = a[0] + b[0] + d[0] + e[0];
+                    if (z8) {
+                        out[i] = (uint8_t)(r >> 2);
+                    } else {
+                        unsigned green = a[1] + b[1] + d[1] + e[1];
+                        unsigned blue = a[2] + b[2] + d[2] + e[2];
+                        out[2 * i] = (uint8_t)(((r >> 2) & 0xf8) | (green >> 7));
+                        out[2 * i + 1] = (uint8_t)(((green & 0x70) << 1) | (blue >> 5));
+                    }
+                }
+            }
+        }
+        if (!gx_store(mem, c->dest + (uint64_t)c->stride * (y / 8), row, s->width * (z8 ? 2 : 4)))
+            break;
+    }
+}
+
 void gx_texture_copy(gx_memory mem, const gx_source *s)
 {
     const rlfl_copy *c = s->copy;
+    if (c->half_scale && !c->gamma && !c->intensity && !c->filter[0] && c->filter[1] == 64 && !c->filter[2]) {
+        if (c->format == 1 && c->pixel_format == 3 && !(s->width & 15)) {
+            half_tiles(mem, s, true);
+            return;
+        }
+        if (c->format == 4 && c->pixel_format == 0 && !(s->width & 7)) {
+            half_tiles(mem, s, false);
+            return;
+        }
+    }
     bool rgb565 = c->format == 4 && c->pixel_format == 1;
     bool z16 = c->format == 11 && c->pixel_format == 3;
     if (!c->half_scale && !c->gamma && !c->intensity && !(s->width & 3) && (rgb565 || z16) &&
