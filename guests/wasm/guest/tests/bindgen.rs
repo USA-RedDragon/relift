@@ -2066,3 +2066,55 @@ int main(void) {
         "wasm-video-encoder-config-returns-a-capability-promise",
     );
 }
+#[test]
+fn video_constructors_require_host_codecs_and_forward_arguments() {
+    run(
+        r#"(module
+      (import "./test_bg.js" "enc" (func (param externref) (result externref)))
+      (import "./test_bg.js" "frame" (func (param externref externref) (result externref)))
+      (memory 1))"#,
+        r#"function __wbg_get_imports() {
+    const import0 = {
+        enc: function() { return handleError(function (arg0) {
+            const ret = new VideoEncoder(arg0);
+            return ret;
+        }, arguments); },
+        frame: function() { return handleError(function (arg0, arg1) {
+            const ret = new VideoFrame(arg0, arg1);
+            return ret;
+        }, arguments); },
+    };
+}
+"#,
+        r#"
+#include <assert.h>
+#include <wasm.h>
+#include "bindgen.h"
+extern const rl_wasm_module t_module;
+static rlw_val create(rlw_realm *r,void *data,rlw_val self,const rlw_val *args,unsigned n) {
+    assert(rlw_instanceof(r,args[0],"Source"));
+    assert(n==(data ? 2 : 1));
+    if (data) assert(rlw_get(r,args[1],"flip")==RLW_TRUE);
+    return rlw_instance(r,data ? "VideoFrame" : "VideoEncoder");
+}
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module, &mem);
+    rlw_realm *r = rlw_realm_new();
+    rlw_bindgen host = {.realm = r, .global = rlw_object(r)};
+    c->host = &host;
+    assert(!rl_wasm_instantiate(c, mem));
+    uint64_t args[]={rlw_instance(r,"Source"),rlw_object(r)}, v;
+    rlw_set(r,args[1],"flip",RLW_TRUE);
+    assert(rl_wasm_call(c,mem,0,args,&v)==RL_WASM_TRAP_EXCEPTION);
+    c->trap=0;
+    rlw_set(r,host.global,"VideoEncoder",rlw_function(r,create,NULL));
+    rlw_set(r,host.global,"VideoFrame",rlw_function(r,create,c));
+    assert(!rl_wasm_call(c,mem,0,args,&v) && rlw_instanceof(r,v,"VideoEncoder"));
+    assert(!rl_wasm_call(c,mem,1,args,&v) && rlw_instanceof(r,v,"VideoFrame"));
+    rlw_realm_free(r);
+}
+"#,
+        "wasm-video-constructors",
+    );
+}
