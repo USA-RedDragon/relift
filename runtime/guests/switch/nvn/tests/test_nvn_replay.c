@@ -4,6 +4,7 @@
  * replay (nvn_draw_cmd), for the commands that change only the replay's
  * state and make no Vulkan call.
  */
+#include "nvn_crumb.h"
 #include "nvn_module.h"
 #include "nvn_priv.h"
 #include "nvn_vk.h"
@@ -122,6 +123,115 @@ TEST(nvn_lost_draws_keep_submitted_batches_separate_from_unsubmitted_work)
     CHECK(strstr(out, "count=999 "));
     nvn_draw_history_text(&h, 3, 3, out, sizeof out);
     CHECK_EQ(out[0], 0);
+}
+
+static void crumb_put(nvn_crumb_ring *ring, uint64_t batch, const char *vs, const char *fs, char kind)
+{
+    nvn_crumb_entry e = { .batch = batch, .kind = kind, .cmd_pool = 0x1e0, .cmd_start = 0x4000, .cmd_pos = (uint32_t)ring->next };
+    snprintf(e.draw.vs, sizeof e.draw.vs, "%s", vs);
+    snprintf(e.draw.fs, sizeof e.draw.fs, "%s", fs);
+    e.draw.count = 3 * (uint32_t)ring->next;
+    e.draw.instances = 1;
+    e.draw.pipe = 0xbee0 + ring->next;
+    nvn_crumb_push(ring, &e);
+}
+
+TEST(nvn_crumbs_name_the_draws_the_device_started_and_did_not_finish)
+{
+    static nvn_crumb_ring ring;
+    nvn_crumb_ring_init(&ring);
+    char out[8192];
+    nvn_crumb_text(&ring, 0, 0, out, sizeof out);
+    CHECK_EQ(out[0], 0);
+    crumb_put(&ring, 7, "vsAAAA", "fsAAAA", 'd');
+    crumb_put(&ring, 7, "vsBBBB", "fsBBBB", 'd');
+    crumb_put(&ring, 7, "csCCCC", "", 'c');
+    crumb_put(&ring, 8, "vsDDDD", "fsDDDD", 'd');
+    /* the device finished draw 1 and had started draws 2, 3 */
+    nvn_crumb_text(&ring, 3, 1, out, sizeof out);
+    CHECK(!strstr(out, "vsAAAA"));
+    CHECK(strstr(out, "first not finished"));
+    CHECK(strstr(out, "vsBBBB"));
+    CHECK(strstr(out, "fsBBBB"));
+    CHECK(strstr(out, "csCCCC"));
+    CHECK(strstr(out, "dispatch"));
+    CHECK(strstr(out, "cmd pool=0x1e0 start=0x4000 pos=2"));
+    CHECK(!strstr(out, "vsDDDD"));
+    CHECK(strstr(out, "batch=7"));
+    /* everything finished: nothing to name */
+    nvn_crumb_text(&ring, 4, 4, out, sizeof out);
+    CHECK_EQ(out[0], 0);
+    /* nothing started after the last finish */
+    nvn_crumb_text(&ring, 2, 2, out, sizeof out);
+    CHECK_EQ(out[0], 0);
+}
+
+TEST(nvn_crumbs_keep_a_ring_and_follow_the_markers_across_32_bit_wrap)
+{
+    static nvn_crumb_ring ring;
+    nvn_crumb_ring_init(&ring);
+    ring.next = 0xfffffff0ull;
+    for (unsigned i = 0; i < 40; i++)
+        crumb_put(&ring, 1, "vsWRAP", "fsWRAP", 'd');
+    uint64_t last = ring.next - 1;
+    CHECK(last > 0xffffffffull);
+    char out[8192];
+    /* started the last draw, finished the one before it: the report is that one draw (low 32 bits only on the device) */
+    nvn_crumb_text(&ring, (uint32_t)last, (uint32_t)(last - 1), out, sizeof out);
+    CHECK(strstr(out, "first not finished"));
+    CHECK(strstr(out, "vsWRAP"));
+    unsigned lines = 0;
+    for (const char *p = out; (p = strstr(p, "vs=")) != NULL; p++)
+        lines++;
+    CHECK_EQ(lines, 1u);
+    /* a hang so far behind the ring's tail that its draws are gone says so and still names the newest */
+    for (unsigned i = 0; i < NVN_CRUMB_RING + 20; i++)
+        crumb_put(&ring, 2, "vsLATE", "fsLATE", 'd');
+    last = ring.next - 1;
+    nvn_crumb_text(&ring, (uint32_t)last, (uint32_t)(last - NVN_CRUMB_RING - 5), out, sizeof out);
+    CHECK(strstr(out, "older draws are no longer kept"));
+    CHECK(strstr(out, "vsLATE"));
+    /* the list is capped */
+    unsigned shown = 0;
+    for (const char *p = out; (p = strstr(p, "vs=")) != NULL; p++)
+        shown++;
+    CHECK(shown <= NVN_CRUMB_REPORT);
+}
+
+TEST(nvn_a_lost_device_report_names_the_unfinished_draw_by_its_markers)
+{
+    volatile uint32_t words[2] = { 0, 0 };
+    nvn_crumb_test_reset();
+    nvn_crumb_test_attach(words);
+    nvn_draw_crumb d = { .count = 36, .instances = 1 };
+    memcpy(d.vs, "vs0123456789abcd", 16);
+    memcpy(d.fs, "fs0123456789abcd", 16);
+    replay r;
+    memset(&r, 0, sizeof r);
+    uint64_t m1 = nvn_crumb_before(&r, 'd', &d);
+    nvn_crumb_after(m1);
+    memcpy(d.vs, "vsHANG0000000000", 16);
+    memcpy(d.fs, "fsHANG0000000000", 16);
+    uint64_t m2 = nvn_crumb_before(&r, 'd', &d);
+    nvn_crumb_after(m2);
+    CHECK_EQ(m1 + 1, m2);
+    /* what the device wrote: it started the second draw and never finished it */
+    words[0] = (uint32_t)m2;
+    words[1] = (uint32_t)m1;
+    nvn_vk_test_clear_lost();
+    nvn_vk_lost_note("a test lost the device", NULL, NULL, NULL, 0);
+    char text[8192];
+    size_t n = nvn_vk_lost_stop_text("failed a chunk submit", text, sizeof text);
+    CHECK(n > 0);
+    CHECK(strstr(text, "the host device was lost: a test lost the device"));
+    CHECK(strstr(text, "(then: failed a chunk submit)"));
+    CHECK(strstr(text, "first not finished"));
+    CHECK(strstr(text, "vsHANG0000000000"));
+    CHECK(strstr(text, "fsHANG0000000000"));
+    CHECK(!strstr(text, "vs0123456789abcd (first"));
+    nvn_vk_test_clear_lost();
+    nvn_crumb_test_attach(NULL);
+    nvn_crumb_test_reset();
 }
 
 TEST(nvn_indirect_draw_records_read_as_the_gl_commands)

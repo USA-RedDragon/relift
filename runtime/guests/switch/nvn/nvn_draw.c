@@ -39,6 +39,7 @@
 #include "nvn_async.h"
 #include "nvn_attr.h"
 #include "nvn_capture.h"
+#include "nvn_crumb.h"
 #include "nvn_gs_table.h"
 #include "nvn_module.h"
 #include "nvn_pipe.h"
@@ -4759,6 +4760,7 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
     if (mods[1])
         memcpy(note.fs, mods[1]->key, sizeof note.fs);
     nvn_draw_remember(&nvn_recent_draws, nvn_vk_submitted() + 1, &note);
+    uint64_t crumb = nvn_crumb_before(r, 'd', &note);
     nvn_cond_begin(st);
     if (xp)
         VK(vkCmdDrawIndexed)(g.cb, dd.xcount, st->inst_count, 0, indexed ? base : (int32_t)first, st->inst_base);
@@ -4766,6 +4768,7 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
         VK(vkCmdDrawIndexed)(g.cb, count, st->inst_count, 0, base, st->inst_base);
     else
         VK(vkCmdDraw)(g.cb, count, st->inst_count, first, st->inst_base);
+    nvn_crumb_after(crumb);
     nvn_cond_end(st);
     note_conservative_draw(&k, st);
     AMARK("record: cond+draw");
@@ -5339,12 +5342,18 @@ static int draw_mesh_compute(replay *r, module *const *mods, pipe_key *k, const 
     };
     nvn_cmd_push(d.mlayout, FIXED_STAGES, sizeof fp, &fp);
     dynamic_state(r, area, &kg);
+    nvn_draw_crumb mc = { .pipe = (uintptr_t)gp, .count = count, .instances = 1, .first = first };
+    memcpy(mc.vs, mesh->key, sizeof mc.vs);
+    if (mods[1])
+        memcpy(mc.fs, mods[1]->key, sizeof mc.fs);
+    uint64_t crumb = nvn_crumb_on() ? nvn_crumb_before(r, 'm', &mc) : 0;
     if (mi->indexed) {
         nvn_cmd_bind_index(d.mbuf, 0, VK_INDEX_TYPE_UINT32);
         VK(vkCmdDrawIndexedIndirect)(g.cb, d.mbuf, 4ull * MESH_H_DRAW_INDEXED, 1, 20);
     } else {
         VK(vkCmdDrawIndirect)(g.cb, d.mbuf, 4ull * MESH_H_DRAW, 1, 16);
     }
+    nvn_crumb_after(crumb);
     note_conservative_draw(&kg, st);
     nvn_counters_end(counted);
     nvn_vk_end_rendering();
@@ -6448,6 +6457,16 @@ out:
 #undef SPAN_NO
 }
 
+/** @brief GPU breadcrumb for a dispatch: the program's key in vs, the groups in count, instances and first. */
+static uint64_t crumb_dispatch(replay *r, const module *m, void *pipe, uint32_t x, uint32_t y, uint32_t z, uint64_t args)
+{
+    if (!nvn_crumb_on())
+        return 0;
+    nvn_draw_crumb c = { .pipe = (uintptr_t)pipe, .count = x, .instances = y, .first = z, .args = args };
+    memcpy(c.vs, m->key, sizeof c.vs);
+    return nvn_crumb_before(r, 'c', &c);
+}
+
 static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer ibuf, VkDeviceSize ioff)
 {
     nvn_lookups[6]++;
@@ -6694,11 +6713,13 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
         const char *keys[6] = { NULL, NULL, NULL, NULL, NULL, m->key };
         nvn_label_draw(r, g.cb, "dispatch", keys);
     }
+    uint64_t crumb = crumb_dispatch(r, m, p, x, y, z, ibuf ? ioff : 0);
     if (ibuf) {
         nvn_vk_dispatch_indirect(g.cb, ibuf, ioff, dd.c0_at.buffer, dd.c0_at.offset + groups_at);
     } else {
         VK(vkCmdDispatch)(g.cb, x, y, z);
     }
+    nvn_crumb_after(crumb);
     nvn_vk_dispatched();
     nvn_texset_uses_recorded();
     nvn_diff_dispatch_end(r);
@@ -6826,7 +6847,9 @@ int nvn_cuda_dispatch(replay *r, const char *key, const uint8_t *params, uint32_
     bind_pools(VK_PIPELINE_BIND_POINT_COMPUTE, d.clayout, d.cset_layout[4]);
     fixed_push fp = { .written_pages = nvn_mirror_written_pages_address() };
     nvn_cmd_push(d.clayout, VK_SHADER_STAGE_COMPUTE_BIT, sizeof fp, &fp);
+    uint64_t crumb = crumb_dispatch(r, m, p, grid[0], grid[1], grid[2], 0);
     VK(vkCmdDispatch)(g.cb, grid[0], grid[1], grid[2]);
+    nvn_crumb_after(crumb);
     nvn_vk_dispatched();
     nvn_texset_uses_recorded();
     return RL_OK;

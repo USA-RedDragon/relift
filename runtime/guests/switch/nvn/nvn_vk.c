@@ -23,6 +23,7 @@
 #include "nvn_vk.h"
 #include "nvn_attr.h"
 #include "nvn_capture.h"
+#include "nvn_crumb.h"
 #include "nvn_sched.h"
 #include "nvn_sched_loop.h"
 #include "hostlib.h"
@@ -1231,7 +1232,8 @@ static const char *const device_exts[] = { "VK_EXT_depth_clip_control",         
                                            "VK_NV_shading_rate_image",
                                            "VK_KHR_pipeline_executable_properties",
                                            "VK_KHR_performance_query",
-                                           "VK_EXT_conditional_rendering",         "VK_KHR_fragment_shading_rate" };
+                                           "VK_EXT_conditional_rendering",         "VK_KHR_fragment_shading_rate",
+                                           "VK_AMD_buffer_marker",               "VK_NV_device_diagnostic_checkpoints" };
 #define DEVICE_EXTS (sizeof device_exts / sizeof device_exts[0])
 
 /** @brief The feature chain the device is made with; it lives until the core's vkCreateDevice returns. */
@@ -1350,7 +1352,7 @@ static bool device_hook(void *user, rl_vkdev_build *b)
                                                &feat.recon,        &feat.fma,   &feat.coop,   &feat.rob2,
                                                &feat.provoking,    NULL,        &feat.gpl,          &feat.mesh,
                                                &feat.fault,        &feat.xfb,          &feat.sri,          &feat.pexec,        &feat.pq,
-                                               &feat.cond, &feat.fsr };
+                                               &feat.cond, &feat.fsr, NULL, NULL };
     feat.fsr = (ext_features){ .sType = (VkStructureType)1000226003 };
     feat.xfb = (ext_features){ .sType = (VkStructureType)1000028000 };
     feat.pexec = (ext_features){ .sType = (VkStructureType)1000269000 };
@@ -1383,6 +1385,8 @@ static bool device_hook(void *user, rl_vkdev_build *b)
                 xfb_on |= feats[k] == &feat.xfb;
                 sri_on |= feats[k] == &feat.sri;
                 cond_on |= feats[k] == &feat.cond;
+                g.buffer_marker |= !strcmp(device_exts[k], "VK_AMD_buffer_marker");
+                g.checkpoints |= !strcmp(device_exts[k], "VK_NV_device_diagnostic_checkpoints");
                 break;
             }
     const char *const *up = NULL;
@@ -1609,6 +1613,16 @@ static void bring_up(void)
         memcpy(&g.end_cond, &end, sizeof end);
         g.cond_render = g.begin_cond && g.end_cond;
     }
+    if (g.buffer_marker) {
+        void *mk = gdpa(g.dev, "vkCmdWriteBufferMarkerAMD");
+        memcpy(&g.write_marker, &mk, sizeof mk);
+        g.buffer_marker = g.write_marker != NULL;
+    }
+    if (g.checkpoints) {
+        void *cp = gdpa(g.dev, "vkCmdSetCheckpointNV");
+        memcpy(&g.set_checkpoint, &cp, sizeof cp);
+        g.checkpoints = g.set_checkpoint != NULL;
+    }
     if (g.mesh_shader) {
         void *draw = gdpa(g.dev, "vkCmdDrawMeshTasksEXT");
         memcpy(&g.draw_mesh_tasks, &draw, sizeof draw);
@@ -1624,6 +1638,7 @@ static void bring_up(void)
     g.queue = (VkQueue)(uintptr_t)core->guest_queue;
     VK(vkGetPhysicalDeviceMemoryProperties)(g.phys, &g.memprops);
     nvn_memsites_wrap();
+    nvn_crumb_init();
     {
         VkPhysicalDeviceProperties dp;
         VK(vkGetPhysicalDeviceProperties)(g.phys, &dp);
@@ -11019,15 +11034,26 @@ static VkRect2D clip(const replay *r, VkRect2D area)
 }
 
 
+size_t nvn_vk_lost_stop_text(const char *msg, char *out, size_t cap)
+{
+    if (!cap)
+        return 0;
+    size_t n = (size_t)snprintf(out, cap, "%s (then: %s)", nvn_vk_lost_text() ? nvn_vk_lost_text() : "", msg);
+    if (n >= cap)
+        return cap - 1;
+    nvn_draw_history_text(&nvn_recent_draws, nvn_vk_finished(), nvn_vk_submitted(), out + n, cap - n);
+    n += strlen(out + n);
+    nvn_crumb_lost_text(out + n, cap - n);
+    return n + strlen(out + n);
+}
+
 /** @brief Keep the fault summary intact; the ordinary formatted fatal path is limited to 512 bytes. */
 static int lost_stop(rl_ctx *c, const char *msg)
 {
     char *text = malloc(48 * 1024);
     if (!text)
         return rl_guest_fatal(c, "nvn", "%s (then: %s)", nvn_vk_lost_text(), msg);
-    size_t n = (size_t)snprintf(text, 48 * 1024, "%s (then: %s)", nvn_vk_lost_text(), msg);
-    if (n < 48 * 1024)
-        nvn_draw_history_text(&nvn_recent_draws, nvn_vk_finished(), nvn_vk_submitted(), text + n, 48 * 1024 - n);
+    nvn_vk_lost_stop_text(msg, text, 48 * 1024);
     rl_report_stop(c, "nvn", text, NULL, NULL, 0);
     free(text);
     return rl_pend_exit_process(c, RL_EXIT_SOFTWARE);
