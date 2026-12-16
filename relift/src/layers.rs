@@ -30,6 +30,7 @@ fn c_files(dir: &Path) -> Result<Vec<PathBuf>, BoxError> {
 /// the shared runtime object's cache. A guest names what it needs and
 /// takes the rest from [`Layers::BASE`].
 pub(crate) struct Layers {
+    pub(crate) command: Option<CommandTarget>,
     pub(crate) dirs: &'static [&'static str],
     /// Single runtime files compiled besides the directories `dirs`.
     pub(crate) files: &'static [&'static str],
@@ -101,6 +102,7 @@ pub(crate) struct RuntimeCtx<'a> {
     pub(crate) settings: &'a Settings,
     pub(crate) rt: &'a Path,
     pub(crate) rt_dir: &'a Path,
+    pub(crate) os: &'static str,
     pub(crate) zig: bool,
     pub(crate) pic: Option<String>,
     pub(crate) static_rt: Option<String>,
@@ -114,9 +116,18 @@ fn guest_opt(_: &Path, _: &Path) -> Option<&'static str> {
     None
 }
 
+/// Standalone command without a mobile application's packaging or backends.
+pub(crate) struct CommandTarget {
+    pub(crate) cc: Vec<String>,
+    pub(crate) os: &'static str,
+    pub(crate) libs: Vec<String>,
+    pub(crate) program: String,
+}
+
 impl Layers {
     /// The layers of a guest that names nothing but its directories.
     pub(crate) const BASE: Layers = Layers {
+        command: None,
         dirs: &[],
         files: &[],
         mirror: &[],
@@ -179,7 +190,9 @@ pub(crate) fn compile_layers(
     };
     let root = mirrored.then(|| croot.clone());
     let inc = |p: &str| format!("-I{}", rt.join(p).display());
+    let command = layers.command.as_ref();
     let cc = match cross {
+        None if let Some(c) = command => c.cc.clone(),
         Some(c) => c.cc(),
         None if release && layers.release_compiler => crate::build::release_compiler(settings)?,
         None => crate::build::c_compiler(&settings.toolchain)?,
@@ -188,6 +201,7 @@ pub(crate) fn compile_layers(
     let cx16 = layers.cx16 && cross.is_none() && cfg!(target_arch = "x86_64");
     let pic = cross.filter(|c| c.pic()).map(|_| "-fPIC".to_string());
     let cpu_flags: Vec<String> = match cross {
+        None if command.is_some() => Vec::new(),
         None => {
             let (flags, note) = crate::cpu::host(settings)?.build_flags(&cc, &croot)?;
             if let Some(n) = note {
@@ -267,11 +281,14 @@ pub(crate) fn compile_layers(
         out.join("obj").join(tag).join(stem).with_extension("o")
     };
     // ld64.lld cannot partial-link Mach-O objects (-r).
-    let shared = match cross {
-        Some(cross::Build::Ios(i)) => i.xcode.link.is_empty(),
-        Some(cross::Build::Android(_)) => true,
-        None => !cfg!(windows),
-    };
+    let shared = command.map_or(
+        match cross {
+            Some(cross::Build::Ios(i)) => i.xcode.link.is_empty(),
+            Some(cross::Build::Android(_)) => true,
+            None => !cfg!(windows),
+        },
+        |c| c.os == "android",
+    );
     let (kept, lifted): (Vec<&PathBuf>, Vec<&PathBuf>) = lifted.iter().partition(|f| {
         layers.share_lifted && shared && f.file_name().is_some_and(|n| n != "unit.c")
     });
@@ -368,6 +385,7 @@ pub(crate) fn compile_layers(
     if let Some(extra) = layers.runtime_extra {
         std::fs::create_dir_all(&rt_dir)?;
         rt_plan_compiles.extend(extra(&RuntimeCtx {
+            os: command.map_or(std::env::consts::OS, |c| c.os),
             settings,
             rt: &rt,
             rt_dir: &rt_dir,
@@ -388,6 +406,7 @@ pub(crate) fn compile_layers(
     // holds, and the link reads every entry's module object.
     let mut held: Vec<SharedEntry> = Vec::new();
     let exe = out.join(match cross {
+        None if let Some(c) = command => c.program.clone(),
         Some(c) => c.program(&crate::progname::stem()),
         None => crate::progname::program(),
     });
@@ -458,7 +477,9 @@ pub(crate) fn compile_layers(
         compiles.extend(rt_plan_compiles);
     }
     let pools = crate::build::memory_pools(&mut compiles, jobs);
-    let libs: Vec<String> = if let Some(c) = cross {
+    let libs: Vec<String> = if let Some(c) = command {
+        c.libs.clone()
+    } else if let Some(c) = cross {
         c.libs(&crate::progname::stem())
     } else if cfg!(windows) {
         [

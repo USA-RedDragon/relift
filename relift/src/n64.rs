@@ -445,6 +445,7 @@ fn parallel_rdp(ctx: &RuntimeCtx<'_>) -> Result<Vec<Compile>, BoxError> {
         zig,
         ref pic,
         ref static_rt,
+        ..
     } = *ctx;
     let pic = pic.clone();
     let inc = |p: &str| format!("-I{}", rt.join(p).display());

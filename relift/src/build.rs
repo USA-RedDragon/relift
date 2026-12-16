@@ -2979,6 +2979,11 @@ pub fn run_build(
         if targets.len() > 1 {
             return Err(format!("one target at a time for a {} build", guest.label).into());
         }
+        if guest.key == "wasm"
+            && let Some(name) = targets.first().filter(|n| *n != "host")
+        {
+            return crate::wasm::build_command(settings, mods, !dev, Some(name), ui).map(drop);
+        }
         let target = match targets.first() {
             Some(t) => crate::cross::target(t)?,
             None => None,
