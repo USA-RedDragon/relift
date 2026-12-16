@@ -35,7 +35,7 @@ def metadata(module):
             namespace, name = line.split(' <- ')[1].strip().rsplit('.', 1)
             if index != len(imports):
                 raise ValueError('non-contiguous function imports')
-            imports.append([name, *functions[index]])
+            imports.append([name, *functions[index], namespace])
             symbol = re.sub(r'[^a-zA-Z0-9]', '_', namespace + '__' + name)
             wrappers.append(f'RL_LIFTED(rlw_{symbol}){{return invoke(c,{index});}}\n')
         elif match := re.match(r' - func\[(\d+)\].* -> "([^"]+)"$', line):
@@ -43,7 +43,8 @@ def metadata(module):
             exports[name] = [int(index), *functions[int(index)]]
     if not imports or not exports:
         raise ValueError('expected wasm-bindgen function imports and exports')
-    for key, args, results in [*imports, *exports.values()]:
+    for entry in [*imports, *exports.values()]:
+        key, args, results = entry[:3]
         if args is None or results is None or max(len(args), len(results)) > 30:
             raise ValueError(f'unsupported host signature: {key}')
     return wrappers, imports, exports

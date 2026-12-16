@@ -72,7 +72,7 @@ export function instantiate(all, module) {
                 }
                 return
             }
-            const [name, a, b] = imp[Number(u[31])];
+            const [name, a, b, namespace] = imp[Number(u[31])];
             try {
                 let args = a.map((t, i) => read(i, t));
                 if (/^__wbg_(writeBuffer|writeTexture|bufferData|bufferSubData|texImage|texSubImage|uniform)/
@@ -81,7 +81,7 @@ export function instantiate(all, module) {
                                              ? x.slice()
                                          : x instanceof SharedArrayBuffer ? new Uint8Array(x).slice().buffer
                                                                           : x);
-                const r = imports[name](...args);
+                const r = (namespace === undefined ? imports : all[namespace])[name](...args);
                 b.forEach((t, i) => write(i, t, b.length === 1 ? r : r[i]));
             } catch (e) {
                 console.error('import ' + name + ' ' + e + ' ' + e.stack);
