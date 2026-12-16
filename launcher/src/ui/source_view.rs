@@ -1145,6 +1145,7 @@ fn guest_name(id: &str) -> &str {
         "gba" => "Game Boy Advance",
         "nds" => "Nintendo DS",
         "n64" => "Nintendo 64",
+        "gc" => "GameCube",
         "sms" => "Master System",
         _ => id,
     }

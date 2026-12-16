@@ -8,7 +8,7 @@ use std::{
 /// Import keys from `relift/src/guests.rs`, plus the Switch pipeline.
 /// Color, Game Gear and Switch 2 share their respective family importers.
 pub const SOURCE_GUESTS: &[&str] = &[
-    "switch", "gb", "gba", "nds", "n64", "sms", "linux", "macos", "windows",
+    "switch", "gb", "gba", "nds", "n64", "gc", "sms", "linux", "macos", "windows",
 ];
 
 /// Evidence stays attached to the original selection, even after an override.
@@ -288,6 +288,28 @@ fn crc16(bytes: &[u8]) -> [u8; 2] {
     crc.to_le_bytes()
 }
 
+/// Raw GCM: the GameCube word is set and the Wii word is not.
+fn is_gamecube_gcm(h: &[u8]) -> bool {
+    let word = |at: usize| {
+        h.get(at..at + 4)
+            .map(|w| u32::from_be_bytes([w[0], w[1], w[2], w[3]]))
+    };
+    word(0x1c) == Some(0xc233_9f3d) && word(0x18) != Some(0x5d1c_9ea3)
+}
+
+/// Outer container magic of the disc formats `relift import` reads. The
+/// console inside is checked by the import, not here.
+fn disc_container(magic: &[u8]) -> Option<&'static str> {
+    match magic {
+        b"RVZ\x01" => Some("RVZ"),
+        b"WIA\x01" => Some("WIA"),
+        b"CISO" => Some("CISO"),
+        [0x01, 0xc0, 0x0b, 0xb1] => Some("GCZ"),
+        b"WBFS" => Some("WBFS"),
+        _ => None,
+    }
+}
+
 fn identify(h: &[u8]) -> SourceInspection {
     let titled = |guest, evidence: &str, name: Option<String>| SourceInspection {
         detected: Some(guest),
@@ -301,6 +323,16 @@ fn identify(h: &[u8]) -> SourceInspection {
     };
     if h.len() >= 0x80 && h.starts_with(b"NUP\x01") {
         return found("switch", "NUP v1 · Switch family");
+    }
+    if h.len() >= 0x40 && is_gamecube_gcm(h) {
+        return titled(
+            "gc",
+            "GameCube disc header",
+            ascii_title(&h[0x20..h.len().min(0x60)]),
+        );
+    }
+    if let Some(label) = h.get(..4).and_then(disc_container) {
+        return found("gc", &format!("{label} disc container · GameCube"));
     }
     if h.len() >= 0x40 {
         match &h[..4] {
@@ -481,6 +513,34 @@ mod tests {
         let mut sega = [0; 0x4000];
         sega[0x3ff0..0x3ff8].copy_from_slice(b"TMR SEGA");
         assert_eq!(identify(&sega).detected, Some("sms"));
+    }
+
+    #[test]
+    fn gamecube_discs_are_found_by_signature_in_every_container() {
+        let mut gcm = [0; 0x100];
+        gcm[..6].copy_from_slice(b"GALE01");
+        gcm[0x1c..0x20].copy_from_slice(&0xc233_9f3d_u32.to_be_bytes());
+        gcm[0x20..0x2a].copy_from_slice(b"Test Disc\0");
+        let info = identify(&gcm);
+        assert_eq!(info.detected, Some("gc"));
+        assert_eq!(info.title().as_deref(), Some("Test Disc"));
+        assert!(info.evidence.contains("GameCube"));
+        gcm[0x18..0x1c].copy_from_slice(&0x5d1c_9ea3_u32.to_be_bytes());
+        assert_eq!(identify(&gcm).detected, None);
+        for (magic, label) in [
+            (&b"RVZ\x01"[..], "RVZ"),
+            (b"WIA\x01", "WIA"),
+            (b"CISO", "CISO"),
+            (&[0x01, 0xc0, 0x0b, 0xb1], "GCZ"),
+            (b"WBFS", "WBFS"),
+        ] {
+            let mut data = [0; 0x100];
+            data[..4].copy_from_slice(magic);
+            let info = identify(&data);
+            assert_eq!(info.detected, Some("gc"), "{label}");
+            assert!(info.evidence.contains(label));
+            assert!(SOURCE_GUESTS.contains(&"gc"));
+        }
     }
 
     #[test]
