@@ -222,6 +222,9 @@ impl Frontend for Gekko {
     ) -> Option<(String, String)> {
         use relift_cpu_ppc::regs::{MSR, fpr, gpr, gqr, ps1};
         let word = u32::try_from(raw).ok()?;
+        if word >> 26 == 4 && word & 1 == 0 {
+            return paired_body(b, word, local);
+        }
         let load = match word >> 26 {
             56 => true,
             60 => false,
@@ -401,6 +404,64 @@ impl Frontend for Gekko {
     }
 }
 
+// Non-record paired add, multiply and multiply-add. The helper commits both
+// destination lanes and FPSCR together, or leaves all three untouched.
+fn paired_body(b: &Block, word: u32, local: fn(Reg) -> String) -> Option<(String, String)> {
+    use relift_cpu_ppc::regs::{FPSCR, MSR, fpr, ps1};
+    let pair = |shift: u32| {
+        let n = ((word >> shift) & 31) as u8;
+        [fpr(n), ps1(n)]
+    };
+    let dst = pair(21);
+    let a = pair(16);
+    let add = pair(11);
+    let mut factor = pair(6);
+    let op = (word >> 1) & 31;
+    let madd = match op {
+        12 | 13 | 25 => false,
+        14 | 15 | 21 | 29 => true,
+        _ => return None,
+    };
+    if matches!(op, 12..=15) {
+        factor = [factor[(op & 1) as usize]; 2];
+    }
+    let reads = |r| b.insts.iter().any(|i| matches!(i.op, Op::Get(x) if x == r));
+    let sets = |r| {
+        b.insts
+            .iter()
+            .any(|i| matches!(i.op, Op::Set(x, _) if x == r))
+    };
+    if !reads(MSR)
+        || !reads(FPSCR)
+        || !sets(FPSCR)
+        || !dst.into_iter().all(sets)
+        || !a.into_iter().all(reads)
+        || (op != 21 && !factor.into_iter().all(reads))
+        || (madd && !add.into_iter().all(reads))
+    {
+        return None;
+    }
+    let [a0, a1] = a.map(local);
+    let [b0, b1] = if madd {
+        add.map(local)
+    } else {
+        [String::from("0"), String::from("0")]
+    };
+    let [c0, c1] = if op == 21 {
+        [(); 2].map(|()| String::from("UINT64_C(0x3ff0000000000000)"))
+    } else {
+        factor.map(local)
+    };
+    let [d0, d1] = dst.map(local);
+    let guard = format!(
+        "({} & 8192u) && rl_gc_ps({}, {a0}, {a1}, {c0}, {c1}, {b0}, {b1}, &{d0}, &{d1}, &{})",
+        local(MSR),
+        u8::from(madd),
+        local(FPSCR)
+    );
+    Some((guard, String::new()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -411,6 +472,25 @@ mod tests {
             .expect("lifts");
         b.verify().expect("verifies");
         b
+    }
+
+    #[test]
+    fn paired_arithmetic_keeps_the_fp_trap_and_record_forms() {
+        let fe = Gekko::default();
+        for word in [
+            0x11a9_681e,
+            0x1186_0018,
+            0x1022_182a,
+            0x1022_0132,
+            0x1022_193a,
+        ] {
+            let fast =
+                |word| fe.guarded_body(&lift(word), u64::from(word), |r| format!("r{}", r.index()));
+            let (guard, _) = fast(word).unwrap();
+            assert!(guard.starts_with("(r274 & 8192u) && rl_gc_ps("));
+            assert!(guard.ends_with("&r102)"));
+            assert!(fast(word | 1).is_none());
+        }
     }
 
     #[test]
