@@ -428,35 +428,39 @@ pub(crate) mod tests {
         bytes
     }
 
-    /// A release folder: an index plus the files it lists, checksums included.
+    /// A release folder: an index plus the files it lists, one release per component with its
+    /// manifest.
     pub(crate) fn release(name: &str) -> (PathBuf, String) {
+        use crate::releases::testing::{entry, manifest};
         let rel = dir(&format!("{name}-rel"));
-        let mut entries = Vec::new();
-        let mut sums = String::new();
-        for file in [
-            "relift-linux-x64",
-            "runtime-gb-linux-x64.tar.zst",
-            "runtime-switch-linux-x64.tar.zst",
+        let mut releases = Vec::new();
+        for (tag, file, targets) in [
+            ("cli-v1.0.0", "relift-linux-x64", vec![]),
+            ("runtime-gb-v1.0.0", "runtime-gb.tar.zst", vec!["linux-x64"]),
+            (
+                "runtime-switch-v1.0.0",
+                "runtime-switch.tar.zst",
+                vec!["linux-x64"],
+            ),
         ] {
             let body = match file {
                 "relift-linux-x64" => b"cli".to_vec(),
-                "runtime-gb-linux-x64.tar.zst" => archive("gb", name),
+                "runtime-gb.tar.zst" => archive("gb", name),
                 _ => archive("switch", name),
             };
-            crate::fixture_file(rel.join(file), &body).unwrap();
+            std::fs::create_dir_all(rel.join(tag)).unwrap();
+            crate::fixture_file(rel.join(tag).join(file), &body).unwrap();
             let sha: String = Sha256::digest(&body)
                 .iter()
                 .map(|b| format!("{b:02x}"))
                 .collect();
-            sums.push_str(&format!("{sha}  {file}\n"));
-            entries.push(
-                serde_json::json!({"name":file,"size":body.len(),"browser_download_url":file}),
-            );
+            let files = [(file, body.len() as u64, sha.as_str())];
+            let text = manifest(tag, (20, 20, 20), &targets, &files);
+            crate::fixture_file(rel.join(tag).join("manifest.json"), &text).unwrap();
+            releases.push(entry(tag, &format!("{tag}/"), &files, &text));
         }
-        entries.push(serde_json::json!({"name":"SHA256SUMS","size":sums.len(),"browser_download_url":"SHA256SUMS"}));
-        crate::fixture_file(rel.join("SHA256SUMS"), sums).unwrap();
         let index = rel.join("releases.json");
-        crate::fixture_file(&index,serde_json::json!([{"tag_name":"1.0.0","draft":false,"prerelease":false,"assets":entries}]).to_string()).unwrap();
+        crate::fixture_file(&index, serde_json::to_vec(&releases).unwrap()).unwrap();
         (rel, index.display().to_string())
     }
 
@@ -637,18 +641,38 @@ pub(crate) mod tests {
     }
 
     const API: &str = include_str!("../tests/fixtures/releases.json");
-    fn sums() -> String {
-        let hash = "0".repeat(64);
-        format!("{hash}  relift-linux-x64\n{hash}  runtime-gb-linux-x64.tar.zst\n")
+    const ZERO: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+
+    /// The manifests the fixture's releases point to, in the order the launcher reads them.
+    fn manifests() -> Vec<String> {
+        use crate::releases::testing::manifest;
+        vec![
+            manifest(
+                "cli-v1.0.0",
+                (20, 20, 20),
+                &[],
+                &[("relift-linux-x64", 4, ZERO)],
+            ),
+            manifest(
+                "runtime-gb-v1.0.0",
+                (20, 20, 20),
+                &["linux-x64"],
+                &[("runtime-gb.tar.zst", 123, ZERO)],
+            ),
+        ]
+    }
+
+    fn responses(page: &str) -> Vec<(&'static str, String)> {
+        let mut r = vec![("200 OK", page.to_string())];
+        r.extend(manifests().into_iter().map(|m| ("200 OK", m)));
+        r
     }
 
     #[test]
     fn releases_map_assets_and_verify_the_selected_file() {
-        let (url, requests) = server(vec![
-            ("200 OK", API.into()),
-            ("200 OK", sums()),
-            ("200 OK", "oops".into()),
-        ]);
+        let mut served = responses(API);
+        served.push(("200 OK", "oops".into()));
+        let (url, requests) = server(served);
         let root = dir("web");
         let mut m = Manager::new(Some(root.clone()), Some(&url), Arc::new(AnyTransport));
         let files = &m.catalog().unwrap().components;
@@ -656,7 +680,7 @@ pub(crate) mod tests {
             files.iter().map(Component::id).collect::<Vec<_>>(),
             ["relift-cli-linux-x64", "runtime-gb-linux-x64"]
         );
-        assert_eq!(files[0].version, "v1.0.0");
+        assert_eq!(files[0].version, "1.0.0");
         assert_eq!(files[1].size, 123);
         m.set_host("linux-x64");
         assert_eq!(m.download_cli_only(), 1);
@@ -664,19 +688,55 @@ pub(crate) mod tests {
         assert!(matches!(&m.views()[0].state,State::Failed(s) if s.contains("checksum")));
         assert!(m.installed().0.is_empty());
         let req = requests.join().unwrap();
-        assert!(req[0].starts_with("GET /repos/USA-RedDragon/relift/releases "));
-        assert!(req[1].starts_with("GET /v1/SHA256SUMS "));
+        assert!(req[0].starts_with("GET /repos/USA-RedDragon/relift/releases?per_page=100&page=1 "));
+        assert!(req[1].starts_with("GET /cli-v1/manifest.json "));
         for request in req {
             assert!(!request.to_lowercase().contains("authorization:"));
         }
     }
+
     #[test]
-    fn releases_revalidate_the_catalog_without_refetching_checksums() {
+    fn every_page_of_releases_is_read() {
+        let one = |tag: &str, n: usize| {
+            serde_json::json!({"tag_name":tag,"draft":false,"prerelease":true,"assets":[
+                {"name":"relift-linux-x64","size":4,"browser_download_url":format!("BASE/{n}/relift-linux-x64")},
+                {"name":"manifest.json","size":300,"browser_download_url":format!("BASE/{n}/manifest.json")}]})
+        };
+        let filler: Vec<_> = (0..100)
+            .map(|i| one(&format!("cli-v0.0.{i}-rc.1"), i))
+            .collect();
+        let second =
+            serde_json::json!([serde_json::from_str::<serde_json::Value>(API_RUNTIME).unwrap()]);
         let (url, requests) = server(vec![
-            ("200 OK\r\nETag: W/\"abc\"", API.into()),
-            ("200 OK", sums()),
-            ("304 Not Modified", String::new()),
+            ("200 OK", serde_json::to_string(&filler).unwrap()),
+            ("200 OK", second.to_string()),
+            ("200 OK", manifests()[1].clone()),
         ]);
+        let m = Manager::new(Some(dir("pages")), Some(&url), Arc::new(AnyTransport));
+        let ids: Vec<_> = m
+            .catalog()
+            .unwrap()
+            .components
+            .iter()
+            .map(Component::id)
+            .collect();
+        assert_eq!(ids, ["runtime-gb-linux-x64"], "found beyond page one");
+        let req = requests.join().unwrap();
+        assert!(req[0].contains("page=1 "));
+        assert!(req[1].contains("page=2 "));
+        assert_eq!(req.len(), 3);
+    }
+
+    const API_RUNTIME: &str = r#"{"tag_name":"runtime-gb-v1.0.0","draft":false,"prerelease":false,"assets":[
+        {"name":"runtime-gb.tar.zst","size":123,"browser_download_url":"BASE/rt-gb/runtime-gb.tar.zst"},
+        {"name":"manifest.json","size":300,"browser_download_url":"BASE/rt-gb/manifest.json"}]}"#;
+
+    #[test]
+    fn releases_revalidate_the_catalog_without_refetching_manifests() {
+        let mut served = responses(API);
+        served[0].0 = "200 OK\r\nETag: W/\"abc\"";
+        served.push(("304 Not Modified", String::new()));
+        let (url, requests) = server(served);
         let root = dir("etag");
         let load = || Manager::new(Some(root.clone()), Some(&url), Arc::new(AnyTransport));
         let mut first = load();
@@ -693,7 +753,7 @@ pub(crate) mod tests {
         assert_eq!(&rows, first.catalog().unwrap());
         assert!(first.views().is_empty());
         let requests = requests.join().unwrap();
-        assert!(requests[2].contains("If-None-Match: W/\"abc\""));
+        assert!(requests[3].contains("If-None-Match: W/\"abc\""));
     }
 
     #[test]
@@ -713,23 +773,38 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn releases_reject_missing_and_ambiguous_hashes() {
-        for text in [String::new(), sums().repeat(2), sums().replace('0', "x")] {
+    fn releases_reject_a_missing_or_corrupt_manifest() {
+        for text in [
+            String::new(),
+            "{}".to_string(),
+            manifests()[0].replace(ZERO, "x"),
+        ] {
             let (url, _) = server(vec![("200 OK", API.into()), ("200 OK", text)]);
-            let m = Manager::new(Some(dir("bad-sums")), Some(&url), Arc::new(AnyTransport));
-            assert!(m.catalog().unwrap_err().contains("SHA256SUMS"));
+            let m = Manager::new(
+                Some(dir("bad-manifest")),
+                Some(&url),
+                Arc::new(AnyTransport),
+            );
+            assert!(m.catalog().is_err());
         }
     }
+
     #[test]
     fn releases_opt_in_shows_previews_but_prefers_a_final_of_the_same_version() {
         for (name, tag, expected) in [
-            ("preview", "v2.0.0-beta.1", "v2.0.0-beta.1"),
-            ("stable", "v1.0.0-beta.1", "v1.0.0"),
+            ("preview", "cli-v2.0.0-beta.1", "2.0.0-beta.1"),
+            ("stable", "cli-v1.0.0-beta.1", "1.0.0"),
         ] {
+            let first = crate::releases::testing::manifest(
+                if name == "preview" { tag } else { "cli-v1.0.0" },
+                (20, 20, 20),
+                &[],
+                &[("relift-linux-x64", 4, ZERO)],
+            );
             let (url, _) = server(vec![
-                ("200 OK", API.replace("v2.0.0-beta.1", tag)),
-                ("200 OK", sums()),
-                ("200 OK", sums()),
+                ("200 OK", API.replace("cli-v2.0.0-beta.1", tag)),
+                ("200 OK", first),
+                ("200 OK", manifests()[1].clone()),
             ]);
             let catalog = crate::releases::fixture(&url, true, Some(&dir(name))).unwrap();
             assert_eq!(catalog.components[0].version, expected);
@@ -764,17 +839,20 @@ pub(crate) mod tests {
     #[test]
     fn releases_offer_runtime_archives_for_cross_builds() {
         for host in ["android-x64", "ios-sim-arm64"] {
-            let name = format!("runtime-gb-{host}");
-            let (url, _) = server(vec![
-                ("200 OK", API.replace("runtime-gb-linux-x64", &name)),
-                ("200 OK", sums().replace("runtime-gb-linux-x64", &name)),
-            ]);
+            let page = format!("[{API_RUNTIME}]");
+            let text = crate::releases::testing::manifest(
+                "runtime-gb-v1.0.0",
+                (20, 20, 20),
+                &["linux-x64", host],
+                &[("runtime-gb.tar.zst", 123, ZERO)],
+            );
+            let (url, _) = server(vec![("200 OK", page), ("200 OK", text)]);
             let mut m = Manager::new(Some(dir(host)), Some(&url), Arc::new(AnyTransport));
             m.selection.guests.insert("gb".into());
             m.selection.hosts.insert(host.into());
             assert_eq!(
                 m.plan().fetch.iter().map(Component::id).collect::<Vec<_>>(),
-                [name]
+                [format!("runtime-gb-{host}")]
             );
         }
     }

@@ -1,5 +1,5 @@
 //! Public GitHub Releases metadata. Only a loopback server or a file can replace it in tests.
-use crate::components::{version_key, Catalog, Component, Kind};
+use crate::components::{Abi, Catalog, Component, Kind};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -12,7 +12,7 @@ pub(crate) const API: &str = "https://api.github.com/repos/USA-RedDragon/relift/
 fn public_release_rows() {
     let host = crate::own_host();
     println!("GitHub Releases · {API} · {host} · stable");
-    let list: Vec<Release> = serde_json::from_str(&read(API).unwrap()).unwrap();
+    let list: Vec<Release> = serde_json::from_str(&read_list(API).unwrap()).unwrap();
     println!("Public releases: {}", list.len());
     for release in &list {
         println!("{} · {} assets", release.tag_name, release.assets.len());
@@ -33,7 +33,7 @@ fn launcher_offer_needs_a_stable_newer_host_asset_and_one_hash() {
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("releases.json");
     let asset = "relift-launcher-linux-x64.AppImage";
-    let releases=["launcher-v1.1.0","launcher-v1.9.0-rc.1","launcher-v1.0.0","v9.0.0","cli-v10.0.0","runtime-v11.0.0"].map(|tag|serde_json::json!({"tag_name":tag,"draft":false,"prerelease":false,"body":"Changes","assets":[{"name":asset,"size":900,"browser_download_url":asset},{"name":"SHA256SUMS","size":90,"browser_download_url":"SHA256SUMS"}]}));
+    let releases=["launcher-v1.1.0","launcher-v1.9.0-rc.1","launcher-v1.0.0","v9.0.0","cli-v10.0.0","runtime-gb-v11.0.0"].map(|tag|serde_json::json!({"tag_name":tag,"draft":false,"prerelease":false,"body":"Changes","assets":[{"name":asset,"size":900,"browser_download_url":asset},{"name":"SHA256SUMS","size":90,"browser_download_url":"SHA256SUMS"}]}));
     crate::fixture_file(&source, serde_json::to_vec(&releases).unwrap()).unwrap();
     let check = |current: &str| launcher(source.to_str().unwrap(), "linux-x64", current);
     assert!(check("1.0.0").is_err());
@@ -54,12 +54,407 @@ fn launcher_offer_needs_a_stable_newer_host_asset_and_one_hash() {
 fn launcher_tags_cannot_supply_cli_or_runtimes() {
     let dir = tempfile::tempdir().unwrap();
     let src = dir.path().join("releases.json");
-    let json = serde_json::json!([{"tag_name":"launcher-v1.0.0","draft":false,"prerelease":false,"assets":[{"name":"relift-linux-x64","size":8,"browser_download_url":"relift-linux-x64"},{"name":"SHA256SUMS","size":8,"browser_download_url":"SHA256SUMS"}]}]);
+    let json = serde_json::json!([{"tag_name":"launcher-v1.0.0","draft":false,"prerelease":false,"assets":[{"name":"relift-linux-x64","size":8,"browser_download_url":"relift-linux-x64"},{"name":"manifest.json","size":8,"browser_download_url":"manifest.json"}]}]);
     crate::fixture_file(&src, json.to_string()).unwrap();
     assert!(fixture(src.to_str().unwrap(), false, None)
         .unwrap()
         .components
         .is_empty());
+}
+
+#[test]
+fn every_component_has_its_own_tag_prefix() {
+    let t = |s: &str| tag(s).map(|t| (t.kind, t.name, t.version));
+    assert_eq!(t("cli-v0.1.0"), Some((Kind::Cli, None, "0.1.0".into())));
+    assert_eq!(
+        t("runtime-gb-v1.2.3-rc.1"),
+        Some((Kind::Runtime, Some("gb".into()), "1.2.3-rc.1".into()))
+    );
+    assert_eq!(
+        t("toolchain-llvm-wasm-22.1.8-r1"),
+        Some((
+            Kind::Toolchain,
+            Some("llvm-wasm".into()),
+            "22.1.8-r1".into()
+        ))
+    );
+    for not in [
+        "v1.0.0",
+        "launcher-v1.0.0",
+        "cli-1.0.0",
+        "cli-v1.0",
+        "cli-v01.0.0",
+        "runtime-v1.0.0",
+        "runtime-zx81-v1.0.0",
+        "runtime-gb-1.0.0",
+        "toolchain-llvm-wasm-22.1.8",
+        "toolchain-llvm-wasm-22.1.8-r0",
+        "toolchain-llvm-wasm-22.1.8-rx",
+        "toolchain-llvm-wasm-22.1.8-rc.1-r1",
+        "cli-v1.0.0+build",
+    ] {
+        assert_eq!(t(not), None, "{not}");
+    }
+}
+
+#[test]
+fn toolchain_revisions_order_by_number_not_by_text() {
+    let order = |s: &str| tag(s).unwrap().order;
+    assert!(order("toolchain-llvm-wasm-22.1.8-r10") > order("toolchain-llvm-wasm-22.1.8-r9"));
+    assert!(order("toolchain-llvm-wasm-22.2.0-r1") > order("toolchain-llvm-wasm-22.1.8-r10"));
+}
+
+#[cfg(test)]
+mod catalog_tests {
+    use super::testing::{entry, manifest, File};
+    use super::*;
+
+    fn publish(
+        dir: &Path,
+        releases: &mut Vec<serde_json::Value>,
+        release: &str,
+        abi: (u32, u32, u32),
+        targets: &[&str],
+        files: &[File],
+    ) {
+        let text = manifest(release, abi, targets, files);
+        std::fs::create_dir_all(dir.join(release)).unwrap();
+        crate::fixture_file(dir.join(release).join("manifest.json"), &text).unwrap();
+        releases.push(entry(release, &format!("{release}/"), files, &text));
+    }
+
+    fn catalog(
+        releases: &[serde_json::Value],
+        dir: &Path,
+        preview: bool,
+    ) -> Result<Catalog, String> {
+        let path = dir.join("releases.json");
+        crate::fixture_file(&path, serde_json::to_vec(releases).unwrap()).unwrap();
+        fixture(path.to_str().unwrap(), preview, None)
+    }
+
+    const H: &str = "abababababababababababababababababababababababababababababababab";
+
+    #[test]
+    fn each_component_is_found_by_its_own_prefix_and_the_newest_of_each_wins() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut r = Vec::new();
+        publish(
+            dir.path(),
+            &mut r,
+            "cli-v0.9.0",
+            (20, 20, 20),
+            &[],
+            &[("relift-linux-x64", 5, H)],
+        );
+        publish(
+            dir.path(),
+            &mut r,
+            "cli-v0.10.0",
+            (20, 20, 20),
+            &[],
+            &[("relift-linux-x64", 6, H), ("relift-windows-x64.exe", 7, H)],
+        );
+        publish(
+            dir.path(),
+            &mut r,
+            "runtime-gb-v0.3.0",
+            (20, 20, 20),
+            &["linux-x64", "macos-arm64"],
+            &[("runtime-gb.tar.zst", 100, H)],
+        );
+        publish(
+            dir.path(),
+            &mut r,
+            "runtime-gba-v0.1.0",
+            (20, 20, 20),
+            &["linux-x64"],
+            &[("runtime-gba.tar.zst", 90, H)],
+        );
+        publish(
+            dir.path(),
+            &mut r,
+            "toolchain-llvm-wasm-22.1.8-r9",
+            (0, 0, 0),
+            &[],
+            &[("llvm.tar.zst", 50, H)],
+        );
+        publish(
+            dir.path(),
+            &mut r,
+            "toolchain-llvm-wasm-22.1.8-r10",
+            (0, 0, 0),
+            &[],
+            &[("llvm.tar.zst", 60, H)],
+        );
+        let c = catalog(&r, dir.path(), false).unwrap();
+        let mut rows: Vec<_> = c
+            .components
+            .iter()
+            .map(|c| (c.id(), c.version.clone(), c.size))
+            .collect();
+        rows.sort();
+        assert_eq!(
+            rows,
+            [
+                ("relift-cli-linux-x64".to_string(), "0.10.0".to_string(), 6),
+                (
+                    "relift-cli-windows-x64".to_string(),
+                    "0.10.0".to_string(),
+                    7
+                ),
+                ("runtime-gb-linux-x64".to_string(), "0.3.0".to_string(), 100),
+                (
+                    "runtime-gb-macos-arm64".to_string(),
+                    "0.3.0".to_string(),
+                    100
+                ),
+                ("runtime-gba-linux-x64".to_string(), "0.1.0".to_string(), 90),
+                (
+                    "toolchain-llvm-wasm".to_string(),
+                    "22.1.8-r10".to_string(),
+                    60
+                ),
+            ]
+        );
+        let gb: Vec<_> = c
+            .components
+            .iter()
+            .filter(|c| c.guest.as_deref() == Some("gb"))
+            .collect();
+        assert_eq!(gb[0].url, gb[1].url, "one archive serves every host");
+        assert_eq!(gb[0].sha256.as_deref(), Some(H));
+        assert_eq!(
+            gb[0].abi,
+            Some(Abi {
+                provides: 20,
+                min: 20,
+                max: 20
+            })
+        );
+    }
+
+    #[test]
+    fn a_bare_v_tag_and_a_release_without_a_manifest_are_not_components() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut r = Vec::new();
+        publish(
+            dir.path(),
+            &mut r,
+            "cli-v0.1.0",
+            (20, 20, 20),
+            &[],
+            &[("relift-linux-x64", 5, H)],
+        );
+        let mut old = r[0].clone();
+        old["tag_name"] = "v9.0.0".into();
+        r.push(old);
+        let mut bare = r[0].clone();
+        bare["tag_name"] = "cli-v0.2.0".into();
+        bare["assets"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|a| a["name"] != "manifest.json");
+        r.push(bare);
+        let c = catalog(&r, dir.path(), false).unwrap();
+        assert_eq!(c.components.len(), 1);
+        assert_eq!(
+            c.components[0].version, "0.1.0",
+            "falls back to the newest release that has a manifest"
+        );
+    }
+
+    #[test]
+    fn drafts_and_prereleases_are_hidden_unless_asked_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut r = Vec::new();
+        publish(
+            dir.path(),
+            &mut r,
+            "cli-v0.1.0",
+            (20, 20, 20),
+            &[],
+            &[("relift-linux-x64", 5, H)],
+        );
+        publish(
+            dir.path(),
+            &mut r,
+            "cli-v0.2.0-rc.1",
+            (20, 20, 20),
+            &[],
+            &[("relift-linux-x64", 5, H)],
+        );
+        publish(
+            dir.path(),
+            &mut r,
+            "cli-v0.3.0",
+            (20, 20, 20),
+            &[],
+            &[("relift-linux-x64", 5, H)],
+        );
+        r[2]["draft"] = true.into();
+        assert_eq!(
+            catalog(&r, dir.path(), false).unwrap().components[0].version,
+            "0.1.0"
+        );
+        assert_eq!(
+            catalog(&r, dir.path(), true).unwrap().components[0].version,
+            "0.2.0-rc.1"
+        );
+    }
+
+    #[test]
+    fn a_manifest_that_disagrees_with_the_release_stops_discovery() {
+        let dir = tempfile::tempdir().unwrap();
+        let ok = |files: &[File], tweak: &dyn Fn(&mut serde_json::Value)| {
+            let mut r = Vec::new();
+            publish(
+                dir.path(),
+                &mut r,
+                "runtime-gb-v0.1.0",
+                (20, 20, 20),
+                &["linux-x64"],
+                files,
+            );
+            let path = dir.path().join("runtime-gb-v0.1.0/manifest.json");
+            let mut m: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            tweak(&mut m);
+            let text = m.to_string();
+            crate::fixture_file(&path, &text).unwrap();
+            let last = r[0]["assets"].as_array().unwrap().len() - 1;
+            r[0]["assets"][last]["size"] = text.len().into();
+            catalog(&r, dir.path(), false)
+        };
+        let f: &[File] = &[("runtime-gb.tar.zst", 100, H)];
+        assert!(ok(f, &|_| {}).is_ok());
+        for (why, tweak) in [
+            (
+                "tag",
+                Box::new(|m: &mut serde_json::Value| m["tag"] = "runtime-gb-v0.2.0".into())
+                    as Box<dyn Fn(&mut serde_json::Value)>,
+            ),
+            ("guest", Box::new(|m| m["guest"] = "gba".into())),
+            ("schema", Box::new(|m| m["schema"] = 2.into())),
+            ("size", Box::new(|m| m["assets"][0]["size"] = 99.into())),
+            ("hash", Box::new(|m| m["assets"][0]["sha256"] = "zz".into())),
+            (
+                "abi",
+                Box::new(|m| {
+                    m.as_object_mut().unwrap().remove("abi");
+                }),
+            ),
+            (
+                "requires",
+                Box::new(|m| {
+                    m.as_object_mut().unwrap().remove("requires");
+                }),
+            ),
+            (
+                "range",
+                Box::new(|m| m["requires"]["abi"]["min"] = 99.into()),
+            ),
+            (
+                "unlisted file",
+                Box::new(|m| m["assets"][0]["name"] = "runtime-gb-extra.tar.zst".into()),
+            ),
+            (
+                "second archive",
+                Box::new(|m| {
+                    let a = m["assets"][0].clone();
+                    m["assets"].as_array_mut().unwrap().push(a);
+                }),
+            ),
+        ] {
+            let err = ok(f, &*tweak).expect_err(why);
+            assert!(err.contains("runtime-gb-v0.1.0"), "{why}: {err}");
+        }
+    }
+
+    #[test]
+    fn a_cli_manifest_must_name_the_right_host_for_each_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut r = Vec::new();
+        publish(
+            dir.path(),
+            &mut r,
+            "cli-v0.1.0",
+            (20, 20, 20),
+            &[],
+            &[("relift-linux-x64", 5, H)],
+        );
+        let path = dir.path().join("cli-v0.1.0/manifest.json");
+        let mut m: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        m["assets"][0]["host"] = "macos-x64".into();
+        let text = m.to_string();
+        crate::fixture_file(&path, &text).unwrap();
+        let last = r[0]["assets"].as_array().unwrap().len() - 1;
+        r[0]["assets"][last]["size"] = text.len().into();
+        assert!(catalog(&r, dir.path(), false)
+            .unwrap_err()
+            .contains("wrong host"));
+    }
+}
+
+/// Builders for the release fixtures the tests across the launcher share.
+#[cfg(test)]
+pub(crate) mod testing {
+    use super::{tag, Kind};
+    use serde_json::{json, Value};
+
+    /// One file of a fixture release: name, size, sha256.
+    pub(crate) type File<'a> = (&'a str, u64, &'a str);
+
+    /// A `manifest.json` for `tag`: the interface version it has, the range it requires of the
+    /// other side, the targets of a runtime and its files.
+    pub(crate) fn manifest(
+        release: &str,
+        abi: (u32, u32, u32),
+        targets: &[&str],
+        files: &[File],
+    ) -> String {
+        let t = tag(release).expect("a component tag");
+        let component = match t.kind {
+            Kind::Cli => "cli",
+            Kind::Runtime => "runtime",
+            Kind::Toolchain => "toolchain",
+        };
+        let assets: Vec<Value> = files
+            .iter()
+            .map(|(name, size, sha)| {
+                let mut a = json!({"name":name,"size":size,"sha256":sha});
+                if let Some(host) = name
+                    .strip_prefix("relift-")
+                    .map(|h| h.trim_end_matches(".exe"))
+                {
+                    a["host"] = host.into();
+                }
+                a
+            })
+            .collect();
+        let mut m = json!({"schema":1,"component":component,"tag":release,"version":t.version,
+            "assets":assets,"targets":targets});
+        if t.kind != Kind::Toolchain {
+            m["abi"] = abi.0.into();
+            m["requires"] = json!({"abi":{"min":abi.1,"max":abi.2}});
+        }
+        if t.kind == Kind::Runtime {
+            m["guest"] = t.name.into();
+        }
+        m.to_string()
+    }
+
+    /// The Releases API entry for `release`, its files and manifest at `{prefix}{name}`.
+    pub(crate) fn entry(release: &str, prefix: &str, files: &[File], manifest_text: &str) -> Value {
+        let mut assets: Vec<Value> = files
+            .iter()
+            .map(|(name, size, _)| json!({"name":name,"size":size,"browser_download_url":format!("{prefix}{name}")}))
+            .collect();
+        assets.push(json!({"name":"manifest.json","size":manifest_text.len(),
+            "browser_download_url":format!("{prefix}manifest.json")}));
+        json!({"tag_name":release,"draft":false,"prerelease":release.contains("-rc")||release.contains("-beta"),"assets":assets})
+    }
 }
 
 #[derive(Deserialize)]
@@ -109,7 +504,8 @@ pub(crate) fn launcher(source: &str, host: &str, current: &str) -> Result<Option
     let name = launcher_name(host)?;
     let installed =
         semver::Version::parse(current.trim_start_matches('v')).map_err(|e| e.to_string())?;
-    let list: Vec<Release> = serde_json::from_str(&read(source)?).map_err(|e| e.to_string())?;
+    let list: Vec<Release> =
+        serde_json::from_str(&read_list(source)?).map_err(|e| e.to_string())?;
     let Some((version, release)) = list
         .into_iter()
         .filter_map(|r| {
@@ -190,20 +586,12 @@ pub(crate) fn host_label(host: &str) -> Option<&'static str> {
 }
 
 fn identify(name: &str) -> Option<(Kind, Option<&str>, &str)> {
-    if let Some(binary) = name.strip_prefix("relift-") {
-        let host = binary.strip_suffix(".exe").unwrap_or(binary);
-        if host.starts_with("windows-") != binary.ends_with(".exe") {
-            return None;
-        }
-        return Some((Kind::Cli, None, host));
+    let binary = name.strip_prefix("relift-")?;
+    let host = binary.strip_suffix(".exe").unwrap_or(binary);
+    if host.starts_with("windows-") != binary.ends_with(".exe") {
+        return None;
     }
-    let (guest, host) = name
-        .strip_prefix("runtime-")?
-        .strip_suffix(".tar.zst")?
-        .split_once('-')?;
-    crate::SOURCE_GUESTS
-        .contains(&guest)
-        .then_some((Kind::Runtime, Some(guest), host))
+    Some((Kind::Cli, None, host))
 }
 
 pub(crate) fn guest_label(guest: &str) -> String {
@@ -221,6 +609,24 @@ pub(crate) fn guest_label(guest: &str) -> String {
         other => other,
     }
     .into()
+}
+
+/// The whole releases list: every page when `source` is a web address, else the file.
+fn read_list(source: &str) -> Result<String, String> {
+    if source != API && !loopback(source) {
+        return read(source);
+    }
+    let mut all: Vec<serde_json::Value> = Vec::new();
+    for page in 1..=MAX_PAGES {
+        let items: Vec<serde_json::Value> = serde_json::from_str(&read(&page_url(source, page))?)
+            .map_err(|e| format!("Invalid releases list: {e}"))?;
+        let last = items.len() < PER_PAGE;
+        all.extend(items);
+        if last {
+            break;
+        }
+    }
+    serde_json::to_string(&all).map_err(|e| e.to_string())
 }
 
 fn loopback(url: &str) -> bool {
@@ -333,7 +739,7 @@ struct Cache {
     source: String,
     etag: Option<String>,
     body: String,
-    sums: BTreeMap<String, String>,
+    manifests: BTreeMap<String, String>,
     retry_at: u64,
 }
 
@@ -351,76 +757,105 @@ fn limited(until: u64) -> String {
     )
 }
 
+/// Releases per request, the most GitHub allows, and the most pages read. Each component
+/// is its own tag in one repository, so the list is long and the newest of each component
+/// can sit beyond the first page.
+const PER_PAGE: usize = 100;
+const MAX_PAGES: usize = 20;
+
+fn page_url(source: &str, page: usize) -> String {
+    let join = if source.contains('?') { '&' } else { '?' };
+    format!("{source}{join}per_page={PER_PAGE}&page={page}")
+}
+
 impl Cache {
+    /// Reads every page of the list into one JSON array.
     fn refresh(&mut self) -> Result<(), String> {
         if self.retry_at > now() {
             return Err(limited(self.retry_at));
         }
-        #[cfg(target_os = "android")]
-        {
-            self.body = read(&self.source)?;
-            self.sums.clear();
-            Ok(())
-        }
-        #[cfg(not(target_os = "android"))]
-        {
-            let mut cmd = curl(&self.source);
-            cmd.args([
-                "--include",
-                "--suppress-connect-headers",
-                "--header",
-                "Accept: application/vnd.github+json",
-            ]);
-            if let Some(tag) = &self.etag {
-                if !tag.contains(['\r', '\n']) {
-                    cmd.args(["--header", &format!("If-None-Match: {tag}")]);
-                }
-            }
-            let out = cmd
-                .output()
-                .map_err(|e| format!("Could not start curl: {e}"))?;
-            if !out.status.success() {
-                return Err(
-                    "Could not check GitHub Releases. Check your connection and try again.".into(),
-                );
-            }
-            let response =
-                String::from_utf8(out.stdout).map_err(|_| "Invalid response from GitHub.")?;
-            let (headers, body) = response
-                .split_once("\r\n\r\n")
-                .ok_or("Missing response headers.")?;
-            let header = |name: &str| {
-                headers
-                    .lines()
-                    .filter_map(|l| l.split_once(':'))
-                    .find(|(key, _)| key.eq_ignore_ascii_case(name))
-                    .map(|(_, v)| v.trim())
+        let mut all: Vec<serde_json::Value> = Vec::new();
+        for page in 1..=MAX_PAGES {
+            let Some(text) = self.page(page)? else {
+                return Ok(());
             };
-            let status = headers.split_whitespace().nth(1).unwrap_or("");
-            let exhausted = header("x-ratelimit-remaining") == Some("0");
-            if exhausted || matches!(status, "403" | "429") {
-                let delay = header("retry-after")
+            let items: Vec<serde_json::Value> =
+                serde_json::from_str(&text).map_err(|e| format!("Invalid releases list: {e}"))?;
+            let last = items.len() < PER_PAGE;
+            all.extend(items);
+            if last {
+                break;
+            }
+        }
+        self.body = serde_json::to_string(&all).map_err(|e| e.to_string())?;
+        self.manifests.clear();
+        Ok(())
+    }
+
+    /// One page of the list; `None` when the first page is unchanged since the cached copy.
+    #[cfg(target_os = "android")]
+    fn page(&mut self, page: usize) -> Result<Option<String>, String> {
+        read(&page_url(&self.source, page)).map(Some)
+    }
+
+    #[cfg(not(target_os = "android"))]
+    fn page(&mut self, page: usize) -> Result<Option<String>, String> {
+        let mut cmd = curl(&page_url(&self.source, page));
+        cmd.args([
+            "--include",
+            "--suppress-connect-headers",
+            "--header",
+            "Accept: application/vnd.github+json",
+        ]);
+        if let (1, Some(tag)) = (page, &self.etag) {
+            if !tag.contains(['\r', '\n']) {
+                cmd.args(["--header", &format!("If-None-Match: {tag}")]);
+            }
+        }
+        let out = cmd
+            .output()
+            .map_err(|e| format!("Could not start curl: {e}"))?;
+        if !out.status.success() {
+            return Err(
+                "Could not check GitHub Releases. Check your connection and try again.".into(),
+            );
+        }
+        let response =
+            String::from_utf8(out.stdout).map_err(|_| "Invalid response from GitHub.")?;
+        let (headers, body) = response
+            .split_once("\r\n\r\n")
+            .ok_or("Missing response headers.")?;
+        let header = |name: &str| {
+            headers
+                .lines()
+                .filter_map(|l| l.split_once(':'))
+                .find(|(key, _)| key.eq_ignore_ascii_case(name))
+                .map(|(_, v)| v.trim())
+        };
+        let status = headers.split_whitespace().nth(1).unwrap_or("");
+        let exhausted = header("x-ratelimit-remaining") == Some("0");
+        if exhausted || matches!(status, "403" | "429") {
+            let delay = header("retry-after")
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(60);
+            self.retry_at = now().saturating_add(delay).max(if exhausted {
+                header("x-ratelimit-reset")
                     .and_then(|s| s.parse().ok())
-                    .unwrap_or(60);
-                self.retry_at = now().saturating_add(delay).max(if exhausted {
-                    header("x-ratelimit-reset")
-                        .and_then(|s| s.parse().ok())
-                        .unwrap_or(0)
-                } else {
-                    0
-                });
-            }
-            match status {
-                "403" | "429" => Err(limited(self.retry_at)),
-                "304" if !self.body.is_empty() => Ok(()),
-                "200" => {
+                    .unwrap_or(0)
+            } else {
+                0
+            });
+        }
+        match status {
+            "403" | "429" => Err(limited(self.retry_at)),
+            "304" if page == 1 && !self.body.is_empty() => Ok(None),
+            "200" => {
+                if page == 1 {
                     self.etag = header("etag").map(str::to_owned);
-                    self.body = body.into();
-                    self.sums.clear();
-                    Ok(())
                 }
-                _ => Err(format!("GitHub could not list releases (HTTP {status}).")),
+                Ok(Some(body.into()))
             }
+            _ => Err(format!("GitHub could not list releases (HTTP {status}).")),
         }
     }
 }
@@ -455,7 +890,7 @@ pub(crate) fn fetch(source: &str, preview: bool, root: Option<&Path>) -> Result<
         });
     let result = cache
         .refresh()
-        .and_then(|()| parse(source, preview, &cache.body, &mut cache.sums));
+        .and_then(|()| parse(source, preview, &cache.body, &mut cache.manifests));
     if let Some(path) = file {
         if let Ok(bytes) = serde_json::to_vec(&cache) {
             let _ = std::fs::create_dir_all(path.parent().unwrap());
@@ -465,65 +900,244 @@ pub(crate) fn fetch(source: &str, preview: bool, root: Option<&Path>) -> Result<
     result
 }
 
+/// What a release tag names. Every component has its own tag prefix: `cli-v1.2.3`,
+/// `runtime-gb-v1.2.3` and `toolchain-llvm-wasm-22.1.8-r1`. A bare `v1.2.3` or a
+/// `launcher-` tag belongs to no component.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Tag {
+    pub kind: Kind,
+    /// The guest of a runtime, the name of a toolchain.
+    pub name: Option<String>,
+    /// The version directory name: `1.2.3`, `22.1.8-r1`.
+    pub version: String,
+    order: (semver::Version, u64),
+}
+
+pub(crate) fn tag(text: &str) -> Option<Tag> {
+    let plain = |v: &str| {
+        let parsed = semver::Version::parse(v).ok()?;
+        (parsed.build.is_empty()
+            && v.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b)))
+        .then_some(parsed)
+    };
+    if let Some(v) = text.strip_prefix("cli-v") {
+        return Some(Tag {
+            kind: Kind::Cli,
+            name: None,
+            version: v.into(),
+            order: (plain(v)?, 0),
+        });
+    }
+    if let Some(rest) = text.strip_prefix("runtime-") {
+        let (guest, v) = rest.split_once("-v")?;
+        crate::SOURCE_GUESTS.contains(&guest).then_some(())?;
+        return Some(Tag {
+            kind: Kind::Runtime,
+            name: Some(guest.into()),
+            version: v.into(),
+            order: (plain(v)?, 0),
+        });
+    }
+    if let Some(v) = text.strip_prefix("toolchain-llvm-wasm-") {
+        let (llvm, revision) = v.split_once("-r")?;
+        let number = revision
+            .parse::<u64>()
+            .ok()
+            .filter(|_| !revision.starts_with('0'))?;
+        let parsed = plain(llvm).filter(|p| p.pre.is_empty())?;
+        return Some(Tag {
+            kind: Kind::Toolchain,
+            name: Some("llvm-wasm".into()),
+            version: v.into(),
+            order: (parsed, number),
+        });
+    }
+    None
+}
+
+#[derive(Deserialize)]
+struct Manifest {
+    schema: u32,
+    component: String,
+    tag: String,
+    version: String,
+    guest: Option<String>,
+    abi: Option<u32>,
+    requires: Option<Requires>,
+    #[serde(default)]
+    targets: Vec<String>,
+    assets: Vec<Listed>,
+}
+
+#[derive(Deserialize)]
+struct Requires {
+    abi: Option<Range>,
+}
+
+#[derive(Deserialize)]
+struct Range {
+    min: u32,
+    max: u32,
+}
+
+#[derive(Deserialize)]
+struct Listed {
+    name: String,
+    size: u64,
+    sha256: String,
+    host: Option<String>,
+}
+
+fn component_name(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Cli => "cli",
+        Kind::Runtime => "runtime",
+        Kind::Toolchain => "toolchain",
+    }
+}
+
+/// The rows one release offers, checked against its `manifest.json`. A release without a
+/// manifest is not a component release. A manifest that disagrees with its tag, or with
+/// the assets GitHub lists, stops discovery rather than offering a file nobody vouched for.
+fn rows(
+    source: &str,
+    release: &Release,
+    tag: &Tag,
+    manifest: &Manifest,
+) -> Result<Vec<Component>, String> {
+    let bad = |why: &str| format!("The manifest of {} {why}.", release.tag_name);
+    if manifest.schema != 1 {
+        return Err(bad("has an unknown schema"));
+    }
+    if manifest.tag != release.tag_name
+        || manifest.version != tag.version
+        || manifest.component != component_name(tag.kind)
+        || (tag.kind == Kind::Runtime && manifest.guest != tag.name)
+    {
+        return Err(bad("does not match its tag"));
+    }
+    let abi = match (
+        tag.kind,
+        manifest.abi,
+        manifest.requires.as_ref().and_then(|r| r.abi.as_ref()),
+    ) {
+        (Kind::Toolchain, None, _) => None,
+        (_, Some(provides), Some(r)) if r.min <= r.max => Some(Abi {
+            provides,
+            min: r.min,
+            max: r.max,
+        }),
+        _ => return Err(bad("does not state its ABI and the ABI it requires")),
+    };
+    let mut listed = BTreeSet::new();
+    let mut found = Vec::new();
+    for l in &manifest.assets {
+        if !listed.insert(l.name.as_str()) {
+            return Err(bad("lists a file twice"));
+        }
+        if l.sha256.len() != 64 || !l.sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(bad(&format!("has an invalid checksum for {}", l.name)));
+        }
+        let mut same = release.assets.iter().filter(|a| a.name == l.name);
+        let asset = match (same.next(), same.next()) {
+            (Some(a), None) if a.size == l.size && l.size > 0 => a,
+            _ => return Err(bad(&format!("does not match the file {}", l.name))),
+        };
+        found.push((l, address(source, asset)?));
+    }
+    let row = |kind, guest: Option<&str>, host: &str, l: &Listed, url: &str| Component {
+        kind,
+        guest: guest.map(str::to_owned),
+        host: host.into(),
+        version: tag.version.clone(),
+        url: url.into(),
+        size: l.size,
+        sha256: Some(l.sha256.to_ascii_lowercase()),
+        guest_label: guest.map(guest_label),
+        host_label: host_label(host).map(str::to_owned),
+        abi,
+    };
+    let mut out = Vec::new();
+    match tag.kind {
+        Kind::Cli => {
+            for (l, url) in &found {
+                let Some((Kind::Cli, None, host)) = identify(&l.name) else {
+                    return Err(bad(&format!("lists {}, which is not a CLI file", l.name)));
+                };
+                if l.host.as_deref() != Some(host) {
+                    return Err(bad(&format!("names the wrong host for {}", l.name)));
+                }
+                if host_label(host).is_some() {
+                    out.push(row(Kind::Cli, None, host, l, url));
+                }
+            }
+        }
+        Kind::Runtime => {
+            let guest = tag.name.as_deref().unwrap_or_default();
+            let [(l, url)] = found.as_slice() else {
+                return Err(bad("must list exactly one runtime archive"));
+            };
+            if l.name != format!("runtime-{guest}.tar.zst") {
+                return Err(bad("lists the wrong archive for its guest"));
+            }
+            let mut seen = BTreeSet::new();
+            for host in &manifest.targets {
+                if !seen.insert(host) {
+                    return Err(bad("lists a target twice"));
+                }
+                if host_label(host).is_some() {
+                    out.push(row(Kind::Runtime, Some(guest), host, l, url));
+                }
+            }
+        }
+        Kind::Toolchain => {
+            let [(l, url)] = found.as_slice() else {
+                return Err(bad("must list exactly one toolchain archive"));
+            };
+            out.push(row(Kind::Toolchain, tag.name.as_deref(), "any", l, url));
+        }
+    }
+    Ok(out)
+}
+
 fn parse(
     source: &str,
     preview: bool,
     text: &str,
-    checksums: &mut BTreeMap<String, String>,
+    manifests: &mut BTreeMap<String, String>,
 ) -> Result<Catalog, String> {
-    let mut list: Vec<Release> =
+    let list: Vec<Release> =
         serde_json::from_str(text).map_err(|e| format!("Invalid releases list: {e}"))?;
-    list.sort_by_cached_key(|r| std::cmp::Reverse(version_key(&r.tag_name)));
+    let mut tagged: Vec<(Tag, Release)> = list
+        .into_iter()
+        .filter(|r| !r.draft && (preview || !r.prerelease))
+        .filter_map(|r| Some((tag(&r.tag_name)?, r)))
+        .collect();
+    tagged.sort_by(|a, b| b.0.order.cmp(&a.0.order));
     let mut components = Vec::new();
     let mut seen = BTreeSet::new();
     let mut prereleases = BTreeSet::new();
-    for release in list {
-        let tag = &release.tag_name;
-        if tag.starts_with("launcher-")
-            || release.draft
-            || (!preview && release.prerelease)
-            || !tag.starts_with(|c: char| c.is_ascii_alphanumeric())
-            || !tag
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b".-_".contains(&b))
-            || tag.ends_with('.')
-        {
+    for (tag, release) in tagged {
+        if !seen.insert((tag.kind, tag.name.clone())) {
             continue;
         }
-        let Some(sums) = release.assets.iter().find(|a| a.name == "SHA256SUMS") else {
+        let Some(listed) = release.assets.iter().find(|a| a.name == "manifest.json") else {
+            seen.remove(&(tag.kind, tag.name.clone()));
             continue;
         };
+        let url = address(source, listed)?;
+        if !manifests.contains_key(&url) {
+            manifests.insert(url.clone(), read(&url)?);
+        }
+        let manifest: Manifest = serde_json::from_str(&manifests[&url])
+            .map_err(|e| format!("The manifest of {} is invalid: {e}", release.tag_name))?;
         if release.prerelease {
-            prereleases.insert(tag.clone());
+            prereleases.insert(release.tag_name.clone());
         }
-        let manifest = address(source, sums)?;
-        for a in &release.assets {
-            let Some((kind, guest, host)) = identify(&a.name) else {
-                continue;
-            };
-            let Some(label) = host_label(host) else {
-                continue;
-            };
-            if a.size == 0 || !seen.insert(a.name.clone()) {
-                continue;
-            }
-            if !checksums.contains_key(&manifest) {
-                checksums.insert(manifest.clone(), read(&manifest)?);
-            }
-            let text = &checksums[&manifest];
-            components.push(Component {
-                kind,
-                guest: guest.map(str::to_owned),
-                host: host.into(),
-                version: tag.clone(),
-                url: address(source, a)?,
-                size: a.size,
-                sha256: Some(checksum(text, &a.name)?),
-                guest_label: guest.map(guest_label),
-                host_label: Some(label.into()),
-            });
-        }
+        components.extend(rows(source, &release, &tag, &manifest)?);
     }
+    components.sort_by(|a, b| (a.kind, &a.guest).cmp(&(b.kind, &b.guest)));
     Ok(Catalog {
         components,
         prereleases,
