@@ -17,7 +17,7 @@ id	name	group
 12	Gouder SL-5020B board (submapper 0); Front Fareast Magic Card 4M disk-image ROMs (submapper 1)	plane 0: Supertone
 13	CPROM	plane 0: THQ
 14	The 哥德 (Gouder) SL-1632 PCB, used on the 8-character version of Samurai Spirits by Rex Soft	plane 0: Supertone
-15	The K-1029 and K-1030P circuit boards, used for the 100-in-1 Contra Function 16 and 168-in-1 New Contra Function 16 multicarts	plane 0: bootleg boards (not MMC3)
+15	The K-1029 and K-1030P circuit boards, used for multicarts	plane 0: bootleg boards (not MMC3)
 16	Some of the Bandai FCG boards, namely, boards with the FCG-1 ASIC that supports no EEPROM, and the LZ93D50 ASIC with no or 256 bytes of EEPROM	plane 0: Bandai
 17	ROM images that have been extracted from disk images for the Front Fareast Super Magic Card RAM cartridge	plane 0: Front
 18	SS 88006	plane 0: Jaleco
@@ -39,20 +39,20 @@ id	name	group
 34	NINA-001/NINA-002	plane 0: Irem AVE
 35	J.Y. Company ASIC	plane 0: JYCompany
 36	TXC's PCB 01-22000-400, featuring a 74138, a 74175, and usually a 24-pin ASIC labeled 05-00002-010	plane 0: TXC
-37	The Nintendo of Europe multicart "Super Mario Bros	plane 0: Nintendo
+37	The Nintendo of Europe multicart	plane 0: Nintendo
 38	The board used for Bit Corp.'s Crime Busters	plane 0: BitCorp
 39	Nestopia's and MESS's source claims that iNES Mapper 039 is assigned to Subor's “Study & Game 32-in-1”. But what they implement looks identical to…	plane 0: duplicate number (assigned by mistake)
-40	The NTDEC 2722 PCB and imitations, used in several cartridge conversions of the Japanese version of Super Mario Bros	plane 0: Whirlwind Manu
+40	The NTDEC 2722 PCB and imitations, used in several cartridge conversions of a Japanese disk system game	plane 0: Whirlwind Manu
 41	Caltron 6-in-1, a discrete logic multicart	plane 0: Ntdec
 42	Hacked FDS games converted to cartridge form	plane 0: bootleg boards (not MMC3)
-43	The TONY-I and YS-612 circuit boards, both containing conversions of Super Mario Brothers 2 (Japanese) from Famicom Disk System to ROM cartridge	plane 0: bootleg boards (not MMC3)
+43	The TONY-I and YS-612 circuit boards, both holding conversions of a disk system game to ROM cartridge	plane 0: bootleg boards (not MMC3)
 44	Board of Super Big 7-in-1 (Disch's notes)	plane 0: bootleg MMC3-based boards
 45	Multicart PCBs using the GA23C ASIC in its standard configuration	plane 0: bootleg MMC3-based boards
 46	This mapper represents the Rumble Station, a combined NES-on-a-Chip and multicart of licensed Color Dreams games	plane 0: Color Dreams
 47	Board of Super Spike V'Ball + Nintendo World Cup (Disch's notes)	plane 0: Nintendo
 48	Taito's TC0690	plane 0: Taito
 49	Board of Super HIK 4-in-1 (Disch's notes)	plane 0: bootleg MMC3-based boards
-50	The N-32 conversion of Super Mario Bros	plane 0: bootleg boards (not MMC3)
+50	The N-32 conversion of a disk system game to ROM cartridge	plane 0: bootleg boards (not MMC3)
 51	11-in-1 Ball Games [p1][!]	plane 0: bootleg boards (not MMC3)
 52	The Realtec 8213 and similar MMC3-based multicart circuit boards	plane 0: bootleg MMC3-based boards
 53	By Supervision 16-in-1 [p1]	plane 0: bootleg boards (not MMC3)
@@ -97,23 +97,23 @@ id	name	group
 92	Board of Moero!! Pro Soccer, Moero!! Pro Yakyuu '88 - Ketteiban (Disch's notes)	plane 0: Jaleco
 93	This is part of a family of Sunsoft mappers used by Japanese games: (iNES Mapper 089, iNES Mapper 093, iNES Mapper 184)	plane 0: Sunsoft
 94	Represent the board HVC-UN1ROM. Senjou no Ookami (Japanese version of Commando) is the only game known to utilize this mapper	plane 0: Capcom
-95	NAMCOT-3425, a board used only for the game Dragon Buster (J)	plane 0: Namco
+95	NAMCOT-3425, a board used by a single game	plane 0: Namco
 96	With the two games that use the Oeka Kids tablet	plane 0: Bandai
 97	The single game that uses Irem's TAM-S1 IC, Kaiketsu Yanchamaru	plane 0: Irem
 98	Earmarked for an in-development mapper intended to make GBC -> NES ports easier with modest hardware manufacturing costs	plane 0: reserved
-99	A simple mapper used by Vs. System games such as Vs. Super Mario Bros	plane 0: Nintendo
+99	A simple mapper used by Vs. System games	plane 0: Nintendo
 100	The assignment of iNES Mapper 100 depends on emulators	plane 0: reserved for tools and emulators
 101	This mapper was allocated for a naïve misdumping of the JF-10 board that contains Urusei Yatsura - Lum no Wedding Bell, which assumed the bank bits…	plane 0: duplicate number (assigned by mistake)
 102	An alternative assignment for Quietust's Drip port	plane 0: duplicate number (assigned by mistake)
 103	A specific pirate port of the FDS version of Doki Doki Panic	plane 0: unknown manufacturer
 104	PEGASUS 5 IN 1	plane 0: Codemasters
 105	NES-EVENT	plane 0: Nintendo
-106	This board, made entirely from discrete chips, is used by Super Mario Bros 3 bootleg	plane 0: bootleg boards (not MMC3)
-107	The unlicensed game Magic Dragon released by Magicseries	plane 0: unknown manufacturer
+106	This board, made entirely from discrete chips, is used by a bootleg cartridge	plane 0: bootleg boards (not MMC3)
+107	The board of an unlicensed game released by Magicseries	plane 0: unknown manufacturer
 108	At least four different PCBs used for FDS-to-cartridge conversions	plane 0: unknown manufacturer
 109	A duplicate assignment for Sachen's The Great Wall	plane 0: duplicate number (assigned by mistake)
 110	A duplicate assignment for Sachen's Honey Peach	plane 0: duplicate number (assigned by mistake)
-111	The unrelated GTROM circuit board and an MMC1 variant used in a Chinese homebrew translation of Ninja Ryuukenden	plane 0: homebrew boards
+111	The unrelated GTROM circuit board and an MMC1 variant used in a Chinese homebrew translation	plane 0: homebrew boards
 112	Quite similar to iNES Mapper 206, which resembles an simplified MMC3; however, the registers appears to be scrambled a bit	plane 0: Ntdec
 113	The HES NTD-8 circuit board, used to create multicarts made for a bunch of NINA-03/06 games	plane 0: AVE
 114	An MMC3-clone-bearing board with scrambled register addresses and indices, a 256 KiB outer CHR-ROM bank register,	plane 0: unknown manufacturer
@@ -129,7 +129,7 @@ id	name	group
 124	The Super Game Mega Type III pirate arcade board	plane 0: bootleg boards (not MMC3)
 125	Whirlwind Manu's ROM cartridge conversion of the Japanese Famicom Disk System game モンティのドキドキ大脱走 (Monty no Doki Doki Daisassō, Monty on the Run…	plane 0: Whirlwind Manu
 126	same board as mapper 534: Denote circuit boards using the MMC3-based TEC9719, ING003C and ING-022 ASICs	plane 0: bootleg boards (not MMC3)
-127	A particular pirate version of Double Dragon II - The Revenge (Japan)	plane 0: bootleg boards (not MMC3)
+127	A particular pirate cartridge board	plane 0: bootleg boards (not MMC3)
 128	same board as mapper 265: T-262 multicarts, all of which use 8 KiB of CHR-RAM. It latches both address and data bits	plane 0: bootleg boards (not MMC3)
 129	A duplicate assignment for the behavior of iNES Mapper 058, used for the WQ1905-B 35-in-1 multicart	plane 0: duplicate number (assigned by mistake)
 130	An alternative assignment to the mapper behavior later implemented by NES 2.0 Mapper 331	plane 0: duplicate number (assigned by mistake)
@@ -149,7 +149,7 @@ id	name	group
 144	INES Mapper 144, allocated for the game Death Race, describes a intentionally defective variant of the Color Dreams board (mapper 11)	plane 0: AGCI
 145	Nestopia, GoodNES, and Санчез all agree: iNES Mapper 145 is Yet Another CNROM clone	plane 0: Sachen
 146	NINA-003-006	plane 0: duplicate number (assigned by mistake)
-147	Denote the Sachen 3018 board, used by one game: Chinese Kungfu: 少林武者 (TC-011) and its Western localization Challenge of the Dragon (not to be…	plane 0: Sachen
+147	Denote the Sachen 3018 board, used by one game and its Western localization (not to be confused with other Sachen boards)	plane 0: Sachen
 148	The Sachen SA-008-A and Tengen 800008 circuit boards, which switch up to 64 KiB of PRG-ROM in 32 KiB amounts and up to 64 KiB of CHR-ROM in 8 KiB…	plane 0: Sachen
 149	Just like mapper 145, but moves the register to overlap with PRG ROM and so has bus conflicts	plane 0: Sachen
 150	The Sachen SA-015 circuit board and its chip-on-board variant, SA-630	plane 0: Sachen
@@ -167,7 +167,7 @@ id	name	group
 162	The 外星 (Wàixīng) FS304 circuit board, used for the following games	plane 0: bootleg boards (not MMC3)
 163	The 南晶 (Nánjīng) FC-001 circuit board, used on most of their games, including	plane 0: Nanjing
 164	The ROM chipset of the 东达 (Dōngdá) PEC-9588 Pyramid Educational Computer that was later also used on the 燕城 (Yànchéng) cy2000-3 circuit board, used…	plane 0: Waixing
-165	Board of Fire Emblem (Unl) (some weird ?Chinese? pirate version) (Disch's notes)	plane 0: bootleg MMC3-based boards
+165	Board of an unlicensed pirate cartridge (Disch's notes)	plane 0: bootleg MMC3-based boards
 166	same board as mapper 167: The circuit board for Subor's Chinese 小霸王 中英文电脑学习机 IV ("Subor Chinese and English Computer Learning Machine IV") and Russian Сюбор Обучающий…	plane 0: Subor
 167	The circuit board for Subor's Chinese 小霸王 中英文电脑学习机 IV ("Subor Chinese and English Computer Learning Machine IV") and Russian Сюбор Обучающий…	plane 0: Subor
 168	The board used for Racermate Challenge 2	plane 0: Racermate
@@ -198,7 +198,7 @@ id	name	group
 193	Boards that use NTDEC's TC-112 mapper IC	plane 0: Ntdec
 194	Board of Dai-2-Ji - Super Robot Taisen (As) (Disch's notes)	plane 0: Waixing
 195	Waixing's FS303 PCB, which has an MMC3 clone and a GAL that can dynamically change which CHR banks are mapped to RAM. Used by the following games	plane 0: Waixing
-196	Circuit boards by MRCM, who mostly made Mario-themed hacks of existing games	plane 0: bootleg boards (not MMC3)
+196	Circuit boards by MRCM, who mostly made hacks of existing games	plane 0: bootleg boards (not MMC3)
 197	An MMC3 clone wired to support 512 KiB of CHR-ROM by increasing CHR banking granularity from 1/2 KiB to 2/4 KiB	plane 0: bootleg boards (not MMC3)
 198	The circuit board used for Xiangfeng Cartoon's Chinese translation of Capcom's 天地を喰らう II: 諸葛孔明伝 (Destiny of an Emperor II), entitled 吞食天地: 三国外传…	plane 0: Waixing
 199	The Waixing FS309 circuit board, a TNROM-compatible board with 32 KiB of battery-backed PRG RAM, of which 12 KiB are mapped into CPU address space…	plane 0: Waixing
@@ -224,7 +224,7 @@ id	name	group
 219	The 卡聖 (Kǎshèng) A9461 MMC3-clone-bearing board, used by	plane 0: NT
 220	By FCEUX as a debugging mapper assignment	plane 0: reserved for tools and emulators
 221	Multicarts using the NTDEC N625092 PCB. They have 8 KiB of unbanked CHR-RAM at PPU $0000-$1FFF. Their UNIF board name is BMC-N625092	plane 0: Ntdec
-222	Reportedly represents pirate ports of Namco's Dragon Ninja (on the PCB CTC-31) and Taito's Don Doko Don 2 (renamed "Super Mario Bros	plane 0: bootleg boards (not MMC3)
+222	Reportedly represents pirate ports of two arcade games (on the PCB CTC-31)	plane 0: bootleg boards (not MMC3)
 223	A duplicate of iNES Mapper 199, and was originally assigned for 湯姆歷險記 (Tāngmǔ Lìxiǎn jì)	plane 0: duplicate number (assigned by mistake)
 224	The 晶科泰 (Jncota) KT-008 PCB. It includes the same chipset as the "MINDKIDS" multicarts (NES 2.0 Mapper 268, Submapper 1)	plane 0: duplicate number (assigned by mistake)
 225	The ET-4310 (60-pin) and K-1010 (72-pin) multicart circuit boards	plane 0: bootleg boards (not MMC3)
@@ -240,7 +240,7 @@ id	name	group
 235	The four ICs are two 74174s, a 74153, and a 74139	plane 0: bootleg boards (not MMC3)
 236	The Realtec 8031 and 8155 circuit boards, used for a number of multicarts with 128 KiB PRG-ROM and 64 KiB CHR-ROM	plane 0: bootleg boards (not MMC3)
 237	The Teletubbies 420-in-1 multicart	plane 0: bootleg boards (not MMC3)
-238	Contra Fighter, a hack of G.I. Joe with Street Fighter II characters	plane 0: bootleg MMC3-based boards
+238	A hack of a licensed game with changed characters	plane 0: bootleg MMC3-based boards
 240	This is two similar PCBs with subtly different addresses for the register	plane 0: CnE
 241	A BxROM-like circuit board with the addition of 8 KiB of WRAM at CPU $6000-$7FFF that can be battery-backed	plane 0: TXC
 242	An address-latch-based multicart circuit board mounting 512 KiB of PRG-ROM plus 8 KiB of unbanked CHR-RAM. A variant used by Chinese RPGs from…	plane 0: Waixing
@@ -253,7 +253,7 @@ id	name	group
 250	A mapper by Nitra, used for pirate games such as Time Diver Avenger and the Queen Bee V	plane 0: unknown manufacturer
 251	A Nestopia assignment which duplicates iNES Mapper 45	plane 0: duplicate number (assigned by mistake)
 252	Waixing's Chinese localization of the Japanese Namcot game 三国志: 中原の覇者 (Sangokushi: Chūgen no Hasha)	plane 0: Waixing
-253	Waixing's Chinese localization of the Japanese Bandai game Dragon Ball Z: 強襲! サイヤ人 (Dragon Ball Z: Kyōshū! Saiya-jin)	plane 0: Waixing
+253	Waixing's Chinese localization of a Japanese Bandai game	plane 0: Waixing
 254	Pikachu Y2K of crypted ROMs which is one of the pirate hacks of Felix the Cat	plane 0: unknown manufacturer
 255	Apparently assigned to the 110-in-1 multicart	plane 0: bootleg boards (not MMC3)
 257	Two different mappers used by educational computer cartridges from 东达 (Dongda) and 鸿达 (Hongda)	plane 1: unknown manufacturer
@@ -274,7 +274,7 @@ id	name	group
 272	A bootleg implementation of 悪魔城 Special: ぼくDracula君 (Akumajō Special: Boku Dracula-kun)	plane 1: bootleg boards (not MMC3)
 273	A bootleg version of Gremlins 2: 新種誕生	plane 1: bootleg boards (not MMC3)
 274	The Cartridge Story series of multicarts from RCM Group	plane 1: bootleg boards (not MMC3)
-277	By zxbdragon for Nestopia Plus! for the UNIF MAPRs BMC-09-078 and BMC-DS-201, among them being (山鼎) 6-in-1 (Contra)	plane 1: bootleg boards (not MMC3)
+277	By zxbdragon for Nestopia Plus! for the UNIF MAPRs BMC-09-078 and BMC-DS-201, among them being a 6-in-1 multicart	plane 1: bootleg boards (not MMC3)
 279	By zxbdragon for Nestopia Plus! for the UNIF MAPR BMC-PC2-P3127-01, used by 30-in-1 Video Game	plane 1: bootleg boards (not MMC3)
 280	By zxbdragon for Nestopia Plus! for the UNIF MAPRs BMC-317 and BMC-A26-C, among them being 中 124-in-1 華	plane 1: bootleg boards (not MMC3)
 281	A number of compatible circuit boards from J.Y. Company	plane 1: JYCompany
@@ -288,7 +288,7 @@ id	name	group
 289	At least three multicarts designated in UNIF as BMC-60311C	plane 1: bootleg boards (not MMC3)
 290	The Asder 20-in-1 multicart	plane 1: Ntdec
 291	At least two Kasheng 2-in-1 multicarts both involving the game Mortal Kombat 6, a title screen hack of 餓狼伝説 Special (Garou Densetsu Special) and…	plane 1: NT
-292	The unlicensed game Dragon Fighter from "Flying Star", not to be confused with the licensed game from Natsume of the same name	plane 1: unknown manufacturer
+292	An unlicensed game from "Flying Star", not to be confused with a licensed game of the same name	plane 1: unknown manufacturer
 293	The NewStar 12-in-1 and 76-in-1 multicarts	plane 1: bootleg boards (not MMC3)
 294	The 63-1601 multicart PCB, used for the 強捧 16-in-1 (1682) multicart consisting of 2 MiB worth of UNROM games	plane 1: bootleg MMC3-based boards
 295	Several multicarts from J.Y. Company	plane 1: JYCompany
@@ -302,16 +302,16 @@ id	name	group
 304	Several ROM cartridge conversions of Famicom Disk Systems for which, along with the entirely-different INES Mapper 043 and NES 2.0 Mapper 311, UNIF…	plane 1: Whirlwind Manu
 305	Kaiser's ROM cartridge conversion of the Japanese Famicom Disk System version of ドラキュラII 呪いの封印 (Dracula II: Noroi no Fūin)	plane 1: Kaiser
 306	Kaiser's ROM cartridge conversion of the Japanese Famicom Disk System game Exciting Basket (Double Dribble in North America and Europe)	plane 1: Kaiser
-307	Kaiser's ROM cartridge conversion of the Japanese Famicom Disk System version of Metroid	plane 1: Kaiser
+307	Kaiser's ROM cartridge conversion of a Japanese Famicom Disk System game	plane 1: Kaiser
 308	A bootleg version of the Sunsoft game Batman	plane 1: bootleg boards (not MMC3)
 309	Whirlwind Manu's ROM cartridge conversion of the Japanese Famicom Disk System game 愛戦士ニコル (Ai Senshi Nicol, cartridge code LH51)	plane 1: Whirlwind Manu
 310	The K-1053 circuit board, used for the 1200-in-1 New World Multi multicart	plane 1: bootleg boards (not MMC3)
-311	In error for what was believed to be a variant of the Super Mario Bros	plane 1: duplicate number (assigned by mistake)
+311	In error for what was believed to be a variant of another mapper	plane 1: duplicate number (assigned by mistake)
 312	Kaiser's bootleg version of Highway Star	plane 1: Kaiser
 313	Reset-based multicarts around the MMC3 ASIC. Its UNIF board name is BMC-RESET-TXROM. When an interruption of the M2 signal is detected, the higher…	plane 1: bootleg MMC3-based boards
 314	The PB011003-3x1 PCB, used for the 32-in-1 Y2K, 64-in-1 Y2K and 76-in-1 Y2K multicarts	plane 1: bootleg boards (not MMC3)
 315	Multicarts using 820732C- and 830134C-numbered PCBs such as 4-in-1 Street Blaster 5	plane 1: bootleg MMC3-based boards
-316	By zxbdragon for Nestopia Plus! for the game Dragon Ball Fighter 2-in-1	plane 1: bootleg boards (not MMC3)
+316	By zxbdragon for Nestopia Plus! for a 2-in-1 game cartridge	plane 1: bootleg boards (not MMC3)
 317	By zxbdragon for Nestopia Plus! for the UNIF MAPR 'BMC-810344-C	plane 1: bootleg boards (not MMC3)
 318	By zxbdragon for Nestopia Plus! for the UNIF MAPR BTL-UT-1245A (submapper 0) and the UNIF MAPR BTL-BJ-40 (submapper 1)	plane 1: bootleg boards (not MMC3)
 319	The HP-898F and KD-7/9-E circuit boards	plane 1: bootleg boards (not MMC3)
@@ -321,7 +321,7 @@ id	name	group
 323	Farid's homebrew 8-in-1 SLROM multicart board	plane 1: homebrew boards
 324	Farid's homebrew 8-in-1 UNROM multicart board	plane 1: homebrew boards
 325	NES 2.0 Mapper 325	plane 1: bootleg MMC3-based boards
-326	A bootleg version of Contra/Gryzor	plane 1: bootleg boards (not MMC3)
+326	A bootleg cartridge of a licensed game	plane 1: bootleg boards (not MMC3)
 327	A 6-in-1 multicart	plane 1: bootleg MMC3-based boards
 328	The Test Ver	plane 1: unknown manufacturer
 329	The Russian Keyboard Transformer cartridge that includes Family BASIC modified to run with an IBM PC/AT keyboard connected to the cartridge	plane 1: unknown manufacturer
@@ -348,7 +348,7 @@ id	name	group
 350	A Super 15-in-1 Game Card multicart	plane 1: bootleg boards (not MMC3)
 351	Techline XB-xxx multicarts	plane 1: JYCompany
 352	Reset-based multicarts consisting of NROM-256 games with iNES-header-defined mirroring applying to all games	plane 1: Kaiser
-353	The 92 Super Mario Family multicart, consisting of an MMC3 clone ASIC together with a PAL. The PCB code is 81-03-05-C	plane 1: bootleg MMC3-based boards
+353	A multicart consisting of an MMC3 clone ASIC together with a PAL. The PCB code is 81-03-05-C	plane 1: bootleg MMC3-based boards
 354	Three different PCBs	plane 1: bootleg boards (not MMC3)
 355	The 黃信維 3D-BLOCK circuit board, used for two unlicensed games	plane 1: unknown manufacturer
 356	The J.Y. Company's 7-in-1 Rockman (JY-208) multicart	plane 1: JYCompany
@@ -363,9 +363,9 @@ id	name	group
 365	The Polish version, and probably other language versions, of the Asder PC-95 educational computer	plane 1: Ntdec
 366	An MMC3-based multicart PCB (GN-45)	plane 1: bootleg MMC3-based boards
 367	A 7-in-1 multicart using an unknown PCB ID that constitutes a variant of INES Mapper 205	plane 1: bootleg MMC3-based boards
-368	The Yung-08 cartridge conversion PCB of the disk system game Super Mario Bros	plane 1: bootleg boards (not MMC3)
-369	The N49C-300 circuit board, used for the Super Mario Bros	plane 1: bootleg boards (not MMC3)
-370	The F600 circuit board, used for the Golden Mario Party II - Around the World 6-in-1 multicart	plane 1: bootleg boards (not MMC3)
+368	The Yung-08 cartridge conversion PCB of a disk system game	plane 1: bootleg boards (not MMC3)
+369	The N49C-300 circuit board, used for a bootleg cartridge	plane 1: bootleg boards (not MMC3)
+370	The F600 circuit board, used for a 6-in-1 multicart	plane 1: bootleg boards (not MMC3)
 371	The Spanish PEC-586 home computer main cartridge, which differs from both the Chinese and Russian equivalents	plane 1: bootleg boards (not MMC3)
 372	A revision of the Rockman I-VI multicart (PCB ID SFC-12)	plane 1: bootleg MMC3-based boards
 373	A Super 4-in-1 multicart (PCB ID SFC-13)	plane 1: bootleg MMC3-based boards
@@ -430,7 +430,7 @@ id	name	group
 437	The NTDEC TH2348 multicart circuit board for eight UNROM games with an additional outer bank register	plane 1: Ntdec
 438	The K-3071 multicart circuit board for NROM-128/NROM-256 games with selectable mirroring	plane 1: bootleg boards (not MMC3)
 439	The YS2309 UxROM-like multicart PCB. Its UNIF MAPRs are BMC-DS-07 and BMC-K86B. All registers set to $00 on reset	plane 1: bootleg boards (not MMC3)
-440	The built-in chipset of the Dongda Sonic REC-9388 educational computer	plane 1: unknown manufacturer
+440	The built-in chipset of the Dongda REC-9388 educational computer	plane 1: unknown manufacturer
 441	The 841026C and 850335C multicart circuit boards	plane 1: bootleg MMC3-based boards
 442	The "Golden Key" educational computer cartridge	plane 1: GoldenKey
 443	The NC3000M multicart circuit board	plane 1: Realtec
@@ -457,7 +457,7 @@ id	name	group
 467	The 47-2 MMC3-based circuit board, used for a 72-in-1 multicart	plane 1: bootleg MMC3-based boards
 468	BlazePro multicarts based on the Altera MAX II CPLD. It can emulate sixteen mappers at once, selected via the MSB nibble at $5700	plane 1: unknown manufacturer
 469	BlazePro multicarts consisting of games originally released for the Famicom Disk System	plane 1: unknown manufacturer
-470	The INX_007T_V01 multicart circuit board, used for the Retro-Bit re-release of Battletoads and Double Dragon	plane 1: unknown manufacturer
+470	The INX_007T_V01 multicart circuit board, used for a re-release of two games	plane 1: unknown manufacturer
 471	The Impact Soft IM1 circuit board, used for Haratyler (without HG or MP) and Haraforce	plane 1: homebrew boards
 472	The 恒格 FK-206 JG MMC3-compatible PCB. It is basically mapper 52 with the bits reshuffled	plane 1: Hengge
 473	The KJ01A-18 MMC3-compatible multicart PCB, used by a Coolbaby 600-in-1 multicart	plane 1: bootleg boards (not MMC3)
@@ -476,7 +476,7 @@ id	name	group
 517	까치와 노래친구 (Kkachi-wa Nolae Chingu), a Korean Karaoke game	plane 2: unknown manufacturer
 518	Several games and educational computer cartridges from Subor	plane 2: Subor
 519	Chinese-language multicarts designated by the UNIF board name UNL-EH8813A. It latches both the CPU address and data buses	plane 2: bootleg boards (not MMC3)
-520	The 2-in-1 Datach Dragon Ball Z/Datach Yu Yu Hakusho multicart	plane 2: bootleg boards (not MMC3)
+520	A 2-in-1 Datach multicart	plane 2: bootleg boards (not MMC3)
 521	장두진 바둑교실: 입문편, commonly known as Korean Igo	plane 2: unknown manufacturer
 522	Whirlwind Manu's cartridge conversion of the Famicom Disk System game 風雲 少林拳 (Fūun Shōrinken)	plane 2: Whirlwind Manu
 523	With the MMC3 clone set to Extended MMC3 Mode, the bank registers at $8000 therefore change from their normal to the following meanings	plane 2: Jncota
@@ -485,8 +485,8 @@ id	name	group
 526	A bootleg version of Namco's 三国志: 中原の覇者 (Sangokushi: Chūgen no Hasha)	plane 2: bootleg boards (not MMC3)
 527	A bootleg version of Taito's 不動明王伝 (Fudō Myōō Den)	plane 2: bootleg boards (not MMC3)
 528	The 1995 New Series Super 2-in-1 multicart (title screen: Rugby 2-in-1), containing both of Sunsoft's Dodge Danpei games	plane 2: bootleg boards (not MMC3)
-529	The YY0807, J-2148 and T-230 PCBs, used for particular bootlegs version of Datach Dragon Ball Z (T-230 PCB, with CHR-RAM) and Dragon Ball Z Gaiden…	plane 2: bootleg boards (not MMC3)
-530	Super Mario Bros	plane 2: bootleg boards (not MMC3)
+529	The YY0807, J-2148 and T-230 PCBs, used for particular bootleg versions of Datach games (T-230 PCB, with CHR-RAM)	plane 2: bootleg boards (not MMC3)
+530	A bootleg cartridge board	plane 2: bootleg boards (not MMC3)
 531	LittleCom PC-95, a Korean Famiclone keyboard made by Asder which includes a speech chip	plane 2: Ntdec
 532	A Chinese translation hack of Sangokushi II - Haou no Tairiku which uses the VirtuaNES EX emulator to overlay Chinese text onto the game's graphics	plane 2: unknown manufacturer
 533	The Sachen 3014 board, used for the game 動動腦 II: 國中英文(一) (Dòngdòngnǎo II: Guózhōng Yīngwén (I), also known as Middle School English II, SA-003)	plane 2: Sachen
@@ -510,7 +510,7 @@ id	name	group
 551	A variant of INES Mapper 178 used for several Jncota re-releases of RPG games that were originally published by C&E and Supertone	plane 2: Jncota
 552	X1-017	plane 2: Taito
 553	The 聖謙 (Sachen) 3013 circuit board, used on only one game: 動動腦 1, the original Chinese-language version of The Penguin and Seal	plane 2: Sachen
-554	The Kaiser KS-7010 circuit board, used for one of several cartridge conversions of the FDS version of 悪魔城 Dracula, the Japanese version of Castlevania	plane 2: Kaiser
+554	The Kaiser KS-7010 circuit board, used for one of several cartridge conversions of a disk system game	plane 2: Kaiser
 555	The Nintendo Campus Challenge 1991 cartridge (retroUSB version, which may or may not have been modified from the only known copy in existence)	plane 2: Nintendo
 556	The for the 超强小新2+瑪莉家族 7-in-1 (JY-215) multicart and an unknown 50-in-1 MMC3+VRC4+NROM multicart, which has VRC4 compatibility to support Crayon…	plane 2: JYCompany
 557	The NTDEC 2718 circuit board, used for the LG25 cartridge conversion of the Famicom Disk System game Moero TwinBee: Cinnamon-hakase o Sukue!	plane 2: Kaiser
