@@ -5,7 +5,7 @@
  * One batch is two command buffers submitted together: uploads (new textures) first, then the draws. Draws record
  * into an open render pass over the EFB; vertices and register buffers go to host-visible arenas, one descriptor
  * set per draw. A copy to the XFB ends the pass, copies the rectangle to a readback buffer, clears what the copy
- * asks, submits and waits. A full arena or pool submits and waits the same way and carries on.
+ * asks, submits and waits. Full arenas chain another block without submitting. The batch fence retires all blocks together.
  *
  * The EFB is two R32_UINT images, the colour (the pixel format's packed word, 24 bits) and the depth (24 bits). The
  * fragment programs run the whole pixel engine on them themselves (z test, blend, logic op, dither, the format's store:
@@ -33,7 +33,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/** @brief Arena sizes per batch. */
+/** @brief Block sizes, not batch limits. */
 #define VTX_BYTES (8u << 20)
 #define REGS_BYTES (8u << 20)
 #define STAGE_BYTES (16u << 20)
@@ -66,6 +66,18 @@ typedef struct gx_pipe {
     rlvk_handle pipe;
 } gx_pipe;
 
+/** @brief Each stream grows independently to its high-water mark. Earlier blocks stay bound until the batch fence. */
+typedef struct gx_block {
+    rlvk_buf buf;
+    rlvk_handle pool;
+    struct gx_block *next;
+} gx_block;
+
+typedef struct gx_arena {
+    gx_block *first, *current;
+    size_t used;
+} gx_arena;
+
 struct rl_gxvk {
     gx_memory mem;
     bool raw_capture, disable_copy_filter;
@@ -78,7 +90,7 @@ struct rl_gxvk {
     } f;
     /** @brief The EFB: [0] colour words, [1] depth words (R32_UINT, always in the GENERAL layout). */
     rlvk_handle efb[2], efb_mem[2], efb_view[2], rp, fb;
-    rlvk_handle dsl, layout, dpool, cpool, cmd_up, cmd_draw, fence;
+    rlvk_handle dsl, layout, cpool, cmd_up, cmd_draw, fence;
     /** @brief The EFB clear program (shaders/efb_clear.comp) and its set. */
     rlvk_handle clear_dsl, clear_layout, clear_pipe, clear_pool, clear_set;
     /** @brief The EFB access (rlfl_pe) and the pixel format the last draw or copy named. */
@@ -87,10 +99,10 @@ struct rl_gxvk {
     /** @brief RLFL_PE_ORDERED: 8x8 tiles touched by triangles since the last barrier (one bit each). */
     uint8_t touched[(RL_GXVK_EFB_W / 8) * (RL_GXVK_EFB_H / 8 + 1) / 8 + 1];
     rlvk_handle samplers[36];
-    rlvk_buf vtx, regs, stage, rb;
+    gx_arena vtx, regs, stage, sets;
+    rlvk_buf rb;
     rlvk_buf feedback, feedback_host;
     bool feedback_dirty, bbox_active;
-    size_t vtx_used, regs_used, stage_used;
     /** @brief Offset of the last register buffer copied this batch, and its words (for reuse). */
     size_t last_regs_off;
     uint32_t last_regs_words;
@@ -99,7 +111,6 @@ struct rl_gxvk {
      * buffer, which is write-combined and slow to read (18 KiB a draw made lesson11 spend 70% of its time there). */
     uint32_t *last_regs;
     size_t last_regs_cap;
-    uint32_t sets_used;
     bool recording, pass_open, up_used;
     gx_tex dummy;
     gx_tex *texs;
@@ -410,6 +421,67 @@ void rl_gxvk_feedback_write(rl_gxvk *g, uint32_t first, const uint32_t *words, u
     pthread_mutex_unlock(&g->lock);
 }
 
+/** @brief Advance just the exhausted stream. An arena has either mapped buffers or descriptor pools. */
+static bool arena_next(rl_gxvk *g, gx_arena *a)
+{
+    gx_block **slot = a->current ? &a->current->next : &a->first;
+    if (!*slot) {
+        gx_block *block = calloc(1, sizeof *block);
+        if (!block)
+            return false;
+        const rlvk_dev *d = g->d;
+        bool good;
+        if (a == &g->sets) {
+            int32_t efb_type =
+                g->pe == RLFL_PE_FETCH ? GX_DESCRIPTOR_INPUT_ATTACHMENT : RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+            rlvk_descriptor_pool_size ps[3] = { { RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 * SETS },
+                                                { RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, SETS * RLFL_MAPS },
+                                                { efb_type, SETS * 2 } };
+            rlvk_descriptor_pool_create_info dpi = {
+                .sType = RLVK_ST_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = SETS, .poolSizeCount = 3, .pPoolSizes = ps
+            };
+            good = ok(d->vkCreateDescriptorPool(d->device, &dpi, NULL, &block->pool), "vkCreateDescriptorPool");
+        } else if (a == &g->vtx) {
+            good = rl_vkdev_buf_make(d, &block->buf, VTX_BYTES, GXV_BUFFER_USAGE_VERTEX_BUFFER, true, false);
+        } else if (a == &g->regs) {
+            good = rl_vkdev_buf_make(d, &block->buf, REGS_BYTES, RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, false);
+        } else {
+            good = rl_vkdev_buf_make(d, &block->buf, STAGE_BYTES, RLVK_BUFFER_USAGE_TRANSFER_SRC_BIT, true, false);
+        }
+        if (!good) {
+            rl_vkdev_buf_free(d, &block->buf);
+            free(block);
+            return false;
+        }
+        *slot = block;
+    }
+    a->current = *slot;
+    a->used = 0;
+    return true;
+}
+
+static void arena_flush(const rlvk_dev *d, const gx_arena *a)
+{
+    for (gx_block *b = a->first; b; b = b->next) {
+        rl_vkdev_buf_flush(d, &b->buf);
+        if (b == a->current)
+            break;
+    }
+}
+
+static void arena_free(const rlvk_dev *d, gx_arena *a)
+{
+    while (a->first) {
+        gx_block *b = a->first;
+        a->first = b->next;
+        if (b->pool)
+            d->vkDestroyDescriptorPool(d->device, b->pool, NULL);
+        else
+            rl_vkdev_buf_free(d, &b->buf);
+        free(b);
+    }
+}
+
 /** @brief Submits the batch and waits for it; the arenas and pools are free again. */
 static bool flush(rl_gxvk *g)
 {
@@ -426,9 +498,9 @@ static bool flush(rl_gxvk *g)
     bool good = ok(d->vkEndCommandBuffer(g->cmd_up), "vkEndCommandBuffer") &&
                 ok(d->vkEndCommandBuffer(g->cmd_draw), "vkEndCommandBuffer");
     if (good) {
-        rl_vkdev_buf_flush(d, &g->vtx);
-        rl_vkdev_buf_flush(d, &g->regs);
-        rl_vkdev_buf_flush(d, &g->stage);
+        arena_flush(d, &g->vtx);
+        arena_flush(d, &g->regs);
+        arena_flush(d, &g->stage);
         rlvk_handle cmds[2] = { g->cmd_up, g->cmd_draw };
         rlvk_submit_info si = { .sType = RLVK_ST_SUBMIT_INFO,
                                 .commandBufferCount = g->up_used ? 2 : 1,
@@ -443,10 +515,18 @@ static bool flush(rl_gxvk *g)
     }
     d->vkResetCommandBuffer(g->cmd_up, 0);
     d->vkResetCommandBuffer(g->cmd_draw, 0);
-    g->f.vkResetDescriptorPool(d->device, g->dpool, 0);
+    for (gx_block *b = g->sets.first; b; b = b->next) {
+        g->f.vkResetDescriptorPool(d->device, b->pool, 0);
+        if (b == g->sets.current)
+            break;
+    }
+    g->sets.current = g->sets.first;
+    g->vtx.current = g->vtx.first;
+    g->regs.current = g->regs.first;
+    g->stage.current = g->stage.first;
     g->recording = g->up_used = g->have_last_regs = false;
-    g->vtx_used = g->regs_used = g->stage_used = 0;
-    g->sets_used = 0;
+    g->vtx.used = g->regs.used = g->stage.used = 0;
+    g->sets.used = 0;
     if (good && g->feedback_dirty) {
         rl_vkdev_buf_invalidate(d, &g->feedback_host);
         g->feedback_dirty = false;
@@ -490,9 +570,9 @@ static size_t chain_bytes(uint32_t w, uint32_t h, uint32_t n)
 static void tex_upload(rl_gxvk *g, gx_tex *t, const uint8_t *rgba)
 {
     size_t n = chain_bytes(t->w, t->h, t->levels);
-    size_t off = (g->stage_used + 15) & ~(size_t)15;
-    memcpy((uint8_t *)g->stage.map + off, rgba, n);
-    g->stage_used = off + n;
+    size_t off = (g->stage.used + 15) & ~(size_t)15;
+    memcpy((uint8_t *)g->stage.current->buf.map + off, rgba, n);
+    g->stage.used = off + n;
     barrier_levels(g, g->cmd_up, t->img, RLVK_IMAGE_ASPECT_COLOR_BIT, t->levels, RLVK_IMAGE_LAYOUT_UNDEFINED,
                    GXV_LAYOUT_TRANSFER_DST, GXV_STAGE_TOP_OF_PIPE, 0, GXV_STAGE_TRANSFER, GXV_ACCESS_TRANSFER_WRITE);
     size_t at = off;
@@ -501,7 +581,7 @@ static void tex_upload(rl_gxvk *g, gx_tex *t, const uint8_t *rgba)
         rlvk_buffer_image_copy c = { .bufferOffset = at,
                                      .imageSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, l, 0, 1 },
                                      .imageExtent = { lw, lh, 1 } };
-        g->d->vkCmdCopyBufferToImage(g->cmd_up, g->stage.buffer, t->img, GXV_LAYOUT_TRANSFER_DST, 1, &c);
+        g->d->vkCmdCopyBufferToImage(g->cmd_up, g->stage.current->buf.buffer, t->img, GXV_LAYOUT_TRANSFER_DST, 1, &c);
         at += (size_t)lw * lh * 4;
     }
     barrier_levels(g, g->cmd_up, t->img, RLVK_IMAGE_ASPECT_COLOR_BIT, t->levels, GXV_LAYOUT_TRANSFER_DST,
@@ -546,7 +626,7 @@ static gx_tex *tex_get(rl_gxvk *g, const rlfl_map *m)
     size_t bytes = chain_bytes(m->width, m->height, lv);
     if (bytes + 16 > STAGE_BYTES)
         return &g->dummy;
-    if (g->stage_used + bytes + 16 > STAGE_BYTES && !flush(g))
+    if (g->stage.used + bytes + 16 > STAGE_BYTES && !arena_next(g, &g->stage))
         return NULL;
     if (!begin(g))
         return NULL;
@@ -823,7 +903,6 @@ static void draw_part(rl_gxvk *g, const rlfl_draw *dr, size_t record_offset)
         return;
     size_t vbytes = (size_t)dr->vertex_count * VTX_STRIDE;
     size_t rbytes = (size_t)dr->regs_words * 4;
-    /* Textures first: an upload may submit the batch, which the draw then starts afresh. */
     rlvk_descriptor_image_info img[RLFL_MAPS];
     for (int i = 0; i < RLFL_MAPS; i++) {
         const rlfl_map *m = &dr->maps[i];
@@ -851,13 +930,18 @@ static void draw_part(rl_gxvk *g, const rlfl_draw *dr, size_t record_offset)
     size_t live = rbytes - skip * 4;
     bool reuse = !record_offset && g->have_last_regs && g->last_regs_words == dr->regs_words &&
                  !memcmp(g->last_regs, dr->regs + skip, live);
-    size_t roff = (g->regs_used + REGS_ALIGN - 1) & ~(size_t)(REGS_ALIGN - 1);
-    if (g->vtx_used + vbytes > VTX_BYTES || (!reuse && roff + rbytes > REGS_BYTES) || g->sets_used == SETS) {
-        if (!flush(g)) {
-            dropped(g, dr, "arena flush");
+    size_t roff = (g->regs.used + REGS_ALIGN - 1) & ~(size_t)(REGS_ALIGN - 1);
+    if ((g->vtx.used + vbytes > VTX_BYTES && !arena_next(g, &g->vtx)) ||
+        (g->sets.used == SETS && !arena_next(g, &g->sets))) {
+        dropped(g, dr, "draw arena growth");
+        return;
+    }
+    if (!reuse && roff + rbytes > REGS_BYTES) {
+        if (!arena_next(g, &g->regs)) {
+            dropped(g, dr, "register arena growth");
             return;
         }
-        reuse = false;
+        g->have_last_regs = false;
         roff = 0;
     }
     if (!begin(g)) {
@@ -881,37 +965,37 @@ static void draw_part(rl_gxvk *g, const rlfl_draw *dr, size_t record_offset)
         } else {
             memcpy(g->last_regs, dr->regs + skip, live);
         }
-        memcpy((uint8_t *)g->regs.map + roff + skip * 4, g->last_regs, live);
+        memcpy((uint8_t *)g->regs.current->buf.map + roff + skip * 4, g->last_regs, live);
         /* BP payloads are 24 bits. Carry the host tracking latch in the unused high byte
          * of the uploaded copy only, never in the cache compared against the next draw. */
         if (g->bbox_active && dr->regs_words > 0x1155)
-            ((uint32_t *)((uint8_t *)g->regs.map + roff))[0x1155] |= 1u << 24;
+            ((uint32_t *)((uint8_t *)g->regs.current->buf.map + roff))[0x1155] |= 1u << 24;
         g->stats.regs_uploads++;
-        g->regs_used = roff + rbytes;
+        g->regs.used = roff + rbytes;
         g->last_regs_off = roff;
         g->last_regs_words = dr->regs_words;
         g->have_last_regs = true;
     }
-    size_t voff = g->vtx_used;
-    float *vertices = (float *)((uint8_t *)g->vtx.map + voff);
+    size_t voff = g->vtx.used;
+    float *vertices = (float *)((uint8_t *)g->vtx.current->buf.map + voff);
     memcpy(vertices, dr->vertices, vbytes);
     if (record_offset) {
         for (uint32_t i = 0; i < dr->vertex_count; i++)
             vertices[i * RLFL_VERTEX_FLOATS + TRI_INDEX] = (float)(i / 3);
     }
-    g->vtx_used += vbytes;
+    g->vtx.used += vbytes;
 
     rlvk_handle set = 0;
     rlvk_descriptor_set_allocate_info ai = { .sType = RLVK_ST_DESCRIPTOR_SET_ALLOCATE_INFO,
-                                             .descriptorPool = g->dpool,
+                                             .descriptorPool = g->sets.current->pool,
                                              .descriptorSetCount = 1,
                                              .pSetLayouts = &g->dsl };
     if (!ok(d->vkAllocateDescriptorSets(d->device, &ai, &set), "vkAllocateDescriptorSets")) {
         dropped(g, dr, "descriptor allocation");
         return;
     }
-    g->sets_used++;
-    rlvk_descriptor_buffer_info bi = { g->regs.buffer, g->last_regs_off, rbytes };
+    g->sets.used++;
+    rlvk_descriptor_buffer_info bi = { g->regs.current->buf.buffer, g->last_regs_off, rbytes };
     rlvk_descriptor_image_info efb[2] = { { 0, g->efb_view[0], RLVK_IMAGE_LAYOUT_GENERAL },
                                           { 0, g->efb_view[1], RLVK_IMAGE_LAYOUT_GENERAL } };
     int32_t efb_type = g->pe == RLFL_PE_FETCH ? GX_DESCRIPTOR_INPUT_ATTACHMENT : RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
@@ -944,7 +1028,7 @@ static void draw_part(rl_gxvk *g, const rlfl_draw *dr, size_t record_offset)
     d->vkCmdBindPipeline(cmd, GXV_PIPELINE_BIND_POINT_GRAPHICS, p);
     d->vkCmdBindDescriptorSets(cmd, GXV_PIPELINE_BIND_POINT_GRAPHICS, g->layout, 0, 1, &set, 0, NULL);
     rlvk_size vo = voff;
-    g->f.vkCmdBindVertexBuffers(cmd, 0, 1, &g->vtx.buffer, &vo);
+    g->f.vkCmdBindVertexBuffers(cmd, 0, 1, &g->vtx.current->buf.buffer, &vo);
     /* Clip y points up: the viewport has negative height.
      * Each of the three planes uses a separate viewport. Four passes per plane let every pixel of a 2x2
      * quad use its own sample pattern. The fragment program rejects the other three parities. */
@@ -984,8 +1068,8 @@ static void draw_part(rl_gxvk *g, const rlfl_draw *dr, size_t record_offset)
     g->stats.draws++;
 }
 
-/** @brief Split only after clipping and primitive expansion. A full part forces the usual arena flush before the
- * next one; the texture pointers remain borrowed for this entire call. */
+/** @brief Split only after clipping and primitive expansion. Each part fits a fresh block; the texture pointers
+ * remain borrowed for this entire call. */
 static void draw_locked(rl_gxvk *g, const rlfl_draw *dr)
 {
     if (dr->vertex_count <= VTX_BYTES / VTX_STRIDE && dr->regs_words <= REGS_BYTES / 4) {
@@ -1734,14 +1818,6 @@ static bool setup(rl_gxvk *g)
                                              .pSetLayouts = &g->dsl };
     if (!ok(d->vkCreatePipelineLayout(d->device, &pli, NULL, &g->layout), "vkCreatePipelineLayout"))
         return false;
-    rlvk_descriptor_pool_size ps[3] = { { RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 * SETS },
-                                        { RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, SETS * RLFL_MAPS },
-                                        { efb_type, SETS * 2 } };
-    rlvk_descriptor_pool_create_info dpi = {
-        .sType = RLVK_ST_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = SETS, .poolSizeCount = 3, .pPoolSizes = ps
-    };
-    if (!ok(d->vkCreateDescriptorPool(d->device, &dpi, NULL, &g->dpool), "vkCreateDescriptorPool"))
-        return false;
     if (!clear_setup(g))
         return false;
     rlvk_command_pool_create_info cpi = { .sType = RLVK_ST_COMMAND_POOL_CREATE_INFO,
@@ -1761,12 +1837,11 @@ static bool setup(rl_gxvk *g)
     rlvk_fence_create_info fci = { .sType = RLVK_ST_FENCE_CREATE_INFO };
     if (!ok(d->vkCreateFence(d->device, &fci, NULL, &g->fence), "vkCreateFence"))
         return false;
-    if (!rl_vkdev_buf_make(d, &g->vtx, VTX_BYTES, GXV_BUFFER_USAGE_VERTEX_BUFFER, true, false) ||
-        !rl_vkdev_buf_make(d, &g->regs, REGS_BYTES, RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, false) ||
+    if (!arena_next(g, &g->vtx) || !arena_next(g, &g->regs) || !arena_next(g, &g->sets) ||
         !rl_vkdev_buf_make(d, &g->feedback, FEEDBACK_BYTES, RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
                            RLVK_BUFFER_USAGE_TRANSFER_SRC_BIT | RLVK_BUFFER_USAGE_TRANSFER_DST_BIT, false, false) ||
         !rl_vkdev_buf_make(d, &g->feedback_host, FEEDBACK_BYTES, RLVK_BUFFER_USAGE_TRANSFER_DST_BIT, true, true) ||
-        !rl_vkdev_buf_make(d, &g->stage, STAGE_BYTES, RLVK_BUFFER_USAGE_TRANSFER_SRC_BIT, true, false) ||
+        !arena_next(g, &g->stage) ||
         !rl_vkdev_buf_make(d, &g->rb, (rlvk_size)RL_GXVK_EFB_W * RL_GXVK_EFB_H * 16, RLVK_BUFFER_USAGE_TRANSFER_DST_BIT,
                            true, true))
         return false;
@@ -1835,18 +1910,17 @@ void rl_gxvk_destroy(rl_gxvk *g)
         for (int i = 0; i < 36; i++)
             if (g->samplers[i])
                 g->f.vkDestroySampler(d->device, g->samplers[i], NULL);
-    rl_vkdev_buf_free(d, &g->vtx);
-    rl_vkdev_buf_free(d, &g->regs);
+    arena_free(d, &g->vtx);
+    arena_free(d, &g->regs);
     rl_vkdev_buf_free(d, &g->feedback);
     rl_vkdev_buf_free(d, &g->feedback_host);
-    rl_vkdev_buf_free(d, &g->stage);
+    arena_free(d, &g->stage);
     rl_vkdev_buf_free(d, &g->rb);
     if (g->fence)
         d->vkDestroyFence(d->device, g->fence, NULL);
     if (g->cpool)
         d->vkDestroyCommandPool(d->device, g->cpool, NULL);
-    if (g->dpool)
-        d->vkDestroyDescriptorPool(d->device, g->dpool, NULL);
+    arena_free(d, &g->sets);
     if (g->clear_pipe)
         d->vkDestroyPipeline(d->device, g->clear_pipe, NULL);
     if (g->clear_pool)
