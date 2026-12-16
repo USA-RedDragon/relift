@@ -81,6 +81,66 @@ TEST(gc_cpu_reads_pre_clear_efb_words_only_on_first_access)
     rl_wstamp_free(w);
     rl_vm_destroy(&vm);
 }
+
+TEST(gc_deferred_efb_copies_match_eager_bytes_through_overwrites)
+{
+    static const rl_guest_desc guest = {.name = "gc-test", .page_size = 0x1000, .address_bits = 32, .tick_hz = RL_GC_CPU_HZ};
+    CHECK_EQ(rl_core_init(&guest, rl_ppc_cpu()), 0);
+    rl_gxvk_require();
+    rl_gxvk *lazy = rl_gxvk_create(), *eager = rl_gxvk_create();
+    CHECK(lazy != NULL);
+    CHECK(eager != NULL);
+    rl_vm vm;
+    CHECK_EQ(rl_vm_init_size(&vm, 1ull << 32, 0), 0);
+    CHECK_EQ(rl_vm_set(&vm, RL_GC_MEM1_CACHED, RL_GC_MEM1_SIZE, RL_VM_RW, 0, RL_VM_FRESH), 0);
+    rl_fault_install(&vm);
+    rl_wstamp *w = rl_wstamp_new(&vm, RL_GC_MEM1_CACHED, RL_GC_MEM1_SIZE);
+    CHECK(w != NULL);
+    uint8_t *ram = vm.base + RL_GC_MEM1_CACHED;
+    uint8_t reference[8192];
+    memset(reference, 0x5a, sizeof reference);
+    memset(ram, 0x5a, sizeof reference);
+    rl_gxvk_set_mem1(lazy, ram, RL_GC_MEM1_SIZE, w);
+    rl_gxvk_set_mem1(eager, reference, sizeof reference, NULL);
+    uint32_t seed = 0x17e5a123;
+    for (unsigned i = 0; i < 96; ++i) {
+        seed = seed * 1664525u + 1013904223u;
+        unsigned format = (unsigned[]){4, 6, 11}[i % 3];
+        bool half = (seed & 8) != 0;
+        unsigned row = (half ? 1 : 2) * (format == 6 ? 64 : 32);
+        rlfl_copy c = {.src = {0, 0, 8, 8}, .to_texture = 1,
+                       .dest = ((seed >> 8) % 80) * 64, .stride = row,
+                       .format = format, .half_scale = half, .clamp = 3,
+                       .filter = {0, 64, 0}, .clear_color = 1, .clear_alpha = 1,
+                       .clear_z = 1, .clear_rgba = seed, .clear_zvalue = seed & 0xffffff};
+        /* Include stride gaps (synchronous fallback), overlapping copies,
+         * and several outstanding pre-clear snapshots before observation. */
+        if (i % 7 == 0)
+            c.stride += 32;
+        rl_gxvk_copy(eager, &c);
+        rl_gxvk_copy(lazy, &c);
+        if (i % 5 == 0) {
+            unsigned at = c.dest + 1;
+            reference[at] = (uint8_t)i;
+            *(volatile uint8_t *)(ram + at) = (uint8_t)i;
+        }
+        if (i % 11 == 10) {
+            for (unsigned at = 0; at < sizeof reference; ++at)
+                CHECK_EQ(*(volatile uint8_t *)(ram + at), reference[at]);
+        }
+    }
+    rl_gxvk_stats lazy_stats, eager_stats;
+    rl_gxvk_get_stats(lazy, &lazy_stats);
+    rl_gxvk_get_stats(eager, &eager_stats);
+    CHECK(lazy_stats.submits < eager_stats.submits);
+    /* Teardown is also an observation: no unconsumed copy may be lost. */
+    rl_gxvk_set_mem1(lazy, NULL, 0, NULL);
+    CHECK(memcmp(ram, reference, sizeof reference) == 0);
+    rl_gxvk_destroy(lazy);
+    rl_gxvk_destroy(eager);
+    rl_wstamp_free(w);
+    rl_vm_destroy(&vm);
+}
 #endif
 
 TEST(gc_lifted_access_and_bus_aliases_observe_unwritten_copy_bytes)
