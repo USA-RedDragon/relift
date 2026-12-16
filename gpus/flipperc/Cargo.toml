@@ -14,8 +14,12 @@ name = "relift_gpu_flipperc"
 crate-type = ["staticlib", "rlib"]
 doctest = false
 
+[features]
+default = ["std"]
+std = ["relift-gpu-flipper/std"]
+
 [dependencies]
-relift-gpu-flipper = { path = "../flipper" }
+relift-gpu-flipper = { path = "../flipper", default-features = false }
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

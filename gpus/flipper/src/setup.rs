@@ -35,6 +35,8 @@
 //!   `size / 12` each way; texture coordinate offsets (BP 0x22 bits 16-21,
 //!   BP 0x30 + 2n bits 18 and 19).
 
+use alloc::vec::Vec;
+
 use crate::clip;
 use crate::config::Config;
 use crate::gpu::scissor;
@@ -471,7 +473,7 @@ pub fn z_at(c: &Config, rec: &[u32], x: i32, y: i32) -> u32 {
 
 /// The 8-bit colour of channel `k` at (x, y): the plane truncated.
 pub fn color_at(rec: &[u32], k: usize, x: i32, y: i32) -> [u8; 4] {
-    std::array::from_fn(|comp| plane_at(rec, color_plane(k, comp), x, y).clamp(0.0, 255.0) as u8)
+    core::array::from_fn(|comp| plane_at(rec, color_plane(k, comp), x, y).clamp(0.0, 255.0) as u8)
 }
 
 /// Texture coordinate `n` (s, t in texels) at (x, y), perspective-correct

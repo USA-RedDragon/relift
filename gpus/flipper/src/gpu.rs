@@ -7,9 +7,14 @@
 //! Register layouts from YAGCD (chapter 5, the BP registers) and libogc's
 //! `gx.h` (zlib), facts only.
 
-use std::collections::HashMap;
-use std::hash::{Hash, Hasher};
-use std::sync::Arc;
+use alloc::{boxed::Box, format, sync::Arc, vec, vec::Vec};
+use core::hash::{Hash, Hasher};
+
+#[cfg(feature = "std")]
+type CacheState = std::hash::RandomState;
+#[cfg(not(feature = "std"))]
+type CacheState = core::hash::BuildHasherDefault<siphasher::sip::SipHasher13>;
+type HashMap<K, V> = hashbrown::HashMap<K, V, CacheState>;
 
 use crate::config::{Config, Unsupported};
 use crate::texture::TexMap;
@@ -144,8 +149,8 @@ pub enum Fault {
     Draw(Unsupported),
 }
 
-impl std::fmt::Display for Fault {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Display for Fault {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Fault::Stream(e) => write!(f, "stream: {e}"),
             Fault::Draw(u) => write!(f, "draw skipped, {u}"),
@@ -291,11 +296,11 @@ struct Last {
 
 /// `n` bytes of `mem` at `addr` (as [`read`]) without a copy when they are
 /// all inside it.
-pub(crate) fn view(mem: &[u8], addr: u32, n: usize) -> std::borrow::Cow<'_, [u8]> {
+pub(crate) fn view(mem: &[u8], addr: u32, n: usize) -> alloc::borrow::Cow<'_, [u8]> {
     let a = (addr & 0x3FFF_FFFF) as usize;
     match mem.get(a..a.saturating_add(n)) {
-        Some(b) => std::borrow::Cow::Borrowed(b),
-        None => std::borrow::Cow::Owned(read(mem, addr, n)),
+        Some(b) => alloc::borrow::Cow::Borrowed(b),
+        None => alloc::borrow::Cow::Owned(read(mem, addr, n)),
     }
 }
 
@@ -418,7 +423,7 @@ impl Gpu {
     /// Like [`Self::write`], but borrows main memory only for a fetch or draw
     /// preparation. The guard is dropped before each sink call, including
     /// those inside a display list: the sink may then write copy results.
-    pub fn write_scoped<M: std::ops::Deref<Target = [u8]>>(
+    pub fn write_scoped<M: core::ops::Deref<Target = [u8]>>(
         &mut self,
         bytes: &[u8],
         mem: impl Fn() -> M,
@@ -431,7 +436,7 @@ impl Gpu {
     /// output vertices. It receives GEN_MODE and PE_CONTROL in place of a
     /// full draw. Setup still updates depth and the normal latch; there is
     /// no texture fetch, texture validation or register buffer for that draw.
-    pub fn write_scoped_empty<M: std::ops::Deref<Target = [u8]>>(
+    pub fn write_scoped_empty<M: core::ops::Deref<Target = [u8]>>(
         &mut self,
         bytes: &[u8],
         mem: impl Fn() -> M,
@@ -547,7 +552,7 @@ impl DrawConfig {
 
 /// The key of `c`: a hash of the configuration.
 fn key(c: &Config) -> u64 {
-    let mut h = std::collections::hash_map::DefaultHasher::new();
+    let mut h = siphasher::sip::SipHasher13::new();
     c.hash(&mut h);
     h.finish()
 }
@@ -620,7 +625,7 @@ fn draw(
             Some(l) if same => (l.id, l.rgba.clone()),
             _ => {
                 let bytes = match manual {
-                    Some(lines) => std::borrow::Cow::Owned(map.resident_chain(s, lines)),
+                    Some(lines) => alloc::borrow::Cow::Owned(map.resident_chain(s, lines)),
                     None => view(mem, map.addr, size),
                 };
                 let mut hashed = bytes.to_vec();

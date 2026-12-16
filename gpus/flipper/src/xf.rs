@@ -21,6 +21,8 @@
 //!
 //! [`vertex::unpack`]: crate::vertex::unpack
 
+use alloc::format;
+
 use crate::config::{Channel, Config, Unsupported};
 use crate::shader::LOC_OFFSETS;
 use crate::state::State;
@@ -54,7 +56,7 @@ fn div(a: V3, s: f32) -> V3 {
 
 /// `v` over its length (a zero vector gives NaNs, as the oracle's does).
 fn normalized(v: V3) -> V3 {
-    div(v, dot(v, v).sqrt())
+    div(v, libm::sqrtf(dot(v, v)))
 }
 
 fn max0(x: f32) -> f32 {
@@ -98,7 +100,7 @@ fn rgba(w: u32) -> [u8; 4] {
 /// A vertex colour float of `vertex::unpack` (an 8-bit value over 255)
 /// back to its byte.
 fn byte(x: f32) -> u8 {
-    (x * 255.0 + 0.5).floor().clamp(0.0, 255.0) as u8
+    (x * 255.0 + 0.5) as u8
 }
 
 /// Checks the texture-coordinate sources once per draw. The vertex loader
@@ -154,7 +156,7 @@ fn attenuation(st: &State, base: u16, ldir: V3, normal: V3, ch: &Channel) -> (f3
         // Spotlight and distance.
         2 => {
             let dist2 = dot(ldir, ldir);
-            let dist = dist2.sqrt();
+            let dist = libm::sqrtf(dist2);
             let l = div(ldir, dist);
             let a = max0(dot(l, v3(13)));
             let (c, d) = (v3(4), v3(7));

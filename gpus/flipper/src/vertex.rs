@@ -17,6 +17,8 @@
 //!
 //! [`LOC_OFFSETS`]: crate::shader::LOC_OFFSETS
 
+use alloc::vec::Vec;
+
 use crate::shader::LOC_OFFSETS;
 use crate::state::{CP_ARRAY_BASE, CP_ARRAY_STRIDE};
 use crate::{CP_VAT_A, CP_VAT_B, CP_VAT_C, CP_VCD_HI, CP_VCD_LO, Primitive};
@@ -103,7 +105,7 @@ impl Format {
             (c >> 14 & 1, c >> 15 & 7, c >> 18 & 31),
             (c >> 23 & 1, c >> 24 & 7, c >> 27 & 31),
         ];
-        let tex = std::array::from_fn(|k| Attr {
+        let tex = core::array::from_fn(|k| Attr {
             desc: hi >> (2 * k) & 3,
             comps: 1 + t[k].0,
             fmt: t[k].1,
@@ -249,7 +251,7 @@ pub fn unpack(
 ) -> Vec<f32> {
     let mut out = Vec::new();
     unpack_into(&Format::of(cp, vat), cp, count, data, &mut out, |a, n| {
-        std::borrow::Cow::Owned(mem(a, n))
+        alloc::borrow::Cow::Owned(mem(a, n))
     });
     out
 }
@@ -303,7 +305,7 @@ fn unpack_into<'a>(
     count: usize,
     data: &'a [u8],
     out: &mut Vec<f32>,
-    mut mem: impl FnMut(u32, usize) -> std::borrow::Cow<'a, [u8]>,
+    mut mem: impl FnMut(u32, usize) -> alloc::borrow::Cow<'a, [u8]>,
 ) {
     let size = f.size();
     out.clear();
@@ -330,10 +332,10 @@ fn unpack_into<'a>(
                          offset: usize,
                          bytes: usize,
                          at: &mut usize|
-         -> std::borrow::Cow<'a, [u8]> {
+         -> alloc::borrow::Cow<'a, [u8]> {
             match x.desc {
                 1 => {
-                    let b = std::borrow::Cow::Borrowed(&src[*at..*at + bytes]);
+                    let b = alloc::borrow::Cow::Borrowed(&src[*at..*at + bytes]);
                     *at += bytes;
                     b
                 }

@@ -6,6 +6,10 @@
 //!
 //! Register layouts from YAGCD and libogc's `gx.h` (zlib); facts only.
 
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+
 use crate::state::State;
 use crate::{CP_VAT_A, CP_VCD_LO};
 
@@ -14,8 +18,8 @@ use crate::{CP_VAT_A, CP_VCD_LO};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unsupported(pub String);
 
-impl std::fmt::Display for Unsupported {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Display for Unsupported {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         write!(f, "not drawn yet: {}", self.0)
     }
 }

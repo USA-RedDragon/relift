@@ -1,4 +1,8 @@
-use std::collections::HashMap;
+#[cfg(not(feature = "std"))]
+use alloc::collections::BTreeMap as Map;
+use alloc::{vec, vec::Vec};
+#[cfg(feature = "std")]
+use std::collections::HashMap as Map;
 
 pub mod op {
     pub const EXT_INST_IMPORT: u16 = 11;
@@ -195,7 +199,7 @@ pub struct Module {
     pub decos: Vec<u32>,
     pub types: Vec<u32>,
     pub body: Vec<u32>,
-    cache: HashMap<Vec<u32>, u32>,
+    cache: Map<Vec<u32>, u32>,
     /// The key [`Module::ty`] and [`Module::konst`] look up, kept so a
     /// lookup that hits allocates nothing.
     key: Vec<u32>,
@@ -203,7 +207,7 @@ pub struct Module {
     /// The label of the block being emitted (see [`Module::block`]).
     block: u32,
     /// The value of each 32-bit `OpConstant` by id (see [`Module::const32`]).
-    consts32: HashMap<u32, u32>,
+    consts32: Map<u32, u32>,
 }
 
 /// The values of function variables known in the current block, so loads
@@ -211,13 +215,13 @@ pub struct Module {
 /// [`Module::load_var`]).
 #[derive(Default)]
 pub struct Vars {
-    vals: HashMap<u32, (u32, bool)>,
+    vals: Map<u32, (u32, bool)>,
     order: Vec<u32>,
-    memo: HashMap<Vec<u32>, u32>,
+    memo: Map<Vec<u32>, u32>,
     /// The block being emitted.
     block: u32,
     /// The blocks that branch to each label so far.
-    preds: HashMap<u32, Vec<u32>>,
+    preds: Map<u32, Vec<u32>>,
     /// The current block took its values from its one predecessor and
     /// nothing has been emitted in it yet: if it turns out to be a loop
     /// header (an `OpLoopMerge` follows), its values are dropped.
@@ -266,7 +270,7 @@ impl Module {
     /// The id cached for the declaration `key` then `args`, or a new id
     /// that [`Module::cached`] gives with the declaration's operands.
     fn cached(&mut self, key: &[u32], args: &[u32]) -> Result<u32, u32> {
-        let mut k = std::mem::take(&mut self.key);
+        let mut k = core::mem::take(&mut self.key);
         k.clear();
         k.extend_from_slice(key);
         k.extend_from_slice(args);
@@ -483,7 +487,7 @@ impl Module {
             self.block = args[0];
         }
         if let Some(v) = &mut self.vars {
-            let carried = std::mem::take(&mut v.carried);
+            let carried = core::mem::take(&mut v.carried);
             match opcode {
                 op::LABEL => {
                     let only = v.preds.get(&args[0]).is_some_and(|p| *p == [v.block]);
@@ -510,7 +514,7 @@ impl Module {
                     | op::BRANCH_CONDITIONAL
                     | op::SWITCH
             ) {
-                for var in std::mem::take(&mut v.order) {
+                for var in core::mem::take(&mut v.order) {
                     if let Some((val, true)) = v.vals.get(&var).copied() {
                         inst(&mut self.body, op::STORE, &[var, val]);
                         v.vals.insert(var, (val, false));
@@ -520,7 +524,7 @@ impl Module {
             let targets: Vec<u32> = match opcode {
                 op::BRANCH => vec![args[0]],
                 op::BRANCH_CONDITIONAL => vec![args[1], args[2]],
-                op::SWITCH => std::iter::once(args[1])
+                op::SWITCH => core::iter::once(args[1])
                     .chain(args[2..].iter().skip(1).step_by(2).copied())
                     .collect(),
                 _ => Vec::new(),

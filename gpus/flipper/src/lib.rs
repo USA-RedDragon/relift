@@ -13,6 +13,12 @@
 //! before it (the vertex descriptor and the vertex attribute table), so the
 //! decoder keeps those registers.
 
+#![cfg_attr(not(feature = "std"), no_std)]
+
+extern crate alloc;
+
+use alloc::vec::Vec;
+
 pub mod clip;
 pub mod config;
 pub mod gpu;
@@ -167,8 +173,8 @@ pub enum Error {
     },
 }
 
-impl std::fmt::Display for Error {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Display for Error {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Error::Opcode { op, at } => write!(f, "opcode {op:#04x} at stream offset {at:#x}"),
             Error::ListRange { addr, size } => {
@@ -185,7 +191,7 @@ impl std::fmt::Display for Error {
     }
 }
 
-impl std::error::Error for Error {}
+impl core::error::Error for Error {}
 
 /// List decoding reads only the vertex descriptor and VATs. Array reads,
 /// BP masks, XF loads and all draw side effects still run at replay time.
@@ -260,7 +266,7 @@ impl Decoder {
     /// Dispatch before sizing the next command: a list can change VCD/VAT.
     fn walk(&mut self, bytes: &[u8], mut emit: impl FnMut(&mut Self, Command)) -> Option<Error> {
         self.pending.extend_from_slice(bytes);
-        let buf = std::mem::take(&mut self.pending);
+        let buf = core::mem::take(&mut self.pending);
         let mut i = 0;
         let err = loop {
             match self.one(&buf[i..]) {

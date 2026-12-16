@@ -11,7 +11,7 @@ publish.workspace = true
 band = "2"
 
 [dependencies]
-relift-gpu-nv = { workspace = true }
+relift-gpu-nv = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
 relift-cache = { workspace = true }

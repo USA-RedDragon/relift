@@ -23,6 +23,9 @@
 //! - lines cut against the same planes (the far one at z = w) by moving
 //!   their ends (:162-187, :239-286).
 
+use alloc::vec;
+use alloc::vec::Vec;
+
 use crate::xf::Vert;
 
 const POS_X: u32 = 0x01;

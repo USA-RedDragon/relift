@@ -17,6 +17,10 @@
 //!
 //! [`State::regs_words`]: crate::State::regs_words
 
+use alloc::format;
+use alloc::vec;
+use alloc::vec::Vec;
+
 mod indirect;
 
 use relift_gpu_nv::spirv::{Module, glsl, inst, op, str_words};
