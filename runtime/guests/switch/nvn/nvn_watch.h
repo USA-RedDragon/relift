@@ -419,6 +419,17 @@ typedef struct nvn_rw_count {
 void nvn_track_write(uint8_t *mem, const nvn_rw_seg *segs, uint32_t nsegs, nvn_rw_count *out);
 /** @brief A function nvn_track_write calls with each armed page while it is writable (NULL: none), for tests. */
 void nvn_track_write_window_hook(void (*fn)(uint64_t page));
+/** @brief Where nvn_track_fault_window_hook's function is called, all inside a protection group's hold but WAIT. */
+enum {
+    NVN_WINDOW_OPEN = 0,    /**< a fault, after its flags and before it opens its pages */
+    NVN_WINDOW_WAIT = 1,    /**< a path found its group held by another thread and is about to wait for it */
+    NVN_WINDOW_ARM = 2,     /**< a collector's rearm, after the pages are read only and before F_DIRTY is cleared */
+    NVN_WINDOW_RELEASE = 3, /**< nvn_watch_release, after its flags and before it opens its pages */
+};
+/** @brief Test hook: called at each NVN_WINDOW_* point (NULL: none). */
+void nvn_track_fault_window_hook(void (*fn)(int at));
+/** @brief Times a path waited for a protection group another thread held. */
+uint64_t nvn_track_prot_waits(void);
 
 /**
  * @brief The guest write watch, a debug tool: RELIFT_GUEST_WRITE_WATCH=<addr>:<len>[,<addr>:<len>...] (hex with 0x,

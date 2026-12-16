@@ -4,7 +4,7 @@
  *
  * Per host page the layer keeps a write stamp (a global counter's value at the last write seen) and a flag byte, in
  * chunks allocated when a range is first watched, so the fault hook only reads and writes memory that already exists
- * and takes no lock. A page's flag says it is read-only because of a watch; a fault on a flagged page, or on a page
+ * and serializes protection changes with a per-group atomic flag. A watched page is read-only; a fault on it, or on a page
  * of a chunk that was once watched and the guest map still makes writable, is a write to watched memory.
  */
 #include <stdatomic.h>
@@ -23,6 +23,7 @@
 #include <link.h>
 #endif
 #include <pthread.h>
+#include <sched.h>
 #include <stdlib.h>
 #include <string.h>
 #if defined(__linux__)
@@ -83,6 +84,8 @@ typedef struct chunk {
      * nvn_watch_touch's GPU writes. */
     uint64_t cstamp[CHUNK_PAGES];
     uint8_t flags[CHUNK_PAGES];
+    /** @brief Serializes fault opens and collector rearms at the granularity a fault can open. */
+    uint8_t protection[CHUNK_PAGES / GROUP_PAGES];
     /** @brief Per page, the stamp of the last write by the guest CPU that faulted on it (nvn_watch_cpu_after), 0 for none. */
     uint64_t cpu[CHUNK_PAGES];
     /** @brief Per page, the stamps of its last CPU_HIST guest CPU faults and the offsets in the page they hit (cpu_hist_add). */
@@ -212,6 +215,76 @@ static uint64_t g_shadow_busy, g_shadow_copies;
  * nvn_track_pend_protect waits for none to be inside after setting F_PEND and before making the page no access.
  */
 static uint64_t g_raising;
+
+static void (*fault_window_hook)(int at);
+
+void nvn_track_fault_window_hook(void (*fn)(int at)) { fault_window_hook = fn; }
+
+/**
+ * @brief The protection groups this thread holds (protection_lock): one chunk and a range of its groups. A fault
+ * taken while they are held (a nested fault: a pending page read by shadow_page lands through land_page) takes them
+ * again without waiting, so the thread never waits on itself.
+ */
+static _Thread_local struct {
+    const void *ck;
+    uint32_t lo, hi, depth;
+} t_prot;
+/** @brief Times a path waited for a protection group another thread held (nvn_track_prot_waits). */
+static uint64_t g_prot_waits;
+
+uint64_t nvn_track_prot_waits(void) { return __atomic_load_n(&g_prot_waits, __ATOMIC_RELAXED); }
+
+/**
+ * @brief Holds the protection groups of pages [first, end) of ck: while held, a page's F_ON and F_DIRTY and its OS
+ * protection change together. The rule they keep: a page that is writable without faulting has F_ON clear, or is
+ * being written by the holder itself, so no write to it can be missed once F_DIRTY is cleared. Without the groups a
+ * fault's open (F_DIRTY set, then made writable) could land after a collector's rearm (made read only, F_DIRTY
+ * cleared): the page was then writable with F_DIRTY clear and every later write was lost.
+ *
+ * Signal safe (atomics and sched_yield only). A holder must not touch guest bytes that may fault on a page of
+ * another group, wait for another thread, or take groups out of address order: faults hold one group, the other
+ * paths take theirs in ascending order inside one chunk, so no two holders wait on each other. A thread that
+ * already holds the range (a nested fault) takes it again without waiting.
+ */
+typedef struct prot_hold {
+    chunk *ck;
+    uint32_t lo, hi;
+    bool again;
+} prot_hold;
+
+static prot_hold protection_lock(chunk *ck, uint32_t first, uint32_t end)
+{
+    uint32_t lo = first / GROUP_PAGES, hi = (end - 1) / GROUP_PAGES + 1;
+    if (t_prot.depth && t_prot.ck == ck && lo >= t_prot.lo && hi <= t_prot.hi)
+        return (prot_hold){ ck, lo, hi, true };
+    for (uint32_t g = lo; g < hi; g++) {
+        if (!__atomic_test_and_set(&ck->protection[g], __ATOMIC_ACQUIRE))
+            continue;
+        __atomic_add_fetch(&g_prot_waits, 1, __ATOMIC_RELAXED);
+        if (fault_window_hook)
+            fault_window_hook(NVN_WINDOW_WAIT);
+        for (uint32_t spin = 0; __atomic_test_and_set(&ck->protection[g], __ATOMIC_ACQUIRE); spin++)
+            if (spin >= 64)
+                sched_yield();
+    }
+    /* the outermost hold is the one a nested fault can find */
+    if (!t_prot.depth) {
+        t_prot.ck = ck;
+        t_prot.lo = lo;
+        t_prot.hi = hi;
+    }
+    t_prot.depth++;
+    return (prot_hold){ ck, lo, hi, false };
+}
+
+static void protection_unlock(prot_hold h)
+{
+    if (h.again)
+        return;
+    for (uint32_t g = h.lo; g < h.hi; g++)
+        __atomic_clear(&h.ck->protection[g], __ATOMIC_RELEASE);
+    t_prot.depth--;
+}
 /** @brief The owner's landing (nvn_track_pend_hook), and pages landed in place (no scratch page to move them to). */
 static nvn_track_land_fn *g_land;
 static uint64_t g_land_inplace;
@@ -539,6 +612,9 @@ static bool land_page(chunk *ck, uint64_t c, uint32_t k, int cause)
         if (s && s->pend && __atomic_load_n(&s->pend[(a - s->guest) / NVN_SHADOW_UNIT], __ATOMIC_ACQUIRE))
             land(s, (a - s->guest) / NVN_SHADOW_UNIT, work + j * NVN_SHADOW_UNIT, cause);
     }
+    /* The page's protection is put back from F_ON as read now, under its group: a collector's rearm (F_ON set, read
+     * only) that falls between the read and the put-back would be undone by a read-write one. */
+    prot_hold held = protection_lock(ck, k, k + 1);
     bool on = __atomic_load_n(&ck->flags[k], __ATOMIC_ACQUIRE) & F_ON, ok = true;
     if (b >= 0) {
         ok = move_back(page, b, on ? PROT_READ : PROT_READ | PROT_WRITE);
@@ -546,6 +622,7 @@ static bool land_page(chunk *ck, uint64_t c, uint32_t k, int cause)
     } else if (on) {
         watch_ro(page, hp);
     }
+    protection_unlock(held);
     if (__atomic_fetch_and(&ck->flags[k], (uint8_t)~F_PEND, __ATOMIC_SEQ_CST) & F_PEND)
         __atomic_sub_fetch(&g_pend_pages, 1, __ATOMIC_SEQ_CST);
     claim_drop(ck, k);
@@ -1355,6 +1432,7 @@ static bool fault_hook(const rl_fault *f)
             __atomic_store_n(&g_ring.page[at % RING], 0, __ATOMIC_RELEASE);
         }
     }
+    prot_hold held = protection_lock(ck, lo, hi);
     bool open[GROUP_PAGES], single = track_page();
     uint32_t *use = __atomic_load_n(&ck->use, __ATOMIC_ACQUIRE);
     for (uint32_t k = lo; k < hi; k++) {
@@ -1394,9 +1472,12 @@ static bool fault_hook(const rl_fault *f)
         uint32_t e = k;
         while (e < hi && open[e - lo])
             e++;
+        if (fault_window_hook)
+            fault_window_hook(NVN_WINDOW_OPEN);
         ok = rl_vm_host_access(vm, ((uint64_t)c * CHUNK_PAGES + k) * hp, (uint64_t)(e - k) * hp, true) == 0 && ok;
         k = e;
     }
+    protection_unlock(held);
     raise_leave();
     return ok;
 }
@@ -1532,15 +1613,22 @@ void nvn_watch_import(uint64_t addr, uint64_t size, bool on)
             if (__atomic_fetch_add(&imp[i], 1, __ATOMIC_ACQ_REL) == 0)
                 __atomic_add_fetch(&g_imp_pages, 1, __ATOMIC_ACQ_REL);
             /* a page armed before the import: open, its watch goes on by marks (the marks set from now on) */
+            prot_hold held = protection_lock(ck, i, i + 1);
             if (__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_ON && !(ck->flags[i] & F_PEND))
                 rl_vm_host_access(vm, p * hp, hp, true);
+            protection_unlock(held);
         } else if (__atomic_load_n(&imp[i], __ATOMIC_ACQUIRE)) {
             if (__atomic_sub_fetch(&imp[i], 1, __ATOMIC_ACQ_REL) == 0) {
                 __atomic_sub_fetch(&g_imp_pages, 1, __ATOMIC_ACQ_REL);
                 /* the watch goes back on faults: armed again, its marks already taken */
-                if (__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_ON && rl_vm_host_writable(vm, p * hp))
+                prot_hold held = protection_lock(ck, i, i + 1);
+                bool again = __atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_ON && rl_vm_host_writable(vm, p * hp);
+                if (again)
                     rl_vm_host_watch(vm, p * hp, hp, true);
-                else if ((rl_vm_host_prot(vm, p * hp) & (PROT_READ | PROT_WRITE)) != (PROT_READ | PROT_WRITE))
+                protection_unlock(held);
+                if (again)
+                    continue;
+                if ((rl_vm_host_prot(vm, p * hp) & (PROT_READ | PROT_WRITE)) != (PROT_READ | PROT_WRITE))
                     closed = true;
             }
         }
@@ -1630,7 +1718,7 @@ static chunk *chunk_for(uint64_t c)
 }
 
 static void track_pages(uint64_t addr, uint64_t size, uint64_t *first, uint64_t *end);
-static void arm(chunk *ck, uint64_t base, uint32_t first, uint32_t last);
+static void arm(chunk *ck, uint64_t base, uint32_t first, uint32_t last, bool consume);
 
 bool nvn_track_use_on(void)
 {
@@ -1713,7 +1801,7 @@ void nvn_track_rearm(uint64_t addr, uint64_t size)
                     break;
                 e++;
             }
-            arm(ck, c * CHUNK_PAGES, i, e);
+            arm(ck, c * CHUNK_PAGES, i, e, false);
             i = e;
         }
         p = stop;
@@ -1776,35 +1864,49 @@ void nvn_watch_release(uint64_t addr, uint64_t size)
     uint64_t hp = vm->host_page, first = addr / hp, end = (addr + size + hp - 1) / hp;
     uint64_t stamp = __atomic_add_fetch(&g_stamp, 1, __ATOMIC_ACQ_REL);
     log_range(first * hp, end * hp);
-    uint64_t run = 0, n = 0;
     raise_enter();
-    for (uint64_t p = first; p < end && p / CHUNK_PAGES < g_nchunks; p++) {
+    /* Per protection group: a page's F_ON, F_DIRTY and its opening change together (protection_lock), so a collector's
+     * rearm cannot fall between the flags and the open and be undone by it (RW, F_ON set, F_DIRTY clear). The pages'
+     * pending bytes land first, outside the hold: landing takes a page's claim and then its group. */
+    for (uint64_t p = first; p < end && p / CHUNK_PAGES < g_nchunks;) {
+        uint64_t stop = (p / GROUP_PAGES + 1) * GROUP_PAGES < end ? (p / GROUP_PAGES + 1) * GROUP_PAGES : end;
         chunk *ck = __atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE);
-        uint32_t i = (uint32_t)(p % CHUNK_PAGES);
-        /* opened for the device or the layer to read or write in place: pending GPU bytes land first */
-        land_if_pending(p, NVN_LAND_SYNC);
-        if (!ck || !(__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_ON)) {
-            if (n)
-                rl_vm_host_access(vm, run * hp, n * hp, true);
-            n = 0;
-            continue;
+        for (uint64_t q = p; q < stop; q++)
+            land_if_pending(q, NVN_LAND_SYNC); /* opened for the device or the layer to read or write in place */
+        prot_hold held = {0};
+        if (ck)
+            held = protection_lock(ck, (uint32_t)(p % CHUNK_PAGES), (uint32_t)(stop - p / CHUNK_PAGES * CHUNK_PAGES));
+        uint64_t run = 0, n = 0;
+        for (; p < stop; p++) {
+            uint32_t i = (uint32_t)(p % CHUNK_PAGES);
+            if (!ck || !(__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_ON)) {
+                if (n)
+                    rl_vm_host_access(vm, run * hp, n * hp, true);
+                n = 0;
+                continue;
+            }
+            if (__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_MIRROR)
+                shadow_page(ck, p / CHUNK_PAGES, i);
+            put_cstamp(ck, i, stamp);
+            __atomic_and_fetch(&ck->flags[i], (uint8_t)~F_ON, __ATOMIC_RELEASE);
+            /* a page a capture tracks by faults is open now: guest writes to it would go unseen, so the next take
+             * copies it and arms it again (one tracked by marks loses none) */
+            if ((__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & (F_MIRROR | F_MARK)) == F_MIRROR) {
+                set_dirty_by(ck, i, stamp, 2);
+                __atomic_add_fetch(&g_epoch, 1, __ATOMIC_RELEASE);
+            }
+            if (!n)
+                run = p;
+            n++;
         }
-        if (__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_MIRROR)
-            shadow_page(ck, p / CHUNK_PAGES, i);
-        put_cstamp(ck, i, stamp);
-        __atomic_and_fetch(&ck->flags[i], (uint8_t)~F_ON, __ATOMIC_RELEASE);
-        /* a page a capture tracks by faults is open now: guest writes to it would go unseen, so the next take copies
-         * it and arms it again (one tracked by marks loses none) */
-        if ((__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & (F_MIRROR | F_MARK)) == F_MIRROR) {
-            set_dirty_by(ck, i, stamp, 2);
-            __atomic_add_fetch(&g_epoch, 1, __ATOMIC_RELEASE);
+        if (n) {
+            if (fault_window_hook)
+                fault_window_hook(NVN_WINDOW_RELEASE);
+            rl_vm_host_access(vm, run * hp, n * hp, true);
         }
-        if (!n)
-            run = p;
-        n++;
+        if (ck)
+            protection_unlock(held);
     }
-    if (n)
-        rl_vm_host_access(vm, run * hp, n * hp, true);
     raise_leave();
 }
 
@@ -1963,24 +2065,25 @@ void nvn_watch_device_runs_on_cpu(bool on)
 
 uint64_t nvn_watch_rearm_calls(void) { return __atomic_load_n(&g_rearm_calls, __ATOMIC_RELAXED); }
 
-/** @brief Arms page p again if it is exactly watched and open; extends the run [*run, *run + *n) or flushes it. */
-static void rearm_page(rl_vm *vm, uint64_t p, uint64_t *run, uint64_t *n)
+/**
+ * @brief Arms page p again if it is exactly watched and open: F_ON and the read only protection together under the
+ * page's group, so a fault that cleared F_ON before and has not opened the page yet cannot open it after (it would
+ * leave it writable with F_ON set: exact watches would miss every later write).
+ */
+static void rearm_page(rl_vm *vm, uint64_t p)
 {
     uint64_t hp = vm->host_page;
     chunk *ck = p / CHUNK_PAGES < g_nchunks ? __atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE) : NULL;
     uint32_t i = (uint32_t)(p % CHUNK_PAGES);
-    bool open = ck && (__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & (F_EXACT | F_ON)) == F_EXACT;
-    if (*n && (!open || p != *run + *n)) {
-        watch_ro(*run * hp, *n * hp);
-        __atomic_add_fetch(&g_rearm_calls, 1, __ATOMIC_RELAXED);
-        *n = 0;
-    }
-    if (!open)
+    if (!ck)
         return;
-    __atomic_or_fetch(&ck->flags[i], F_ON, __ATOMIC_RELEASE);
-    if (!*n)
-        *run = p;
-    (*n)++;
+    prot_hold held = protection_lock(ck, i, i + 1);
+    if ((__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & (F_EXACT | F_ON)) == F_EXACT) {
+        __atomic_or_fetch(&ck->flags[i], F_ON, __ATOMIC_RELEASE);
+        watch_ro(p * hp, hp);
+        __atomic_add_fetch(&g_rearm_calls, 1, __ATOMIC_RELAXED);
+    }
+    protection_unlock(held);
 }
 
 void nvn_watch_rearm_layer_opened(void)
@@ -1991,12 +2094,11 @@ void nvn_watch_rearm_layer_opened(void)
     if (head == tail)
         return;
     rl_vm *vm = &hos.vm;
-    uint64_t run = 0, n = 0;
     bool lost = __atomic_exchange_n(&g_ring.overflow, false, __ATOMIC_ACQ_REL);
     for (uint64_t k = tail; k < head && k - tail < RING; k++) {
         uint64_t e = __atomic_exchange_n(&g_ring.page[k % RING], 0, __ATOMIC_ACQ_REL);
         if (e)
-            rearm_page(vm, e - 1, &run, &n);
+            rearm_page(vm, e - 1);
         else
             lost = true;
     }
@@ -2006,9 +2108,8 @@ void nvn_watch_rearm_layer_opened(void)
         chunk *ck = __atomic_load_n(&g_chunks[c], __ATOMIC_ACQUIRE);
         for (uint32_t i = 0; ck && i < CHUNK_PAGES; i++)
             if ((__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & (F_EXACT | F_ON)) == F_EXACT && ck->lopen[i])
-                rearm_page(vm, c * CHUNK_PAGES + i, &run, &n);
+                rearm_page(vm, c * CHUNK_PAGES + i);
     }
-    rearm_page(vm, UINT64_MAX / 2, &run, &n);
 }
 
 /**
@@ -2421,7 +2522,7 @@ unsigned nvn_track_since(uint64_t addr, uint64_t size, uint64_t take)
  * so the next write to them faults and dirties them again. Runs of pages the guest cannot write are left unarmed: only a
  * map change alters them.
  */
-static void arm(chunk *ck, uint64_t base, uint32_t first, uint32_t last)
+static void arm(chunk *ck, uint64_t base, uint32_t first, uint32_t last, bool consume)
 {
     rl_vm *vm = &hos.vm;
     uint64_t hp = vm->host_page;
@@ -2431,6 +2532,8 @@ static void arm(chunk *ck, uint64_t base, uint32_t first, uint32_t last)
         land_if_pending(base + k, NVN_LAND_UPLOAD);
     for (uint32_t k = first; k < last;) {
         if (!arms(__atomic_load_n(&ck->flags[k], __ATOMIC_ACQUIRE)) || !rl_vm_host_writable(vm, (base + k) * hp)) {
+            if (consume)
+                __atomic_and_fetch(&ck->flags[k], (uint8_t)~(F_DIRTY | F_FRESH), __ATOMIC_RELEASE);
             k++;
             continue;
         }
@@ -2438,9 +2541,17 @@ static void arm(chunk *ck, uint64_t base, uint32_t first, uint32_t last)
         while (e < last && arms(__atomic_load_n(&ck->flags[e], __ATOMIC_ACQUIRE)) &&
                rl_vm_host_writable(vm, (base + e) * hp))
             e++;
+        prot_hold held = protection_lock(ck, k, e);
         for (uint32_t j = k; j < e; j++)
             __atomic_or_fetch(&ck->flags[j], F_EVER | F_ON, __ATOMIC_RELEASE);
         watch_ro((base + k) * hp, (uint64_t)(e - k) * hp);
+        if (fault_window_hook)
+            fault_window_hook(NVN_WINDOW_ARM);
+        /* A fault that opened first is covered by this take. One that opens later must dirty the page anew. */
+        if (consume)
+            for (uint32_t j = k; j < e; j++)
+                __atomic_and_fetch(&ck->flags[j], (uint8_t)~(F_DIRTY | F_FRESH), __ATOMIC_RELEASE);
+        protection_unlock(held);
         k = e;
     }
     raise_leave();
@@ -2501,9 +2612,8 @@ static void collect(uint64_t take, bool take_marks, void (*run)(void *user, uint
             for (uint32_t j = i; j < e; j++) {
                 if (take)
                     __atomic_store_n(&ck->ctake[j], take, __ATOMIC_RELEASE);
-                __atomic_and_fetch(&ck->flags[j], (uint8_t)~(F_DIRTY | F_FRESH), __ATOMIC_RELEASE);
             }
-            arm(ck, c * CHUNK_PAGES, i, e);
+            arm(ck, c * CHUNK_PAGES, i, e, true);
             run(user, (c * CHUNK_PAGES + i) * hp, (uint64_t)(e - i) * hp, fresh);
             i = e;
         }
@@ -2548,6 +2658,13 @@ static void write_page(uint8_t *mem, const nvn_rw_seg *segs, uint32_t i, uint32_
             snap_size = hp;
         }
     }
+    /* open, write and read only again as one step of the page's group: a collector's rearm or a fault's open between
+     * them would leave the page writable with F_DIRTY clear (the group comes before the vm lock, as in a fault) */
+    prot_hold held = {0};
+    if (armed) {
+        held = protection_lock(ck, pi, pi + 1);
+        armed = (__atomic_load_n(&ck->flags[pi], __ATOMIC_ACQUIRE) & F_ON) && rl_vm_host_writable(vm, p);
+    }
     if (armed) {
         pthread_mutex_lock(&vm->lock);
         memcpy(snap, mem + p, hp);
@@ -2555,6 +2672,8 @@ static void write_page(uint8_t *mem, const nvn_rw_seg *segs, uint32_t i, uint32_
         if (!armed)
             pthread_mutex_unlock(&vm->lock);
     }
+    if (!armed && held.ck)
+        protection_unlock(held);
     /* Not armed (or it could not be opened): written as is; an armed page that still faults is a guest-visible write
      * the hook dirties, as before. */
     for (uint32_t k = i; k < j; k++)
@@ -2569,6 +2688,7 @@ static void write_page(uint8_t *mem, const nvn_rw_seg *segs, uint32_t i, uint32_
         write_window_hook(p);
     watch_ro(p, hp);
     pthread_mutex_unlock(&vm->lock);
+    protection_unlock(held);
     raise_leave();
     /* Read-only again: a guest write from here faults. One that ran while the page was open changed bytes the
      * segments did not write, or bytes they wrote after they wrote them; one before that the segments wrote over, as
