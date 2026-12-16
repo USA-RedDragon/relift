@@ -35,6 +35,34 @@ RL_RUNTIME_API uint64_t rl_gc_cpu_read(rl_ctx *c, uint8_t *mem, uint64_t addr, u
 /** @brief A CPU write of size bytes of value (memory order, the first in the low byte) at addr, as rl_gc_cpu_read. */
 RL_RUNTIME_API void rl_gc_cpu_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size, uint64_t value);
 
+/** @brief Advance devices at the first RAM access of a paired instruction. */
+RL_RUNTIME_API void rl_gc_psq_clock(void);
+
+/** @brief One cached float lane, preserving signed zero and signaling NaNs. */
+static inline uint64_t rl_gc_psq_read(const uint8_t *mem, uint32_t addr)
+{
+    uint32_t x = __builtin_bswap32(rl_ld32(mem, addr));
+    uint64_t sign = (uint64_t)(x >> 31) << 63;
+    unsigned e = (x >> 23) & 255u;
+    uint32_t f = x & 0x7fffffu;
+    if (RL_UNLIKELY(!e)) {
+        if (!f)
+            return sign;
+        unsigned shift = (unsigned)__builtin_clz(f) - 8u;
+        return sign | ((uint64_t)(897u - shift) << 52) | ((uint64_t)((f << shift) & 0x7fffffu) << 29);
+    }
+    return sign | ((uint64_t)(e == 255 ? 2047 : e + 896) << 52) | ((uint64_t)f << 29);
+}
+
+/** @brief Gekko float store truncates the bits and flushes tiny values, not a C cast. */
+static inline void rl_gc_psq_write(uint8_t *mem, uint32_t addr, uint64_t x)
+{
+    uint32_t v = (uint32_t)(x >> 32) & 0x80000000u;
+    if (((x >> 52) & 2047u) > 896u)
+        v |= ((uint32_t)(x >> 32) & 0x40000000u) | ((uint32_t)(x >> 29) & 0x3fffffffu);
+    rl_st32(mem, addr, __builtin_bswap32(v));
+}
+
 /**
  * @brief ppc.load_if over the address map (the quantized loads): the bytes
  * bytes (at most 8) at addr as a big-endian number when cond is set, else 0;

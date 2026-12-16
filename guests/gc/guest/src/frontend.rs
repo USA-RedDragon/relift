@@ -214,6 +214,68 @@ impl Frontend for Gekko {
         Ok(b)
     }
 
+    fn guarded_body(
+        &self,
+        b: &Block,
+        raw: u64,
+        local: fn(Reg) -> String,
+    ) -> Option<(String, String)> {
+        use relift_cpu_ppc::regs::{MSR, fpr, gpr, gqr, ps1};
+        let word = u32::try_from(raw).ok()?;
+        let load = match word >> 26 {
+            56 => true,
+            60 => false,
+            _ => return None,
+        };
+        let base = gpr(((word >> 16) & 31) as u8);
+        let q = gqr(((word >> 12) & 7) as u8);
+        let d = ((word >> 21) & 31) as u8;
+        let lanes = [fpr(d), ps1(d)];
+        // Require the unmodified live operands: a specialized block can
+        // have constant-folded reads or dead destination registers.
+        let reads = |r| b.insts.iter().any(|i| matches!(i.op, Op::Get(x) if x == r));
+        if word & 0x8000 != 0
+            || base == gpr(0)
+            || !reads(base)
+            || !reads(q)
+            || !reads(MSR)
+            || !lanes.iter().all(|&r| {
+                if load {
+                    b.insts
+                        .iter()
+                        .any(|i| matches!(i.op, Op::Set(x, _) if x == r))
+                } else {
+                    reads(r)
+                }
+            })
+        {
+            return None;
+        }
+        // The type (not scale) chooses float. Test the live GQR, including
+        // after mtspr and scheduler re-entry, never an assumed GQR0 reset.
+        let offset = (word & 0xfff ^ 0x800).wrapping_sub(0x800);
+        let addr = format!("(uint32_t)({} + {offset:#x}u)", local(base));
+        let mask = if load { 0x70000 } else { 7 };
+        let guard = format!(
+            "({} & 8192u) && !({} & {mask:#x}u) && {addr} - {MEM1_CACHED:#x}u <= {:#x}u",
+            local(MSR),
+            local(q),
+            MEM1_SIZE - 8
+        );
+        let [a, b] = lanes.map(local);
+        let body = if load {
+            format!("{a} = rl_gc_psq_read(mem, {addr}); {b} = rl_gc_psq_read(mem, {addr} + 4u);")
+        } else {
+            format!("rl_gc_psq_write(mem, {addr}, {a}); rl_gc_psq_write(mem, {addr} + 4u, {b});")
+        };
+        Some((
+            guard,
+            format!(
+                "c->time.budget = {BUDGET}; rl_gc_psq_clock(); {BUDGET} = c->time.budget; {body}"
+            ),
+        ))
+    }
+
     fn abi_headers(&self) -> &'static [&'static str] {
         &["relift/ppc/abi.h", "relift/gc/run.h"]
     }
@@ -349,6 +411,30 @@ mod tests {
             .expect("lifts");
         b.verify().expect("verifies");
         b
+    }
+
+    #[test]
+    fn float_pairs_use_the_live_gqr_and_leave_other_forms_checked() {
+        let fe = Gekko::default();
+        for word in [0xe003_0000, 0xf185_0000, 0xe003_3ffc] {
+            let b = lift(word);
+            let (guard, body) = fe
+                .guarded_body(&b, u64::from(word), |r| format!("r{}", r.index()))
+                .unwrap();
+            assert!(guard.contains("r274") && guard.contains("0x80000000"));
+            assert!(guard.contains(if word == 0xe003_3ffc { "r138" } else { "r135" }));
+            assert!(body.contains(if word >> 26 == 56 {
+                "rl_gc_psq_read"
+            } else {
+                "rl_gc_psq_write"
+            }));
+        }
+        for word in [0xe003_8000, 0xe403_0000, 0xf585_0000, 0x8064_0010] {
+            assert!(
+                fe.guarded_body(&lift(word), u64::from(word), |_| String::new())
+                    .is_none()
+            );
+        }
     }
 
     #[test]

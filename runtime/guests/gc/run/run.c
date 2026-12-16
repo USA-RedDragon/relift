@@ -310,6 +310,11 @@ static bool idle_trace(void)
     return on;
 }
 
+void rl_gc_psq_clock(void)
+{
+    rl_gc_set_now(g_m, tb_raw());
+}
+
 uint64_t rl_gc_cpu_read(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size)
 {
     (void)c;

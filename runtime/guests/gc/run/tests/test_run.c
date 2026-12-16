@@ -228,6 +228,17 @@ static uint64_t leaf(rl_ctx *c, uint8_t *mem)
 
 static const rl_fn_entry fns[] = {{0x80003100u, 4, 0, prog}, {0x80003200u, 8, 0, leaf}};
 
+TEST(gc_cached_float_pairs_preserve_payloads_and_flush_tiny_stores)
+{
+    uint8_t bytes[] = {0xaa, 0, 0, 0, 1, 0x7f, 0x80, 0, 1, 0xbb};
+    CHECK_EQ(rl_gc_psq_read(bytes, 1), UINT64_C(0x36a0000000000000));
+    CHECK_EQ(rl_gc_psq_read(bytes, 5), UINT64_C(0x7ff0000020000000));
+    rl_gc_psq_write(bytes, 1, UINT64_C(0xb6a0000000000000));
+    rl_gc_psq_write(bytes, 5, UINT64_C(0x3ff000001fffffff));
+    const uint8_t want[] = {0xaa, 0x80, 0, 0, 0, 0x3f, 0x80, 0, 0, 0xbb};
+    CHECK(!memcmp(bytes, want, sizeof want));
+}
+
 TEST(gc_run_accesses_outside_the_cached_window_reach_the_machine_in_memory_order)
 {
     rl_gc *m = rl_gc_create();

@@ -215,6 +215,18 @@ pub trait Frontend {
     /// know.
     fn intrinsic(&self, name: &str, args: &[String]) -> Option<String>;
 
+    /// Optional side-effect-free predicate and equivalent C register update for
+    /// a straight-line instruction. The emitter retains the IR as fallback and
+    /// supplies the tick and sync. Only use registers live in the supplied IR.
+    fn guarded_body(
+        &self,
+        _b: &Block,
+        _raw: u64,
+        _local: fn(Reg) -> String,
+    ) -> Option<(String, String)> {
+        None
+    }
+
     /// How the WebAssembly emitter carries intrinsic `name`; `None` for an
     /// intrinsic it does not know, which the emitter reports as an error.
     fn wasm_intrinsic(&self, name: &str) -> Option<WasmIntrinsic> {
