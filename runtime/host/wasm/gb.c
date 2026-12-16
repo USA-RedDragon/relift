@@ -1,6 +1,9 @@
 /** @file gb.c
- * @brief A WASI command (one pad byte in, one RGB frame out) and a browser frame entry.
+ * @brief A lifted Game Boy cartridge as a blocking WASI command: at each frame boundary it sends one RGB
+ * frame on the host channel (channel.h) and blocks for the key mask of the next frame (bit 0 first: a, b,
+ * select, start, right, left, up, down). The end of the host's input stops the program.
  */
+#include "channel.h"
 #include "exact_int.h"
 #include "gbmain.h"
 #include "sm83.h"
@@ -67,10 +70,13 @@ int rl_gb_main(const rl_gb_program *p, int argc, char **argv)
 
 extern int rl_wasi_boot(void);
 
-__attribute__((export_name("relift_frame"))) const uint8_t *relift_frame(uint32_t pad)
+__attribute__((export_name("relift_width"))) uint32_t relift_width(void) { return 160; }
+__attribute__((export_name("relift_height"))) uint32_t relift_height(void) { return 144; }
+__attribute__((export_name("relift_frame_ms"))) double relift_frame_ms(void) { return 1000.0 * 70224.0 / 4194304.0; }
+
+/** One frame: apply the key mask, run to the next frame boundary, return its RGB pixels. */
+static const uint8_t *step(uint32_t pad)
 {
-    if (!device && rl_wasi_boot())
-        return NULL;
     rlgbd_set_buttons(device, (uint8_t)pad);
     deadline = rlgbd_now(device) + 4194304;
     cpu.pend = (rl_pending){0};
@@ -81,11 +87,13 @@ __attribute__((export_name("relift_frame"))) const uint8_t *relift_frame(uint32_
 
 int main(void)
 {
-    int pad;
-    while ((pad = getchar()) != EOF) {
-        const uint8_t *rgb = relift_frame((uint32_t)pad);
-        if (!rgb || fwrite(rgb, 160 * 144 * 3, 1, stdout) != 1 || fflush(stdout))
+    uint32_t pad;
+    if (!rl_channel_open() || rl_wasi_boot())
+        return 1;
+    while (rl_channel_keys(&pad)) {
+        const uint8_t *rgb = step(pad);
+        if (!rgb || !rl_channel_video(160, 144, rgb))
             return RL_EXIT_SOFTWARE;
     }
-    return ferror(stdin) ? RL_EXIT_SOFTWARE : 0;
+    return 0;
 }

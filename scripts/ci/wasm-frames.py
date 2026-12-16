@@ -57,7 +57,7 @@ shots.mkdir(exist_ok=True)
 for old in shots.glob('*.png'):
     old.unlink()
 env = dict(os.environ, VK_ICD_FILENAMES='/nonexistent', RELIFT_INPUT_SCRIPT='%d+%d:p1.%s' % (first - 1, last - first + 1, sys.argv[11] if len(sys.argv) > 11 else 'a'))
-run(str(native), '--headless', '--frames', str(frames), '--png-dir', str(shots), '--no-save', env=env,
+run(str(native), '--headless', '--frames', str(frames + 1), '--png-dir', str(shots), '--no-save', env=env,
     stdout=subprocess.DEVNULL)
 run(relift, '--cache-dir', cache, 'build', '--target', 'wasm32-wasip1')
 pad = bytes((1 << bit) if first <= i <= last else 0 for i in range(1, frames + 1))

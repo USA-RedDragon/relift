@@ -205,13 +205,15 @@ Open `runtime/host/wasm/index.html` locally in Chromium and select the
 trusted **compiled module**. The page reads it with the file picker and
 never fetches inputs. Commands take space-separated arguments and print
 output and exit status. Game Boy uses arrows, Z and X for A and B, right
-Shift for Select and Enter for Start. The browser calls `relift_frame` once
-per frame; the result is an RGB888 offset in exported memory, zero on stop.
+Shift for Select and Enter for Start. Game Boy and Game Boy Advance
+programs stream RGB frames to the page and block for the next key mask over
+the host channel (`runtime/host/wasm/channel.h`).
 
 For standalone execution, use `wasmtime command.wasm a b`. For Game Boy,
-pipe one byte per frame into `wasmtime program.wasm`; each output frame is
-160 by 144 packed RGB888 pixels. Set bits from low to high for A, B,
-Select, Start, Right, Left, Up and Down. EOF stops the program.
+give it a directory with `--dir DIR::/relift` holding the key messages in `in`
+and read the video messages from `out` (see `scripts/ci/wasm-frames.py`). Key bits
+from low to high: A, B, Select, Start, Right, Left, Up, Down. The end of `in` stops
+the program.
 
 This experimental target covers the synthetic cartridge and simple
 single-threaded commands, not general desktop or graphics APIs. The lifted
