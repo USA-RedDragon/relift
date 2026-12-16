@@ -57,7 +57,13 @@ fn flipper(
     Ok(vec![target.join("release/librelift_gpu_flipperc.a")])
 }
 
-fn program(cdir: &Path, disc: &Path, dol: &[u8], app: &[u8]) -> Result<PathBuf, BoxError> {
+fn program(
+    cdir: &Path,
+    disc: &Path,
+    dol: &[u8],
+    app: &[u8],
+    wii: bool,
+) -> Result<PathBuf, BoxError> {
     let mut text = String::new();
     for (symbol, file, bytes) in [("dol", "main.dol", dol), ("loader", "loader.bin", app)] {
         write_if_changed(&cdir.join(file), bytes)?;
@@ -70,9 +76,10 @@ fn program(cdir: &Path, disc: &Path, dol: &[u8], app: &[u8]) -> Result<PathBuf, 
     let path = disc.to_str().ok_or("GameCube disc path is not UTF-8")?;
     let literal: String = path.bytes().map(|b| format!("\\{b:03o}")).collect();
     text.push_str(&format!(
-        "\n#define DISC \"{literal}\"\n#define DOL_LEN {}\n#define APP_LEN {}\n",
+        "\n#define DISC \"{literal}\"\n#define DOL_LEN {}\n#define APP_LEN {}\n#define MODEL {}\n",
         dol.len(),
-        app.len()
+        app.len(),
+        if wii { "RL_GC_WII" } else { "RL_GC_GAMECUBE" }
     ));
     text.push_str(include_str!("gc/program.c"));
     let src = cdir.join("program.c");
@@ -155,7 +162,14 @@ pub fn build(
     ui.begin(row, "lift");
     let files = units(&import, &cdir, &dol, &loader)?;
     ui.done(row, Line::new().text(noun(files.len() as u64, "file")));
-    let prog = program(&cdir, &disc, &dol, app)?;
+    let (header, _) = crate::guests::header::<32>(&disc).ok_or("missing disc header")?;
+    let prog = program(
+        &cdir,
+        &disc,
+        &dol,
+        app,
+        relift_gc_formats::disc::is_wii(&header),
+    )?;
     let project = crate::projectfile::merged(Path::new("relift.toml"))?;
     let game = project.get("game").ok_or("missing [game] table")?;
     let title = game
