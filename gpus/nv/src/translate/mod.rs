@@ -467,6 +467,13 @@ pub const USER_CBUF_SET: u32 = 0;
 pub const DRIVER_CBUF_SET: u32 = 1;
 /// Descriptor set of the texture and sampler pools.
 pub const TEXTURE_SET: u32 = 2;
+/// Binding of the driver set that holds the bound size of each user constant
+/// bank: a uniform block of one 32-bit word per user bank (`c[3 + n]` is word
+/// `n`), the bytes the guest bound, at most 64 KiB. The constant bank slot
+/// `DRIVER_BINDINGS - 1` of the runtime, the one no `c[n]` takes.
+pub const BANK_SIZES_BINDING: u32 = 3;
+/// User banks the table of bound sizes has a word for.
+pub const BANK_SIZES_BANKS: u32 = 24;
 
 /// (descriptor set, binding) of constant bank `bank`.
 pub fn cbuf_binding(bank: u32) -> (u32, u32) {
@@ -505,6 +512,8 @@ pub(crate) struct Ctx {
     pub outputs: BTreeMap<u32, u32>,
     pub cbufs: BTreeMap<u32, u32>,
     pub cbuf_block: Option<u32>,
+    /// The variable of the bound sizes of the user banks ([`BANK_SIZES_BINDING`]), once declared.
+    pub bank_sizes: Option<u32>,
     pub builtins: BTreeMap<u32, u32>,
     /// Bound the software matrix expansion on drivers that inline every call.
     loop_hmma: bool,
@@ -1014,14 +1023,57 @@ impl Ctx {
         Ok(v)
     }
 
+    /// The bytes the guest bound to user constant bank `bank`, at most 64 KiB
+    /// (word `bank - 3` of the runtime's table, [`BANK_SIZES_BINDING`]), or
+    /// `None` for a driver bank, whose bytes the runtime makes itself.
+    fn bank_size(&mut self, bank: u32) -> Option<u32> {
+        let n = bank
+            .checked_sub(FIRST_USER_CBUF)
+            .filter(|&n| n < BANK_SIZES_BANKS)?;
+        let u = self.u32t();
+        let var = match self.bank_sizes {
+            Some(v) => v,
+            None => {
+                let v4 = self.m.t_vec(u, 4);
+                let arr = self.m.t_array(v4, BANK_SIZES_BANKS / 4);
+                self.m.deco(arr, 6, &[16]);
+                let st = self.m.t_struct_unique(&[arr]);
+                self.m.deco(st, 2, &[]);
+                self.m.member_deco(st, 0, 35, &[0]);
+                let p = self.m.t_ptr(UNIFORM, st);
+                let var = self.m.global(p, UNIFORM);
+                self.m.deco(var, 34, &[DRIVER_CBUF_SET]);
+                self.m.deco(var, 33, &[BANK_SIZES_BINDING]);
+                self.globals.push(var);
+                self.bank_sizes = Some(var);
+                var
+            }
+        };
+        let zero = self.m.c_u32(0);
+        let vi = self.m.c_u32(n / 4);
+        let ci = self.m.c_u32(n % 4);
+        let p = self.m.t_ptr(UNIFORM, u);
+        let ptr = self.m.emit(op::ACCESS_CHAIN, p, &[var, zero, vi, ci]);
+        Some(self.m.emit(op::LOAD, u, &[ptr]))
+    }
+
     /// One 32-bit word of constant bank `bank` at a byte address computed at
-    /// run time; out-of-range reads give 0 as on the hardware.
+    /// run time; reads outside the bank give 0 as on the hardware: past
+    /// 64 KiB, and in a user bank at or past the size the guest bound (the
+    /// host binds exactly that, and a read beyond it is undefined there).
     pub fn load_cbuf_dyn(&mut self, bank: u32, addr: u32) -> Res<u32> {
         let var = self.cbuf_var(bank)?;
         let u = self.u32t();
         let b = self.boolt();
         let limit = self.m.c_u32(CBUF_VEC4S * 16);
-        let inb = self.m.emit(op::U_LESS_THAN, b, &[addr, limit]);
+        let mut inb = self.m.emit(op::U_LESS_THAN, b, &[addr, limit]);
+        if let Some(size) = self.bank_size(bank) {
+            // The word's last byte is inside the bound size.
+            let three = self.m.c_u32(3);
+            let last = self.m.emit(op::BITWISE_OR, u, &[addr, three]);
+            let within = self.m.emit(op::U_LESS_THAN, b, &[last, size]);
+            inb = self.m.emit(op::LOGICAL_AND, b, &[inb, within]);
+        }
         let mask = self.m.c_u32(CBUF_VEC4S * 16 - 1);
         let a = self.m.emit(op::BITWISE_AND, u, &[addr, mask]);
         let four = self.m.c_u32(4);
@@ -1504,6 +1556,7 @@ impl Ctx {
             outputs: BTreeMap::new(),
             cbufs: BTreeMap::new(),
             cbuf_block: None,
+            bank_sizes: None,
             builtins: BTreeMap::new(),
             loop_hmma: false,
             matrix_bank: None,
