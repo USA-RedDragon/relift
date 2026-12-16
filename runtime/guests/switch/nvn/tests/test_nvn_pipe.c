@@ -6,6 +6,7 @@
  * matches the device, the driver and the shader table.
  */
 #include "nvn_pipe.h"
+#include "nvn_crumb.h"
 #include "nvn_module.h"
 #include "nvn_priv.h"
 #include "nvn_vk.h"
@@ -2444,3 +2445,87 @@ TEST(nvn_draw_slots_made_before_the_layouts_get_their_pools)
     CHECK_EQ(WEXITSTATUS(st), 0);
 }
 #endif
+static double now_us(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec * 1e6 + (double)ts.tv_nsec / 1e3;
+}
+
+/* Cost of GPU breadcrumbs: RELIFT_CRUMB_BENCH=<pairs> runs matched off/on batches of 4000 small draws on the real
+ * device and logs the recording time per draw and the batch's flush time for each arm. Without the variable it only
+ * checks that the markers the device wrote name the last draw it ran. */
+TEST(nvn_crumbs_cost_one_marker_pair_per_draw_and_the_device_reaches_the_last_draw)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes) || !nvn_crumb_on())
+        return;
+    CHECK(nvn_draw_layouts());
+    const char *env = getenv("RELIFT_CRUMB_BENCH");
+    unsigned pairs = env ? (unsigned)atoi(env) : 1, draws = env ? 4000 : 50;
+    static nvn_gfx st;
+    replay r = { .st = &st };
+    CHECK(nvn_vk_begin(&r));
+    vimg *a = calloc(1, sizeof *a);
+    CHECK(a);
+    a->d.width = a->d.height = 8;
+    a->d.target = a->d.samples = 1;
+    a->format = VK_FORMAT_R8G8B8A8_UNORM;
+    a->usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    pipe_image(a, 8);
+    st.ncolor = 1;
+    st.color[0] = (rt){ .v = a, .view = a->view };
+    VkShaderModule vs = make_module(rate_vert, sizeof rate_vert), fs = make_module(rate_frag, sizeof rate_frag);
+    CHECK(vs && fs);
+    nvn_pipe_key k;
+    make_key(&k, vs, fs, a->format, 16);
+    k.nattr = k.nbind = 0;
+    k.sample_mask = 1;
+    VkPipeline pp = nvn_pipe_graphics(&k);
+    CHECK(pp);
+    double rec[2] = { 0, 0 }, flush[2] = { 0, 0 };
+    for (unsigned i = 0; i < 2 * pairs; i++) {
+        int on = (int)((i + (i / 2)) & 1);
+        nvn_crumb_test_force(on);
+        CHECK(nvn_vk_begin(&r));
+        VkRect2D area;
+        CHECK(nvn_vk_begin_rendering(&r, &area));
+        nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, pp);
+        nvn_pipe_set_dynamic(g.cb, &k);
+        VK(vkCmdSetScissor)(g.cb, 0, 1, &area);
+        VK(vkCmdSetLineWidth)(g.cb, 1);
+        VK(vkCmdSetDepthBias)(g.cb, 0, 0, 0);
+        VK(vkCmdSetBlendConstants)(g.cb, st.blend_color);
+        VkViewport vp = { 0, 0, 8, 8, 0, 1 };
+        VK(vkCmdSetViewport)(g.cb, 0, 1, &vp);
+        uint64_t last = 0;
+        double t0 = now_us();
+        for (unsigned d = 0; d < draws; d++) {
+            nvn_draw_crumb c = { .count = 3, .instances = 1, .pipe = (uintptr_t)pp };
+            uint64_t m = nvn_crumb_before(&r, 'd', &c);
+            VK(vkCmdDraw)(g.cb, 3, 1, 0, 0);
+            nvn_crumb_after(m);
+            last = m;
+        }
+        double t1 = now_us();
+        nvn_vk_end_rendering();
+        CHECK(nvn_vk_flush(&r));
+        double t2 = now_us();
+        rec[on] += t1 - t0;
+        flush[on] += t2 - t1;
+        if (on) {
+            char text[2048];
+            nvn_crumb_lost_text(text, sizeof text);
+            /* the device finished every draw: nothing unfinished to name */
+            CHECK_EQ(text[0], 0);
+            CHECK(last > 0);
+        }
+    }
+    nvn_crumb_test_force(-1);
+    if (env)
+        printf("  crumb bench %u pairs x %u draws: record off %.1f ns/draw on %.1f ns/draw; flush off %.1f us on %.1f us per batch\n",
+               pairs, draws, rec[0] * 1e3 / (pairs * draws), rec[1] * 1e3 / (pairs * draws), flush[0] / pairs, flush[1] / pairs);
+    VK(vkDestroyShaderModule)(g.dev, vs, NULL);
+    VK(vkDestroyShaderModule)(g.dev, fs, NULL);
+    nvn_vk_image_drop(a);
+}

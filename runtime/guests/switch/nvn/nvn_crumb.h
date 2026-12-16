@@ -75,6 +75,8 @@ void nvn_crumb_lost_text(char *out, size_t cap);
 
 /** @brief Test: use a host array of two words as the marker buffer, with no device (0: back to the device's). */
 void nvn_crumb_test_attach(volatile uint32_t *words);
+/** @brief Test: turn the markers on or off whatever the environment says (-1: read it). */
+void nvn_crumb_test_force(int on);
 /** @brief Test: forget every draw kept. */
 void nvn_crumb_test_reset(void);
 
