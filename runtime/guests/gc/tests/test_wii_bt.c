@@ -9,6 +9,7 @@
 #include <relift/pad_audio.h>
 #include <relift/settings.h>
 #include "wii_input.h"
+#include "wii_settings.h"
 
 TEST(wii_bindings_and_motion_are_per_player)
 {
@@ -27,13 +28,48 @@ TEST(wii_bindings_and_motion_are_per_player)
     rl_wii_input a = {0}, b = {0};
     rl_wii_controls_sample(&controls, 0, &s, 5, &a);
     rl_wii_controls_sample(&controls, 1, &s, 5, &b);
-    CHECK(a.buttons == 8 && a.visible && a.x == 767 && a.y == 383);
+    CHECK(a.buttons == 8 && a.visible && a.x == 652 && a.y == 494);
     CHECK(b.buttons == 4 && b.cz == 2 && b.lx == 255);
     CHECK(b.accel[0] == 616 && b.visible && b.x > 512);
     CHECK(rl_ports_find("p4", "wii_shake") != RL_PORT_NONE);
     CHECK(rl_wii_controls_extension(0) == RL_WII_NUNCHUK);
     rl_settings_set("wii.p1.extension", "classic");
     CHECK(rl_wii_controls_extension(0) == RL_WII_CLASSIC);
+}
+
+/* The camera position of the Remote's pointer for a pointer at (x, y) over the picture. */
+static void aim(float x, float y, int *cx, int *cy)
+{
+    rl_wii_controls controls = {0};
+    rl_wii_controls_init(&controls);
+    rl_input_snapshot s = {0};
+    rl_mouse_script_point(x, y, 0, 0, 0);
+    rl_wii_input in = {0};
+    rl_wii_controls_sample(&controls, 0, &s, 5, &in);
+    CHECK(in.visible);
+    *cx = in.x;
+    *cy = in.y;
+}
+
+TEST(wii_pointer_covers_the_screen_with_the_bar_above_or_below)
+{
+    /* The screen is 560 by 420 camera units (Nintendo's DPD convention, as in wiiuse's ir.c); its centre is 110
+     * units below the camera's centre when the sensor bar is above the screen and above it when below, so a pointer
+     * anywhere on the picture lands inside the box libogc's and the SDK's pointer code accept. */
+    rl_wii_declare_settings();
+    int x, y;
+    aim(0, 0, &x, &y);
+    CHECK(x == 792 && y == 284);
+    aim(1, 1, &x, &y);
+    CHECK(x == 232 && y == 704);
+    aim(0.5f, 0.5f, &x, &y);
+    CHECK(x == 512 && y == 494);
+    rl_settings_set("wii.sensor_bar", "below");
+    aim(0, 0, &x, &y);
+    CHECK(y == 64);
+    aim(1, 1, &x, &y);
+    CHECK(y == 484);
+    rl_settings_set("wii.sensor_bar", "above");
 }
 
 TEST(wii_bt_reset_scan_and_incoming_link)
