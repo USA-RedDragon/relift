@@ -8,7 +8,7 @@
 #include <stddef.h>
 
 /** @brief The vendor upscalers. */
-typedef enum rl_vendor_kind { RL_VENDOR_FSR4, RL_VENDOR_XESS, RL_VENDOR_KINDS } rl_vendor_kind;
+typedef enum rl_vendor_kind { RL_VENDOR_FSR4, RL_VENDOR_XESS, RL_VENDOR_FSR4FG, RL_VENDOR_KINDS } rl_vendor_kind;
 
 /** @brief The libraries a kind may be, one per host, as file names (NULL-terminated; the first that loads wins). */
 const char *const *rl_vendor_names(rl_vendor_kind k);

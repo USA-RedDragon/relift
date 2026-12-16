@@ -7,6 +7,7 @@
 #include <relift/appinfo.h>
 #include <relift/frame.h>
 #include <relift/framegen.h>
+#include "vendorup.h"
 #include <relift/audio.h>
 #include <relift/menu.h>
 #include <relift/post.h>
@@ -252,6 +253,8 @@ const char *rl_menu_choice_unavailable(const rl_setting_def *d, uint32_t i, char
         if (!strcmp(method, "fsr3"))
             return "FidelityFX interpolation is not built in";
 #endif
+        if (!strcmp(method, "fsr4"))
+            return rl_vendor_ready(RL_VENDOR_FSR4FG, 0, why, size) ? NULL : why;
         if (!strcmp(method, "dlssg")) {
 #ifdef RL_HAS_DLSSG
             return rl_dlssg_available(why, size) ? NULL : why;

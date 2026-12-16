@@ -34,11 +34,28 @@ static const char *const g_xess_syms[] = { "xessVKCreateContext", "xessDestroyCo
                                            "xessVKGetRequiredInstanceExtensions", "xessVKGetRequiredDeviceExtensions",
                                            "xessVKGetRequiredDeviceFeatures", NULL };
 
-const char *const *rl_vendor_names(rl_vendor_kind k) { return k == RL_VENDOR_FSR4 ? g_fsr4_names : g_xess_names; }
+static const char *const g_fg_names[] = {
+#if defined(__linux__) && defined(__x86_64__)
+    "libfsr4fg.so",
+#endif
+    NULL
+};
+static const char *const g_fg_syms[] = { "reliftFgPrepareDevice", "fsrfgCreate", "reliftFgRecord", "fsrfgDestroy", NULL };
 
-const char *const *rl_vendor_symbols(rl_vendor_kind k) { return k == RL_VENDOR_FSR4 ? g_fsr4_syms : g_xess_syms; }
+const char *const *rl_vendor_names(rl_vendor_kind k)
+{
+    return k == RL_VENDOR_FSR4FG ? g_fg_names : k == RL_VENDOR_FSR4 ? g_fsr4_names : g_xess_names;
+}
 
-const char *rl_vendor_label(rl_vendor_kind k) { return k == RL_VENDOR_FSR4 ? "AMD FSR 4" : "Intel XeSS"; }
+const char *const *rl_vendor_symbols(rl_vendor_kind k)
+{
+    return k == RL_VENDOR_FSR4FG ? g_fg_syms : k == RL_VENDOR_FSR4 ? g_fsr4_syms : g_xess_syms;
+}
+
+const char *rl_vendor_label(rl_vendor_kind k)
+{
+    return k == RL_VENDOR_FSR4FG ? "FSR 4 Frame Generation" : k == RL_VENDOR_FSR4 ? "AMD FSR 4" : "Intel XeSS";
+}
 
 static bool exists(const char *path)
 {
@@ -51,7 +68,8 @@ static bool exists(const char *path)
 bool rl_vendor_find(rl_vendor_kind k, const char *dir, char *found, size_t found_size, char *why, size_t why_size)
 {
     const char *const *names = rl_vendor_names(k);
-    const char *env = getenv(k == RL_VENDOR_FSR4 ? "RELIFT_FSR4_DIR" : "RELIFT_XESS_DIR");
+    const char *env = getenv(k == RL_VENDOR_FSR4FG ? "RELIFT_FSR4FG_DIR" :
+                             k == RL_VENDOR_FSR4 ? "RELIFT_FSR4_DIR" : "RELIFT_XESS_DIR");
     const char *dirs[2] = { dir, env };
     if (!names[0]) {
         snprintf(why, why_size, "%s has no library for this host", rl_vendor_label(k));

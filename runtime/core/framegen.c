@@ -4,6 +4,7 @@
  * the made frames recorded by the presenter.
  */
 #include "framegen.h"
+#include "vendorup.h"
 
 #include "core.h"
 #include "ffx.h"
@@ -153,6 +154,15 @@ void rl_fg_history_end(rl_fg_history *h, uint64_t current, bool flow)
     h->flow = flow;
 }
 
+bool rl_fg_vendor_seed(rl_fg_history *h, uint64_t previous, uint64_t current, bool flow)
+{
+    if (h->pending)
+        h->last = 0;
+    bool seed = rl_fg_history_begin(h, previous, flow) != RL_FG_CONTINUE;
+    rl_fg_history_end(h, current, flow);
+    return seed;
+}
+
 void rl_fg_history_skip(rl_fg_history *h, rl_fg_break why)
 {
     if (!h->pending)
@@ -165,6 +175,7 @@ static struct {
     uint64_t made, game, on_time, skipped;
     const char *skip_why;
     rl_fg_history history;
+    bool seeded;
     uint32_t n;
     int32_t gap_us[INTERVALS];
 } S = { .mu = PTHREAD_MUTEX_INITIALIZER };
@@ -230,8 +241,13 @@ void rl_fg_note_skip(rl_fg_break why)
         [RL_FG_START] = "no game frame before", [RL_FG_HITCH] = "a hitch", [RL_FG_NO_FIELD] = "no motion",
         [RL_FG_SIZE] = "the size changed", [RL_FG_FAILED] = "the make failed"
     };
-    S.skip_why = reasons[why];
-    rl_fg_history_skip(&S.history, why);
+    if (S.seeded && why == RL_FG_FAILED)
+        S.skip_why = "seeding frame history";
+    else {
+        S.skip_why = reasons[why];
+        rl_fg_history_skip(&S.history, why);
+    }
+    S.seeded = false;
     pthread_mutex_unlock(&S.mu);
 }
 
@@ -288,9 +304,33 @@ typedef struct made_image {
     bool encode;
 } made_image;
 
+/* The host ABI is plain Vulkan handles. No provider headers or libraries at build time. */
+typedef struct vendor_device {
+    uint64_t instance, physical, device;
+    uint32_t width, height, inverted_depth;
+} vendor_device;
+
+typedef struct vendor_frame {
+    uint64_t cmd, color, depth, motion, output, id;
+    uint32_t reset;
+    float jitter_x, jitter_y, scale_x, scale_y, delta_ms, near_plane, far_plane, fov_y;
+} vendor_frame;
+
+typedef struct vendor_fg {
+    int (*create)(const vendor_device *);
+    int (*record)(const vendor_frame *);
+    int (*destroy)(void);
+    uint32_t w, h;
+    uint64_t id;
+    bool failed, reported;
+    rl_ffx_image color, motion;
+} vendor_fg;
+
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 
 static struct {
+    vendor_fg vendor;
+    bool using_vendor;
     bool started, failed;
     rl_post_device dev;
     rl_ffx_vk vk;
@@ -1063,6 +1103,106 @@ static bool ffx_make(uint64_t cmd, const field *f, bool flow, const rl_fg_frame 
     return true;
 }
 
+static void vendor_drop(vendor_fg *v)
+{
+    if (v->w)
+        v->destroy();
+    rl_ffx_image_free(&G.vk, &v->color);
+    rl_ffx_image_free(&G.vk, &v->motion);
+    *v = (vendor_fg){ 0 };
+}
+
+static bool vendor_fit(vendor_fg *v, uint32_t w, uint32_t h)
+{
+    if (v->failed)
+        return false;
+    if (v->w == w && v->h == h)
+        return true;
+    vendor_drop(v);
+    char why[256];
+    if (!rl_vendor_ready(RL_VENDOR_FSR4FG, G.dev.device, why, sizeof why)) {
+        rl_log(RL_LOG_WARN, "present", "FSR 4 Frame Generation unavailable: %s", why);
+        v->failed = true;
+        return false;
+    }
+    void *sym = rl_vendor_sym(RL_VENDOR_FSR4FG, "fsrfgCreate");
+    memcpy(&v->create, &sym, sizeof sym);
+    sym = rl_vendor_sym(RL_VENDOR_FSR4FG, "reliftFgRecord");
+    memcpy(&v->record, &sym, sizeof sym);
+    sym = rl_vendor_sym(RL_VENDOR_FSR4FG, "fsrfgDestroy");
+    memcpy(&v->destroy, &sym, sizeof sym);
+    vendor_device device = { G.dev.instance, G.dev.physical_device, G.dev.device, w, h, 1 };
+    if (!rl_ffx_image_new(&G.vk, RLVK_FORMAT_R8G8B8A8_UNORM, w, h, 1, &v->color) ||
+        !rl_ffx_image_new(&G.vk, RLVK_FORMAT_R16G16B16A16_SFLOAT, w, h, 1, &v->motion) || v->create(&device)) {
+        rl_log(RL_LOG_WARN, "present", "FSR 4 Frame Generation initialization failed at %ux%u", w, h);
+        v->failed = true;
+        return false;
+    }
+    v->w = w;
+    v->h = h;
+    return true;
+}
+
+/** @brief A provider owns history across calls. One dispatch per presenter fence, including the reset frame. */
+static bool vendor_make(uint64_t cmd, const field *f, bool flow, const rl_fg_frame *prev, const rl_fg_frame *cur,
+                        uint64_t *out)
+{
+    vendor_fg *v = &G.vendor;
+    made_image *m = &G.made[0];
+    uint32_t w = cur->width, h = cur->height;
+    if (!vendor_fit(v, w, h) || !made_fit(m, w, h, cur->format))
+        return false;
+    enum { sampled = 5, general = RLVK_IMAGE_LAYOUT_GENERAL, write = RLVK_ACCESS_TRANSFER_WRITE_BIT,
+           read = RLVK_ACCESS_TRANSFER_READ_BIT, shader = RLVK_ACCESS_SHADER_READ_BIT };
+    /* Preserve encoded bytes even when the presentation slot is sRGB. */
+    to_layout(cmd, v->color.image, RLVK_IMAGE_LAYOUT_UNDEFINED, general, 0, write);
+    rlvk_image_copy copy = { .srcSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+                             .dstSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, .extent = { w, h, 1 } };
+    G.vk.vkCmdCopyImage(cmd, cur->image, RLVK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, v->color.image, general, 1, &copy);
+    to_layout(cmd, v->color.image, general, sampled, write, shader);
+    to_layout(cmd, v->motion.image, RLVK_IMAGE_LAYOUT_UNDEFINED, general, 0, write);
+    if (flow)
+        rl_ffx_clear(&G.vk, cmd, v->motion.image, 0, 0);
+    else {
+        /* XY is normalized displacement, B is nearness. Scale the active region, not the ring allocation. */
+        rlvk_image_blit b = { .srcSubresource = copy.srcSubresource, .dstSubresource = copy.dstSubresource,
+                              .srcOffsets = { { 0, 0, 0 }, { (int32_t)f->w, (int32_t)f->h, 1 } },
+                              .dstOffsets = { { 0, 0, 0 }, { (int32_t)w, (int32_t)h, 1 } } };
+        to_layout(cmd, f->im.image, general, general, RW, read);
+        G.vk.vkCmdBlitImage(cmd, f->im.image, general, v->motion.image, general, 1, &b, RLVK_FILTER_NEAREST);
+        to_layout(cmd, f->im.image, general, general, read, RW);
+    }
+    to_layout(cmd, v->motion.image, general, sampled, write, shader);
+    to_layout(cmd, m->image, RLVK_IMAGE_LAYOUT_UNDEFINED, general, 0, RW);
+    pthread_mutex_lock(&S.mu);
+    if (!v->id)
+        S.history.last = 0;
+    bool seed = rl_fg_vendor_seed(&S.history, prev->image, cur->image, flow);
+    pthread_mutex_unlock(&S.mu);
+    vendor_frame frame = { .cmd = cmd, .color = v->color.image, .depth = v->motion.image, .motion = v->motion.image,
+                           .output = m->image, .id = ++v->id, .reset = seed, .scale_x = (float)w, .scale_y = (float)h,
+                           .delta_ms = 1000.0f / 60.0f, .near_plane = 0.1f, .far_plane = 10000.0f, .fov_y = 1.0471976f };
+    int rc = v->record(&frame);
+    to_layout(cmd, m->image, general, RLVK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, RW, read);
+    if (rc) {
+        rl_log(RL_LOG_WARN, "present", "FSR 4 Frame Generation record failed (%d)", rc);
+        v->failed = true;
+        return false;
+    }
+    if (seed) {
+        pthread_mutex_lock(&S.mu);
+        S.seeded = true;
+        pthread_mutex_unlock(&S.mu);
+        return false;
+    }
+    if (!v->reported) {
+        rl_log(RL_LOG_INFO, "present", "recorded FSR 4 Frame Generation midpoint at %ux%u", w, h);
+        v->reported = true;
+    }
+    *out = m->image;
+    return true;
+}
+
 bool rl_fg_make(const rl_post_device *dev, uint64_t cmd, uint64_t number, const rl_fg_frame *prev,
                 const rl_fg_frame *cur, uint32_t made, const float *phase, uint64_t out[RL_FG_MADE_MAX])
 {
@@ -1077,7 +1217,15 @@ bool rl_fg_make(const rl_post_device *dev, uint64_t cmd, uint64_t number, const 
     if (G.started && G.dev.device == dev->device && (flow || (f->number == number && !f->reset && f->w)) &&
         prev->width == cur->width && prev->height == cur->height && prev->format == cur->format) {
         drop_views();
-        ok = ffx_make(cmd, f, flow, prev, cur, made, phase, out);
+        bool vendor = rl_setting_enum("video.frame_generation_method") == RL_FG_METHOD_FSR4;
+        if (vendor != G.using_vendor) {
+            pthread_mutex_lock(&S.mu);
+            S.history.last = 0;
+            pthread_mutex_unlock(&S.mu);
+            G.using_vendor = vendor;
+        }
+        ok = vendor ? made == 1 && vendor_make(cmd, f, flow, prev, cur, out)
+                    : ffx_make(cmd, f, flow, prev, cur, made, phase, out);
     }
     pthread_mutex_unlock(&g_mu);
     return ok;
@@ -1110,6 +1258,7 @@ void rl_fg_reset(void)
             rl_scenein_free(G.scene[i]);
         }
         rl_ffx_pipeline_free(&G.vk, &G.field_pipe);
+        vendor_drop(&G.vendor);
         rl_ffxfi_free(G.fi);
         rl_ffx_image_free(&G.vk, &G.fi_out);
         rl_ffx_image_free(&G.vk, &G.zero);

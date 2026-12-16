@@ -653,6 +653,8 @@ For spatial upscaling, `picture.upscaler=nis` selects NVIDIA Image Scaling (up t
 
 To show an extra picture between game frames, open **Graphics** and choose **FSR 3 Frame Generation** under **Frame generation method**, then set **Frame generation** to **2x**. The equivalent command-line options are `--relift-set video.frame_generation_method=fsr3 --relift-set video.frame_generation=2x`. Set `video.frame_generation=off` to stop generating frames without changing the method.
 
+The method `fsr4` loads a frame generation library you supply (`libfsr4fg.so`, found beside the executable or in `RELIFT_FSR4FG_DIR`) and uses it for 2x midpoints. It appears in the menu only when the library loads and accepts the GPU.
+
 This is separate from FSR 3 upscaling. The presenter uses AMD's MIT-licensed FidelityFX Frame Interpolation and Optical Flow (FSR 3.1.4) to estimate the midpoint. The game still runs at its own rate. If relift cannot separate the HUD from the scene, moving text or icons can leave trails.
 
 The input ports and their default keys and buttons come from the same document. For the Game Boy ROM above:

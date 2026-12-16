@@ -10,6 +10,17 @@
 
 #define MS 1000000ll
 
+TEST(framegen_vendor_requires_a_contiguous_pair_and_the_same_motion_source)
+{
+    rl_fg_history h = { 0 };
+    CHECK(rl_fg_vendor_seed(&h, 4, 5, false));
+    CHECK(!rl_fg_vendor_seed(&h, 5, 6, false));
+    CHECK(rl_fg_vendor_seed(&h, 6, 7, true));
+    CHECK(rl_fg_vendor_seed(&h, 8, 9, true));
+    rl_fg_history_skip(&h, RL_FG_HITCH);
+    CHECK(rl_fg_vendor_seed(&h, 9, 10, true));
+}
+
 TEST(framegen_history_accounts_for_breaks_not_each_skipped_frame)
 {
     rl_fg_history h = { 0 };

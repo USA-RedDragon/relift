@@ -119,6 +119,7 @@ TEST(settings_picture_backend_slots_are_stable)
     CHECK_EQ(rl_setting_choice("video.frame_generation_method", "fsr3"), 1);
     CHECK_EQ(rl_setting_choice("video.frame_generation_method", "dlssg"), 2);
     CHECK_EQ(rl_setting_choice("video.frame_generation_method", "adreno"), 3);
+    CHECK_EQ(rl_setting_choice("video.frame_generation_method", "fsr4"), 4);
     CHECK_EQ(rl_setting_choice("video.anisotropy", "16"), 4);
     CHECK_EQ(rl_setting_choice("picture.hdr", "hdr10"), 1);
     CHECK_EQ(rl_setting_int("picture.hdr_peak"), 1000);

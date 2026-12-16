@@ -1935,12 +1935,13 @@ static bool show_frame(rl_present *p, bool capture)
     uint32_t made = 0;
     /* A midpoint-only backend must not resample the host grid: that would present copies at high
      * refresh rates, and can lose the original altogether at non-integral ratios. */
-    bool fsr3 = note && rl_setting_enum("video.frame_generation_method") <= RL_FG_METHOD_FSR3 && rl_fg_most() == 2;
-    bool pair = fsr3 && !why && shown == 2 &&
+    uint32_t method = rl_setting_enum("video.frame_generation_method");
+    bool midpoint = note && (method <= RL_FG_METHOD_FSR3 || method == RL_FG_METHOD_FSR4) && rl_fg_most() == 2;
+    bool pair = midpoint && !why && shown == 2 &&
                 (rl_setting_bool("video.frame_pacing") || rl_setting_source_of("video.frame_pacing") == RL_SOURCE_DEFAULT);
     if (!pair)
         p->fg_pacer = (rl_fg_pacer){ 0 };
-    int64_t period = display_period(p, refresh, why ? 1 : shown, fsr3);
+    int64_t period = display_period(p, refresh, why ? 1 : shown, midpoint);
     p->phased = false;
     if (why)
         rl_fg_note_skip(why);
