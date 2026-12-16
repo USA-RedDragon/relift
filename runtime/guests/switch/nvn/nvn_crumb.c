@@ -84,7 +84,6 @@ static struct {
     uint64_t written;
 } C;
 
-#define STAGE_TOP 0x1u
 #define STAGE_BOTTOM 0x2000u
 
 /** @brief VkCheckpointDataNV. */
@@ -153,7 +152,7 @@ void nvn_crumb_init(void)
         C.mode = MODE_NV;
     }
     if (C.mode != MODE_NONE) {
-        rl_log(RL_LOG_INFO, "nvn", "GPU breadcrumbs on (%s): one marker pair per draw and dispatch",
+        rl_log(RL_LOG_INFO, "nvn", "GPU breadcrumbs on (%s): one bottom-of-pipe marker per draw and dispatch",
                C.mode == MODE_AMD ? "VK_AMD_buffer_marker" : "VK_NV_device_diagnostic_checkpoints");
         return;
     }
@@ -174,8 +173,6 @@ uint64_t nvn_crumb_before(const struct replay *r, char kind, const nvn_draw_crum
     }
     uint64_t m = nvn_crumb_push(C.ring, &e);
     C.written = m;
-    if (C.mode == MODE_AMD)
-        g.write_marker(g.cb, STAGE_TOP, C.buf, 0, (uint32_t)m);
     return m;
 }
 
@@ -196,8 +193,10 @@ void nvn_crumb_lost_text(char *out, size_t cap)
     if (!C.ring || C.mode == MODE_NONE)
         return;
     uint32_t started = 0, finished = 0;
+    /* Only the finished marker is written: the previous draw's bottom marker already bounds a draw's start, and the
+     * draws recorded after it are the candidates. */
+    started = (uint32_t)(C.ring->next - 1);
     if (C.mode == MODE_AMD || C.mode == MODE_TEST) {
-        started = C.words[0];
         finished = C.words[1];
     } else if (C.mode == MODE_NV) {
         uint32_t n = 0;
@@ -209,9 +208,7 @@ void nvn_crumb_lost_text(char *out, size_t cap)
             d[i].sType = (VkStructureType)STYPE_CHECKPOINT_DATA_NV;
         C.get_checkpoints(g.queue, &n, d);
         for (uint32_t i = 0; i < n; i++) {
-            if (d[i].stage == STAGE_TOP)
-                started = (uint32_t)(uintptr_t)d[i].pCheckpointMarker;
-            else if (d[i].stage == STAGE_BOTTOM)
+            if (d[i].stage == STAGE_BOTTOM)
                 finished = (uint32_t)(uintptr_t)d[i].pCheckpointMarker;
         }
         free(d);
