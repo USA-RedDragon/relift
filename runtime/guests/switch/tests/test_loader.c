@@ -390,7 +390,7 @@ TEST(loader_adds_only_enabled_mod_memory_to_the_project_pool)
         {.key = "mod.three", .type = RL_SETTING_BOOL, .def_int = 1},
     };
     static const rl_mod list[] = {{.key = "mod.one"}, {.key = "mod.two"}, {.key = "mod.three"}};
-    static const rl_mods mods = {.count = 3, .mods = list};
+    static const rl_mods mods = {.abi = RL_MODS_ABI_V1, .mod_size = sizeof(rl_mod), .count = 3, .mods = list};
     static const uint32_t extra[] = {64, 512, 32};
     char out[8192];
     int status = 0;
