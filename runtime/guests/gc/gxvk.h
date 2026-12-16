@@ -37,6 +37,10 @@ struct rl_wstamp;
  * stamps alive until detaching or destroying the renderer. Untracked RAM is written synchronously. */
 void rl_gxvk_set_mem1(rl_gxvk *g, uint8_t *bytes, size_t size, struct rl_wstamp *stamps);
 
+/** @brief Attach Wii MEM2 (physical RL_GC_MEM2_PHYS) so copies and the scanout can use it; it is written
+ * synchronously, never stamped. Pass NULL to detach. */
+void rl_gxvk_set_mem2(rl_gxvk *g, uint8_t *bytes, size_t size);
+
 /** @brief Access one CPU EFB word using the current BP PE_CONTROL, including changes since the last draw. */
 uint32_t rl_gxvk_efb(rl_gxvk *g, uint32_t zcontrol, const rl_gc_efb *op);
 

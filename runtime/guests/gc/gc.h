@@ -100,6 +100,7 @@ typedef struct rl_gc rl_gc;
 typedef enum rl_gc_model { RL_GC_GAMECUBE, RL_GC_WII } rl_gc_model;
 #define RL_GC_MEM2_SIZE 0x4000000u
 #define RL_GC_MEM2_CACHED 0x90000000u
+#define RL_GC_MEM2_PHYS 0x10000000u
 #define RL_WII_CPU_HZ 729000000u
 #define RL_WII_BUS_HZ 243000000u
 #define RL_GC_PI_IPC (1u << 14)

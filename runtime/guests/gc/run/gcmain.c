@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "gxvk.h"
+#include "hollywood.h"
 
 /* The GPU: linked when librelift_gpu_flipperc.a is on the link line (the
  * weak reference stays NULL otherwise, and the gather pipe's bytes drop).
@@ -106,6 +107,7 @@ static bool gx_attach(rl_gc *m, bool raw)
     rlfl_sink sink = { 0 };
     if (g_vk) {
         rl_gxvk_set_mem1(g_vk, rl_gc_mem1(m), RL_GC_MEM1_SIZE, g_stamps);
+        rl_gxvk_set_mem2(g_vk, rl_gc_ram(m, RL_GC_MEM2_PHYS, 1), RL_GC_MEM2_SIZE);
         rl_gxvk_sink(g_vk, &sink);
         if (raw) {
             rl_gxvk_raw_capture(g_vk, true);
