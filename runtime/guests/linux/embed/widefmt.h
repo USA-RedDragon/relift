@@ -72,10 +72,9 @@ static int sysv_emit_number(sysv_wout *dst, uint64_t v, uint32_t spec, unsigned 
 
 /* C-locale integer, character and string conversions. Reject other formats
  * rather than consume the wrong register class or write through %n. */
-static void sysv_vswprintf(rl_ctx *c, uint8_t *mem)
+static void sysv_vswprintf_at(rl_ctx *c, uint8_t *mem, uint64_t addr, uint64_t cap, uint64_t fmt, uint64_t list)
 {
-    sysv_wout dst = {mem, c->r[7], c->r[6], 0};
-    uint64_t fmt = c->r[2], list = c->r[1];
+    sysv_wout dst = {mem, addr, cap, 0};
     c->r[0] = UINT32_MAX;
     if (!dst.cap || !sysv_wide_range(c, dst.addr, dst.cap, 1) || !embed_access(c, list, 24, 0, 1))
         return;
@@ -153,4 +152,20 @@ static void sysv_vswprintf(rl_ctx *c, uint8_t *mem)
     }
 unsupported:
     embed_fault(c, IMPORT);
+}
+
+static void sysv_vswprintf(rl_ctx *c, uint8_t *mem)
+{
+    sysv_vswprintf_at(c, mem, c->r[7], c->r[6], c->r[2], c->r[1]);
+}
+
+/* __vswprintf_chk(dst, maxlen, flag, slen, fmt, ap): what a fortifying
+ * distribution compiler (Ubuntu, Debian) emits for vswprintf. glibc aborts
+ * when the buffer holds fewer than maxlen units. */
+static void sysv_vswprintf_chk(rl_ctx *c, uint8_t *mem)
+{
+    if (c->r[1] < c->r[6])
+        embed_fault(c, IMPORT);
+    else
+        sysv_vswprintf_at(c, mem, c->r[7], c->r[6], c->r[8], c->r[9]);
 }
