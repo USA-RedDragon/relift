@@ -191,6 +191,7 @@ fn library_activity_and_preferences() {
             Some(&index),
             std::sync::Arc::new(crate::FileTransport),
         );
+        w.app.components.set_host("linux-x64");
         std::fs::remove_dir_all(fixture).unwrap();
         assert!(w.app.components.catalog().is_ok());
         w.press(DPadRight);
