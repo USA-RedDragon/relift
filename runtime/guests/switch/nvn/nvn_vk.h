@@ -352,7 +352,9 @@ typedef struct staging {
     X(draw_mesh_indirect_count, (VkCommandBuffer, VkBuffer, VkDeviceSize, VkBuffer, VkDeviceSize, uint32_t, uint32_t)) \
     X(bind_xfb, (VkCommandBuffer, uint32_t, uint32_t, const VkBuffer *, const VkDeviceSize *, const VkDeviceSize *))   \
     X(begin_xfb, (VkCommandBuffer, uint32_t, uint32_t, const VkBuffer *, const VkDeviceSize *))                        \
-    X(end_xfb, (VkCommandBuffer, uint32_t, uint32_t, const VkBuffer *, const VkDeviceSize *))
+    X(end_xfb, (VkCommandBuffer, uint32_t, uint32_t, const VkBuffer *, const VkDeviceSize *))                          \
+    X(write_marker, (VkCommandBuffer, uint32_t, VkBuffer, VkDeviceSize, uint32_t))                                     \
+    X(set_checkpoint, (VkCommandBuffer, const void *))
 /** @brief A struct field of an NVN_EXT_CMDS entry. */
 #define NVN_EXT_CMD_FIELD(name, params) void(*name) params;
 
@@ -441,6 +443,8 @@ typedef struct nvn_vkdev {
     uint32_t khr_rates[7];
     /** @brief The device has geometry shaders (geometryShader) and tessellation shaders (tessellationShader). */
     bool geometry_shader, tessellation_shader;
+    /** @brief VK_AMD_buffer_marker / VK_NV_device_diagnostic_checkpoints are enabled (GPU breadcrumbs, nvn_crumb.c). */
+    bool buffer_marker, checkpoints;
     /** @brief VK_EXT_device_fault's deviceFault is on: a lost device reports what faulted. */
     bool device_fault;
     /** @brief maxStorageBufferRange and maxDrawIndexedIndexValue of the device. */
@@ -1496,6 +1500,12 @@ void nvn_vk_test_prefer_khr(void);
 void nvn_vk_test_clear_lost(void);
 /** @brief Drops the counter reports and queries recorded into the batch a failed submit never handed to the device. */
 void nvn_counters_abandon(void);
+/**
+ * @brief The whole text of a stop after a device loss: the loss and its fault, the stop's own message, the recent
+ * draws of each outstanding batch, then the draws the device started and did not finish (GPU breadcrumbs). Returns its
+ * length.
+ */
+size_t nvn_vk_lost_stop_text(const char *msg, char *out, size_t cap);
 /** @brief Stops the game as rl_guest_fatal does, naming the lost device and its fault first when the device was lost. */
 int nvn_vk_fatal(rl_ctx *c, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 /**

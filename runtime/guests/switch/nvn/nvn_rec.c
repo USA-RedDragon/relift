@@ -1623,7 +1623,9 @@ enum {
     X_BEGIN_XFB,
     X_END_XFB,
     X_MESH_IND,
-    X_MESH_IND_COUNT
+    X_MESH_IND_COUNT,
+    X_MARKER,
+    X_CHECKPOINT
 };
 
 /** @brief VkConditionalRenderingBeginInfoEXT. */
@@ -1871,6 +1873,49 @@ static void t_end_xfb(VkCommandBuffer cb, uint32_t first, uint32_t n, const VkBu
     if (!w)
         { R.end_xfb(cb, first, n, b, o); return; }
     give(X_END_XFB, x_end_xfb, w, e_xfb(w, cb, first, n, (const void *const[3]){ b, o, NULL }));
+}
+
+/** @brief vkCmdWriteBufferMarkerAMD (GPU breadcrumbs, nvn_crumb.c). */
+typedef struct {
+    VkCommandBuffer cb;
+    VkBuffer buf;
+    VkDeviceSize off;
+    uint32_t stage, value;
+} A_marker;
+static void x_marker(const void *p)
+{
+    const A_marker *a = p;
+    run_hash(X_MARKER, a, sizeof *a);
+    R.write_marker(a->cb, a->stage, a->buf, a->off, a->value);
+}
+static void t_write_marker(VkCommandBuffer cb, uint32_t stage, VkBuffer buf, VkDeviceSize off, uint32_t value)
+{
+    A_marker *a = take(cb, sizeof *a, true);
+    if (!a)
+        { R.write_marker(cb, stage, buf, off, value); return; }
+    memset(a, 0, sizeof *a);
+    a->cb = cb, a->buf = buf, a->off = off, a->stage = stage, a->value = value;
+    give(X_MARKER, x_marker, a, sizeof *a);
+}
+/** @brief vkCmdSetCheckpointNV: the checkpoint's marker is a number, not a pointer to anything. */
+typedef struct {
+    VkCommandBuffer cb;
+    const void *marker;
+} A_checkpoint;
+static void x_checkpoint(const void *p)
+{
+    const A_checkpoint *a = p;
+    run_hash(X_CHECKPOINT, a, sizeof *a);
+    R.set_checkpoint(a->cb, a->marker);
+}
+static void t_set_checkpoint(VkCommandBuffer cb, const void *marker)
+{
+    A_checkpoint *a = take(cb, sizeof *a, true);
+    if (!a)
+        { R.set_checkpoint(cb, marker); return; }
+    memset(a, 0, sizeof *a);
+    a->cb = cb, a->marker = marker;
+    give(X_CHECKPOINT, x_checkpoint, a, sizeof *a);
 }
 
 void nvn_rec_unwrap_ext(void)
