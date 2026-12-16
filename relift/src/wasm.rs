@@ -84,15 +84,65 @@ fn wasi_sources(
     Ok(compiles)
 }
 
+fn gpu_import(
+    name: &str,
+    params: &[relift_wasm_formats::ValType],
+    results: &[relift_wasm_formats::ValType],
+) -> bool {
+    use relift_wasm_formats::ValType::{I32, I64};
+    let (arity, ret): (usize, &[_]) = match name {
+        "wgpuCreateInstance" => (1, &[I32]),
+        "wgpuInstanceRequestAdapter" => (3, &[I64]),
+        "wgpuAdapterRequestDevice" => (3, &[I64]),
+        "wgpuDeviceGetQueue" => (1, &[I32]),
+        "wgpuDeviceCreateTexture" => (2, &[I32]),
+        "wgpuTextureCreateView" => (2, &[I32]),
+        "wgpuDeviceCreateShaderModule" => (2, &[I32]),
+        "wgpuDeviceCreateRenderPipeline" => (2, &[I32]),
+        "wgpuDeviceCreateBuffer" => (2, &[I32]),
+        "wgpuDeviceCreateCommandEncoder" => (2, &[I32]),
+        "wgpuCommandEncoderBeginRenderPass" => (2, &[I32]),
+        "wgpuRenderPassEncoderSetPipeline" => (2, &[]),
+        "wgpuRenderPassEncoderDraw" => (5, &[]),
+        "wgpuRenderPassEncoderEnd" => (1, &[]),
+        "wgpuCommandEncoderCopyTextureToBuffer" => (4, &[]),
+        "wgpuCommandEncoderFinish" => (2, &[I32]),
+        "wgpuQueueSubmit" => (3, &[]),
+        "wgpuBufferMapAsync" => (5, &[I64]),
+        "wgpuBufferGetConstMappedRange" => (3, &[I32]),
+        "wgpuBufferUnmap" => (1, &[]),
+        _ => return false,
+    };
+    results == ret
+        && params.len() == arity
+        && params.iter().enumerate().all(|(i, p)| {
+            *p == if name == "wgpuBufferMapAsync" && i == 1 {
+                I64
+            } else {
+                I32
+            }
+        })
+}
+
 fn layers(bytes: &[u8]) -> Result<Layers, BoxError> {
     let module =
         relift_wasm_formats::parse(bytes).map_err(|e| format!("invalid WebAssembly: {e:?}"))?;
     use relift_wasm_formats::{ExportKind, ImportKind, ValType::I32};
     let mut shared = false;
     let mut spawn = false;
+    let mut gpu = false;
     for i in &module.imports {
         match (i.module.as_str(), i.name.as_str(), &i.kind) {
             ("wasi_snapshot_preview1", _, ImportKind::Func(_)) => (),
+            ("env", name, ImportKind::Func(idx))
+                if gpu_import(
+                    name,
+                    &module.types[*idx as usize].params,
+                    &module.types[*idx as usize].results,
+                ) =>
+            {
+                gpu = true
+            }
             ("env", "memory", ImportKind::Memory(m)) if m.shared => shared = true,
             ("wasi", "thread-spawn", ImportKind::Func(idx)) => {
                 let ty = &module.types[*idx as usize];
@@ -122,6 +172,36 @@ fn layers(bytes: &[u8]) -> Result<Layers, BoxError> {
                     .into(),
             );
         }
+    }
+    if gpu {
+        if shared {
+            return Err("WebGPU commands require unshared memory".into());
+        }
+        return Ok(Layers {
+            files: &[
+                "cpus/wasm/wasm.c",
+                "cpus/wasm/wasi.c",
+                "guests/wasm/run/module.c",
+                "guests/wasm/run/gpu.c",
+            ],
+            rt_inc: &[
+                "core/include",
+                "cpus/wasm/include",
+                "cpus/wasm",
+                "third_party/libuv/include",
+                "third_party/uvwasi/include",
+                "third_party/wgpu-native/ffi",
+                "third_party/wgpu-native/ffi/webgpu-headers",
+            ],
+            rt_defines: |_| vec!["-DRL_WASM_WASI".into(), "-DRL_WASM_GPU".into()],
+            libraries: Some(|_, _, _, _| {
+                let lib = std::env::var_os("RELIFT_WGPU_NATIVE").ok_or(
+                    "set RELIFT_WGPU_NATIVE to the wgpu-native v29.0.1.1 static library for this target",
+                )?;
+                Ok(vec![std::fs::canonicalize(lib)?])
+            }),
+            ..WASI
+        });
     }
     if module.imports.is_empty() {
         Ok(HOST)

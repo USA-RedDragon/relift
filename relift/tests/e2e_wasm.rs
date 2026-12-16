@@ -220,3 +220,58 @@ fn wasi_threads_spawn_independent_instances_on_the_imported_memory() {
     );
     std::fs::remove_dir_all(root).expect("cleanup");
 }
+
+#[test]
+fn webgpu_triangle_readback() {
+    if std::env::var_os("RELIFT_WGPU_NATIVE").is_none() || relift_build::find_tool("zig").is_none()
+    {
+        relift_build::skip_test("needs RELIFT_WGPU_NATIVE, a GPU adapter and zig");
+        return;
+    }
+    let root = tiny::scratch("e2e-wasm-webgpu");
+    let project = root.join("triangle");
+    std::fs::create_dir_all(&project).expect("project");
+    let image = root.join("triangle.wasm");
+    let rt = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime");
+    let compiler = relift_proc::command("zig")
+        .args(["cc", "-target", "wasm32-wasi", "-Os", "-g0", "-I"])
+        .arg(rt.join("third_party/wgpu-native/ffi/webgpu-headers"))
+        .arg(rt.join("guests/wasm/tests/triangle.c"))
+        .arg("-o")
+        .arg(&image)
+        .output()
+        .expect("zig cc");
+    assert!(
+        compiler.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compiler.stderr)
+    );
+    let cache = root.join("cache").display().to_string();
+    for args in [
+        vec!["import", image.to_str().expect("path")],
+        vec!["run", "--", "--wasi-dir=/out=."],
+    ] {
+        let out = tiny::relift(
+            &project,
+            &[["--cache-dir", &cache].as_slice(), &args].concat(),
+        );
+        assert!(out.status.success(), "{out:?}");
+    }
+    let pixels = std::fs::read(project.join("triangle.rgba")).expect("readback");
+    assert_eq!(pixels.len(), 64 * 64 * 4);
+    let color = |x: usize, y: usize| {
+        let start = (64 * y + x) * 4;
+        &pixels[start..start + 4]
+    };
+    for (x, y) in [(0, 0), (63, 63), (12, 12), (51, 12)] {
+        assert_eq!(color(x, y), [0, 0, 64, 255]);
+    }
+    for (x, y) in [(32, 12), (32, 32), (16, 52), (48, 52)] {
+        assert!(
+            matches!(color(x, y), [255, 127 | 128, 0, 255]),
+            "RGBA8 at {x},{y}: {:?}",
+            color(x, y)
+        );
+    }
+    std::fs::remove_dir_all(root).expect("cleanup");
+}

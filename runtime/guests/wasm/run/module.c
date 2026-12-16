@@ -82,6 +82,10 @@ int main(int argc, char **argv)
     }
     if (trap)
         fprintf(stderr, "WebAssembly: %s\n", rl_wasm_trap_message((uint32_t)trap));
+#ifdef RL_WASM_GPU
+    extern void rl_wasm_gpu_close(void);
+    rl_wasm_gpu_close();
+#endif
     rl_wasm_free(c, mem);
     return trap ? 1 : (int)result;
 }
