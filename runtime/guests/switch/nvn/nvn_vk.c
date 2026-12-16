@@ -14429,6 +14429,43 @@ static bool op_store_only(uint32_t op)
 
 bool nvn_op_store_only(uint32_t op) { return op_store_only(op); }
 
+/** @brief The offset travels with the immutable command, not the guest address that can be recycled underneath it.
+ * An unencodable command keeps its original validation and failure position. */
+uint32_t nvn_record_edit(const nvn_cmd *e)
+{
+    uint32_t stage = (uint32_t)e->x[1], slot = (uint32_t)e->x[2];
+    if (e->op == NVN_CMD_SET_SCISSOR)
+        return offsetof(nvn_gfx, scissor);
+    if (e->op == NVN_CMD_BIND_VERTEX_BUFFER && stage < NVN_VERTEX_BUFFERS)
+        return offsetof(nvn_gfx, vb[stage]);
+    if (stage >= NVN_STAGES)
+        return 0;
+    if (e->op == NVN_CMD_BIND_UNIFORM_BUFFER && slot < NVN_UBO_SLOTS)
+        return offsetof(nvn_gfx, ubo[stage][slot]);
+    if (e->op == NVN_CMD_BIND_STORAGE_BUFFER && slot < NVN_STORAGE_SLOTS)
+        return stage == NVN_STAGE_COMPUTE ? offsetof(nvn_gfx, storage[slot]) : offsetof(nvn_gfx, gstorage[stage][slot]);
+    if (e->op == NVN_CMD_BIND_TEXTURE && NVN_BANK2_TEXTURES + 8ull * slot + 4 <= NVN_BANK2_BYTES)
+        return offsetof(nvn_gfx, bank2[stage]) + NVN_BANK2_TEXTURES + 8u * slot;
+    if (e->op == NVN_CMD_BIND_IMAGE && stage != NVN_STAGE_COMPUTE && slot < NVN_IMAGE_SLOTS)
+        return offsetof(nvn_gfx, bank2[stage]) + NVN_BANK2_IMAGES + 8u * slot;
+    return 0;
+}
+
+static void apply_edit(nvn_gfx *st, const nvn_cmd *e)
+{
+    uint8_t *dst = (uint8_t *)st + e->edit;
+    if (e->op == NVN_CMD_BIND_TEXTURE || e->op == NVN_CMD_BIND_IMAGE) {
+        uint32_t handle = (uint32_t)e->x[3];
+        memcpy(dst, &handle, sizeof handle);
+        st->bank2_dirty |= 1u << (uint32_t)e->x[1];
+    } else if (e->op == NVN_CMD_SET_SCISSOR) {
+        st->scissor = (VkRect2D){ { (int32_t)e->x[1], (int32_t)e->x[2] }, { (uint32_t)e->x[3], (uint32_t)e->x[4] } };
+        st->scissor_set = true;
+    } else {
+        memcpy(dst, &e->x[e->op == NVN_CMD_BIND_VERTEX_BUFFER ? 2 : 3], 2 * sizeof(uint64_t));
+    }
+}
+
 uint32_t nvn_state_packet(replay *r, const nvn_sched_item *items, uint32_t n, int *rc)
 {
     *rc = RL_OK;
@@ -14438,6 +14475,10 @@ uint32_t nvn_state_packet(replay *r, const nvn_sched_item *items, uint32_t n, in
             break;
         r->s = items[i].s;
         r->pos++;
+        if (items[i].e->edit) {
+            apply_edit(r->st, items[i].e);
+            continue;
+        }
         *rc = run_one(r, items[i].e);
         if (*rc != RL_OK)
             return i + 1;

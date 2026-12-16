@@ -23,8 +23,11 @@ TEST(nvn_state_packet_preserves_bind_order_and_stops_before_work)
         { .op = NVN_CMD_BIND_VERTEX_BUFFER, .x = { 0, 0, 0x4000, 256 } },
     };
     nvn_sched_item items[5];
-    for (unsigned i = 0; i < 5; i++)
+    for (unsigned i = 0; i < 5; i++) {
+        ops[i].edit = nvn_record_edit(&ops[i]);
+        CHECK_EQ(ops[i].edit != 0, i != 3);
         items[i] = (nvn_sched_item){ &ops[i], NULL };
+    }
     for (unsigned i = 0; i < 3; i++)
         CHECK_EQ(nvn_draw_cmd(&serial, &ops[i]), RL_OK);
     int rc;

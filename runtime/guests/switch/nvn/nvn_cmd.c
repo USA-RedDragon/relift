@@ -1076,6 +1076,7 @@ uint64_t nvn_cmd_record(rl_ctx *c, uint8_t *mem, uint32_t op)
         e->x[i] = c->x[i];
         e->d[i] = c->v[i].d[0];
     }
+    e->edit = nvn_record_edit(e);
     for (size_t i = 0; i < sizeof snap_rules / sizeof snap_rules[0]; i++) {
         const nvn_snap_rule *r = &snap_rules[i];
         if (r->op != op)

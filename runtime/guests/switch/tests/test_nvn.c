@@ -1447,6 +1447,29 @@ static uint64_t record_one(rl_ctx *c, uint64_t cb, uint64_t ref)
     return c->x[0];
 }
 
+TEST(nvn_recording_compiles_only_valid_scalar_stores_without_growing_commands)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000), cb = heap + 0x400;
+    CHECK_EQ(sizeof(nvn_cmd), 136);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferInitialize, cb, heap, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferAddCommandMemory, cb, heap, 0, 0x4000), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferBindTexture, cb, 1, 3, 77), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferBindTexture, cb, 255, 3, 88), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferClearColor, cb, 0, heap, 15), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0), RET);
+    const nvn_cmdset *s = nvn_cmdset_of(c->x[0]);
+    CHECK(s && s->n == 3);
+    if (s && s->n == 3) {
+        CHECK(s->cmds[0].edit != 0);
+        CHECK_EQ(s->cmds[1].edit, 0);
+        CHECK_EQ(s->cmds[2].edit, 0);
+    }
+    nvn_cmdset_free(c->x[0]);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferFinalize, cb, 0, 0, 0), RET);
+}
+
 TEST(nvn_large_recordings_keep_their_storage_until_replay_releases_it)
 {
     rl_ctx *c = t_boot(NULL);
