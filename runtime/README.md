@@ -208,7 +208,9 @@ layer declares `save.dir`, `vk.device`, `vk.keep_attachments`, `vk.decode_bc`,
 `kernel.layout` and `system.console_mode`; the Game
 Boy layer declares `video.gb_color_correction`; the Nintendo DS layer
 declares `save.dir`, `save.type`, `video.nds_layout`, `video.nds_displays`,
-`video.nds_integer_scale` and `video.nds_lcd_response`; a game adds its own from the
+`video.nds_integer_scale` and `video.nds_lcd_response`; the Wii layer declares
+`system.language`, `system.widescreen` and `wii.sensor_bar` (Console page) and `wii.p1.extension` to
+`wii.p4.extension` and `wii.p1.remote` to `wii.p4.remote` (Controls page); a game adds its own from the
 `[settings]` tables of relift.toml. Precedence, last wins:
 
 1. the declared default;
@@ -219,7 +221,7 @@ declares `save.dir`, `save.type`, `video.nds_layout`, `video.nds_displays`,
 5. the key's environment variable, when it has one (`RELIFT_VIDEO`,
    `RELIFT_PICTURE_FILTER`, `RELIFT_UPSCALER`, `RELIFT_UPSCALE_QUALITY`, `RELIFT_DLSS_MODEL`, `RELIFT_PROFILE`, `RELIFT_TAA_SHARPNESS`, `RELIFT_SAVE`, `RELIFT_VK_DEVICE`, `RELIFT_VK_KEEP_ATTACHMENTS`,
    `RELIFT_GB_COLOR_CORRECTION`, `RELIFT_NDS_LAYOUT`, `RELIFT_NDS_DISPLAYS`,
-   `RELIFT_NDS_INTEGER_SCALE`).
+   `RELIFT_NDS_INTEGER_SCALE`, `RELIFT_WII_WIDESCREEN`, `RELIFT_WII_SENSOR_BAR`).
 
 See [Vulkan vendor upscalers](VENDOR_UPSCALERS.md) for `picture.upscaler=xess`
 or `fsr4`, the user-supplied libraries, GPU support and fallback reporting.
@@ -300,6 +302,8 @@ program that names an app keeps saves in `<user folder>/save`; otherwise
 | `RELIFT_KERNEL_LAYOUT=compact\|console` | The `kernel.layout` setting (Switch). `compact` (default): the regions the game's address space type has, packed at the lowest bases, so the host reserves tens of GiB instead of 512 GiB (docs/abi.md section 2); `console`: the console's exact region sizes, for comparing against it |
 | `RELIFT_NET=off\|lan` | The `net.mode` setting (Switch). `off` (default): local wireless play finds no one nearby. `lan`: local wireless sessions run over the host network with the ldn_mitm LAN protocol (UDP and TCP port 11452), so other relift instances and consoles running ldn_mitm on the same network can join; the game's sockets then reach the members of the session it is in and no other address |
 | `RELIFT_CONSOLE_MODE=handheld\|docked` | The `system.console_mode` setting (Switch and Switch 2, per game and per machine, like `video.gpu_driver`): the console's mode at start. `handheld` (default on every host, never chosen by platform): the game renders for the built-in screen, usually at a lower resolution and lighter on the GPU. `docked`: it renders for a TV, usually sharper and costlier. am (GetOperationMode, GetPerformanceMode, the default display resolution, the performance configuration), apm, vi:s GetDisplayMode, gsv's buffer resolution and the Switch 2 audio output all follow it. While the game runs, `rl_am_set_operation_mode` or the input script controls `console.docked` and `console.handheld` switch it, queuing OperationModeChanged and PerformanceModeChanged once, as docking a console does |
+| `RELIFT_WII_WIDESCREEN=0\|1` | The `system.widescreen` setting (Wii): the aspect ratio SYSCONF reports to the game at start, 16:9 (default) or 4:3 |
+| `RELIFT_WII_SENSOR_BAR=above\|below` | The `wii.sensor_bar` setting (Wii): where the sensor bar sits (SYSCONF BT.BAR, default above). Wii Remote pointing is aimed to match, so the pointer reaches the whole picture either way. Takes effect at the next start |
 | `RELIFT_SYSTEM_LANGUAGE=<code>` | The `system.language` setting (Switch, per game and per machine), the console's language the game reads at start: set's GetLanguageCode and am's GetDesiredLanguage answer it. Codes as set's list: `ja`, `en-US` (default), `fr`, `de`, `it`, `es`, `zh-CN`, `ko`, `nl`, `pt`, `ru`, `zh-TW`, `en-GB`, `fr-CA`, `es-419`, `zh-Hans`, `zh-Hant`, `pt-BR`. A change takes effect at the next start |
 | `RELIFT_NET_IF=<name or IPv4>` | The `net.interface` setting (Switch): the host interface local wireless play uses (default: the first one that is up with a non-loopback IPv4 address) |
 | `RELIFT_USER_NAME=<name>` | The `user.name` setting (Switch): the player name the game shows, also to other players in local wireless play (up to 31 bytes; default `relift`) |
