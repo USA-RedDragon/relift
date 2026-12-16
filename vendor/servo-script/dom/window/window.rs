@@ -2414,6 +2414,11 @@ impl WindowMethods<crate::DomTypeHolder> for Window {
         }
     }
 
+    /// <https://html.spec.whatwg.org/multipage/#dom-crossoriginisolated>
+    fn CrossOriginIsolated(&self) -> bool {
+        self.as_global_scope().isolated_cluster().is_some()
+    }
+
     fn IsSecureContext(&self) -> bool {
         self.as_global_scope().is_secure_context()
     }
@@ -4218,6 +4223,7 @@ impl Window {
         parent_info: Option<PipelineId>,
         viewport_details: ViewportDetails,
         origin: MutableOrigin,
+        isolated_cluster: Option<PipelineId>,
         creation_url: ServoUrl,
         top_level_creation_url: ServoUrl,
         navigation_start: CrossProcessInstant,
@@ -4340,7 +4346,8 @@ impl Window {
             close_watcher_manager: CloseWatcherManager::new(),
         });
 
-        WindowBinding::Wrap::<crate::DomTypeHolder>(cx, &origin, win)
+        win.globalscope.init_isolated_cluster(isolated_cluster);
+        WindowBinding::Wrap::<crate::DomTypeHolder>(cx, &origin, win, isolated_cluster.is_some())
     }
 
     pub(crate) fn task_manager(&self) -> Rc<TaskManager> {

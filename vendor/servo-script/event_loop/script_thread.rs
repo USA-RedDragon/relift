@@ -3200,6 +3200,7 @@ impl ScriptThread {
         pipeline_id: PipelineId,
         metadata: Option<&Metadata>,
         origin: MutableOrigin,
+        policy: &net_traits::policy_container::PolicyContainer,
     ) -> Option<DomRoot<Document>> {
         if self.task_queue.is_pipeline_closed(&pipeline_id) {
             // If the pipeline closed, do not process the headers.
@@ -3251,7 +3252,7 @@ impl ScriptThread {
         };
 
         let load = self.incomplete_loads.borrow_mut().remove(idx);
-        metadata.map(|meta| self.load(cx, meta, load, origin))
+        metadata.map(|meta| self.load(cx, meta, load, origin, policy))
     }
 
     /// Handles a request for the window title.
@@ -3495,6 +3496,7 @@ impl ScriptThread {
         metadata: &Metadata,
         incomplete: InProgressLoad,
         origin: MutableOrigin,
+        policy: &net_traits::policy_container::PolicyContainer,
     ) -> DomRoot<Document> {
         let webview_id = incomplete.webview_id();
         let script_to_constellation_chan = ScriptToConstellationChan {
@@ -3573,11 +3575,39 @@ impl ScriptThread {
         // <https://html.spec.whatwg.org/multipage/#initialise-the-document-object>
         // Step 3. Let creationURL be navigationParams's response's URL.
         let creation_url = final_url.clone();
+        let policy = if final_url.is_local_scheme() {
+            incomplete.load_data.policy_container.as_deref().unwrap_or(policy)
+        } else {
+            policy
+        };
+        let isolated_cluster = if !origin.is_tuple() ||
+            incomplete.load_data.inherited_secure_context == Some(false) ||
+            (!final_url.is_local_scheme() && !policy.embedder_policy.is_compatible_with_cross_origin_isolation()) ||
+            !policy.allows_cross_origin_isolation(metadata)
+        {
+            None
+        } else if let Some(parent) = incomplete.parent_info {
+            let documents = self.documents.borrow();
+            documents.find_window(parent).and_then(|window| {
+                if documents.find_iframe(parent, incomplete.browsing_context_id)
+                    .is_some_and(|iframe| !iframe.allows_same_origin_isolation()) {
+                    return None;
+                }
+                let global = window.as_global_scope();
+                (global.origin().immutable() == origin.immutable())
+                    .then(|| global.isolated_cluster()).flatten()
+            })
+        } else {
+            // Without a group switch a live opener can retain its WindowProxy.
+            (incomplete.opener.is_none() &&
+                policy.opener_policy == net_traits::policy_container::OpenerPolicy::SameOrigin)
+                .then_some(incomplete.pipeline_id)
+        };
         let window = match window_for_replacement(
             &self.window_proxies,
             incomplete.browsing_context_id,
             &origin,
-        ) {
+        ).filter(|win| win.as_global_scope().isolated_cluster() == isolated_cluster) {
             Some(window) => {
                 window.set_up_a_window_environment_settings_object(
                     self.layout_factory.create(layout_config),
@@ -3612,6 +3642,7 @@ impl ScriptThread {
                     incomplete.parent_info,
                     incomplete.viewport_details,
                     origin.clone(),
+                    isolated_cluster,
                     creation_url,
                     // TODO(37417): Set correct top-level URL here. Currently, we only specify the
                     // url of the current window. However, in case this is an iframe, we should

@@ -117,6 +117,19 @@ pub(crate) struct HTMLIFrameElement {
 }
 
 impl HTMLIFrameElement {
+    /// The default allowlist for cross-origin-isolated is self. Called only
+    /// after checking that the child has the same origin as its parent.
+    pub(crate) fn allows_same_origin_isolation(&self) -> bool {
+        self.Allow().str().split(';').all(|directive| {
+            let mut words = directive.split_ascii_whitespace();
+            if words.next() != Some("cross-origin-isolated") {
+                return true;
+            }
+            let mut values = words.peekable();
+            values.peek().is_none() || values.any(|token| matches!(token, "*" | "'self'" | "'src'"))
+        })
+    }
+
     /// <https://fullscreen.spec.whatwg.org/#iframe-fullscreen-flag>
     pub(crate) fn iframe_fullscreen_flag(&self) -> bool {
         self.iframe_fullscreen_flag.get()
@@ -1087,6 +1100,9 @@ impl HTMLIFrameElementMethods<crate::DomTypeHolder> for HTMLIFrameElement {
     make_setter!(SetReferrerPolicy, "referrerpolicy");
 
     // https://html.spec.whatwg.org/multipage/#attr-iframe-allowfullscreen
+    make_getter!(Allow, "allow");
+    make_setter!(SetAllow, "allow");
+
     make_bool_getter!(AllowFullscreen, "allowfullscreen");
     // https://html.spec.whatwg.org/multipage/#attr-iframe-allowfullscreen
     make_bool_setter!(SetAllowFullscreen, "allowfullscreen");

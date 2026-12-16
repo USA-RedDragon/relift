@@ -3828,6 +3828,7 @@ where
             load_data,
             opener_webview_id,
             opener_pipeline_id,
+            noopener,
             response_sender,
         } = load_info;
 
@@ -3891,7 +3892,7 @@ where
             new_pipeline_id,
             new_browsing_context_id,
             new_webview_id,
-            Some(opener_browsing_context_id),
+            (!noopener).then_some(opener_browsing_context_id),
             script_sender,
             self.paint_proxy.clone(),
             // New auxiliary WebViews start out as visible. The embedder can still
@@ -3911,7 +3912,11 @@ where
 
         let mut new_webview = ConstellationWebView::new(
             new_webview_id,
-            browsing_context_group,
+            if noopener {
+                Rc::new(RefCell::new(BrowsingContextGroup::default()))
+            } else {
+                browsing_context_group
+            },
             new_browsing_context_id,
             user_content_manager_id,
         );

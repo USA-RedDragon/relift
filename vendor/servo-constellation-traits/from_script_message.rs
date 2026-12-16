@@ -503,6 +503,8 @@ pub struct AuxiliaryWebViewCreationRequest {
     pub opener_webview_id: WebViewId,
     /// The pipeline opener browsing context.
     pub opener_pipeline_id: PipelineId,
+    /// Whether the new traversable is independent of the opener.
+    pub noopener: bool,
     /// Sender for the constellation’s response to our request.
     pub response_sender: GenericSender<Option<AuxiliaryWebViewCreationResponse>>,
 }

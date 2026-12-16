@@ -3495,6 +3495,9 @@ class CGWrapGlobalMethod(CGAbstractMethod):
             Argument("&servo_url::MutableOrigin", "origin"),
             Argument(f"Box<{descriptor.concreteType}>", "object"),
         ]
+        self.supports_isolation = descriptor.name in ("Window", "DedicatedWorkerGlobalScope")
+        if self.supports_isolation:
+            args.append(Argument("bool", "cross_origin_isolated"))
         retval = f"DomRoot<{descriptor.concreteType}>"
         CGAbstractMethod.__init__(
             self,
@@ -3533,6 +3536,7 @@ class CGWrapGlobalMethod(CGAbstractMethod):
         {TRACE_HOOK_NAME}::<D>,
         obj.handle_mut(),
         origin,
+        {"cross_origin_isolated" if self.supports_isolation else "false"},
         {"true" if self.descriptor.useSystemCompartment else "false"});
     }}
     assert!(!obj.is_null());

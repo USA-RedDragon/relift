@@ -34,7 +34,7 @@ use script_bindings::serializable::Serializable;
 use script_bindings::structuredclone::{
     StructuredData, StructuredDataReader, StructuredDataWriter,
 };
-use servo_base::id::{Index, NamespaceIndex, PipelineNamespaceId};
+use servo_base::id::{Index, NamespaceIndex, PipelineId, PipelineNamespaceId};
 use servo_constellation_traits::{
     Serializable as SerializableInterface, StructuredSerializedData,
     Transferrable as TransferrableInterface,
@@ -620,14 +620,6 @@ unsafe extern "C" fn report_error_callback(
     }
 }
 
-unsafe extern "C" fn sab_cloned_callback(
-    _cx: *mut RawJSContext,
-    _receiving: bool,
-    _closure: *mut ::std::os::raw::c_void,
-) -> bool {
-    false
-}
-
 static STRUCTURED_CLONE_CALLBACKS: JSStructuredCloneCallbacks = JSStructuredCloneCallbacks {
     read: Some(read_callback),
     write: Some(write_callback),
@@ -636,8 +628,38 @@ static STRUCTURED_CLONE_CALLBACKS: JSStructuredCloneCallbacks = JSStructuredClon
     writeTransfer: Some(write_transfer_callback),
     freeTransfer: Some(free_transfer_callback),
     canTransfer: Some(can_transfer_callback),
-    sabCloned: Some(sab_cloned_callback),
+    sabCloned: None,
 };
+
+/// This data never goes to IPC or persistent storage. Only a dedicated
+/// worker, its creator or the global itself may consume it.
+#[derive(MallocSizeOf)]
+pub(crate) struct LocalMessage {
+    data: StructuredSerializedData,
+    #[ignore_malloc_size_of = "SpiderMonkey owns the clone storage"]
+    local: Option<LocalBuffer>,
+}
+
+struct LocalBuffer {
+    cluster: PipelineId,
+    buffer: JSAutoStructuredCloneBufferWrapper,
+}
+
+// SAFETY: StructuredCloneScope::SameProcess explicitly permits moving the
+// serialized data between threads. The buffer is uniquely owned, never
+// copied, and SpiderMonkey retains the backing stores until read or drop.
+// Callbacks are static; the writer's stack closure is cleared before send.
+// free_transfer_callback does not access JS or the closure on cancellation.
+unsafe impl Send for LocalBuffer {}
+
+pub(crate) fn write_local(
+    cx: &mut JSContext,
+    global: &GlobalScope,
+    message: HandleValue,
+    transfer: Option<CustomAutoRooterGuard<Vec<*mut JSObject>>>,
+) -> Fallible<LocalMessage> {
+    write_impl(cx, message, transfer, global.isolated_cluster())
+}
 
 /// Writes a structured clone. Returns a `DataClone` error if that fails.
 pub(crate) fn write(
@@ -645,6 +667,20 @@ pub(crate) fn write(
     message: HandleValue,
     transfer: Option<CustomAutoRooterGuard<Vec<*mut JSObject>>>,
 ) -> Fallible<StructuredSerializedData> {
+    Ok(write_impl(cx, message, transfer, None)?.data)
+}
+
+fn write_impl(
+    cx: &mut JSContext,
+    message: HandleValue,
+    transfer: Option<CustomAutoRooterGuard<Vec<*mut JSObject>>>,
+    cluster: Option<PipelineId>,
+) -> Fallible<LocalMessage> {
+    let scope = if cluster.is_some() {
+        StructuredCloneScope::SameProcess
+    } else {
+        StructuredCloneScope::DifferentProcess
+    };
     unsafe {
         rooted!(&in(cx) let mut val = UndefinedValue());
         if let Some(transfer) = transfer {
@@ -654,19 +690,19 @@ pub(crate) fn write(
         let sc_writer_ptr = &mut sc_writer as *mut _;
 
         let scbuf = JSAutoStructuredCloneBufferWrapper::new(
-            StructuredCloneScope::DifferentProcess,
+            scope,
             &STRUCTURED_CLONE_CALLBACKS,
         );
         let scdata = &mut ((*scbuf.as_raw_ptr()).data_);
         let policy = CloneDataPolicy {
-            allowIntraClusterClonableSharedObjects_: false,
-            allowSharedMemoryObjects_: false,
+            allowIntraClusterClonableSharedObjects_: cluster.is_some(),
+            allowSharedMemoryObjects_: cluster.is_some(),
         };
         let result = JS_WriteStructuredClone(
             cx,
             message,
             scdata,
-            StructuredCloneScope::DifferentProcess,
+            scope,
             &policy,
             &STRUCTURED_CLONE_CALLBACKS,
             sc_writer_ptr as *mut raw::c_void,
@@ -682,10 +718,17 @@ pub(crate) fn write(
             return Err(error);
         }
 
-        let nbytes = GetLengthOfJSStructuredCloneData(scdata);
-        let mut data = Vec::with_capacity(nbytes);
-        CopyJSStructuredCloneData(scdata, data.as_mut_ptr());
-        data.set_len(nbytes);
+        scdata.closure_ = ptr::null_mut();
+        let mut data = Vec::new();
+        let local = if let Some(cluster) = cluster {
+            Some(LocalBuffer { cluster, buffer: scbuf })
+        } else {
+            let nbytes = GetLengthOfJSStructuredCloneData(scdata);
+            data.reserve_exact(nbytes);
+            CopyJSStructuredCloneData(scdata, data.as_mut_ptr());
+            data.set_len(nbytes);
+            None
+        };
 
         let data = StructuredSerializedData {
             serialized: data,
@@ -707,7 +750,7 @@ pub(crate) fn write(
             crypto_keys: sc_writer.crypto_keys.take(),
         };
 
-        Ok(data)
+        Ok(LocalMessage { data, local })
     }
 }
 
@@ -716,9 +759,20 @@ pub(crate) fn write(
 pub(crate) fn read(
     cx: &mut JSContext,
     global: &GlobalScope,
-    mut data: StructuredSerializedData,
+    data: StructuredSerializedData,
     rval: MutableHandleValue,
 ) -> Fallible<Vec<DomRoot<MessagePort>>> {
+    read_local(cx, global, LocalMessage { data, local: None }, rval)
+}
+
+pub(crate) fn read_local(
+    cx: &mut JSContext,
+    global: &GlobalScope,
+    message: LocalMessage,
+    rval: MutableHandleValue,
+) -> Fallible<Vec<DomRoot<MessagePort>>> {
+    let LocalMessage { mut data, local } = message;
+    let shared = local.is_some();
     let mut realm = enter_auto_realm(cx, global);
     let cx = &mut realm.current_realm();
 
@@ -745,27 +799,31 @@ pub(crate) fn read(
     };
     let sc_reader_ptr = &mut sc_reader as *mut _;
     unsafe {
-        let scbuf = JSAutoStructuredCloneBufferWrapper::new(
-            StructuredCloneScope::DifferentProcess,
-            &STRUCTURED_CLONE_CALLBACKS,
-        );
-        let scdata = &mut ((*scbuf.as_raw_ptr()).data_);
-
-        WriteBytesToJSStructuredCloneData(
-            data.serialized.as_mut_ptr() as *const u8,
-            data.serialized.len(),
-            scdata,
-        );
-
+        let (scope, scbuf) = if let Some(local) = local {
+            if Some(local.cluster) != global.isolated_cluster() {
+                return Err(Error::DataClone(None));
+            }
+            (StructuredCloneScope::SameProcess, local.buffer)
+        } else {
+            let scope = StructuredCloneScope::DifferentProcess;
+            let buffer = JSAutoStructuredCloneBufferWrapper::new(scope, &STRUCTURED_CLONE_CALLBACKS);
+            WriteBytesToJSStructuredCloneData(
+                data.serialized.as_ptr(),
+                data.serialized.len(),
+                &mut (*buffer.as_raw_ptr()).data_,
+            );
+            (scope, buffer)
+        };
+        let scdata = &mut (*scbuf.as_raw_ptr()).data_;
         let result = JS_ReadStructuredClone(
             cx,
             scdata,
             JS_STRUCTURED_CLONE_VERSION,
-            StructuredCloneScope::DifferentProcess,
+            scope,
             rval,
             &CloneDataPolicy {
-                allowIntraClusterClonableSharedObjects_: false,
-                allowSharedMemoryObjects_: false,
+                allowIntraClusterClonableSharedObjects_: shared,
+                allowSharedMemoryObjects_: shared,
             },
             &STRUCTURED_CLONE_CALLBACKS,
             sc_reader_ptr as *mut raw::c_void,

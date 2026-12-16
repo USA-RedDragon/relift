@@ -118,7 +118,7 @@ pub(crate) enum DedicatedWorkerControlMsg {
 #[derive(MallocSizeOf)]
 pub(crate) enum DedicatedWorkerScriptMsg {
     /// Standard message from a worker.
-    CommonWorker(TrustedWorkerAddress, WorkerScriptMsg),
+    CommonWorker(TrustedWorkerAddress, WorkerScriptMsg<structuredclone::LocalMessage>),
     /// Wake-up call from the task queue.
     WakeUp,
 }
@@ -234,7 +234,7 @@ pub(crate) struct DedicatedWorkerGlobalScope {
     #[no_trace]
     control_receiver: Receiver<DedicatedWorkerControlMsg>,
     #[no_trace]
-    queued_worker_tasks: DomRefCell<Vec<MessageData>>,
+    queued_worker_tasks: DomRefCell<Vec<MessageData<structuredclone::LocalMessage>>>,
 }
 
 impl WorkerEventLoopMethods for DedicatedWorkerGlobalScope {
@@ -372,6 +372,7 @@ impl DedicatedWorkerGlobalScope {
         font_context: Arc<FontContext>,
         #[cfg(feature = "devtools")] debugger_global: Option<&DebuggerGlobalScope>,
         cx: &mut js::context::JSContext,
+        isolated_cluster: Option<PipelineId>,
     ) -> DomRoot<DedicatedWorkerGlobalScope> {
         let scope = Box::new(DedicatedWorkerGlobalScope::new_inherited(
             init,
@@ -396,10 +397,12 @@ impl DedicatedWorkerGlobalScope {
             insecure_requests_policy,
             font_context,
         ));
+        scope.upcast::<GlobalScope>().init_isolated_cluster(isolated_cluster);
         let scope = DedicatedWorkerGlobalScopeBinding::Wrap::<crate::DomTypeHolder>(
             cx,
             &scope.origin(),
             scope,
+            isolated_cluster.is_some(),
         );
         #[cfg(feature = "devtools")]
         scope
@@ -444,6 +447,7 @@ impl DedicatedWorkerGlobalScope {
         let parent = current_global.runtime_handle();
         let current_global_ancestor_trustworthy = current_global.has_trustworthy_ancestor_origin();
         let is_secure_context = current_global.is_secure_context();
+        let isolated_cluster = current_global.isolated_cluster();
         let upgrade_insecure_navigations_set =
             current_global.upgrade_insecure_navigations_set().clone();
         let is_nested_browsing_context = current_global.is_nested_browsing_context();
@@ -490,6 +494,10 @@ impl DedicatedWorkerGlobalScope {
                 // because it will never outlive it (runtime destruction happens at the end of this function)
                 let mut cx = unsafe { runtime.cx() };
                 let cx = &mut cx;
+                if isolated_cluster.is_some() {
+                    // SAFETY: This context belongs exclusively to this dedicated worker.
+                    unsafe { js::rust::wrappers2::JS_SetFutexCanWait(cx) };
+                }
 
                 #[cfg(feature = "devtools")]
                 let debugger_global = DebuggerGlobalScope::new_if_needed(
@@ -569,6 +577,7 @@ impl DedicatedWorkerGlobalScope {
                     #[cfg(feature = "devtools")]
                     debugger_global.as_deref(),
                     cx,
+                    isolated_cluster,
                 );
 
                 #[cfg(feature = "devtools")]
@@ -923,14 +932,14 @@ impl DedicatedWorkerGlobalScope {
         }
     }
 
-    fn dispatch_message_event(&self, cx: &mut JSContext, msg: MessageData) {
+    fn dispatch_message_event(&self, cx: &mut JSContext, msg: MessageData<structuredclone::LocalMessage>) {
         let scope = self.upcast::<WorkerGlobalScope>();
         let target = self.upcast();
         let mut realm = enter_auto_realm(cx, self);
         let cx = &mut realm;
         rooted!(&in(cx) let mut message = UndefinedValue());
         if let Ok(ports) =
-            structuredclone::read(cx, scope.upcast(), *msg.data, message.handle_mut())
+            structuredclone::read_local(cx, scope.upcast(), *msg.data, message.handle_mut())
         {
             MessageEvent::dispatch_jsval(
                 cx,
@@ -946,7 +955,7 @@ impl DedicatedWorkerGlobalScope {
         }
     }
 
-    fn handle_script_event(&self, msg: WorkerScriptMsg, cx: &mut JSContext) {
+    fn handle_script_event(&self, msg: WorkerScriptMsg<structuredclone::LocalMessage>, cx: &mut JSContext) {
         match msg {
             WorkerScriptMsg::DOMMessage(message_data) => {
                 if self.upcast::<WorkerGlobalScope>().is_execution_ready() {
@@ -1050,7 +1059,7 @@ impl DedicatedWorkerGlobalScope {
         message: HandleValue,
         transfer: CustomAutoRooterGuard<Vec<*mut JSObject>>,
     ) -> ErrorResult {
-        let data = structuredclone::write(cx, message, Some(transfer))?;
+        let data = structuredclone::write_local(cx, self.upcast(), message, Some(transfer))?;
         let worker = self.worker.borrow().as_ref().unwrap().clone();
         let global_scope = self.upcast::<GlobalScope>();
         let pipeline_id = global_scope.pipeline_id();

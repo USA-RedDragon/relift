@@ -1056,10 +1056,9 @@ impl ParserContext {
         PolicyContainer {
             // Step 3. Set result's CSP list to the result of parsing a response's Content Security Policies given response.
             csp_list: parse_csp_list_from_metadata(&metadata.headers),
-            // TODO Step 4. If environment is non-null, then set result's embedder policy to the
-            // result of obtaining an embedder policy given response and environment.
-            // Otherwise, set it to "unsafe-none".
-            embedder_policy: Default::default(),
+            // Step 4. Obtain the embedder policy from the final response.
+            embedder_policy: net_traits::policy_container::EmbedderPolicy::from_response(metadata),
+            opener_policy: net_traits::policy_container::OpenerPolicy::from_response(metadata),
             // Step 5. Set result's referrer policy to the result of parsing the `Referrer-Policy` header given response. [REFERRERPOLICY]
             referrer_policy: ReferrerPolicy::parse_header_for_response(&metadata.headers),
         }
@@ -1460,6 +1459,7 @@ impl ParserContext {
             self.pipeline_id,
             metadata.as_ref(),
             origin.clone(),
+            &policy_container,
         ) else {
             return;
         };
@@ -1495,7 +1495,11 @@ impl ParserContext {
         // navigationParams's reserved environment is non-null and the result of
         // checking a navigation response's adherence to its embedder policy given navigationParams's response,
         // navigable, and navigationParams's policy container's embedder policy is false; or
-        // TODO
+        || (!self.url.is_local_scheme() &&
+            !policy_container.embedder_policy.is_compatible_with_cross_origin_isolation() &&
+            self.parent_info.and_then(ScriptThread::find_document).is_some_and(|parent| {
+                parent.policy_container().embedder_policy.is_compatible_with_cross_origin_isolation()
+            }))
         // the result of checking a navigation response's adherence to `X-Frame-Options`
         // given navigationParams's response, navigable, navigationParams's policy container's CSP list,
         // and navigationParams's origin is false,

@@ -133,6 +133,11 @@ impl InterfaceConstructorBehavior {
 /// A trace hook.
 pub(crate) type TraceHook = unsafe extern "C" fn(trc: *mut JSTracer, obj: *mut JSObject);
 
+/// Optional embedder initialization for a process dedicated to trusted content.
+/// It is independent of isolation and must not be installed in a browser process.
+pub type GlobalInitializer = fn(&mut js::context::JSContext, HandleObject);
+pub static GLOBAL_INITIALIZER: std::sync::OnceLock<GlobalInitializer> = std::sync::OnceLock::new();
+
 /// Create a global object with the given class.
 pub(crate) unsafe fn create_global_object<D: DomTypes>(
     cx: &mut js::context::JSContext,
@@ -141,13 +146,18 @@ pub(crate) unsafe fn create_global_object<D: DomTypes>(
     trace: TraceHook,
     mut rval: MutableHandleObject,
     origin: &MutableOrigin,
+    cross_origin_isolated: bool,
     use_system_compartment: bool,
 ) {
     assert!(rval.is_null());
 
     let mut options = RealmOptions::default();
     options.creationOptions_.traceGlobal_ = Some(trace);
-    options.creationOptions_.sharedMemoryAndAtomics_ = false;
+    // WebAssembly may allocate shared memory even when it cannot be sent
+    // to another agent. Gate the constructor and cloning separately.
+    options.creationOptions_.sharedMemoryAndAtomics_ = !use_system_compartment;
+    options.creationOptions_.defineSharedArrayBufferConstructor_ = cross_origin_isolated;
+    options.creationOptions_.coopAndCoep_ = true;
     if use_system_compartment {
         options.creationOptions_.compSpec_ = CompartmentSpecifier::NewCompartmentAndZone;
         options.creationOptions_.__bindgen_anon_1.comp_ = std::ptr::null_mut();
@@ -192,6 +202,9 @@ pub(crate) unsafe fn create_global_object<D: DomTypes>(
     let mut cx = AutoRealm::new_from_handle(cx, rval.handle());
     let cx = &mut cx;
 
+    if !use_system_compartment && let Some(initialize) = GLOBAL_INITIALIZER.get() {
+        initialize(cx, rval.handle());
+    }
     unsafe { JS_FireOnNewGlobalObject(cx, rval.handle()) };
 }
 

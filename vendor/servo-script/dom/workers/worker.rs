@@ -22,7 +22,7 @@ use script_bindings::reflector::reflect_dom_object_with_proto;
 #[cfg(feature = "devtools")]
 use servo_base::generic_channel;
 use servo_base::id::WorkerId;
-use servo_constellation_traits::{StructuredSerializedData, WorkerScriptLoadOrigin};
+use servo_constellation_traits::WorkerScriptLoadOrigin;
 use uuid::Uuid;
 
 use crate::dom::abstractworker::{MessageData, SimpleWorkerErrorHandler, WorkerScriptMsg};
@@ -108,7 +108,7 @@ impl Worker {
 
     pub(crate) fn handle_message(
         address: TrustedWorkerAddress,
-        data: StructuredSerializedData,
+        data: structuredclone::LocalMessage,
         cx: &mut JSContext,
     ) {
         let worker = address.root();
@@ -122,7 +122,7 @@ impl Worker {
         let mut realm = enter_auto_realm(cx, target);
         let cx = &mut realm.current_realm();
         rooted!(&in(cx) let mut message = UndefinedValue());
-        if let Ok(ports) = structuredclone::read(cx, &global, data, message.handle_mut()) {
+        if let Ok(ports) = structuredclone::read_local(cx, &global, data, message.handle_mut()) {
             MessageEvent::dispatch_jsval(cx, target, &global, message.handle(), None, None, ports);
         } else {
             // Step 4 of the "port post message steps" of the implicit messageport, fire messageerror.
@@ -145,7 +145,7 @@ impl Worker {
         message: HandleValue,
         transfer: CustomAutoRooterGuard<Vec<*mut JSObject>>,
     ) -> ErrorResult {
-        let data = structuredclone::write(cx, message, Some(transfer))?;
+        let data = structuredclone::write_local(cx, &self.global(), message, Some(transfer))?;
         let address = Trusted::new(self);
 
         // NOTE: step 9 of https://html.spec.whatwg.org/multipage/#dom-messageport-postmessage
