@@ -11,6 +11,7 @@ bash scripts/ci/apt-sources-test.sh
 bash scripts/ci/glx-check-test.sh
 bash scripts/ci/meta-jq-test.sh
 bash scripts/ci/ps4-sources-test.sh
+bash scripts/ci/zig-shims-test.sh
 python3 -I runtime/tools/cross/test_apple_sdk.py
 
 cargo fmt --all --check
