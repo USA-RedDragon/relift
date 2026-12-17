@@ -20,7 +20,7 @@ class Publication(unittest.TestCase):
         self.assertEqual(original.count(marker), 1)
         with TemporaryDirectory() as tmp:
             copy = Path(tmp) / unit
-            copy.write_text(original.replace(marker, prefix + marker + '\n' + mutation))
+            copy.write_text(prefix + original.replace(marker, marker + '\n' + mutation))
             with self.assertRaisesRegex(ValueError, diagnostic):
                 checker.audit(self.binary, copy)
 
@@ -38,6 +38,18 @@ class Publication(unittest.TestCase):
     def test_accept_without_publication(self):
         self.reject('if (pos == 42) return PAR_ACCEPTED;', 'par_try:.*acceptance',
                     marker='static par_result par_try(vk_run *u, uint32_t pos)\n{')
+
+    def test_helper_jump(self):
+        self.reject('jump_if(pos);', 'par_try:.*jump_if',
+                    marker='    par.draws_joined += draws;',
+                    prefix='#include <setjmp.h>\nextern jmp_buf probe_buf;\n'
+                           'static void jump_if(unsigned pos) { if (pos == 42) longjmp(probe_buf, 1); }\n')
+
+    def test_self_contained_jump(self):
+        self.reject('if (setjmp(jb)) return PAR_REFUSED; abort_join(pos);', 'par_try:.*setjmp',
+                    marker='    par.draws_joined += draws;',
+                    prefix='#include <setjmp.h>\nstatic jmp_buf jb;\n'
+                           'static void abort_join(unsigned pos) { if (pos == 42) longjmp(jb, 1); }\n')
 
     def test_early_return(self):
         self.reject('if (m->trim) return;', 'par_publish:.*publication')
