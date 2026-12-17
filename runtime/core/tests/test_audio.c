@@ -39,6 +39,24 @@ TEST(pacing_deadline_uses_the_current_interval)
     CHECK_EQ(clock.deadline_ns, 160);
 }
 
+TEST(pacing_deadline_preserves_fractional_phase_across_rate_changes)
+{
+    /* Pairwise coprime rates also exercise a common denominator > 64 bits. */
+    const uint32_t rates[] = {100000007u, 100000037u, 100000039u};
+    const uint64_t periods[] = {1674270692500000ull, 2011978474325000ull, 1531578201135000ull};
+    const rl_u128 common = (rl_u128)rates[0] * rates[1] * rates[2];
+    rl_pacing_frame_clock clock = {0};
+    rl_u128 sum = 0;
+    uint64_t now = 1;
+    for (unsigned i = 0; i < 3600; i++) {
+        unsigned mode = i % 3;
+        now += rl_pacing_frame_wait_ratio_ns(&clock, now, periods[mode], rates[mode]);
+        sum += periods[mode] * (common / rates[mode]);
+        CHECK_EQ(now - 1, sum / common);
+        CHECK((rl_u128)clock.remainder * (common / clock.denominator) == sum % common);
+    }
+}
+
 TEST(pacing_period_grid_indexes_a_boundary_rounded_down_to_its_nanosecond)
 {
     /* Boundaries of a 10/3 ns grid are 0, 3, 6, 10, ... */

@@ -375,6 +375,36 @@ TEST(ps1_main_paces_pal_at_50_hz)
     CHECK(f.time[2] - f.time[0] >= 36000000u);
 }
 
+TEST(ps1_progressive_ntsc_pal_switches_preserve_fractional_phase)
+{
+    /* Two NTSC frames then one PAL; compute the phase on the product grid
+     * without sharing the pacing clock's denominator or accumulation logic. */
+    const uint64_t ntsc_ns = 6825ull * 263u * PACING_TEST_SECOND;
+    const uint64_t pal_ns = 6810ull * 314u * PACING_TEST_SECOND;
+    const uint32_t ntsc_hz = 2u * 53693175u, pal_hz = 2u * 53203425u;
+    const uint64_t common = (uint64_t)ntsc_hz * pal_hz;
+    static rl_ps1 m;
+    rl_pacing_frame_clock clock = {0};
+    uint64_t now = 1;
+    uint32_t ntsc = 0, pal = 0;
+    for (unsigned i = 0; i < PACING_TEST_FRAMES; i++) {
+        bool use_pal = i % 3 == 2;
+        rl_ps1_gp1(&m, use_pal ? 0x08000008u : 0x08000000u);
+        if (use_pal)
+            pal++;
+        else
+            ntsc++;
+        uint64_t numerator;
+        uint32_t denominator;
+        rl_ps1_video_frame_period_ns(&m, &numerator, &denominator);
+        now += rl_pacing_frame_wait_ratio_ns(&clock, now, numerator, denominator);
+        rl_u128 sum = (rl_u128)ntsc * ntsc_ns * pal_hz + (rl_u128)pal * pal_ns * ntsc_hz;
+        CHECK_EQ(now - 1, sum / common);
+        /* The device returns an unreduced ratio with twice the Hz above. */
+        CHECK((rl_u128)clock.remainder * (2u * common / clock.denominator) == 2u * (sum % common));
+    }
+}
+
 #ifdef RL_PS1_TEST_WRAP_CLOCK
 TEST(ps1_main_progressive_ntsc_does_not_outpace_the_audio_device)
 {
