@@ -1,13 +1,12 @@
-//! The C runtime sources packed into the binary: `relift/build.rs` packs
-//! `runtime/` with [`pack`], and [`unpack`] writes the pack out under the
-//! cache when the source tree this relift was built from is not there (a
-//! relift copied to another machine, or a release download), so the
-//! default `runtime-dir` works everywhere.
+//! The runtime source tree packed into the binary: `relift/build.rs` packs
+//! the C runtime and its run-time code engine dependencies with [`pack`].
+//! [`unpack`] writes the pack under the cache when the source checkout is
+//! absent, preserving their relative paths.
 //!
 //! The pack is zstd over a list of files, each its path's length (u32 LE),
-//! the path (`/`-separated, relative to `runtime/`), its size (u64 LE) and
-//! its bytes. Skip tests, hidden files and generated trees: concurrent
-//! runtime builds and Python tests can replace their outputs during the walk.
+//! the path (`/`-separated, relative to the pack root), its size (u64 LE)
+//! and its bytes. Skip test directories, hidden files and build output
+//! during directory walks.
 
 use std::io::{Read, Write};
 use std::path::Path;
@@ -52,13 +51,24 @@ fn walk(root: &Path, rel: &str, out: &mut Vec<(String, Vec<u8>)>) -> std::io::Re
     not(test),
     allow(dead_code, reason = "relift/build.rs packs; the binary only unpacks")
 )]
-/// The pack of the runtime sources under `root`, in path order.
+/// The pack of selected sources under `root` and generated files, in path order.
 ///
 /// # Errors
-/// When a file under `root` cannot be read.
-pub(crate) fn pack(root: &Path) -> std::io::Result<Vec<u8>> {
-    let mut files = Vec::new();
-    walk(root, "", &mut files)?;
+/// When a selected file under `root` cannot be read.
+pub(crate) fn pack(
+    root: &Path,
+    inputs: &[String],
+    mut files: Vec<(String, Vec<u8>)>,
+) -> std::io::Result<Vec<u8>> {
+    for path in inputs {
+        let input = root.join(path);
+        if std::fs::metadata(&input)?.is_dir() {
+            walk(root, path, &mut files)?;
+        } else {
+            files.push((path.clone(), std::fs::read(input)?));
+        }
+    }
+    files.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     let mut raw = Vec::new();
     for (path, data) in &files {
         let n = u32::try_from(path.len()).map_err(std::io::Error::other)?;
@@ -164,10 +174,8 @@ mod tests {
     use super::*;
 
     fn scratch(tag: &str) -> std::path::PathBuf {
-        let d = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join("target")
-            .join(format!("relift-runtime-pack-{tag}-{}", std::process::id()));
+        let d =
+            std::env::temp_dir().join(format!("relift-runtime-pack-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
@@ -190,7 +198,7 @@ mod tests {
             std::fs::create_dir_all(f.parent().unwrap()).unwrap();
             relift_cache::write_if_changed(&f, s.as_bytes()).unwrap();
         }
-        let pack = pack(&src).unwrap();
+        let pack = pack(&src, &[String::new()], Vec::new()).unwrap();
         let dst = d.join("out").join("rt");
         unpack(&pack, &dst).unwrap();
         assert_eq!(
@@ -231,8 +239,10 @@ mod tests {
     #[test]
     fn the_embedded_pack_holds_the_runtime_every_build_reads() {
         let files = files(crate::build::RUNTIME_PACK).unwrap();
-        let names: std::collections::BTreeSet<&str> =
-            files.iter().map(|(p, _)| p.as_str()).collect();
+        let names: std::collections::BTreeSet<&str> = files
+            .iter()
+            .filter_map(|(p, _)| p.strip_prefix("runtime/"))
+            .collect();
         for need in [
             "core/include/relift/abi_core.h",
             "guests/windows/callbacks.txt",
@@ -247,8 +257,10 @@ mod tests {
     fn the_embedded_pack_holds_every_source_the_wasi_build_compiles() {
         use relift_wasm::wasi::{UVWASI, uv};
         let files = files(crate::build::RUNTIME_PACK).unwrap();
-        let names: std::collections::BTreeSet<&str> =
-            files.iter().map(|(p, _)| p.as_str()).collect();
+        let names: std::collections::BTreeSet<&str> = files
+            .iter()
+            .filter_map(|(p, _)| p.strip_prefix("runtime/"))
+            .collect();
         let mut need = vec![
             "third_party/libuv/include/uv.h".to_string(),
             "third_party/uvwasi/include/uvwasi.h".to_string(),
