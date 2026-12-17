@@ -127,7 +127,7 @@ static struct {
     /** @brief The real set of each virtual set of the batch: the recorder writes it, the replay reads it drained. */
     VkDescriptorSet map[VSET_CAP];
     /** @brief The replay's: virtual sets handed out in the batch. */
-    uint32_t next;
+    uint32_t next, joined;
     /** @brief The recorder records this batch: its sets are made there (else at once, from the same pools). */
     bool on;
     /** @brief The recorder could not allocate sets (it logged why); the replay stops at its next set. */
@@ -189,6 +189,7 @@ struct nvn_rec_seg {
     /** @brief Virtual descriptor sets the segment made, and their real sets (the recorder fills map as it makes the
      * segment's calls); grown as needed, so a segment holds any number. */
     uint32_t nsets, map_cap;
+    uint64_t encoded;
     VkDescriptorSet *map;
     /** @brief Scratch an encoder writes a call that the segment cannot hold into (failed is set; nothing is kept). */
     uint8_t *spill;
@@ -462,7 +463,7 @@ void nvn_rec_start(VkCommandBuffer cb)
     if (nvn_rec_busy)
         stop();
     V.on = false;
-    V.next = 0;
+    V.next = V.joined = 0;
     /* the ring is drained (stop above): the recorder is idle, and the new command buffer has nothing bound */
     rec_gfx = NULL;
     nvn_rec_init();
@@ -697,36 +698,75 @@ uint64_t nvn_rec_seg_hash(const nvn_rec_seg *s)
     return h;
 }
 
-bool nvn_rec_seg_join(nvn_rec_seg *s)
+/* Reserve one ring entry without advancing the producer past it. take may
+ * drain an earlier prefix and insert wrap padding, but this segment is never
+ * visible until the owner advances R.put. No intervening recorder calls. */
+bool nvn_rec_seg_prepare(nvn_rec_seg *s)
 {
-    if (!nvn_rec_seg_ready() || s->failed || s->cb != R.cb)
+    if (!nvn_rec_seg_ready() || s->failed || s->cb != R.cb || !nvn_rec_seg_done(s) ||
+        __atomic_load_n(&V.failed, __ATOMIC_ACQUIRE) || nvn_rec_pipe_failed() ||
+        s->nsets > VSET_CAP - V.next - V.joined)
         return false;
-    V.made += s->nsets / 2;
-    __atomic_store_n(&s->done, 0, __ATOMIC_RELAXED);
-    R.st.calls += s->calls;
+    s->encoded = R.h_enc;
     if (R.check)
         for (size_t at = 0; at < s->len;) {
             const seg_hdr *h = (const seg_hdr *)(s->buf + at);
-            R.h_enc = hash_bytes(R.h_enc, h->id, h + 1, h->n);
-            R.n_enc++;
+            s->encoded = hash_bytes(s->encoded, h->id, h + 1, h->n);
             at += SEG_REC(h->n);
         }
-    if (!R.ring_on) {
-        seg_run(s);
+    if (!s->calls)
         return true;
-    }
-    if (!s->calls) {
-        __atomic_store_n(&s->done, 1, __ATOMIC_RELEASE);
-        return true;
-    }
-    /* One record that names the segment: the recorder makes its calls where the record stands in the ring. */
+    if (!R.ring_on)
+        return false;
     void *w = take(R.cb, sizeof s, true);
+    if (!w)
+        return false;
     memcpy(w, &s, sizeof s);
     rec_hdr *h = (rec_hdr *)w - 1;
     h->run = x_seg;
     h->size = (uint32_t)REC_SIZE(sizeof s);
     h->id = 0;
-    R.put += h->size;
+    return true;
+}
+
+void nvn_rec_seg_publish(nvn_rec_seg *s)
+{
+    V.made += s->nsets / 2;
+    V.joined += s->nsets;
+    R.st.calls += s->calls;
+    if (R.check) {
+        R.h_enc = s->encoded;
+        R.n_enc += s->calls;
+    }
+    if (s->calls) {
+        __atomic_store_n(&s->done, 0, __ATOMIC_RELAXED);
+        R.put += REC_SIZE(sizeof s);
+    }
+}
+
+void nvn_rec_kick(void) { publish(); }
+
+bool nvn_rec_seg_join(nvn_rec_seg *s)
+{
+    /* Non-threaded recorder tests execute directly, outside worker merge. */
+    if (!R.ring_on && s->calls) {
+        if (!nvn_rec_seg_ready() || s->failed || s->cb != R.cb || !nvn_rec_seg_done(s))
+            return false;
+        V.made += s->nsets / 2;
+        R.st.calls += s->calls;
+        if (R.check)
+            for (size_t at = 0; at < s->len;) {
+                const seg_hdr *h = (const seg_hdr *)(s->buf + at);
+                R.h_enc = hash_bytes(R.h_enc, h->id, h + 1, h->n);
+                R.n_enc++;
+                at += SEG_REC(h->n);
+            }
+        seg_run(s);
+        return true;
+    }
+    if (!nvn_rec_seg_prepare(s))
+        return false;
+    nvn_rec_seg_publish(s);
     publish();
     return true;
 }
@@ -1781,7 +1821,7 @@ int nvn_rec_sets(uint32_t slot, const VkDescriptorSetLayout layouts[2], uint32_t
     if (n > NVN_DRAW_WRITES || slot >= NVN_SLOTS)
         return NVN_REC_SETS_FAILED;
     size_t size = A8(sizeof(A_sets)) + A8(n * sizeof *writes);
-    if (V.on && V.next + 2 > VSET_CAP)
+    if (V.on && V.next + V.joined + 2 > VSET_CAP)
         return NVN_REC_SETS_FULL;
     uint8_t *w = V.on ? take(R.cb, size, true) : NULL;
     if (!w) {

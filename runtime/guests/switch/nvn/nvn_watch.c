@@ -2801,6 +2801,12 @@ void nvn_wwatch_add(uint64_t addr, uint64_t len)
     rl_log(RL_LOG_INFO, "nvn", "guest write watch: [0x%" PRIx64 ", 0x%" PRIx64 ")", addr, addr + len);
 }
 
+bool nvn_wwatch_active(void)
+{
+    pthread_once(&ww_once, ww_init);
+    return ww.n != 0;
+}
+
 uint32_t nvn_wwatch_hits(void) { return __atomic_load_n(&ww.hits, __ATOMIC_RELAXED); }
 
 bool nvn_wwatch_note(uint64_t guest, uint64_t size, const char *what)

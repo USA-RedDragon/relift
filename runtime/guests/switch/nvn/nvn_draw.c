@@ -8267,8 +8267,11 @@ int nvn_draw_cmd(replay *r, const nvn_cmd *e)
     case NVN_CMD_SET_PRIMITIVE_RESTART:
         st->primitive_restart = (e->x[1] & 0xff) != 0;
         st->restart_index = (uint32_t)e->x[2];
-        if (st->primitive_restart)
+        if (st->primitive_restart) {
+            if (NVN_OWNER("primitive restart statistics"))
+                return RL_PENDING;
             nvn_stats_restart(st->restart_index);
+        }
         return RL_OK;
     case NVN_CMD_SET_RASTERIZER_DISCARD:
         st->rasterizer_discard = (e->x[1] & 0xff) != 0;

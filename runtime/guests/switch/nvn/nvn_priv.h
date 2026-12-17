@@ -73,6 +73,7 @@ typedef struct nvn_effect {
 /** @brief True means stop here: the worker journaled the operation or refused the range. */
 bool nvn_vk_range_worker(void);
 bool nvn_spec_guard(nvn_effect effect);
+void nvn_stats_prepare(nvn_effect *e);
 #define NVN_OWNER(what) nvn_spec_guard((nvn_effect){ .kind = NVN_REJECT, .why = (what) })
 
 /* Core logging can initialize configuration, append to the debug ring and
