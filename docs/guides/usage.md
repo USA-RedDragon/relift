@@ -68,16 +68,11 @@ time.
 
 The dev build of each guest:
 
-**Game Boy**: <!-- docgen:const crate=relift name=gb::LIFTED_OPT -->`-O0`<!-- /docgen:const -->.
+**Game Boy**: <!-- docgen:const crate=relift name=gb::LIFTED_OPT -->`-Os`<!-- /docgen:const -->.
 
 <!-- docgen:doc crate=relift name=gb::LIFTED_OPT -->
-The optimization of lifted code in a dev build (`relift build --dev`,
-`relift run`). In the exact mode the device library runs at every access
-and boundary, so the lifted bodies are a small part of the run: a Game
-Boy Color game with 256 MBC5 banks runs 2400 frames in 8.1 s with its
-lifted code at -O0, -O1 or -O2 alike, while -O0 compiles in a quarter of
-the time of -O2 (1.7 s against 6.8 s on 8 jobs). A release build still
-uses `crate::build::RELEASE_LIFTED_OPT`, for the smaller program.
+Optimize each compiled bank for size: in exact mode the device library
+still does the work at each access and boundary.
 <!-- /docgen:doc -->
 
 **Game Boy Advance**: <!-- docgen:const crate=relift name=gba::LIFTED_OPT -->`-O0`<!-- /docgen:const -->.
