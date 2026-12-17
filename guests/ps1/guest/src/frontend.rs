@@ -213,8 +213,13 @@ impl Frontend for Ps1 {
         Home::Field(format!("c->{}", field(reg)))
     }
 
-    fn analysis_intrinsic(&self, name: &'static str, _args: &[u128]) -> Option<u128> {
-        matches!(name, "ps1_gte_wait" | "ps1_gte_issue").then_some(0)
+    fn analysis_intrinsic(&self, name: &'static str, args: &[u128]) -> Option<u128> {
+        // Only these timing effects are invisible to a symbolic table run.
+        matches!(
+            (name, args),
+            ("ps1_fetch" | "ps1_gte_issue", [_]) | ("ps1_gte_wait", [])
+        )
+        .then_some(0)
     }
 
     fn intrinsic(&self, name: &str, args: &[String]) -> Option<String> {
