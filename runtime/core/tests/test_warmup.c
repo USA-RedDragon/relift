@@ -617,11 +617,8 @@ TEST(a_launch_warm_up_with_late_compiles_beside_it_counts_up_on_the_screen)
 /** @brief The corner card's rectangle (x, y, width, height) for a scene on a canvas of w by h. */
 static void card_rect(const rl_wu_scene *s, uint32_t w, uint32_t h, float out[4])
 {
-    static uint8_t px[1920 * 1080 * 4];
-    rl_wu_canvas c = { .px = px, .w = w, .h = h };
     rl_wu_hits hits;
-    rl_wu_clear(&c);
-    rl_wu_draw(&c, s, &hits);
+    rl_wu_test_corner_layout(s, w, h, &hits);
     memcpy(out, hits.card, sizeof hits.card);
 }
 
@@ -668,6 +665,34 @@ TEST(the_corner_card_keeps_one_size_for_every_count_and_time_left)
                 s.open = true;
                 same_card(&s, w, h, want);
             }
+        }
+    }
+}
+TEST(the_corner_card_layout_matches_real_pixels_at_extremes)
+{
+    static uint8_t px[1920 * 1080 * 4];
+    static const uint32_t sizes[][2] = { { 1920, 1080 }, { 1280, 800 }, { 480, 800 }, { 400, 300 } };
+    for (size_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
+        float first[4] = { 0 };
+        for (int j = 0; j < 2; j++) {
+            rl_wu_scene s = { .mode = RL_WARMUP_BACKGROUND, .state = RL_WU_COMPILING,
+                              .total = 99999, .done = j ? 99999 : 0, .eta_s = j ? 359999 : 1 };
+            rl_wu_canvas c = { .px = px, .w = sizes[i][0], .h = sizes[i][1] };
+            rl_wu_hits measured, drawn;
+            memset(px, 0, (size_t)c.w * c.h * 4);
+            rl_wu_test_corner_layout(&s, c.w, c.h, &measured);
+            rl_wu_draw(&c, &s, &drawn);
+            for (int n = 0; n < 4; n++) {
+                CHECK_EQ((int)drawn.card[n], (int)measured.card[n]);
+                if (j)
+                    CHECK_EQ((int)drawn.card[n], (int)first[n]);
+                else
+                    first[n] = drawn.card[n];
+            }
+            CHECK(c.x1 > c.x0 && c.y1 > c.y0);
+            int x = (int)(drawn.card[0] + drawn.card[2] / 2);
+            int y = (int)(drawn.card[1] + drawn.card[3] / 2);
+            CHECK(px[((size_t)y * c.w + x) * 4 + 3] != 0);
         }
     }
 }
