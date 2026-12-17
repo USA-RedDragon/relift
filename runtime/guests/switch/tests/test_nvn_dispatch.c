@@ -1302,6 +1302,17 @@ TEST(nvn_handle_loads_name_the_ids_their_table_entries_hold)
     CHECK_EQ(nvn_draw_handle_load_ids(&r, &mod, 1, ids, &why), 0u);
     CHECK_EQ(why, 3);
     CHECK(nvn_vk_flush(&r));
+    /* An exact copy/store noted after a ranged write-anywhere mark still counts. */
+    CHECK(nvn_vk_begin(&r));
+    nvn_vk_mark_write();
+    nvn_vk_mark_write_ranged(lo1, hi1, 1);
+    nvn_vk_mark_write_range(e0 + 8, 8);
+    CHECK_EQ(nvn_draw_handle_load_ids(&r, &mod, 1, ids, &why), 2u);
+    CHECK_EQ(why, 0);
+    nvn_vk_mark_write_range(e0, 8);
+    CHECK_EQ(nvn_draw_handle_load_ids(&r, &mod, 1, ids, &why), 0u);
+    CHECK_EQ(why, 3);
+    CHECK(nvn_vk_flush(&r));
     c->x[0] = pool;
     nvnh_nvnMemoryPoolFinalize(c, m);
 }

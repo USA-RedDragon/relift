@@ -4544,10 +4544,10 @@ static uint32_t first_ending_from(const write_set *w, uint64_t lo)
     return a;
 }
 
-/** @brief Adds [lo, hi) to w's ranges; with no room for them w may write anything. */
+/** @brief Adds [lo, hi) to w's ranges, even after a write-anywhere mark that may be narrowed. */
 static void ws_add(write_set *w, uint64_t lo, uint64_t hi)
 {
-    if (w->all)
+    if (w->overflow)
         return;
     /* The ranges stay sorted and apart, so a range that touches the new one is next to its place: they merge. */
     uint32_t i = first_ending_from(w, lo), j = i;
@@ -4586,7 +4586,7 @@ static void ws_add(write_set *w, uint64_t lo, uint64_t hi)
 void nvn_track_write_range(uint64_t guest, uint64_t size)
 {
     nvn_wwatch_note(guest, size, "a GPU batch (storage buffer, uniform update or copy)");
-    if (!size || g_writes.all)
+    if (!size || g_writes.overflow)
         return;
     ws_add(&g_writes, guest, guest + size);
     if (!marking_uniform)
