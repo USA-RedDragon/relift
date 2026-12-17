@@ -1309,7 +1309,7 @@ typedef enum rl_file_save_result {
     RL_FILE_SAVE_COMMITTED,          /**< New image is visible and the durability checks succeeded. */
     RL_FILE_SAVE_DURABILITY_UNKNOWN, /**< New image is visible; durability could not be confirmed. */
     RL_FILE_SAVE_UNCHANGED,          /**< Old image was already identical and was not replaced. */
-    RL_FILE_SAVE_CLEANUP_FAILED,     /**< Not replaced; the temporary could not be deleted. */
+    RL_FILE_SAVE_CLEANUP_FAILED,     /**< Temporary could not be deleted; an exclusive image may already be visible. */
 } rl_file_save_result;
 
 /** @brief The requested image is already visible; do not retry on a durability warning. */
@@ -1356,5 +1356,7 @@ RL_RUNTIME_API bool rl_file_save_cli_path(char *out, size_t size, const char *ar
 RL_RUNTIME_API FILE *rl_file_save_open(const char *path);
 /** @brief Atomically write a whole image, creating parent directories as needed. */
 RL_RUNTIME_API rl_file_save_result rl_file_save_write(const char *path, const void *data, size_t len);
+/** @brief Like rl_file_save_write, but fails if any entry already occupies path. */
+RL_RUNTIME_API rl_file_save_result rl_file_save_write_exclusive(const char *path, const void *data, size_t len);
 
 #endif

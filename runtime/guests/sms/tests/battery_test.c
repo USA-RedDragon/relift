@@ -5,6 +5,7 @@
 #include <relift/sms/run.h>
 #include <relift/z80/abi.h>
 
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 #if !defined(_WIN32)
@@ -239,6 +240,56 @@ TEST(gg_migration_does_not_replace_an_image_created_during_play)
     CHECK_EQ(remove(legacy), 0);
     CHECK_EQ(remove(gg), 0);
     CHECK_EQ(rmdir(dir), 0);
+}
+
+typedef enum legacy_state { LEGACY_ABSENT, LEGACY_UNREADABLE, LEGACY_INCOMPATIBLE } legacy_state;
+
+static void check_gg_race_without_usable_legacy(legacy_state state)
+{
+    char dir[] = "sms-battery.XXXXXX", legacy[256], gg[256];
+    CHECK(mkdtemp(dir));
+    snprintf(legacy, sizeof legacy, "%s/sms-1234.sav", dir);
+    snprintf(gg, sizeof gg, "%s/gg-1234.sav", dir);
+    if (state == LEGACY_UNREADABLE) {
+        /* Unlike mode 000, a symlink loop is unreadable even as root. */
+        CHECK_EQ(symlink("sms-1234.sav", legacy), 0);
+        CHECK(access(legacy, R_OK) == -1 && errno == ELOOP);
+    } else if (state == LEGACY_INCOMPATIBLE) {
+        write_image(legacy, 0x8000, 0x69);
+    }
+    concurrent_save = gg;
+    play_battery(SMS_SYSTEM_GG, SMS_MAPPER_CODEMASTERS, dir, 0, 0x5A);
+    concurrent_save = NULL;
+    check_image(gg, 0x2000, 0, 0xAB, 0xAB);
+    if (state == LEGACY_ABSENT) {
+        CHECK(access(legacy, F_OK) == -1 && errno == ENOENT);
+    } else {
+        if (state == LEGACY_UNREADABLE) {
+            char target[sizeof "sms-1234.sav"];
+            ssize_t n = readlink(legacy, target, sizeof target);
+            CHECK(n == sizeof "sms-1234.sav" - 1 && !memcmp(target, "sms-1234.sav", (size_t)n));
+        } else {
+            check_image(legacy, 0x8000, 0, 0x69, 0x69);
+        }
+        CHECK_EQ(remove(legacy), 0);
+    }
+    CHECK_EQ(remove(gg), 0);
+    CHECK_EQ(rmdir(dir), 0);
+}
+
+TEST(gg_preserves_a_save_created_during_play_when_legacy_is_absent)
+{
+    check_gg_race_without_usable_legacy(LEGACY_ABSENT);
+}
+
+TEST(gg_preserves_a_save_created_during_play_when_legacy_is_unreadable)
+{
+    check_gg_race_without_usable_legacy(LEGACY_UNREADABLE);
+}
+
+TEST(gg_preserves_a_save_created_during_play_when_legacy_is_incompatible)
+{
+    check_gg_race_without_usable_legacy(LEGACY_INCOMPATIBLE);
 }
 
 TEST(gg_never_mounts_a_legacy_save_of_the_wrong_mapper_size)

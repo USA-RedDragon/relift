@@ -43,8 +43,9 @@ int main(void)
         !rl_file_save_cli_path(converted, sizeof converted, native) || strcmp(converted, "cart-\xc3\xa9.sav"))
         return 4;
     const char *path = "data-\xf0\x9f\x8e\xae/cart-\xc3\xa9.sav";
-    if (rl_file_save_write(path, "old!", 4) != RL_FILE_SAVE_COMMITTED ||
-        rl_file_save_write(path, "save", 4) != RL_FILE_SAVE_COMMITTED)
+    if (rl_file_save_write_exclusive(path, "old!", 4) != RL_FILE_SAVE_COMMITTED ||
+        rl_file_save_write(path, "save", 4) != RL_FILE_SAVE_COMMITTED ||
+        rl_file_save_write_exclusive(path, "nope", 4) != RL_FILE_SAVE_FAILED)
         return 1;
     FILE *f = rl_file_save_open(path);
     char data[4];
@@ -80,7 +81,7 @@ for mac in 0 1; do
 mkdir "$work/posix-$mac"
 ${CC:-cc} -std=c11 -D_POSIX_C_SOURCE=200809L -DPROBE_FULLFSYNC=$mac \
     $(if [ "$mac" = 1 ]; then printf '%s' '-DF_FULLFSYNC=0x1234'; fi) -Icore -Icore/include \
-    -ffunction-sections -fdata-sections -Wl,--gc-sections,--wrap=fsync,--wrap=rename,--wrap=fcntl \
+    -ffunction-sections -fdata-sections -Wl,--gc-sections,--wrap=fsync,--wrap=rename,--wrap=fcntl,--wrap=link,--wrap=syscall \
     -o "$work/durability" -x c - core/filesave.c <<'EOF'
 #include "core.h"
 #include <assert.h>
@@ -88,11 +89,13 @@ ${CC:-cc} -std=c11 -D_POSIX_C_SOURCE=200809L -DPROBE_FULLFSYNC=$mac \
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 static int step;
 static bool reject_dir_sync;
 static bool full_sync_attempted;
+static bool reject_full_sync;
 static bool created_dir_synced;
 static bool testing_new_dir;
 int __real_fsync(int fd);
@@ -105,6 +108,10 @@ int __wrap_fcntl(int fd, int command, ...)
     assert(command == F_FULLFSYNC && step == 0 && !full_sync_attempted);
     assert(fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size == 3);
     full_sync_attempted = true;
+    if (reject_full_sync) {
+        errno = EIO;
+        return -1;
+    }
     if (reject_dir_sync) {
         errno = ENOTSUP;
         return -1;
@@ -146,6 +153,22 @@ int __wrap_rename(const char *from, const char *to)
     return __real_rename(from, to);
 }
 
+/* Force the fallback here; the standalone POSIX fixture tests native renameat2. */
+long __wrap_syscall(long nr, ...)
+{
+    assert(nr == SYS_renameat2 && step == 1);
+    errno = ENOSYS;
+    return -1;
+}
+
+int __real_link(const char *from, const char *to);
+int __wrap_link(const char *from, const char *to)
+{
+    assert(step == 1 && !strcmp(to, "sub/cart.sav"));
+    step = 2;
+    return __real_link(from, to);
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2 && chdir(argv[1]) == 0);
@@ -172,13 +195,21 @@ int main(int argc, char **argv)
     step = 0;
     full_sync_attempted = reject_dir_sync = false;
     testing_new_dir = true;
-    assert(rl_file_save_write("sub/cart.sav", "new", 3) == RL_FILE_SAVE_COMMITTED);
+    assert(rl_file_save_write_exclusive("sub/cart.sav", "new", 3) == RL_FILE_SAVE_COMMITTED);
+    assert(full_sync_attempted == PROBE_FULLFSYNC);
     if (!created_dir_synced) {
         fputs("new directory entry was not synced\n", stderr);
         return 1;
     }
-    assert(step == 3);
-    assert(remove("sub/cart.sav") == 0 && rmdir("sub") == 0);
+    assert(step == 3 && remove("sub/cart.sav") == 0);
+#if PROBE_FULLFSYNC
+    testing_new_dir = full_sync_attempted = false;
+    reject_full_sync = true;
+    step = 0;
+    assert(rl_file_save_write_exclusive("sub/cart.sav", "new", 3) == RL_FILE_SAVE_FAILED);
+    assert(step == 0 && full_sync_attempted && access("sub/cart.sav", F_OK) < 0 && errno == ENOENT);
+#endif
+    assert(rmdir("sub") == 0); /* Also checks cleanup if the stronger flush failed. */
 }
 EOF
 "$work/durability" "$work/posix-$mac" || fail=1

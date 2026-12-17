@@ -15,7 +15,19 @@ static const char old[] = "old image", next[] = "different new image";
 static const char target[] = "C:/game/cart.sav", disk[] = "cart.sav", temp[] = "stage.tmp";
 static unsigned allocs, fail_alloc, late_allocs, deletes;
 static bool armed, created, fail_write, fail_delete, saw_exclusive, saw_verbatim;
+static bool exclusive, fail_flush, fail_move, flushed;
+static DWORD move_flags;
+static enum { NO_FAULT, CONVERT, RESOLVE, MKDIR, WOPEN, FDOPEN, FFLUSH, HANDLE_LOOKUP, FCLOSE } fault;
+static bool injected;
 static const wchar_t *prefix;
+
+static bool inject(int step)
+{
+    if (!armed || (int)fault != step || injected)
+        return false;
+    errno = EIO;
+    return (injected = true);
+}
 
 void *__real_malloc(size_t);
 void *__wrap_malloc(size_t n)
@@ -41,8 +53,25 @@ size_t __wrap_fwrite(const void *buf, size_t n, size_t count, FILE *f)
     return __real_fwrite(buf, n, count, f);
 }
 
+FILE *__real_fdopen(int, const char *);
+FILE *__wrap_fdopen(int fd, const char *mode) { return inject(FDOPEN) ? NULL : __real_fdopen(fd, mode); }
+
+int __real_fflush(FILE *);
+int __wrap_fflush(FILE *f) { return inject(FFLUSH) ? EOF : __real_fflush(f); }
+
+int __real_fclose(FILE *);
+int __wrap_fclose(FILE *f)
+{
+    int r = __real_fclose(f);
+    return inject(FCLOSE) ? EOF : r;
+}
+
+intptr_t _get_osfhandle(int fd) { return inject(HANDLE_LOOKUP) ? -1 : (intptr_t)fd; }
+
 int MultiByteToWideChar(unsigned cp, DWORD flags, const char *s, int n, wchar_t *out, int cap)
 {
+    if (inject(CONVERT))
+        return 0;
     assert((cp == CP_ACP || cp == CP_UTF8) && n == -1);
     (void)flags;
     int size = (int)strlen(s) + 1;
@@ -72,6 +101,8 @@ int WideCharToMultiByte(unsigned cp, DWORD flags, const wchar_t *s, int n, char 
 
 DWORD GetFullPathNameW(const wchar_t *in, DWORD capacity, wchar_t *out, wchar_t **file)
 {
+    if (inject(RESOLVE))
+        return 0;
     assert(!file && in[0]);
     bool absolute = in[1] == L':' || in[0] == L'\\';
     const wchar_t cwd[] = L"C:\\game\\";
@@ -121,7 +152,7 @@ int _wopen(const wchar_t *path, int flags, ...)
 {
     assert(mapped(path) == temp);
     saw_exclusive = (flags & (_O_EXCL | _O_CREAT)) == (_O_EXCL | _O_CREAT);
-    if (!acceptable(path))
+    if (inject(WOPEN) || !acceptable(path))
         return -1;
     int fd = open(temp, O_WRONLY | O_CREAT | (saw_exclusive ? O_EXCL : O_TRUNC), 0600);
     if (fd >= 0)
@@ -140,13 +171,25 @@ int _wremove(const wchar_t *path)
     return acceptable(path) ? unlink(temp) : -1;
 }
 
-int _wmkdir(const wchar_t *path) { return acceptable(path) ? 0 : -1; }
-int FlushFileBuffers(HANDLE h) { return fsync((int)(intptr_t)h) == 0; }
+int _wmkdir(const wchar_t *path) { return !inject(MKDIR) && acceptable(path) ? 0 : -1; }
+int FlushFileBuffers(HANDLE h)
+{
+    assert(!flushed);
+    flushed = true;
+    return !fail_flush && fsync((int)(intptr_t)h) == 0;
+}
+
 int MoveFileExW(const wchar_t *from, const wchar_t *to, DWORD flags)
 {
-    assert(flags == (MOVEFILE_WRITE_THROUGH | MOVEFILE_REPLACE_EXISTING));
+    assert(flushed && (flags & MOVEFILE_WRITE_THROUGH));
     assert(mapped(from) == temp && mapped(to) == disk);
-    return acceptable(from) && acceptable(to) && rename(temp, disk) == 0;
+    move_flags = flags;
+    if (fail_move || !acceptable(from) || !acceptable(to))
+        return 0;
+    if (flags & MOVEFILE_REPLACE_EXISTING)
+        return rename(temp, disk) == 0;
+    /* Emulate a no-replace move without silently overwriting in the shim. */
+    return link(temp, disk) == 0 && unlink(temp) == 0;
 }
 
 static void seed(const char *name)
@@ -174,9 +217,11 @@ static bool report(bool passed, const char *label)
 static rl_file_save_result write_image(const char *path)
 {
     allocs = late_allocs = deletes = 0;
-    created = saw_exclusive = saw_verbatim = false;
+    created = saw_exclusive = saw_verbatim = flushed = injected = false;
+    move_flags = 0;
     armed = true;
-    rl_file_save_result result = rl_file_save_write(path, next, strlen(next));
+    rl_file_save_result result = exclusive ? rl_file_save_write_exclusive(path, next, strlen(next)) :
+        rl_file_save_write(path, next, strlen(next));
     armed = false;
     return result;
 }
@@ -189,6 +234,7 @@ int main(void)
     seed(disk);
     rl_file_save_result result = write_image(target);
     unsigned allocations = allocs;
+    pass &= report(move_flags == (MOVEFILE_WRITE_THROUGH | MOVEFILE_REPLACE_EXISTING), "replace move flags");
     pass &= report(result == RL_FILE_SAVE_COMMITTED && matches(fopen(disk, "rb"), next) && absent() &&
                    !late_allocs && saw_exclusive, "success must preallocate both paths and create exclusively");
     for (fail_alloc = 1; fail_alloc <= allocations; fail_alloc++) {
@@ -243,6 +289,40 @@ int main(void)
         pass &= report(result == RL_FILE_SAVE_COMMITTED && saw_verbatim && absent() && matches(rl_file_save_open(long_path), next),
                        bases[i]);
     }
+    assert(unlink(disk) == 0);
+    exclusive = true;
+    for (fault = CONVERT; fault <= FCLOSE; fault++) {
+        result = write_image(target);
+        if (!injected || move_flags || result != RL_FILE_SAVE_FAILED || !absent() || access(disk, F_OK) == 0) {
+            fprintf(stderr, "Win32 shim: exclusive fault %d outcome=%d injected=%d\n", fault, result, injected);
+            pass = false;
+        }
+    }
+    fault = NO_FAULT;
+    seed(disk);
+    result = write_image(target);
+    pass &= report(result == RL_FILE_SAVE_FAILED && move_flags == MOVEFILE_WRITE_THROUGH &&
+                   matches(fopen(disk, "rb"), old) && absent(), "exclusive move preserves an existing image");
+    assert(unlink(disk) == 0);
+    fail_flush = true;
+    result = write_image(target);
+    pass &= report(result == RL_FILE_SAVE_FAILED && flushed && !move_flags && absent() && access(disk, F_OK) != 0,
+                   "exclusive move must not publish after FlushFileBuffers fails");
+    fail_flush = false;
+    fail_move = true;
+    result = write_image(target);
+    pass &= report(result == RL_FILE_SAVE_FAILED && move_flags == MOVEFILE_WRITE_THROUGH && absent() && access(disk, F_OK) != 0,
+                   "exclusive move failure removes the staging file");
+    fail_delete = true;
+    result = write_image(target);
+    pass &= report(result == RL_FILE_SAVE_CLEANUP_FAILED && errno == EACCES && deletes == 1 &&
+                   matches(fopen(temp, "rb"), next) && access(disk, F_OK) != 0,
+                   "exclusive move reports a leftover stage as a cleanup failure");
+    assert(unlink(temp) == 0);
+    fail_move = fail_delete = false;
+    result = write_image(target);
+    pass &= report(result == RL_FILE_SAVE_COMMITTED && move_flags == MOVEFILE_WRITE_THROUGH &&
+                   matches(fopen(disk, "rb"), next) && absent(), "exclusive move publishes a flushed complete image");
     assert(unlink(disk) == 0);
     return pass ? 0 : 1;
 }

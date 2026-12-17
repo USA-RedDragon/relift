@@ -3,9 +3,15 @@
  * @brief Whole-file replacement that two processes (two copies of a game, or
  * one launched twice) can do on one path at once: each writes its own
  * temporary file, named by process id and a per-process count, syncs it and
- * renames it over the path, so a reader sees one writer's whole file and a
- * writer never loses its temporary to the other.
+ * publishes it, so a reader sees one writer's whole file and a writer never
+ * loses its temporary to the other. Exclusive publication never replaces an
+ * existing destination.
  */
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#elif defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
+#define _DARWIN_C_SOURCE
+#endif
 #include "core.h"
 
 #include <relift/settings.h>
@@ -27,9 +33,15 @@
 #include <wchar.h>
 #else
 #include <unistd.h>
+#if defined(__linux__)
+#include <linux/fs.h>
+#include <sys/syscall.h>
+#endif
 #endif
 
 static _Atomic unsigned g_count;
+
+typedef enum publish_mode { REPLACE, REPLACE_IF_CHANGED, EXCLUSIVE } publish_mode;
 
 #if defined(_WIN32)
 static wchar_t *to_wide(const char *path, unsigned cp, DWORD flags)
@@ -128,9 +140,10 @@ static bool make_parents(wchar_t *path)
 static FILE *open_target(const rl_file_save *save) { return _wfopen(save->target, L"rb"); }
 static FILE *open_temporary(const rl_file_save *save) { return _wfopen(save->tmp, L"rb"); }
 static int remove_temporary(const rl_file_save *save) { return _wremove(save->tmp); }
-static bool replace(const rl_file_save *save)
+static bool move(const rl_file_save *save, bool exclusive)
 {
-    if (MoveFileExW(save->tmp, save->target, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+    DWORD flags = MOVEFILE_WRITE_THROUGH | (exclusive ? 0 : MOVEFILE_REPLACE_EXISTING);
+    if (MoveFileExW(save->tmp, save->target, flags))
         return true;
     errno = EIO;
     return false;
@@ -150,8 +163,14 @@ static bool sync_file(FILE *f)
 #else
 static FILE *open_target(const rl_file_save *save) { return fopen(save->path, "rb"); }
 static FILE *open_temporary(const rl_file_save *save) { return fopen(save->tmp, "rb"); }
-static int remove_temporary(const rl_file_save *save) { return unlink(save->tmp); }
-static bool replace(const rl_file_save *save) { return rename(save->tmp, save->path) == 0; }
+static int remove_temporary(const rl_file_save *save)
+{
+    int r;
+    do {
+        r = unlink(save->tmp);
+    } while (r < 0 && errno == EINTR);
+    return r;
+}
 
 static bool sync_fd(int fd)
 {
@@ -254,6 +273,34 @@ static rl_file_save_result discard(const rl_file_save *save, rl_file_save_result
     }
     errno = error;
     return result;
+}
+
+/* FAILED means the destination did not change; CLEANUP_FAILED here means it
+ * is visible (the fallback linked it), but the staging name could not be removed. */
+static rl_file_save_result publish(const rl_file_save *save, publish_mode mode)
+{
+#if defined(_WIN32)
+    return move(save, mode == EXCLUSIVE) ? RL_FILE_SAVE_COMMITTED : RL_FILE_SAVE_FAILED;
+#else
+    if (mode != EXCLUSIVE)
+        return rename(save->tmp, save->path) == 0 ? RL_FILE_SAVE_COMMITTED : RL_FILE_SAVE_FAILED;
+#if defined(__linux__) && defined(SYS_renameat2) && defined(RENAME_NOREPLACE)
+    if (syscall(SYS_renameat2, AT_FDCWD, save->tmp, AT_FDCWD, save->path, RENAME_NOREPLACE) == 0)
+        return RL_FILE_SAVE_COMMITTED;
+    if (errno != ENOSYS && errno != EINVAL && errno != EOPNOTSUPP)
+        return RL_FILE_SAVE_FAILED;
+#elif defined(__APPLE__) && defined(RENAME_EXCL)
+    if (renamex_np(save->tmp, save->path, RENAME_EXCL) == 0)
+        return RL_FILE_SAVE_COMMITTED;
+    if (errno != ENOSYS && errno != EINVAL && errno != ENOTSUP)
+        return RL_FILE_SAVE_FAILED;
+#endif
+    if (link(save->tmp, save->path) != 0)
+        return RL_FILE_SAVE_FAILED;
+    /* The destination's name is now exclusive and points at the full image.
+     * A crash between link and unlink may leave both names for that image. */
+    return discard(save, RL_FILE_SAVE_COMMITTED);
+#endif
 }
 
 static void free_paths(rl_file_save *save)
@@ -379,11 +426,11 @@ static bool same_contents(const rl_file_save *save)
     return fclose(a) == 0 && same;
 }
 
-static rl_file_save_result finish(rl_file_save *save, bool ok, bool skip_equal)
+static rl_file_save_result finish(rl_file_save *save, bool ok, publish_mode mode)
 {
     FILE *f = save->file;
     ok = ok && !ferror(f) && fflush(f) == 0;
-    bool unchanged = ok && skip_equal && same_contents(save);
+    bool unchanged = ok && mode == REPLACE_IF_CHANGED && same_contents(save);
     if (ok && !unchanged)
         ok = sync_file(f);
     int error = errno;
@@ -397,7 +444,8 @@ static rl_file_save_result finish(rl_file_save *save, bool ok, bool skip_equal)
 
 #if defined(_WIN32) || defined(__wasi__)
     /* Win32 uses a write-through move. WASI need not support syncing directories. */
-    return replace(save) ? RL_FILE_SAVE_COMMITTED : discard(save, RL_FILE_SAVE_FAILED);
+    rl_file_save_result result = publish(save, mode);
+    return result == RL_FILE_SAVE_FAILED ? discard(save, result) : result;
 #else
     /* All potentially fallible preparation must happen before the commit point. */
     int parent = open_parent(save->path);
@@ -409,7 +457,8 @@ static rl_file_save_result finish(rl_file_save *save, bool ok, bool skip_equal)
                     (dest_slash && temp_slash && dest_slash - save->path == temp_slash - save->tmp &&
                      !memcmp(save->path, save->tmp, (size_t)(dest_slash - save->path)));
     int source = same_dir ? -1 : open_parent(save->tmp);
-    if ((!same_dir && source < 0) || !replace(save)) {
+    rl_file_save_result result = !same_dir && source < 0 ? RL_FILE_SAVE_FAILED : publish(save, mode);
+    if (result == RL_FILE_SAVE_FAILED) {
         error = errno;
         close(parent);
         if (source >= 0)
@@ -417,41 +466,57 @@ static rl_file_save_result finish(rl_file_save *save, bool ok, bool skip_equal)
         errno = error;
         return discard(save, RL_FILE_SAVE_FAILED);
     }
+    int cleanup_error = errno;
     ok = sync_and_close(parent);
     error = errno;
     if (source >= 0 && !sync_and_close(source) && ok) {
         error = errno;
         ok = false;
     }
-    if (!ok) {
-        report(save->path, "save replaced, but durability could not be confirmed", error);
-        return RL_FILE_SAVE_DURABILITY_UNKNOWN;
+    if (!ok)
+        report(save->path, "save published, but durability could not be confirmed", error);
+    if (result == RL_FILE_SAVE_CLEANUP_FAILED) {
+        errno = cleanup_error;
+        return result;
     }
-    return RL_FILE_SAVE_COMMITTED;
+    return ok ? result : RL_FILE_SAVE_DURABILITY_UNKNOWN;
 #endif
 }
 
-static rl_file_save_result save_end(rl_file_save *save, bool ok, bool skip_equal)
+static rl_file_save_result save_end(rl_file_save *save, bool ok, publish_mode mode)
 {
     if (!save->file)
         return save->begin_error;
-    rl_file_save_result result = finish(save, ok, skip_equal);
+    rl_file_save_result result = finish(save, ok, mode);
     save->file = NULL;
     free_paths(save);
     return result;
 }
 
-rl_file_save_result rl_file_save_end(rl_file_save *save, bool ok) { return save_end(save, ok, false); }
+rl_file_save_result rl_file_save_end(rl_file_save *save, bool ok) { return save_end(save, ok, REPLACE); }
 
-rl_file_save_result rl_file_save_end_if_changed(rl_file_save *save, bool ok) { return save_end(save, ok, true); }
+rl_file_save_result rl_file_save_end_if_changed(rl_file_save *save, bool ok)
+{
+    return save_end(save, ok, REPLACE_IF_CHANGED);
+}
 
 static bool path_sep(char c) { return c == '/' || c == '\\'; }
 
-rl_file_save_result rl_file_save_write(const char *path, const void *data, size_t len)
+static rl_file_save_result save_write(const char *path, const void *data, size_t len, publish_mode mode)
 {
     rl_file_save save;
     FILE *f = save_begin(&save, path, NULL, true);
-    return rl_file_save_end(&save, f && (len == 0 || fwrite(data, 1, len, f) == len));
+    return save_end(&save, f && (len == 0 || fwrite(data, 1, len, f) == len), mode);
+}
+
+rl_file_save_result rl_file_save_write(const char *path, const void *data, size_t len)
+{
+    return save_write(path, data, len, REPLACE);
+}
+
+rl_file_save_result rl_file_save_write_exclusive(const char *path, const void *data, size_t len)
+{
+    return save_write(path, data, len, EXCLUSIVE);
 }
 
 static bool format_path(char *out, size_t size, const char *dir, size_t dir_len, const char *sep,

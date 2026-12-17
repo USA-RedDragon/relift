@@ -21,12 +21,6 @@
  * is no interpreter: the first instruction with no lifted body writes the
  * stop report and ends the run.
  */
-#if defined(__linux__) && !defined(_GNU_SOURCE)
-#define _GNU_SOURCE
-#elif defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
-#define _DARWIN_C_SOURCE
-#endif
-#define _POSIX_C_SOURCE 200809L
 #include "smsmain.h"
 
 #include "core.h"
@@ -38,17 +32,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#if defined(_WIN32)
-#include <stdatomic.h>
-#include <windows.h>
-#else
-#include <fcntl.h>
-#include <unistd.h>
-#if defined(__linux__)
-#include <linux/fs.h>
-#include <sys/syscall.h>
-#endif
-#endif
 
 #define SHADOW_MAX 256u
 #define BANKS 256u
@@ -570,87 +553,6 @@ static battery_mount_result battery_mount(sms *m, const char *path, size_t len)
     return ok ? BATTERY_LOADED : BATTERY_REJECTED;
 }
 
-#if !defined(_WIN32)
-static bool battery_publish_stage(const char *tmp, const char *path, bool *stage_moved)
-{
-    (void)stage_moved;
-    /* Unlike hard links, an exclusive rename can work on FAT/exFAT. */
-#if defined(__linux__) && defined(SYS_renameat2) && defined(RENAME_NOREPLACE)
-    if (syscall(SYS_renameat2, AT_FDCWD, tmp, AT_FDCWD, path, RENAME_NOREPLACE) == 0) {
-        *stage_moved = true;
-        return true;
-    }
-    if (errno != ENOSYS && errno != EINVAL && errno != EOPNOTSUPP)
-        return false;
-#elif defined(__APPLE__) && defined(RENAME_EXCL)
-    if (renamex_np(tmp, path, RENAME_EXCL) == 0) {
-        *stage_moved = true;
-        return true;
-    }
-    if (errno != EINVAL && errno != ENOTSUP)
-        return false;
-#endif
-    return link(tmp, path) == 0;
-}
-#endif
-
-/* Stage exclusively, then publish without replacing a file created since the
- * legacy load. The legacy source is never opened for writing. */
-static bool battery_publish_new(const char *path, const uint8_t *image, size_t len)
-{
-    char tmp[4160]; /* The launcher's 4096-byte path plus the staging suffix. */
-#if defined(_WIN32)
-    static _Atomic unsigned count;
-    wchar_t dst[4096], src[4160];
-    int n = snprintf(tmp, sizeof tmp, "%s.migrate-%lu-%u.tmp", path, (unsigned long)GetCurrentProcessId(),
-                     atomic_fetch_add(&count, 1));
-    if (n < 0 || (size_t)n >= sizeof tmp ||
-        !MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, dst, 4096) ||
-        !MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, tmp, -1, src, 4160))
-        return false;
-    HANDLE f = CreateFileW(src, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (f == INVALID_HANDLE_VALUE)
-        return false;
-    DWORD written;
-    bool ok = WriteFile(f, image, (DWORD)len, &written, NULL) && written == len && FlushFileBuffers(f);
-    ok = CloseHandle(f) && ok;
-    if (ok && MoveFileExW(src, dst, MOVEFILE_WRITE_THROUGH))
-        return true;
-    if (!DeleteFileW(src))
-        rl_log(RL_LOG_WARN, "sms", "could not remove the staged save %s", tmp);
-    return false;
-#else
-    int n = snprintf(tmp, sizeof tmp, "%s.migrate-XXXXXX", path);
-    if (n < 0 || (size_t)n >= sizeof tmp)
-        return false;
-    int fd = mkstemp(tmp);
-    if (fd < 0)
-        return false;
-    bool ok = write(fd, image, len) == (ssize_t)len && fsync(fd) == 0;
-    ok = close(fd) == 0 && ok;
-    bool stage_moved = false;
-    ok = ok && battery_publish_stage(tmp, path, &stage_moved);
-    if (!stage_moved && unlink(tmp) != 0 && errno != ENOENT)
-        rl_log(RL_LOG_WARN, "sms", "could not remove the staged save %s", tmp);
-#if !defined(__wasi__)
-    if (ok) {
-        char *slash = strrchr(tmp, '/');
-        if (slash == tmp)
-            tmp[1] = 0;
-        else if (slash)
-            *slash = 0;
-        fd = open(slash ? tmp : ".", O_RDONLY | O_DIRECTORY);
-        bool durable = fd >= 0 && fsync(fd) == 0;
-        if (fd >= 0 && close(fd) != 0)
-            durable = false;
-        if (!durable)
-            rl_log(RL_LOG_WARN, "sms", "published the migrated save %s but could not sync its directory", path);
-    }
-#endif
-    return ok;
-#endif
-}
-
 int rl_sms_run(const rl_sms_program *p, const uint8_t *inputs, size_t input_count, rl_sms_frame_hook *hook, void *user)
 {
     return sms_run_saved(p, inputs, input_count, hook, user, NULL, NULL);
@@ -716,16 +618,18 @@ int sms_run_saved(const rl_sms_program *p, const uint8_t *inputs, size_t input_c
     c->sp = p->system == SMS_SYSTEM_SG ? 0xFFFFu : 0xFFFDu;
     c->time.budget = 0;
     size_t save_len = battery_size(&G.m);
-    bool from_legacy = false;
+    bool gg_save_was_missing = false;
     if (save && save_len) {
         battery_mount_result mount = battery_mount(&G.m, save, save_len);
+        /* A Game Gear session starting without its own image must never clobber
+         * one published during play, whether or not we could read a legacy save. */
+        gg_save_was_missing = p->system == SMS_SYSTEM_GG && mount == BATTERY_MISSING;
         if (mount == BATTERY_REJECTED) {
             rl_log(RL_LOG_WARN, "sms", "could not load the save %s; leaving it untouched", save);
             save = NULL;
-        } else if (mount == BATTERY_MISSING && legacy_save &&
+        } else if (gg_save_was_missing && legacy_save &&
                    battery_mount(&G.m, legacy_save, save_len) == BATTERY_LOADED) {
             /* A raw legacy file proves only product code and size, not which system wrote it. */
-            from_legacy = true;
             rl_log(RL_LOG_INFO, "sms", "loaded legacy save %s read-only; new saves go to %s", legacy_save, save);
         }
     }
@@ -760,13 +664,10 @@ int sms_run_saved(const rl_sms_program *p, const uint8_t *inputs, size_t input_c
     rl_pending *pend = &rl_common(c)->pend;
     int code = pend->kind == RL_PEND_EXIT_PROCESS ? (int)pend->code : 1;
     if (save && save_len && G.m.cart_ram_dirty) {
-        if (from_legacy) {
-            if (!battery_publish_new(save, G.m.cart_ram, save_len))
-                rl_log(RL_LOG_WARN, "sms", "could not publish the migrated save to %s; the legacy save is untouched",
-                       save);
-        } else if (!rl_file_save_complete(rl_file_save_write(save, G.m.cart_ram, save_len))) {
+        rl_file_save_result result = gg_save_was_missing ? rl_file_save_write_exclusive(save, G.m.cart_ram, save_len) :
+            rl_file_save_write(save, G.m.cart_ram, save_len);
+        if (!rl_file_save_complete(result))
             rl_log(RL_LOG_WARN, "sms", "could not write the save %s", save);
-        }
     }
     release();
     return G.stop ? 0 : code;
