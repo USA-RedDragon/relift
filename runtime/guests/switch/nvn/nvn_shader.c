@@ -52,6 +52,7 @@
  * for the build to translate for.
  */
 #include "nvn_priv.h"
+#include "nvn_capture.h"
 
 #include <relift/appinfo.h>
 #include <relift/datacheck.h>
@@ -931,8 +932,18 @@ static bool has_sph(const uint8_t *b)
     return (kind == 1 || kind == 2) && version == 4 && stage >= 1 && stage <= 5;
 }
 
+/* The end is itself guest data. Validate before the first header, memo comparison or
+ * instruction scan, not after deriving a length from potentially obsolete bytes. The
+ * NVN1 compute header is the longest prefix before the bounded instruction walk. */
+static bool shader_readable(uint64_t code)
+{
+    return nvn_worker_read(code, MAX_PROGRAM_BYTES + 0x100u);
+}
+
 int nvn_shader_stage(const uint8_t *mem, uint64_t code)
 {
+    if (!shader_readable(code))
+        return -1;
     if (nvn_generation() == 1) {
         int stage = 5;
         uint64_t start, len;
@@ -1098,6 +1109,8 @@ static const uint8_t *key_bytes(const uint8_t *mem, uint64_t code, uint64_t star
     uint64_t bank;
     if (nvn_generation() != 1 || !v1_has_brx(mem, start, len) || !(bank = bank_of_code(code)))
         return mem + start;
+    if (!nvn_worker_read(bank, BANK_WINDOW))
+        return NULL;
     uint8_t *b = malloc((size_t)len + BANK_WINDOW + 12);
     if (!b)
         return mem + start;
@@ -1178,6 +1191,8 @@ bool nvn_stage_memo_on(void)
 
 bool nvn_shader_key(const uint8_t *mem, uint64_t code, char key[65], uint64_t *len)
 {
+    if (!shader_readable(code))
+        return false;
     uint64_t start;
     if (nvn_stage_memo_on() && code && nvn_generation() != 1) {
         pthread_mutex_lock(&g_keys.mu);
@@ -1195,6 +1210,8 @@ bool nvn_shader_key(const uint8_t *mem, uint64_t code, char key[65], uint64_t *l
     uint8_t *owned;
     size_t n;
     const uint8_t *bytes = key_bytes(mem, code, start, *len, &n, &owned);
+    if (!bytes)
+        return false;
     pthread_mutex_lock(&g_keys.mu);
     key_entry *e = key_find(code);
     if (e && e->code && e->start == start && e->len == n && memcmp(e->bytes, bytes, n) == 0) {
@@ -1204,6 +1221,12 @@ bool nvn_shader_key(const uint8_t *mem, uint64_t code, char key[65], uint64_t *l
         return true;
     }
     rl_data_sha256(bytes, n, key);
+    /* Hashing an uncached key is private. Only the owner may install it. */
+    if (nvn_vk_range_worker()) {
+        pthread_mutex_unlock(&g_keys.mu);
+        free(owned);
+        return true;
+    }
     bool fresh = !e || !e->code;
     uint8_t *copy = malloc(n ? n : 1);
     if (copy && code && (!fresh || (g_keys.n + 1) * 2 <= g_keys.cap || key_grow())) {
@@ -1228,12 +1251,16 @@ bool nvn_shader_key(const uint8_t *mem, uint64_t code, char key[65], uint64_t *l
 
 bool nvn_shader_note(const uint8_t *mem, uint64_t code, char key[65])
 {
+    if (!shader_readable(code))
+        return false;
     uint64_t start, len;
     if (!program_span(mem, code, &start, &len))
         return false;
     uint8_t *owned;
     size_t n;
     const uint8_t *bytes = key_bytes(mem, code, start, len, &n, &owned);
+    if (!bytes)
+        return false;
     rl_data_sha256(bytes, n, key);
     bool in_table = spirv_entry(key) != NULL;
     if (!in_table && !nvn_shader_added_has(key))

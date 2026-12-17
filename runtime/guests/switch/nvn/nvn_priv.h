@@ -20,6 +20,68 @@ rl_prompts_write_fn nvn_prompts_write;
 
 typedef uint64_t nvn_proc_fn(rl_ctx *c, const uint8_t *mem);
 
+#ifdef NVN_SPEC_CHECK
+/* Test-only. Hash object representations (also pointed-to arrays, not just
+ * their addresses). Exclude synchronization primitives: acquiring a lock
+ * need not restore the representation of an unlocked mutex. */
+static inline uint64_t nvn_spec_hash(uint64_t h, const void *p, size_t n)
+{
+    const unsigned char *b = p;
+    while (n) {
+        uint64_t word = 0;
+        size_t chunk = n < sizeof word ? n : sizeof word;
+        memcpy(&word, b, chunk);
+        h = (h ^ word) * UINT64_C(1099511628211);
+        b += chunk;
+        n -= chunk;
+    }
+    return h;
+}
+#define SNAP(x) h = nvn_spec_hash(h, &(x), sizeof(x))
+#define SNAP_ARRAY(x, n) do { if (x) h = nvn_spec_hash(h, x, sizeof *(x) * (size_t)(n)); } while (0)
+uint64_t nvn_spec_pools(void);
+uint64_t nvn_spec_descriptors(void);
+uint64_t nvn_spec_texsets(void);
+uint64_t nvn_spec_registry(void);
+uint64_t nvn_spec_stats(void);
+uint64_t nvn_spec_counters(void);
+uint64_t nvn_spec_recording(void);
+uint64_t nvn_spec_programs(void);
+uint64_t nvn_spec_motion(void);
+uint64_t nvn_spec_mirror(void);
+uint64_t nvn_spec_draw(void);
+#define NVN_TEST_JOINS(n) ((n) * 0u)
+#else
+#define NVN_TEST_JOINS(n) (n)
+#endif
+
+/** @brief A range owns its effects until the owner adopts its recording context.
+ * Only store values here, never borrowed command, stack, or guest pointers. A
+ * counter must have static duration. NVN_REJECT reasons are string literals. */
+typedef struct nvn_effect {
+    enum { NVN_REJECT, NVN_POOL_BIND, NVN_POOL_STORE, NVN_TEXTURES_RECORDED, NVN_STAT_CMD, NVN_STAT_CALL, NVN_PROGRAM_RAN, NVN_COUNT } kind;
+    union {
+        const char *why;
+        const char *program; /* process-lifetime module key */
+        uint64_t gpu;
+        struct { uint64_t generation; uint32_t slot; } binding;
+        struct { uint32_t op, event; } stat;
+        struct { uint64_t *counter, delta; } count;
+    };
+} nvn_effect;
+
+/** @brief True means stop here: the worker journaled the operation or refused the range. */
+bool nvn_vk_range_worker(void);
+bool nvn_spec_guard(nvn_effect effect);
+#define NVN_OWNER(what) nvn_spec_guard((nvn_effect){ .kind = NVN_REJECT, .why = (what) })
+
+static inline uint64_t nvn_stat_add(uint64_t *counter, uint64_t delta)
+{
+    if (nvn_spec_guard((nvn_effect){ .kind = NVN_COUNT, .count = { counter, delta } }))
+        return UINT64_MAX; /* never emit a first-occurrence diagnostic speculatively */
+    return __atomic_fetch_add(counter, delta, __ATOMIC_RELAXED);
+}
+
 /** @brief The procs the layer implements, one X(name) each; nvnh_<name> is the host function. */
 #define NVN_PROCS(X)                                                                                                   \
     X(nvnDeviceInstallDebugCallback)                                                                                   \

@@ -523,6 +523,8 @@ static nvn_shader_id variant_for(nvn_module *m, uint32_t mask)
         }
     bool full = m->nvariants == 8;
     pthread_mutex_unlock(&g_lock);
+    if (NVN_OWNER("a shader variant cache miss"))
+        return 0;
     size_t dn;
     uint32_t *dw = full ? NULL : variant_spirv(m, mask, &dn);
     if (!dw)
@@ -710,6 +712,8 @@ static bool float_inputs(nvn_module *frag)
     uint8_t known = frag->float_inputs;
     pthread_mutex_unlock(&g_lock);
     if (!known) {
+        if (NVN_OWNER("a shader input analysis cache miss"))
+            return false;
         size_t n;
         uint32_t *w = nvn_shader_spirv(frag->key, &n);
         known = w && nvn_spirv_float_inputs(w, n) ? 2 : 1;
@@ -890,6 +894,8 @@ nvn_module *nvn_module_get(const char key[65], int stage, char *why, size_t why_
     pthread_mutex_unlock(&g_lock);
     if (have)
         return have;
+    if (NVN_OWNER("a shader module cache miss"))
+        return NULL;
     char stamp_why[3072];
     if (!nvn_shader_stamp_check(stamp_why, sizeof stamp_why)) {
         why_set(why, why_n, "%s", stamp_why);

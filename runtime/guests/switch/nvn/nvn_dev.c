@@ -817,6 +817,8 @@ uint64_t nvn_pool_stored_setting_reads(void) { return __atomic_load_n(&g_stored_
 
 void nvn_pool_stored(uint64_t gpu)
 {
+    if (gpu && nvn_spec_guard((nvn_effect){ .kind = NVN_POOL_STORE, .gpu = gpu }))
+        return;
     if (!gpu)
         return;
     /* A span decides once: after its decision (or with no owned span here) nothing is left to do, so the setting
@@ -1023,7 +1025,7 @@ uint32_t nvn_pool_gpu_spans(uint64_t lo, uint64_t hi, uint64_t *glo, uint64_t *g
 
 static uint64_t gpu_guest(uint64_t gpu)
 {
-    nvn_lookups[2]++;
+    nvn_stat_add(&nvn_lookups[2], 1);
     uint64_t out = gpu;
     uint64_t gen = 0;
     if (gg_cache_on()) {
@@ -1247,8 +1249,8 @@ static const struct pool_span *guest_span(uint64_t guest, uint64_t size, bool wh
     if (span_memo[i].gen == idx.gen && span_memo[i].guest == guest && span_memo[i].size == size &&
         span_memo[i].whole == whole) {
         const struct pool_span *p = span_memo[i].at < 0 ? NULL : &g_pools.v[span_memo[i].at];
-        nvn_span_stat[0]++;
-        nvn_span_stat[1]++;
+        nvn_stat_add(&nvn_span_stat[0], 1);
+        nvn_stat_add(&nvn_span_stat[1], 1);
         if (trim == 2 && guest_span_search(guest, size, whole) != p)
             rl_log(RL_LOG_ERROR, "nvn", "RELIFT_NVN_TRIM=check: the span memo of 0x%llx+0x%llx differs from a search",
                    (unsigned long long)guest, (unsigned long long)size);
@@ -1269,8 +1271,8 @@ static const struct pool_span *guest_span(uint64_t guest, uint64_t size, bool wh
 
 static const struct pool_span *guest_span_search(uint64_t guest, uint64_t size, bool whole)
 {
-    nvn_span_stat[0]++;
-    nvn_span_stat[2]++;
+    nvn_stat_add(&nvn_span_stat[0], 1);
+    nvn_stat_add(&nvn_span_stat[2], 1);
     if (!index_spans()) {
         for (uint32_t i = 0; i < g_pools.n; i++) {
             const struct pool_span *p = &g_pools.v[i];
@@ -1323,8 +1325,8 @@ bool nvn_guest_buffer(uint64_t guest, uint64_t size, void **buf, uint64_t *off)
         *buf = span_memo[i].buf;
         *off = span_memo[i].off;
         fast_hits++;
-        nvn_span_stat[0]++;
-        nvn_span_stat[1]++;
+        nvn_stat_add(&nvn_span_stat[0], 1);
+        nvn_stat_add(&nvn_span_stat[1], 1);
     } else {
         pthread_rwlock_rdlock(&g_pools.lock);
         const struct pool_span *p = guest_span(guest, size, true);
@@ -2093,6 +2095,8 @@ static struct {
 
 bool nvn_pool_use_on(void)
 {
+    if (nvn_vk_range_worker())
+        return false;
     if (__builtin_expect(pu.on < 0, 0)) {
         const char *e = getenv("RELIFT_NVN_POOL_USE");
         bool on = e && *e && strcmp(e, "0") != 0;
@@ -2199,6 +2203,8 @@ static pu_pool *pu_find(uint64_t guest)
 
 void nvn_pool_use_read(uint64_t gpu, uint64_t size)
 {
+    if (nvn_vk_range_worker())
+        return;
     if (pu.on <= 0 || !gpu)
         return;
     uint64_t guest = nvn_gpu_guest(gpu);
@@ -2215,6 +2221,8 @@ void nvn_pool_use_read(uint64_t gpu, uint64_t size)
 
 void nvn_pool_use_write(uint64_t gpu)
 {
+    if (nvn_vk_range_worker())
+        return;
     if (pu.on <= 0 || !gpu)
         return;
     uint64_t guest = nvn_gpu_guest(gpu);
@@ -2227,6 +2235,8 @@ void nvn_pool_use_write(uint64_t gpu)
 
 void nvn_pool_use_wide(bool table, bool anywhere)
 {
+    if (nvn_vk_range_worker())
+        return;
     nvn_span_wide(table, anywhere, false);
     if (pu.on <= 0)
         return;
@@ -3434,3 +3444,24 @@ static uint64_t sync_wait_body(rl_ctx *c, const uint8_t *mem)
     c->x[0] = rc;
     return nvn_ret(c);
 }
+
+#ifdef NVN_SPEC_CHECK
+uint64_t nvn_spec_pools(void)
+{
+    uint64_t h = 0;
+    pthread_rwlock_wrlock(&g_pools.lock);
+    SNAP(g_pools.v);
+    SNAP(g_pools.n);
+    SNAP(g_pools.cap);
+    SNAP(g_pools.max);
+    SNAP(g_pools.gen);
+    SNAP(g_pools.cuts);
+    SNAP(g_migrate_wanted);
+    SNAP(g_migrated);
+    SNAP(g_migrate_kept);
+    SNAP(g_stored_reads);
+    SNAP_ARRAY(g_pools.v, g_pools.n);
+    pthread_rwlock_unlock(&g_pools.lock);
+    return h;
+}
+#endif

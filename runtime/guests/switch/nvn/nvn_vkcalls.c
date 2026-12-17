@@ -720,6 +720,8 @@ void nvn_attr_begin(const char *phase)
 
 void nvn_attr_mark(const char *segment)
 {
+    if (nvn_vk_range_worker())
+        return;
     if (!t_attr || !A_t)
         return;
     unsigned p = ph_part(segment);

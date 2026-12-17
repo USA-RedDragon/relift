@@ -183,6 +183,15 @@ TEST(nvn_a_layered_draw_renders_every_layer_the_targets_share)
     CHECK(nvn_vk_begin_rendering(&f.r, &area));
     CHECK_EQ(calls.pass_layers, 1u);
     CHECK_EQ(calls.views, 0u);
+    nvn_rctx *rc = nvn_vk_rctx_new();
+    CHECK(rc);
+    nvn_vk_rctx_copy(rc, NULL);
+    nvn_vk_rctx_use(rc);
+    bool began = nvn_vk_begin_rendering_layered(&f.r, &area, true);
+    nvn_vk_rctx_use(NULL);
+    CHECK_EQ(calls.views, 0u);
+    CHECK(!f.a.sub && !f.b.sub && !began && nvn_vk_rctx_failed(rc, NULL));
+    nvn_vk_rctx_free(rc);
     CHECK(nvn_vk_begin_rendering_layered(&f.r, &area, true));
     CHECK_EQ(calls.begins, 2u);
     CHECK_EQ(calls.pass_layers, 4u);

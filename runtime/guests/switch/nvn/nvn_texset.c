@@ -1153,6 +1153,8 @@ static bool slot_settle_at(replay *r, uint32_t sl, const char *why) { return slo
 
 static void slot_busy(uint32_t sl)
 {
+    if (NVN_OWNER("a shared texture busy mark"))
+        return;
     if (t.syncing)
         return;
     if (t.tex_epoch[sl] != SLOT_BUSY)
@@ -1172,6 +1174,8 @@ uint32_t nvn_texset_test_bound(uint32_t *out, uint32_t max, uint64_t *calls, uin
 
 void nvn_texset_uses_recorded(void)
 {
+    if (nvn_spec_guard((nvn_effect){ .kind = NVN_TEXTURES_RECORDED }))
+        return;
     if (!t.ok)
         return;
     uint64_t epoch = nvn_vk_flush_epoch();
@@ -1947,6 +1951,8 @@ static int bind_set_logged(replay *r, const void *owner, uint32_t bank, uint32_t
 
 bool nvn_texset_log_join(replay *r, nvn_texset_log *l)
 {
+    if (NVN_OWNER("texture log adoption"))
+        return false;
     if (l->failed)
         return false;
     /* the ranges before this one changed nothing its binds took: every image still needs nothing */
@@ -2953,3 +2959,22 @@ uint32_t nvn_texset_surface_kind(uint32_t slot, uint32_t kind)
         return kind;
     return t.img_surface[slot] == NVN_SURFACE_RGB9E5 ? NVN_SURFACE_KIND_RGB9E5 : UINT32_MAX;
 }
+
+#ifdef NVN_SPEC_CHECK
+uint64_t nvn_spec_texsets(void)
+{
+    uint64_t h = 0;
+    SNAP(t);
+    SNAP(fine_n);
+    SNAP(nvn_texset_bind_set_calls);
+    SNAP(nvn_texset_bind_set_hits);
+    SNAP(nvn_texset_texobj_gen);
+    SNAP_ARRAY(t.tex_img, t.ntex);
+    SNAP_ARRAY(t.tex_epoch, t.ntex);
+    SNAP_ARRAY(t.bound, t.ntex);
+    SNAP_ARRAY(t.slot_seq, t.ntex);
+    SNAP_ARRAY(t.slot_ser, t.ntex);
+    SNAP_ARRAY(main_memo, FINE_SLOTS);
+    return h;
+}
+#endif

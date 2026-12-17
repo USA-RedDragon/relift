@@ -63,6 +63,8 @@ void nvn_crumb_text(const nvn_crumb_ring *ring, uint32_t started, uint32_t finis
 bool nvn_crumb_wanted(uint32_t mode, uint32_t vendor);
 /** @brief Whether draws are being marked on the host device (a marker extension and the buffer exist). */
 bool nvn_crumb_on(void);
+/** @brief Whether draw markers are available and enabled by the current setting. */
+bool nvn_crumb_active(void);
 /** @brief Makes the marker buffer when the device has an extension for it (nvn_vk.c bring-up, once). */
 void nvn_crumb_init(void);
 /**

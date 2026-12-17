@@ -1139,6 +1139,8 @@ void nvn_texset_select_pools(uint64_t texture_pool, uint64_t sampler_pool)
     /* Only replay selects tables. Registration reads the selection under the lock. */
     if (selected[0] == texture_pool && selected[1] == sampler_pool)
         return;
+    if (NVN_OWNER("change the selected texture pools"))
+        return;
     pthread_mutex_lock(&reg_lock);
     for (unsigned k = 0; k < 2; k++) {
         uint64_t pool = k ? sampler_pool : texture_pool;
@@ -1692,3 +1694,15 @@ bool nvn_copy_plan_of(const nvn_region *sr, const nvn_region *dr, uint32_t flags
     out->linear = (flags & NVN_COPY_LINEAR_FILTER) && color;
     return true;
 }
+
+#ifdef NVN_SPEC_CHECK
+uint64_t nvn_spec_registry(void)
+{
+    uint64_t h = 0;
+    pthread_mutex_lock(&reg_lock);
+    SNAP(selected);
+    SNAP_ARRAY(reg_serials, 1u << 20);
+    pthread_mutex_unlock(&reg_lock);
+    return h;
+}
+#endif

@@ -132,6 +132,8 @@ static struct {
 uint64_t nvn_trace_order(const char *kind, const char *name, uint64_t queue, uint64_t submit, uint32_t pos,
                          const uint64_t *args, uint32_t n, uint32_t value, bool met)
 {
+    if (nvn_vk_range_worker())
+        return 0;
     if (!__atomic_load_n(&nvn_trace_active, __ATOMIC_ACQUIRE))
         return 0;
     pthread_mutex_lock(&ord.lock);

@@ -17,6 +17,9 @@
 #include "vkdev.h"
 
 #include <relift/ports.h>
+#include <relift/settings.h>
+#include <relift/scene_upscale.h>
+#include <relift/sceneup.h>
 
 #include <math.h>
 #include <stdio.h>
@@ -470,6 +473,7 @@ TEST(nvn_an_indirect_draw_waits_for_a_clear_in_its_own_range)
         rl_st32(t_mem(), mem + 4, 1);
         nvn_vk_par_counts(&t0, &j0);
         nvn_draw_indirect_counts(before);
+        uint64_t submitted = nvn_vk_submitted(), finished = nvn_vk_finished();
         nvn_vk_par_force(par, 1);
         nvn_rec_test_mode(2, true);
         int rc = nvn_vk_run(c, t_mem(), heap + 0x800, s);
@@ -483,7 +487,11 @@ TEST(nvn_an_indirect_draw_waits_for_a_clear_in_its_own_range)
         CHECK_EQ(t1 - t0, (uint64_t)par);
         /* The fill lands eventually either way. Its consumer must wait, not read the old three vertices. */
         CHECK_EQ(j1 - j0, 0u);
-        CHECK(after[0] > before[0]);
+        /* The refused worker flush does not submit a second batch or complete a second settle. */
+        CHECK_EQ(nvn_vk_submitted() - submitted, 1u);
+        CHECK_EQ(nvn_vk_finished() - finished, 1u);
+        CHECK_EQ(after[0] - before[0], 1u);
+        CHECK_EQ(after[1] - before[1], 0u);
         CHECK_EQ(after[2] - before[2], 0u);
     }
 }
@@ -1455,7 +1463,20 @@ TEST(nvn_pool_slots_share_one_piece_snapshot_until_the_generation_changes)
     CHECK(a && b && a != b);
     CHECK_EQ(snapshots, 1u);
     CHECK(nvn_pool_make(heap + 0x100, heap + 0x180000, 0x40000, 0x18c));
+    nvn_rctx *rc = nvn_vk_rctx_new();
+    CHECK(rc);
+    nvn_vk_rctx_use(rc);
+    VkDescriptorSet stale = nvn_pools_set(1);
+    nvn_vk_rctx_use(NULL);
+    CHECK_EQ(snapshots, 1u);
+    CHECK(!stale && nvn_vk_rctx_failed(rc, NULL));
+    nvn_vk_rctx_copy(rc, NULL);
     CHECK(nvn_pools_set(1) == b && nvn_pools_set(0) == a);
+    nvn_vk_rctx_use(rc);
+    VkDescriptorSet current = nvn_pools_set(1);
+    nvn_vk_rctx_use(NULL);
+    CHECK(current == b && !nvn_vk_rctx_failed(rc, NULL));
+    nvn_vk_rctx_free(rc);
     CHECK_EQ(snapshots, 2u);
     uint64_t gen = nvn_pool_generation();
     CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, heap, 0, 0, 0), RET);
@@ -1728,7 +1749,7 @@ TEST(nvn_replay_ranges_prepared_on_a_worker_thread_make_the_calls_of_the_ranges_
     for (int it = 0; it < 5; it++) {
         CHECK_EQ(par_replay(c, heap, s, mem, true, &h_par, &j_par, &b_par, &m_par), RL_OK);
         /* every range went to the worker and was joined, in the same batches, each run as encoded */
-        CHECK_EQ(j_par, 3u);
+        CHECK_EQ(j_par, NVN_TEST_JOINS(3u));
         CHECK_EQ(h_par, h_ser);
         CHECK_EQ(b_par, b_ser);
         CHECK_EQ(m_par, 0u);
@@ -1940,4 +1961,736 @@ TEST(nvn_a_range_worker_never_leaves_a_guest_core)
     pthread_join(th, NULL);
     CHECK(!j.left);
     nvn_vk_rctx_free(j.rc);
+}
+
+/** Write a tiny uncompressed shader table. The guest programs just identify the stages and keys;
+ * the fixture supplies the translations. Use normal SetShaders, BindProgram and module lookup. */
+static void indirect_table(const char *dir, uint64_t mem)
+{
+    /* glslc -O -mfmt=c on each shader:
+     * #version 450
+     * void main() {
+     *     const vec2 p[6]=vec2[6](vec2(0,-1),vec2(1,-1),vec2(0,1),vec2(0,1),vec2(1,-1),vec2(1,1));
+     *     gl_Position=vec4(p[gl_VertexIndex%6]+vec2(float(gl_VertexIndex/6)-1.,0),0,1);
+     * }
+     */
+    static const uint32_t vs[] = {
+        0x07230203, 0x00010000, 0x000d000b, 0x00000030, 0x00000000, 0x00020011, 0x00000001, 0x0006000b, 0x00000001,
+        0x4c534c47, 0x6474732e, 0x3035342e, 0x00000000, 0x0003000e, 0x00000000, 0x00000001, 0x0007000f, 0x00000000,
+        0x00000004, 0x6e69616d, 0x00000000, 0x0000000d, 0x0000001c, 0x00030047, 0x0000000b, 0x00000002, 0x00050048,
+        0x0000000b, 0x00000000, 0x0000000b, 0x00000000, 0x00050048, 0x0000000b, 0x00000001, 0x0000000b, 0x00000001,
+        0x00050048, 0x0000000b, 0x00000002, 0x0000000b, 0x00000003, 0x00050048, 0x0000000b, 0x00000003, 0x0000000b,
+        0x00000004, 0x00040047, 0x0000001c, 0x0000000b, 0x0000002a, 0x00020013, 0x00000002, 0x00030021, 0x00000003,
+        0x00000002, 0x00030016, 0x00000006, 0x00000020, 0x00040017, 0x00000007, 0x00000006, 0x00000004, 0x00040015,
+        0x00000008, 0x00000020, 0x00000000, 0x0004002b, 0x00000008, 0x00000009, 0x00000001, 0x0004001c, 0x0000000a,
+        0x00000006, 0x00000009, 0x0006001e, 0x0000000b, 0x00000007, 0x00000006, 0x0000000a, 0x0000000a, 0x00040020,
+        0x0000000c, 0x00000003, 0x0000000b, 0x0004003b, 0x0000000c, 0x0000000d, 0x00000003, 0x00040015, 0x0000000e,
+        0x00000020, 0x00000001, 0x0004002b, 0x0000000e, 0x0000000f, 0x00000000, 0x00040017, 0x00000010, 0x00000006,
+        0x00000002, 0x0004002b, 0x00000008, 0x00000011, 0x00000006, 0x0004001c, 0x00000012, 0x00000010, 0x00000011,
+        0x0004002b, 0x00000006, 0x00000013, 0x00000000, 0x0004002b, 0x00000006, 0x00000014, 0xbf800000, 0x0005002c,
+        0x00000010, 0x00000015, 0x00000013, 0x00000014, 0x0004002b, 0x00000006, 0x00000016, 0x3f800000, 0x0005002c,
+        0x00000010, 0x00000017, 0x00000016, 0x00000014, 0x0005002c, 0x00000010, 0x00000018, 0x00000013, 0x00000016,
+        0x0005002c, 0x00000010, 0x00000019, 0x00000016, 0x00000016, 0x0009002c, 0x00000012, 0x0000001a, 0x00000015,
+        0x00000017, 0x00000018, 0x00000018, 0x00000017, 0x00000019, 0x00040020, 0x0000001b, 0x00000001, 0x0000000e,
+        0x0004003b, 0x0000001b, 0x0000001c, 0x00000001, 0x0004002b, 0x0000000e, 0x0000001e, 0x00000006, 0x00040020,
+        0x00000020, 0x00000007, 0x00000012, 0x00040020, 0x00000022, 0x00000007, 0x00000010, 0x00040020, 0x0000002e,
+        0x00000003, 0x00000007, 0x00050036, 0x00000002, 0x00000004, 0x00000000, 0x00000003, 0x000200f8, 0x00000005,
+        0x0004003b, 0x00000020, 0x00000021, 0x00000007, 0x0004003d, 0x0000000e, 0x0000001d, 0x0000001c, 0x0005008b,
+        0x0000000e, 0x0000001f, 0x0000001d, 0x0000001e, 0x0003003e, 0x00000021, 0x0000001a, 0x00050041, 0x00000022,
+        0x00000023, 0x00000021, 0x0000001f, 0x0004003d, 0x00000010, 0x00000024, 0x00000023, 0x00050087, 0x0000000e,
+        0x00000026, 0x0000001d, 0x0000001e, 0x0004006f, 0x00000006, 0x00000027, 0x00000026, 0x00050083, 0x00000006,
+        0x00000028, 0x00000027, 0x00000016, 0x00050050, 0x00000010, 0x00000029, 0x00000028, 0x00000013, 0x00050081,
+        0x00000010, 0x0000002a, 0x00000024, 0x00000029, 0x00050051, 0x00000006, 0x0000002b, 0x0000002a, 0x00000000,
+        0x00050051, 0x00000006, 0x0000002c, 0x0000002a, 0x00000001, 0x00070050, 0x00000007, 0x0000002d, 0x0000002b,
+        0x0000002c, 0x00000013, 0x00000016, 0x00050041, 0x0000002e, 0x0000002f, 0x0000000d, 0x0000000f, 0x0003003e,
+        0x0000002f, 0x0000002d, 0x000100fd, 0x00010038
+    };
+    /* #version 450
+     * layout(location=0) out vec4 c;
+     * void main(){ c=gl_FragCoord.x<8.?vec4(1,0,0,1):vec4(0,1,0,1); }
+     */
+    static const uint32_t fs[] = {
+        0x07230203, 0x00010000, 0x000d000b, 0x0000001b, 0x00000000, 0x00020011, 0x00000001, 0x0006000b, 0x00000001,
+        0x4c534c47, 0x6474732e, 0x3035342e, 0x00000000, 0x0003000e, 0x00000000, 0x00000001, 0x0007000f, 0x00000004,
+        0x00000004, 0x6e69616d, 0x00000000, 0x00000009, 0x0000000b, 0x00030010, 0x00000004, 0x00000007, 0x00040047,
+        0x00000009, 0x0000001e, 0x00000000, 0x00040047, 0x0000000b, 0x0000000b, 0x0000000f, 0x00020013, 0x00000002,
+        0x00030021, 0x00000003, 0x00000002, 0x00030016, 0x00000006, 0x00000020, 0x00040017, 0x00000007, 0x00000006,
+        0x00000004, 0x00040020, 0x00000008, 0x00000003, 0x00000007, 0x0004003b, 0x00000008, 0x00000009, 0x00000003,
+        0x00040020, 0x0000000a, 0x00000001, 0x00000007, 0x0004003b, 0x0000000a, 0x0000000b, 0x00000001, 0x00040015,
+        0x0000000c, 0x00000020, 0x00000000, 0x0004002b, 0x0000000c, 0x0000000d, 0x00000000, 0x00040020, 0x0000000e,
+        0x00000001, 0x00000006, 0x0004002b, 0x00000006, 0x00000011, 0x41000000, 0x00020014, 0x00000012, 0x0004002b,
+        0x00000006, 0x00000014, 0x3f800000, 0x0004002b, 0x00000006, 0x00000015, 0x00000000, 0x0007002c, 0x00000007,
+        0x00000016, 0x00000014, 0x00000015, 0x00000015, 0x00000014, 0x0007002c, 0x00000007, 0x00000017, 0x00000015,
+        0x00000014, 0x00000015, 0x00000014, 0x00040017, 0x00000018, 0x00000012, 0x00000004, 0x00050036, 0x00000002,
+        0x00000004, 0x00000000, 0x00000003, 0x000200f8, 0x00000005, 0x00050041, 0x0000000e, 0x0000000f, 0x0000000b,
+        0x0000000d, 0x0004003d, 0x00000006, 0x00000010, 0x0000000f, 0x000500b8, 0x00000012, 0x00000013, 0x00000010,
+        0x00000011, 0x00070050, 0x00000018, 0x00000019, 0x00000013, 0x00000013, 0x00000013, 0x00000013, 0x000600a9,
+        0x00000007, 0x0000001a, 0x00000019, 0x00000016, 0x00000017, 0x0003003e, 0x00000009, 0x0000001a, 0x000100fd,
+        0x00010038
+    };
+    static const uint8_t bra_self[16] = { 0x47, 0x79, 0, 0, 0xf0, 0xff, 0xff, 0xff, 0xff, 0xff, 0x83, 0x03 };
+    char key[2][65];
+    for (unsigned i = 0; i < 2; i++) {
+        uint64_t code = mem + 256 * i, len;
+        memset(t_mem() + code, 0, 128);
+        rl_st32(t_mem(), code, 1u | (4u << 5) | ((i ? 5u : 1u) << 10));
+        memcpy(t_mem() + code + 128, bra_self, sizeof bra_self);
+        CHECK(nvn_shader_key(t_mem(), code, key[i], &len));
+        CHECK_EQ(nvn_shader_stage(t_mem(), code), (int)i);
+    }
+    enum { HEAD = 12 + 2 * 40 };
+    uint8_t spv[HEAD + sizeof vs + sizeof fs] = "RLSPV001", spi[HEAD] = "RLSPI006";
+    rl_st32(spv, 8, 2);
+    rl_st32(spi, 8, 2);
+    uint32_t at = HEAD;
+    for (unsigned i = 0; i < 2; i++) {
+        unsigned stage = i ^ (strcmp(key[0], key[1]) > 0);
+        unsigned e = 12 + 40 * i;
+        for (unsigned j = 0; j < 32; j++) {
+            unsigned byte;
+            CHECK_EQ(sscanf(key[stage] + 2 * j, "%2x", &byte), 1);
+            spi[e + j] = spv[e + j] = (uint8_t)byte;
+        }
+        uint32_t n = stage ? sizeof fs : sizeof vs;
+        rl_st32(spv, e + 32, at);
+        rl_st32(spv, e + 36, n / 4);
+        memcpy(spv + at, stage ? fs : vs, n);
+        at += n;
+    }
+    for (unsigned i = 0; i < 2; i++) {
+        char path[560];
+        snprintf(path, sizeof path, "%s/table.%s", dir, i ? "rlspi" : "rlspv");
+        FILE *fp = fopen(path, "wb");
+        CHECK(fp != NULL);
+        CHECK_EQ(fwrite(i ? spi : spv, i ? sizeof spi : sizeof spv, 1, fp), 1u);
+        CHECK_EQ(fclose(fp), 0);
+    }
+}
+
+static void replay_pixels(rl_ctx *c, uint64_t heap, const nvn_cmdset *s, unsigned mode, unsigned tries,
+                          unsigned joins, unsigned flushes, unsigned immediate)
+{
+    uint64_t t0, j0, t1, j1, before[3], after[3];
+    nvn_vk_par_counts(&t0, &j0);
+    nvn_draw_indirect_counts(before);
+    nvn_vk_par_force(mode, 1);
+    nvn_rec_test_mode(2, true);
+    int rc = nvn_vk_run(c, t_mem(), heap + 0x800, s);
+    bool done = nvn_vk_settle();
+    nvn_rec_test_mode(-1, true);
+    nvn_vk_par_force(-1, 1);
+    CHECK_EQ(rc, RL_OK);
+    CHECK(done);
+    nvn_vk_par_counts(&t1, &j1);
+    nvn_draw_indirect_counts(after);
+    printf("mode=%u attempts=%llu joins=%llu\n", mode, (unsigned long long)(t1 - t0), (unsigned long long)(j1 - j0));
+    CHECK_EQ(t1 - t0, tries * mode);
+    CHECK_EQ(after[0] - before[0], flushes);
+    CHECK_EQ(after[1] - before[1], 0u);
+    CHECK_EQ(after[2] - before[2], immediate);
+    if (j1 - j0 != NVN_TEST_JOINS(joins * mode))
+        fprintf(stderr, "unexpected joins, last refusal: %s\n", nvn_vk_par_last_why());
+    CHECK_EQ(j1 - j0, NVN_TEST_JOINS(joins * mode));
+}
+
+static void array_pixels(rl_ctx *c, uint64_t heap, uint64_t cb, uint64_t gpu, uint64_t tex, uint64_t region)
+{
+    uint64_t mem = heap + 0x100000;
+    memset(t_mem() + heap + 0x740, 0, 16);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferClearColor, cb, 0, heap + 0x740, 15), RET);
+    c->x[4] = 2;
+    c->x[5] = 32;
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferMultiDrawArraysIndirectCount, cb, 4, gpu + 32, gpu), RET);
+    copy_texture_to_buffer(c, cb, tex, region, gpu + 0x1000);
+    FINISHED(s, c, cb);
+
+    uint8_t serial[16 * 8 * 4];
+    for (unsigned mode = 0; mode < 2; mode++) {
+        memset(t_mem() + mem, 0, 0x2000);
+        /* Both triangles on the right must draw. A third record would paint the left red. */
+        rl_st32(t_mem(), mem, 3);
+        memcpy(t_mem() + mem + 32, (uint32_t[]){ 3, 1, 6 }, 12);
+        memcpy(t_mem() + mem + 64, (uint32_t[]){ 3, 1, 9 }, 12);
+        memcpy(t_mem() + mem + 96, (uint32_t[]){ 6, 1, 0 }, 12);
+        replay_pixels(c, heap, s, mode, 1, 1, 0, 2);
+        uint8_t *pixels = t_mem() + mem + 0x1000;
+        if (!mode)
+            memcpy(serial, pixels, sizeof serial);
+        else
+            CHECK(!memcmp(serial, pixels, sizeof serial));
+        for (unsigned i = 0; i < 16 * 8; i++)
+            CHECK_EQ(rl_ld32(pixels, 4 * i), i % 16 < 8 ? 0u : 0xff00ff00u);
+    }
+}
+
+enum pixel_case { INDEXED_MULTI, ARRAY_MULTI, BYTE_INDICES, CONDITIONAL, SCENE, MOTION, OBJECT, LATE_BIND };
+
+/* The first draw can record successfully. The following byte-index draw must read the clear,
+ * forcing a late refusal if posted. Warm the pipeline, prove the retry, then enable one
+ * feature: even the first draw must now run on the owner only. */
+static void refusal_after_draw(rl_ctx *c, uint64_t heap, uint64_t cb, uint64_t gpu, uint64_t tex, uint64_t region,
+                               enum pixel_case which)
+{
+    uint64_t mem = heap + 0x100000;
+    memset(t_mem() + heap + 0x740, 0, 16);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferClearColor, cb, 0, heap + 0x740, 15), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferDrawArrays, cb, 4, 6, 6), RET);
+    if (which == LATE_BIND)
+        CHECK_EQ(call(c, nvnh_nvnCommandBufferBindProgram, cb, heap + 0x4000, 3, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferClearBuffer, cb, gpu, 4, 0x03020100), RET);
+    c->x[4] = gpu;
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferDrawElements, cb, 4, 0, 6), RET);
+    copy_texture_to_buffer(c, cb, tex, region, gpu + 0x1000);
+    FINISHED(s, c, cb);
+    for (unsigned i = 0; i < 3; i++) {
+        if (i == 1 && which == LATE_BIND)
+            continue;
+        if (i == 2 && which == SCENE) {
+            rl_scene_upscale d = { .game_share = 1 };
+            rl_scene_upscale_ask(&d);
+            CHECK(rl_scene_upscale_asked(&d));
+        }
+        if (i == 2 && (which == MOTION || which == OBJECT)) {
+            CHECK_EQ(rl_settings_set("picture.upscaler", "fsr2"), RL_SETTING_OK);
+            CHECK(rl_motion_wanted());
+            CHECK_EQ(nvn_objmotion_on(), which == OBJECT);
+        }
+        memset(t_mem() + mem, 0, 0x2000);
+        rl_st32(t_mem(), mem + 4, 0x0504);
+        replay_pixels(c, heap, s, i != 0, i == 1, 0, 0, 0);
+        for (unsigned j = 0; j < 16 * 8; j++)
+            CHECK_EQ(rl_ld32(t_mem(), mem + 0x1000 + 4 * j), j % 16 < 8 ? 0xff0000ffu : 0xff00ff00u);
+    }
+    if (which == SCENE)
+        rl_scene_upscale_drop();
+    if (which == MOTION || which == OBJECT)
+        CHECK_EQ(rl_settings_set("picture.upscaler", "auto"), RL_SETTING_OK);
+}
+
+/** The clear and CPU read share a worker range. Neither the old indices nor the old predicate
+ * would paint the left half. A correct replay must reject the range and paint it red. */
+static void local_write_pixels(rl_ctx *c, uint64_t heap, uint64_t cb, uint64_t gpu, uint64_t tex,
+                               uint64_t region, enum pixel_case which)
+{
+    uint64_t mem = heap + 0x100000;
+    memset(t_mem() + heap + 0x740, 0, 16);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferClearColor, cb, 0, heap + 0x740, 15), RET);
+    if (which == BYTE_INDICES) {
+        /* Replace the first four indices; the two trailing bytes already hold 4 and 5. */
+        CHECK_EQ(call(c, nvnh_nvnCommandBufferClearBuffer, cb, gpu, 4, 0x03020100), RET);
+        c->x[4] = gpu;
+        CHECK_EQ(call(c, nvnh_nvnCommandBufferDrawElements, cb, 4, 0, 6), RET);
+    } else {
+        /* The two reports become equal only after the clear. */
+        CHECK_EQ(call(c, nvnh_nvnCommandBufferClearBuffer, cb, gpu, 4, 1), RET);
+        CHECK_EQ(call(c, nvnh_nvnCommandBufferSetRenderEnableConditional, cb, 0, gpu, 0), RET);
+        CHECK_EQ(call(c, nvnh_nvnCommandBufferDrawArrays, cb, 4, 0, 6), RET);
+        CHECK_EQ(call(c, nvnh_nvnCommandBufferSetRenderEnable, cb, 1, 0, 0), RET);
+    }
+    copy_texture_to_buffer(c, cb, tex, region, gpu + 0x1000);
+    FINISHED(s, c, cb);
+
+    uint8_t serial[16 * 8 * 4];
+    for (unsigned mode = 0; mode < 2; mode++) {
+        memset(t_mem() + mem, 0, 0x2000);
+        if (which == BYTE_INDICES)
+            rl_st32(t_mem(), mem + 4, 0x0504);
+        else
+            rl_st64(t_mem(), mem + 16, 1);
+        replay_pixels(c, heap, s, mode, 1, 0, 0, 0);
+        uint8_t *pixels = t_mem() + mem + 0x1000;
+        if (!mode)
+            memcpy(serial, pixels, sizeof serial);
+        else
+            CHECK(!memcmp(serial, pixels, sizeof serial));
+        for (unsigned i = 0; i < 16 * 8; i++)
+            CHECK_EQ(rl_ld32(pixels, 4 * i), i % 16 < 8 ? 0xff0000ffu : 0u);
+    }
+}
+
+static void indirect_pixels(rl_ctx *c, uint64_t heap, uint64_t cb, const char *dir, enum pixel_case which)
+{
+    uint64_t mem = heap + 0x100000, gpu;
+    indirect_table(dir, mem + 0x6000);
+    if (!nvn_pool_make(heap + 0x100, mem, 0x10000, 0x18c) || (gpu = nvn_pool_gpu(heap + 0x100)) == mem) {
+        CHECK(!getenv("RELIFT_VK_REQUIRE"));
+        fprintf(stderr, "no device importing guest memory, skipped\n");
+        return;
+    }
+    uint64_t prog = heap + 0x4000, stages = heap + 0x5000;
+    rl_st64(t_mem(), stages, gpu + 0x6000);
+    rl_st64(t_mem(), stages + 8, 0);
+    rl_st64(t_mem(), stages + 16, gpu + 0x6100);
+    rl_st64(t_mem(), stages + 24, 0);
+    CHECK_EQ(call(c, nvnh_nvnProgramInitialize, prog, heap, 0, 0), RET);
+    CHECK_EQ(c->x[0], 1u);
+    CHECK_EQ(call(c, nvnh_nvnProgramSetShaders, prog, 2, stages, 0), RET);
+    CHECK_EQ(c->x[0], 1u);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferBindProgram, cb, prog, 3, 0), RET);
+    nvn_tex_desc d = { .target = 1,
+                       .format = 37,
+                       .width = 16,
+                       .height = 8,
+                       .depth = 1,
+                       .levels = 1,
+                       .swizzle = { 2, 3, 4, 5 },
+                       .pool = heap + 0x100,
+                       .offset = 0x8000 };
+    CHECK(nvn_tex_layout(&d));
+    uint64_t tex = heap + 0x3000, region = heap + 0x600, list = heap + 0x700;
+    nvn_region rg = { 0, 0, 0, 16, 8, 1 };
+    memcpy(t_mem() + region, &rg, sizeof rg);
+    rl_st64(t_mem(), list, tex);
+    CHECK(nvn_texture_record(tex, &d, NULL));
+    c->x[4] = c->x[5] = 0;
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferSetRenderTargets, cb, 1, list, 0), RET);
+    c->x[4] = 8;
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferSetViewport, cb, 0, 0, 16), RET);
+    c->x[4] = 8;
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferSetScissor, cb, 0, 0, 16), RET);
+
+    if (which >= SCENE) {
+        refusal_after_draw(c, heap, cb, gpu, tex, region, which);
+        return;
+    }
+    if (which == BYTE_INDICES || which == CONDITIONAL) {
+        local_write_pixels(c, heap, cb, gpu, tex, region, which);
+        return;
+    }
+    if (which == ARRAY_MULTI) {
+        array_pixels(c, heap, cb, gpu, tex, region);
+        return;
+    }
+    /* The GPU raises the first record from three vertices to six, covering the entire left half. */
+    memset(t_mem() + heap + 0x740, 0, 16);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferClearColor, cb, 0, heap + 0x740, 15), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferClearBuffer, cb, gpu, 4, 6), RET);
+    c->x[4] = gpu;
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferDrawElementsIndirect, cb, 4, 2, gpu + 1024), RET);
+    copy_texture_to_buffer(c, cb, tex, region, gpu + 0x1000);
+
+    /* One to two indexed records, 32 bytes apart. Each paints one triangle on the right. */
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferClearBuffer, cb, gpu + 64, 4, 2), RET);
+    c->x[4] = gpu + 96;
+    c->x[5] = gpu + 64;
+    c->x[6] = 3;
+    c->x[7] = 32;
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferMultiDrawElementsIndirectCount, cb, 4, 2, gpu + 1024), RET);
+    copy_texture_to_buffer(c, cb, tex, region, gpu + 0x2000);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferClearColor, cb, 0, heap + 0x740, 15), RET);
+    /* Zero to five, limited to two array draws. Repaint both halves. */
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferClearBuffer, cb, gpu + 288, 4, 5), RET);
+    c->x[4] = 2;
+    c->x[5] = 32;
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferMultiDrawArraysIndirectCount, cb, 4, gpu + 320, gpu + 288), RET);
+    copy_texture_to_buffer(c, cb, tex, region, gpu + 0x3000);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferClearColor, cb, 0, heap + 0x740, 15), RET);
+    /* Same two indexed records with a CPU count and a fresh clear: only green should survive. */
+    c->x[4] = gpu + 96;
+    c->x[5] = gpu + 384;
+    c->x[6] = 3;
+    c->x[7] = 32;
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferMultiDrawElementsIndirectCount, cb, 4, 2, gpu + 1024), RET);
+    copy_texture_to_buffer(c, cb, tex, region, gpu + 0x4000);
+    FINISHED(s, c, cb);
+
+    enum { BYTES = 16 * 8 * 4 };
+    uint8_t serial[4][BYTES];
+    for (unsigned mode = 0; mode < 2; mode++) {
+        memset(t_mem() + mem, 0, 0x5000);
+        memcpy(t_mem() + mem, (uint32_t[]){ 3, 1, 0 }, 12);
+        rl_st32(t_mem(), mem + 64, 1);
+        memcpy(t_mem() + mem + 96, (uint32_t[]){ 3, 1, 6 }, 12);
+        memcpy(t_mem() + mem + 128, (uint32_t[]){ 6, 1, 9 }, 12);
+        /* Vertices 0..5 form the left rectangle, 6..11 the right. Repeat the last triangle
+         * to keep the second record at six indices without changing coverage. */
+        for (unsigned i = 0; i < 12; i++)
+            rl_st32(t_mem(), mem + 1024 + i * 4, i);
+        for (unsigned i = 12; i < 15; i++)
+            rl_st32(t_mem(), mem + 1024 + i * 4, i - 3);
+        memcpy(t_mem() + mem + 320, (uint32_t[]){ 6, 1, 0, 0, 0, 0, 0, 0, 6, 1, 6, 0 }, 48);
+        rl_st32(t_mem(), mem + 384, 2);
+
+        /* Refusals do not count twice: three flushes, two immediate record reads and the final count and records. */
+        replay_pixels(c, heap, s, mode, 4, 1, 3, 4);
+        for (unsigned z = 0; z < 4; z++) {
+            uint8_t *pixels = t_mem() + mem + 0x1000 * (z + 1);
+            if (!mode)
+                memcpy(serial[z], pixels, BYTES);
+            else
+                CHECK(!memcmp(serial[z], pixels, BYTES));
+            uint32_t left = z == 3 ? 0 : 0xff0000ffu, right = z == 0 ? 0 : 0xff00ff00u;
+            for (unsigned i = 0; i < 16 * 8; i++)
+                CHECK_EQ(rl_ld32(pixels, 4 * i), i % 16 < 8 ? left : right);
+        }
+    }
+}
+
+static void draw_pixels(enum pixel_case which)
+{
+    RECORDING(c, heap, cb);
+    char dir[512];
+    const char *base = getenv("TMPDIR");
+    snprintf(dir, sizeof dir, "%s/relift-indirect-XXXXXX", base && *base ? base : ".");
+    CHECK(mkdtemp(dir) != NULL);
+    CHECK_EQ(setenv("RELIFT_NVN_SHADERS", dir, 1), 0);
+    CHECK_EQ(setenv("RELIFT_NVN_TABLES", dir, 1), 0);
+    indirect_pixels(c, heap, cb, dir, which);
+    CHECK_EQ(nftw(dir, remove_entry, 16, FTW_DEPTH | FTW_PHYS), 0);
+}
+
+TEST(nvn_worker_refusal_after_draw_scene)
+{
+    draw_pixels(SCENE);
+}
+
+TEST(nvn_worker_refusal_after_draw_motion)
+{
+    CHECK_EQ(setenv("RELIFT_OBJECT_MOTION", "0", 1), 0);
+    draw_pixels(MOTION);
+}
+
+TEST(nvn_worker_refusal_after_draw_object)
+{
+    CHECK_EQ(setenv("RELIFT_OBJECT_MOTION", "allcapture", 1), 0);
+    draw_pixels(OBJECT);
+}
+
+TEST(nvn_worker_refusal_after_draw_late_bind)
+{
+    draw_pixels(LATE_BIND);
+}
+
+/** Only the last of four draw ranges can join: each earlier draw needs a flush to see its own
+ * range's GPU write. Compare every intermediate readback with the serial replay and a fixed oracle. */
+TEST(nvn_indexed_multidraw_on_the_worker_matches_serial_pixels)
+{
+    draw_pixels(INDEXED_MULTI);
+}
+
+/** A single array range with no prior GPU writes must join, respect the stride and clamp the count. */
+TEST(nvn_array_multidraw_on_the_worker_matches_serial_pixels)
+{
+    draw_pixels(ARRAY_MULTI);
+}
+TEST(nvn_worker_clear_before_byte_indices_matches_serial_pixels)
+{
+    draw_pixels(BYTE_INDICES);
+}
+
+TEST(nvn_worker_clear_before_conditional_matches_serial_pixels)
+{
+    draw_pixels(CONDITIONAL);
+}
+
+/* Use the same TLS and disposable segment as par_job. Resetting the context per observation makes
+ * each refusal independent; an earlier failure cannot mask a later stale read. */
+TEST(nvn_worker_deferred_reports_are_writers_before_join)
+{
+    RECORDING(c, heap, cb);
+    (void)cb;
+    if (!nvn_vk_ready()) {
+        CHECK(!getenv("RELIFT_VK_REQUIRE"));
+        printf("  skipped: no host Vulkan device\n");
+        return;
+    }
+    static nvn_gfx st;
+    nvn_gfx_init(&st);
+    uint64_t at = heap + 0x100000, value;
+    replay r = { .c = c, .mem = t_mem(), .st = &st };
+    CHECK(nvn_vk_begin(&r));
+    /* Create the slot's timestamp pool and reporting thread before the worker starts. */
+    CHECK_EQ(nvn_counters_report(&r, 0, at + 64), RL_OK);
+    CHECK(nvn_counters_report_due(at + 64, 16));
+    nvn_rctx *rc = nvn_vk_rctx_new();
+    nvn_counters_ctx *cc = nvn_counters_ctx_new();
+    nvn_rec_seg *seg = nvn_rec_seg_new();
+    CHECK(rc && cc && seg);
+    unsigned refused_mask = 0;
+    for (unsigned i = 0; i < 6; i++) {
+        nvn_vk_rctx_copy(rc, NULL);
+        CHECK(nvn_counters_ctx_start(cc));
+        nvn_rec_seg_reset(seg, g.cb);
+        nvn_vk_rctx_use(rc);
+        nvn_counters_ctx_use(cc);
+        nvn_rec_seg_begin(seg);
+        int report = nvn_counters_report(&r, 0, at);
+        /* Neither report covers this word; checking it must not force a retry. */
+        bool clean = nvn_vk_reading_guest(at + 16, 8) && !nvn_vk_rctx_failed(rc, NULL) && !nvn_counters_ctx_failed(cc);
+        bool refused, run;
+        st.render_addr = at;
+        st.render_mode = NVN_RENDER_IF_EQUAL;
+        switch (i) {
+        case 0: refused = nvn_counters_report_due(at + 15, 1); break;
+        case 1: refused = nvn_counters_known(at, &value) < 0; break;
+        case 2: refused = nvn_draw_render_enabled_gpu(&r, &run) != RL_OK; break;
+        case 3: refused = !nvn_draw_indirect_settle(&r, at, 4); break;
+        case 4: refused = !nvn_vk_reading_guest(at + 8, 8); break;
+        default: refused = !nvn_vk_reading_guest(at + 64, 8); break;
+        }
+        nvn_rec_seg_end();
+        nvn_counters_ctx_use(NULL);
+        nvn_vk_rctx_use(NULL);
+        CHECK_EQ(report, RL_OK);
+        CHECK(clean && nvn_rec_seg_calls(seg));
+        fprintf(stderr, "report probe %u refused=%d\n", i, refused);
+        if (refused && nvn_vk_rctx_failed(rc, NULL))
+            refused_mask |= 1u << i;
+        CHECK(!nvn_counters_report_due(at, 16));
+    }
+    nvn_rec_seg_free(seg);
+    CHECK_EQ(refused_mask, 0x3fu);
+    nvn_counters_ctx_free(cc);
+    nvn_vk_rctx_free(rc);
+    CHECK(nvn_vk_flush(&r));
+}
+
+TEST(nvn_worker_uniform_views_respect_local_writes)
+{
+    RECORDING(c, heap, cb);
+    (void)cb;
+    CHECK_EQ(setenv("RELIFT_NVN_UB_OVERLAY", "1", 1), 0);
+    if (!nvn_vk_ready()) {
+        CHECK(!getenv("RELIFT_VK_REQUIRE"));
+        printf("  skipped: no host Vulkan device\n");
+        return;
+    }
+    replay r = { .c = c, .mem = t_mem() };
+    CHECK(nvn_vk_begin(&r));
+    uint64_t at = heap + 0x100000;
+    uint8_t scratch[16], bytes[4] = { 1 };
+    nvn_rctx *rc = nvn_vk_rctx_new();
+    CHECK(rc);
+    unsigned refused_mask = 0;
+    for (int i = 0; i < 3; i++) {
+        g.uniform_pending = i != 0;
+        nvn_vk_rctx_copy(rc, NULL);
+        nvn_vk_rctx_use(rc);
+        bool readable = nvn_vk_uniform_view(&r, at, 16, i == 2, scratch) != NULL;
+        if (!i)
+            nvn_vk_mark_write_range(at + 12, 4);
+        else
+            nvn_vk_mark_uniform_update(at + 12, 4, bytes);
+        const uint8_t *p = nvn_vk_uniform_view(&r, at, 16, i == 2, scratch);
+        nvn_vk_rctx_use(NULL);
+        g.uniform_pending = false;
+        fprintf(stderr, "uniform overlay=%d wait=%d refused=%d\n", i != 0, i == 2, !p);
+        CHECK(readable);
+        if (!p && nvn_vk_rctx_failed(rc, NULL))
+            refused_mask |= 1u << i;
+    }
+    CHECK_EQ(refused_mask, 7u);
+    nvn_vk_rctx_free(rc);
+    CHECK(nvn_vk_flush(&r));
+}
+
+static void worker_mirror_command(bool uniform)
+{
+    RECORDING(c, heap, cb);
+    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+    if (!nvn_vk_ready()) {
+        CHECK(!getenv("RELIFT_VK_REQUIRE"));
+        printf("  skipped: no host Vulkan device\n");
+        return;
+    }
+    uint64_t at = heap + 0x100000, pool = heap + 0x100;
+    CHECK(nvn_pool_make(pool, at, 0x40000, 0));
+    uint64_t gpu = nvn_pool_gpu(pool);
+    CHECK(nvn_mirror_guest(at, 4));
+    if (uniform)
+        update_uniform_buffer(c, cb, gpu, 0, heap + 0x800, 4);
+    else
+        CHECK_EQ(call(c, nvnh_nvnCommandBufferClearBuffer, cb, gpu, 4, 1), RET);
+    FINISHED(s, c, cb);
+    CHECK_EQ(s->n, 1u);
+    static nvn_gfx st;
+    nvn_gfx_init(&st);
+    replay r = { .c = c, .mem = t_mem(), .st = &st, .s = s };
+    CHECK(nvn_vk_begin(&r));
+    CHECK(!nvn_mirror_sync_idle());
+    nvn_rctx *rc = nvn_vk_rctx_new();
+    nvn_rec_seg *seg = nvn_rec_seg_new();
+    CHECK(rc && seg);
+    nvn_vk_rctx_copy(rc, NULL);
+    nvn_rec_seg_reset(seg, g.cb);
+    nvn_vk_rctx_use(rc);
+    nvn_rec_seg_begin(seg);
+    int status = nvn_vk_cmd(&r, &s->cmds[0]);
+    nvn_rec_seg_end();
+    nvn_vk_rctx_use(NULL);
+    bool idle = nvn_mirror_sync_idle();
+    fprintf(stderr, "mirror status=%d idle=%d calls=%u\n", status, idle, nvn_rec_seg_calls(seg));
+    CHECK(status != RL_OK && nvn_vk_rctx_failed(rc, NULL));
+    CHECK(!idle && !nvn_rec_seg_calls(seg));
+    CHECK(!g.uniform_pending);
+    nvn_rec_seg_free(seg);
+    nvn_vk_rctx_free(rc);
+    CHECK_EQ(nvn_vk_cmd(&r, &s->cmds[0]), RL_OK);
+    CHECK(nvn_vk_flush(&r));
+    CHECK_EQ(rl_settings_set("nvn.memory", "auto"), RL_SETTING_OK);
+}
+
+TEST(nvn_worker_mirrored_clear_preserves_dirty_tracking) { worker_mirror_command(false); }
+TEST(nvn_worker_mirrored_update_preserves_dirty_tracking) { worker_mirror_command(true); }
+
+/* The earlier draw is disposable. The last element starts at 4 + 2*12,
+ * so an R32G32_UINT needs 36 bound bytes, even when the pool is larger. */
+TEST(nvn_worker_refusal_after_draw_integer_span)
+{
+    RECORDING(c, heap, cb);
+    (void)cb;
+    IMPORTED_POOL(c, heap, gpu, mem, nvn_worker_refusal_after_draw_integer_span);
+    static nvn_gfx st;
+    nvn_gfx_init(&st);
+    st.vb[0].addr = gpu;
+    memset(t_mem() + mem, 7, 64);
+    replay r = { .c = c, .mem = t_mem(), .st = &st };
+    nvn_rec_test_mode(2, true);
+    CHECK(nvn_vk_begin(&r));
+    nvn_rctx *rc = nvn_vk_rctx_new();
+    nvn_rec_seg *seg = nvn_rec_seg_new();
+    CHECK(rc && seg);
+    uint64_t off;
+    unsigned refused = 0;
+    for (unsigned i = 0; i < 4; i++) {
+        uint32_t stride = i < 2 ? 12 : 0;
+        st.vb[0].size = (i < 2 ? 36 : 12) - (i & 1);
+        nvn_vk_rctx_copy(rc, NULL);
+        nvn_rec_seg_reset(seg, g.cb);
+        nvn_vk_rctx_use(rc);
+        nvn_rec_seg_begin(seg);
+        VK(vkCmdDraw)(g.cb, 3, 1, 0, 0);
+        int status = nvn_draw_stage_integer(&r, 0, 4, stride, VK_FORMAT_R32G32_UINT, 3, &off);
+        nvn_rec_seg_end();
+        nvn_vk_rctx_use(NULL);
+        CHECK_EQ(nvn_rec_seg_calls(seg), 1u);
+        if (status != RL_OK && nvn_vk_rctx_failed(rc, NULL))
+            refused |= 1u << i;
+        else
+            CHECK(status == RL_OK && !nvn_vk_rctx_failed(rc, NULL));
+    }
+    nvn_rec_seg_free(seg);
+    nvn_vk_rctx_free(rc);
+    st.vb[0].size = 36;
+    CHECK_EQ(nvn_draw_stage_integer(&r, 0, 4, 12, VK_FORMAT_R32G32_UINT, 3, &off), RL_OK);
+    st.vb[0].size--;
+    int serial = nvn_draw_stage_integer(&r, 0, 4, 12, VK_FORMAT_R32G32_UINT, 3, &off);
+    nvn_rec_test_mode(-1, true);
+    fprintf(stderr, "integer refusal mask=%x serial=%d\n", refused, serial);
+    CHECK_EQ(refused, 0xau);
+    CHECK(serial != RL_OK);
+}
+
+TEST(nvn_worker_shader_key_and_mesh_ranges_validate_inputs)
+{
+    RECORDING(c, heap, cb);
+    (void)cb;
+    if (!nvn_vk_ready()) {
+        CHECK(!getenv("RELIFT_VK_REQUIRE"));
+        printf("  skipped: no host Vulkan device\n");
+        return;
+    }
+    static nvn_gfx st;
+    static nvn_module m;
+    nvn_gfx_init(&st);
+    replay r = { .c = c, .mem = t_mem(), .st = &st };
+    uint64_t at = heap + 0x100000, len;
+    static const uint8_t end[16] = { 0x47, 0x79, 0, 0, 0xf0, 0xff, 0xff, 0xff, 0xff, 0xff, 0x83, 0x03 };
+    memcpy(t_mem() + at + 128, end, sizeof end);
+    char key[65];
+    CHECK(nvn_shader_key(t_mem(), at, key, &len));
+    nvn_rctx *rc = nvn_vk_rctx_new();
+    CHECK(rc);
+    nvn_vk_rctx_copy(rc, NULL);
+    nvn_vk_rctx_use(rc);
+    bool readable = nvn_shader_key(t_mem(), at, key, &len);
+    nvn_vk_mark_write_range(at + 128, 4);
+    bool keyed = nvn_shader_key(t_mem(), at, key, &len);
+    nvn_vk_rctx_use(NULL);
+    bool key_failed = !keyed && nvn_vk_rctx_failed(rc, NULL);
+    nvn_vk_rctx_copy(rc, NULL);
+    nvn_vk_rctx_use(rc);
+    nvn_vk_mark_write_range(at + 4, 4);
+    st.consts[0].addr = at;
+    st.consts[0].size = 16;
+    nvn_draw_mesh_store_ranges_at(&r, &st, &m, 0);
+    nvn_vk_rctx_use(NULL);
+    fprintf(stderr, "key refused=%d mesh refused=%d\n", key_failed, nvn_vk_rctx_failed(rc, NULL));
+    CHECK(readable && key_failed && nvn_vk_rctx_failed(rc, NULL));
+    nvn_vk_rctx_free(rc);
+}
+
+TEST(nvn_worker_uniform_pending_is_published_only_at_join)
+{
+    RECORDING(c, heap, cb);
+    if (!nvn_vk_ready()) {
+        CHECK(!getenv("RELIFT_VK_REQUIRE"));
+        printf("  skipped: no host Vulkan device\n");
+        return;
+    }
+    uint64_t at = heap + 0x100000, pool = heap + 0x100;
+    CHECK(nvn_pool_make(pool, at, 0x10000, 0x18c));
+    uint64_t gpu = nvn_pool_gpu(pool);
+    CHECK(gpu != at && !nvn_mirror_guest(at, 4));
+    update_uniform_buffer(c, cb, gpu, 0, heap + 0x800, 4);
+    FINISHED(s, c, cb);
+    static nvn_gfx st;
+    nvn_gfx_init(&st);
+    replay r = { .c = c, .mem = t_mem(), .st = &st, .s = s };
+    CHECK(nvn_vk_begin(&r));
+    nvn_rctx *rc = nvn_vk_rctx_new();
+    nvn_rec_seg *seg = nvn_rec_seg_new();
+    CHECK(rc && seg && !g.uniform_pending);
+    nvn_vk_rctx_copy(rc, NULL);
+    nvn_rec_seg_reset(seg, g.cb);
+    nvn_vk_rctx_use(rc);
+    nvn_rec_seg_begin(seg);
+    int status = nvn_vk_cmd(&r, &s->cmds[0]);
+    nvn_rec_seg_end();
+    nvn_vk_rctx_use(NULL);
+    CHECK_EQ(status, RL_OK);
+    CHECK(!nvn_vk_rctx_failed(rc, NULL));
+    CHECK(!g.uniform_pending);
+    nvn_vk_rctx_join_marks(rc);
+    CHECK(g.uniform_pending);
+    nvn_rec_seg_free(seg);
+    nvn_vk_rctx_free(rc);
+    CHECK(nvn_vk_flush(&r));
+}
+
+TEST(nvn_worker_mirror_spans_are_owner_only)
+{
+    RECORDING(c, heap, cb);
+    (void)cb;
+    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+    if (!nvn_vk_ready()) {
+        CHECK(!getenv("RELIFT_VK_REQUIRE"));
+        printf("  skipped: no host Vulkan device\n");
+        return;
+    }
+    uint64_t at = heap + 0x100000, pool = heap + 0x100;
+    CHECK(nvn_pool_make(pool, at, 0x40000, 0));
+    uint64_t gpu = nvn_pool_gpu(pool);
+    CHECK(nvn_mirror_guest(at, 4));
+    replay r = { .c = c, .mem = t_mem() };
+    CHECK(nvn_mirror_sync(&r, true) && nvn_vk_begin(&r));
+    CHECK(!nvn_mirror_readback_pending());
+    nvn_rctx *rc = nvn_vk_rctx_new();
+    CHECK(rc);
+    nvn_vk_rctx_copy(rc, NULL);
+    nvn_vk_rctx_use(rc);
+    nvn_mirror_binding_by(gpu, 16, NVN_MW_BASE, false);
+    nvn_vk_rctx_use(NULL);
+    bool clean = nvn_vk_rctx_failed(rc, NULL) && !nvn_mirror_readback_pending();
+    nvn_mirror_written(gpu, 16);
+    CHECK(nvn_mirror_readback_pending());
+    nvn_vk_rctx_copy(rc, NULL);
+    nvn_vk_rctx_use(rc);
+    bool read = nvn_vk_reading_guest(at, 4);
+    nvn_vk_rctx_use(NULL);
+    fprintf(stderr, "mirror clean=%d read=%d\n", clean, read);
+    CHECK(clean && !read && nvn_vk_rctx_failed(rc, NULL));
+    nvn_vk_rctx_free(rc);
+    CHECK(nvn_vk_flush(&r));
+    CHECK_EQ(rl_settings_set("nvn.memory", "auto"), RL_SETTING_OK);
 }

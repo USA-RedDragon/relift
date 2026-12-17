@@ -741,6 +741,8 @@ bool nvn_xfb_scratch(replay *r, uint64_t bytes, uint64_t *gpu)
 
 int nvn_xfb_draw_finish(replay *r, const nvn_xfb_draw *x)
 {
+    if (NVN_OWNER("finish transform feedback"))
+        return RL_PENDING;
     nvn_gfx *st = r->st;
     int rc = settle(r);
     if (rc != RL_OK)
@@ -851,6 +853,8 @@ int nvn_xfb_draw_prepare(replay *r, const nvn_module *last, uint32_t mode, uint3
 
 void nvn_xfb_draw_begin(VkCommandBuffer cb, const nvn_xfb_draw *x)
 {
+    if (nvn_vk_range_worker())
+        return;
     if (!x->n)
         return;
     VkBuffer cbufs[NVN_XFB_BUFFERS];
@@ -867,6 +871,8 @@ void nvn_xfb_draw_begin(VkCommandBuffer cb, const nvn_xfb_draw *x)
 
 void nvn_xfb_draw_end(VkCommandBuffer cb, const nvn_xfb_draw *x)
 {
+    if (nvn_vk_range_worker())
+        return;
     if (!x->n)
         return;
     VkBuffer cbufs[NVN_XFB_BUFFERS];

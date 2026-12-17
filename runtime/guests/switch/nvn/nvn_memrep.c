@@ -13,6 +13,8 @@
 
 void nvn_memrep_bind(uint64_t gpu, uint64_t bytes, uint32_t use)
 {
+    if (nvn_vk_range_worker())
+        return;
     if (!gpu || !rl_gpumem_on())
         return;
     uint64_t memory, size;

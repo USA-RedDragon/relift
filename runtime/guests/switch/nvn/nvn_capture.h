@@ -9,6 +9,7 @@
 #include "nvn_vm.h"
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /** @brief Captures kept: a replay may run this many takes behind the guest and still read exact bytes. */
@@ -57,6 +58,14 @@ void nvn_capture_written_hook(bool (*fn)(uint64_t a));
 #define NVN_RD_SITE(what) __FILE_NAME__ ":" NVN_RD_STR(__LINE__) " " what
 #define NVN_RD_STR2(x) #x
 #define NVN_RD_STR(x) NVN_RD_STR2(x)
+/** @brief Only a disposable range installs a read guard. A rejected read fails the range;
+ * it must replay on the owner, never wait, speculate or publish a result from live bytes. */
+extern _Thread_local bool (*nvn_range_read_guard)(uint64_t guest, uint64_t size);
+static inline bool nvn_worker_read(uint64_t guest, uint64_t size)
+{
+    return __builtin_expect(nvn_range_read_guard == NULL, 1) || nvn_range_read_guard(guest, size);
+}
+
 /** @brief RELIFT_NVN_READ_STATS as read (-1 before the first read: nvn_rd_note reads it). */
 extern int nvn_rd_stats_flag;
 /** @brief Counts the read of n bytes at guest by the replay on this thread at site (RELIFT_NVN_READ_STATS). */
@@ -67,6 +76,10 @@ void nvn_rd_note(const char *site, const uint8_t *mem, uint64_t guest, uint64_t 
  */
 static inline const uint8_t *nvn_rd_at(const char *site, const uint8_t *mem, uint64_t guest, uint64_t n)
 {
+    /* Workers must preflight bulk reads before allocating or mutating anything. Also check at
+     * the actual access: e.g. an earlier draw of a multidraw can add a write after preflight. */
+    if (!nvn_worker_read(guest, n))
+        return NULL;
     if (__builtin_expect(nvn_rd_stats_flag != 0, 0))
         nvn_rd_note(site, mem, guest, n);
     return mem + guest;

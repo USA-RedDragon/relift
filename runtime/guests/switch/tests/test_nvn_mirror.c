@@ -6390,6 +6390,36 @@ TEST(nvn_mirror_made_at_a_freed_imports_address_takes_it_and_holds_the_guests_by
     nvn_mirror_free(&mir);
 }
 
+/* The decision starts with an owned import, even without address replay: the
+ * setting read happens before the host capability check. */
+TEST(nvn_worker_pool_write_is_decided_only_when_accepted)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000), hp = hos.vm.host_page;
+    CHECK(nvn_vk_ready());
+    CHECK(nvn_pool_make(heap, heap + 0x100000, 16 * hp, 0x24));
+    uint64_t gpu = nvn_pool_gpu(heap);
+    nvn_rctx *rc = nvn_vk_rctx_new();
+    CHECK(rc);
+    uint64_t before = nvn_pool_stored_setting_reads();
+    for (unsigned i = 0; i < 2; i++) {
+        nvn_vk_rctx_copy(rc, NULL);
+        nvn_vk_rctx_use(rc);
+        nvn_pool_stored(gpu + 8 * hp);
+        if (!i)
+            nvn_vk_range_fail("discard after storage write");
+        nvn_vk_rctx_use(NULL);
+        CHECK(!nvn_pool_migrations_due());
+        CHECK_EQ(nvn_pool_stored_setting_reads(), before);
+        CHECK_EQ(nvn_vk_rctx_failed(rc, NULL), !i);
+    }
+    nvn_vk_rctx_adopt(rc);
+    nvn_vk_rctx_free(rc);
+    CHECK_EQ(nvn_pool_stored_setting_reads(), before + 1);
+    c->x[0] = heap;
+    nvnh_nvnMemoryPoolFinalize(c, t_mem());
+}
+
 /* An imported pool a program stores to moves to a mirror between batches at the same GPU address: the device's
  * writes made through the import stay in guest memory, a CPU write after the move reaches the device, the device's
  * writes through the mirror come back, the span and the pool table name the mirror, and a pool finalized and made

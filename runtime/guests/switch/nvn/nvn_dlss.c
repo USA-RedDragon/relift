@@ -1594,7 +1594,7 @@ static struct {
 bool nvn_scene_capturing;
 
 /** @brief Whether a mod asks for a replacement now (looked up once per guest frame). */
-static bool scene_asked(void)
+bool nvn_scene_asked(void)
 {
     uint64_t f = rl_frame_count();
     if (f != sc.asked_frame || !sc.asked_frame) {
@@ -1613,7 +1613,7 @@ static float f32_at(const uint8_t *b, uint32_t off)
 
 void nvn_scene_draw(replay *r)
 {
-    if (!scene_asked())
+    if (!nvn_scene_asked())
         return;
     nvn_gfx *gs = r->st;
     const rl_scene_camera *c = &sc.d.camera;
@@ -1654,7 +1654,7 @@ bool nvn_scene_shape(bool have, uint32_t sw, uint32_t sh, uint32_t ntex, uint32_
 
 bool nvn_scene_wants(const char *key)
 {
-    if (!scene_asked())
+    if (!nvn_scene_asked())
         return false;
     /* "*": any compute dispatch whose bindings have the pass's shape (nvn_scene_replace checks it). */
     bool match = sc.d.program[0] == '*';

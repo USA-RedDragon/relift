@@ -1945,7 +1945,18 @@ TEST(nvn_an_image_of_a_removed_pool_is_freed_after_its_last_batch)
     uint32_t kind = 9, dim = 9, slot = UINT32_MAX;
     CHECK_EQ(nvn_texset_bind(&r, 23u, &kind, &dim, &slot), RL_OK);
     CHECK(nvn_vk_begin(&r));
+    setenv("RELIFT_NVN_IMAGE_MEMO", "1", 1);
     nvn_obj_free(nvn_obj_get(pool, NVN_POOL));
+    nvn_rctx *rc = nvn_vk_rctx_new();
+    CHECK(rc);
+    uint64_t epoch = g.image_epoch;
+    nvn_vk_rctx_use(rc);
+    vimg *miss = nvn_vk_image(&r, tex);
+    nvn_vk_rctx_use(NULL);
+    CHECK_EQ(nvn_vk_retired_count(), 0u);
+    CHECK_EQ(epoch, g.image_epoch);
+    CHECK(!miss && nvn_vk_rctx_failed(rc, NULL));
+    nvn_vk_rctx_free(rc);
     nvn_vk_retire_images();
     CHECK_EQ(nvn_vk_retired_count(), 1u);
     nvn_vk_retire_images();
@@ -2393,6 +2404,15 @@ TEST(nvn_texset_binds_of_ranges_on_other_threads_are_logged_and_joined_in_order)
     CHECK_EQ(nvn_texset_bind_set(&r, &owner, 3, 1, set2, k, d, s2), RL_OK);
     CHECK_EQ(nvn_texset_bind_set(&r, &owner, 3, 1, set1, k, d, s1), RL_OK);
     uint32_t nser = nvn_texset_test_bound(ser, 8, &c1, &h1);
+    nvn_rctx *discard = nvn_vk_rctx_new();
+    CHECK(discard && nser == 2);
+    nvn_vk_rctx_use(discard);
+    nvn_texset_uses_recorded();
+    nvn_vk_range_fail("discard after finishing a draw");
+    nvn_vk_rctx_use(NULL);
+    CHECK_EQ(nvn_texset_test_bound(par, 8, &c1, &h1), nser);
+    CHECK(!memcmp(ser, par, nser * sizeof *ser));
+    nvn_vk_rctx_free(discard);
     nvn_texset_uses_recorded();
     if (h1 - h0 != 2) {
         printf("  skipped: the memo did not hit (%llu hits)\n", (unsigned long long)(h1 - h0));

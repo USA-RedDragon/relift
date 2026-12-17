@@ -122,6 +122,8 @@ static bool switch_on(void)
     return nvn_crumb_wanted((uint32_t)rl_setting_cached("gpu.breadcrumbs", RL_SETTING_ENUM, &cache), C.vendor);
 }
 
+bool nvn_crumb_active(void) { return nvn_crumb_on() && switch_on(); }
+
 void nvn_crumb_init(void)
 {
     if (C.tried || C.mode == MODE_TEST)
@@ -178,7 +180,13 @@ none:
 
 uint64_t nvn_crumb_before(const struct replay *r, char kind, const nvn_draw_crumb *draw)
 {
-    if (C.mode == MODE_NONE || !switch_on())
+    if (nvn_vk_range_worker()) {
+        /* par_try checked the setting; don't initialize a setting cache here. */
+        if (forced > 0 && nvn_crumb_on())
+            NVN_OWNER("GPU draw breadcrumbs");
+        return 0;
+    }
+    if (!nvn_crumb_active())
         return 0;
     nvn_crumb_entry e = { .batch = nvn_vk_submitted() + 1, .kind = kind, .draw = *draw };
     if (r) {
@@ -193,6 +201,8 @@ uint64_t nvn_crumb_before(const struct replay *r, char kind, const nvn_draw_crum
 
 void nvn_crumb_after(uint64_t marker)
 {
+    if (marker && NVN_OWNER("a breadcrumb marker"))
+        return;
     if (!marker)
         return;
     if (C.mode == MODE_AMD)
