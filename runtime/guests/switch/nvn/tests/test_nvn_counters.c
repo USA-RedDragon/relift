@@ -8,6 +8,7 @@
 #include "nvn_stats.h"
 #include "runner.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 TEST(nvn_timestamps_of_both_pipe_locations_write_the_guest_clock)
@@ -104,6 +105,31 @@ TEST(nvn_eight_bit_indices_widen_around_a_marker_that_is_not_all_ones)
     CHECK_EQ(dst[1], 0xffff);
     CHECK_EQ(dst[2], 0xff);
     CHECK_EQ(dst[3], 200);
+}
+
+TEST(nvn_restart_stats_keep_unknown_values_out_of_the_last_bucket)
+{
+    nvn_stats_reset(NULL, true);
+    for (uint32_t i = 0; i < 34; i++)
+        nvn_stats_restart(i);
+    nvn_stats_restart(31);
+    nvn_stats_restart(32);
+    CHECK_EQ(nvn_stats_restart_count(31), 2);
+    CHECK_EQ(nvn_stats_restart_count(32), 0);
+    for (int pass = 0; pass < 2; pass++) {
+        char *text = NULL;
+        size_t size = 0;
+        FILE *f = open_memstream(&text, &size);
+        CHECK(f != NULL);
+        nvn_stats_print(f);
+        CHECK_EQ(fclose(f), 0);
+        if (!pass)
+            CHECK(strstr(text, "restart\tother\t3\n") != NULL);
+        else
+            CHECK(strstr(text, "restart\tother") == NULL);
+        free(text);
+        nvn_stats_reset(NULL, false);
+    }
 }
 
 TEST(nvn_primitive_restart_takes_any_index_and_the_stats_count_it)
