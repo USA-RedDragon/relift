@@ -1477,7 +1477,7 @@ typedef struct ext_features {
 typedef struct mesh_props {
     VkStructureType sType;
     void *pNext;
-    uint32_t w[32];
+    uint32_t w[36];
 } mesh_props;
 
 /** @brief VkCooperativeMatrixPropertiesKHR, which the generated headers do not hold. */
@@ -2036,6 +2036,11 @@ static void bring_up(void)
         g.checkpoints = g.set_checkpoint != NULL;
     }
     if (g.mesh_shader) {
+        mesh_props limits = { .sType = STYPE_MESH_SHADER_PROPS };
+        VkPhysicalDeviceProperties2 pp = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &limits };
+        VK(vkGetPhysicalDeviceProperties2)(g.phys, &pp);
+        memcpy(g.task_limits, limits.w, sizeof g.task_limits);
+        memcpy(g.mesh_limits, limits.w + 11, sizeof g.mesh_limits);
         void *draw = gdpa(g.dev, "vkCmdDrawMeshTasksEXT");
         memcpy(&g.draw_mesh_tasks, &draw, sizeof draw);
         g.mesh_shader = g.draw_mesh_tasks != NULL;
@@ -3703,6 +3708,78 @@ bool nvn_vk_gpu_buffer(VkBuffer *buf, VkDeviceMemory *memory, uint64_t size)
         return false;
     }
     return true;
+}
+
+void nvn_buffer_pass_free(nvn_buffer_pass *p)
+{
+    if (p->pipeline)
+        VK(vkDestroyPipeline)(g.dev, p->pipeline, NULL);
+    if (p->layout)
+        VK(vkDestroyPipelineLayout)(g.dev, p->layout, NULL);
+    if (p->pool)
+        VK(vkDestroyDescriptorPool)(g.dev, p->pool, NULL);
+    if (p->dsl)
+        VK(vkDestroyDescriptorSetLayout)(g.dev, p->dsl, NULL);
+    memset(p, 0, sizeof *p);
+}
+
+bool nvn_buffer_pass_make(nvn_buffer_pass *p, VkBuffer buffer, uint64_t bytes, const uint32_t *code,
+                          size_t code_size, uint32_t push_size)
+{
+    VkDescriptorSetLayoutBinding binding = { 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL };
+    VkDescriptorSetLayoutCreateInfo ds = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+                                           .bindingCount = 1, .pBindings = &binding };
+    VkPushConstantRange range = { VK_SHADER_STAGE_COMPUTE_BIT, 0, push_size };
+    VkPipelineLayoutCreateInfo pl = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+                                      .setLayoutCount = 1, .pSetLayouts = &p->dsl,
+                                      .pushConstantRangeCount = 1, .pPushConstantRanges = &range };
+    VkDescriptorPoolSize size = { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1 };
+    VkDescriptorPoolCreateInfo pool = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 1,
+                                        .poolSizeCount = 1, .pPoolSizes = &size };
+    VkShaderModuleCreateInfo sm = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+                                    .codeSize = code_size, .pCode = code };
+    VkShaderModule shader;
+    if (VK(vkCreateDescriptorSetLayout)(g.dev, &ds, NULL, &p->dsl) != VK_SUCCESS ||
+        VK(vkCreatePipelineLayout)(g.dev, &pl, NULL, &p->layout) != VK_SUCCESS ||
+        VK(vkCreateDescriptorPool)(g.dev, &pool, NULL, &p->pool) != VK_SUCCESS)
+        goto fail;
+    VkDescriptorSetAllocateInfo ai = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+                                       .descriptorPool = p->pool, .descriptorSetCount = 1, .pSetLayouts = &p->dsl };
+    if (VK(vkAllocateDescriptorSets)(g.dev, &ai, &p->set) != VK_SUCCESS ||
+        VK(vkCreateShaderModule)(g.dev, &sm, NULL, &shader) != VK_SUCCESS)
+        goto fail;
+    VkComputePipelineCreateInfo pi = { .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+                                       .stage = { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                                                  .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = shader, .pName = "main" },
+                                       .layout = p->layout };
+    VkResult rc = VK(vkCreateComputePipelines)(g.dev, NULL, 1, &pi, NULL, &p->pipeline);
+    VK(vkDestroyShaderModule)(g.dev, shader, NULL);
+    if (rc != VK_SUCCESS)
+        goto fail;
+    VkDescriptorBufferInfo info = { buffer, 0, bytes };
+    VkWriteDescriptorSet write = { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = p->set,
+                                   .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                                   .pBufferInfo = &info };
+    VK(vkUpdateDescriptorSets)(g.dev, 1, &write, 0, NULL);
+    return true;
+fail:
+    nvn_buffer_pass_free(p);
+    return false;
+}
+
+void nvn_buffer_pass_run(VkCommandBuffer cb, const nvn_buffer_pass *p, const void *push, uint32_t push_size,
+                         uint32_t x, uint32_t y)
+{
+    if (cb == g.cb) {
+        nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_COMPUTE, p->pipeline);
+        nvn_cmd_bind_sets(VK_PIPELINE_BIND_POINT_COMPUTE, p->layout, 0, 1, &p->set);
+        nvn_cmd_push(p->layout, VK_SHADER_STAGE_COMPUTE_BIT, push_size, push);
+    } else {
+        VK(vkCmdBindPipeline)(cb, VK_PIPELINE_BIND_POINT_COMPUTE, p->pipeline);
+        VK(vkCmdBindDescriptorSets)(cb, VK_PIPELINE_BIND_POINT_COMPUTE, p->layout, 0, 1, &p->set, 0, NULL);
+        VK(vkCmdPushConstants)(cb, p->layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, push_size, push);
+    }
+    VK(vkCmdDispatch)(cb, x, y, 1);
 }
 
 bool nvn_vk_xfb_scratch_new(staging *s, uint64_t size, uint64_t *gpu)

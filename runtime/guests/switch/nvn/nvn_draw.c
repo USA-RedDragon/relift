@@ -42,6 +42,7 @@
 #include "nvn_capture.h"
 #include "nvn_crumb.h"
 #include "nvn_gs_table.h"
+#include "nvn_mesh_grid_spv.h"
 #include "nvn_index.h"
 #include "nvn_module.h"
 #include "vkdev.h"
@@ -971,8 +972,11 @@ static void mesh_flushed(uint32_t slot)
         d.mstatus_n_of[slot] = 0;
 }
 
+static void mesh_grid_finished(uint32_t slot);
+
 void nvn_draw_reset(uint32_t slot)
 {
+    mesh_grid_finished(slot);
     if (d.mready)
         mesh_flushed(slot);
     if (d.pools[slot])
@@ -5309,19 +5313,38 @@ typedef nvn_mesh_ind mesh_ind;
 
 /**
  * @brief The device buffer an indirect mesh draw's records become: MESH_IND_CAP VkDrawMeshTasksIndirectCommandEXT
- * (12 bytes; y and z are 1 from the start, each draw writes x), then MESH_IND_CAP first tasks (the array the
- * programs read at 4 * DrawIndex), then the count. Every draw uses the same bytes after a full barrier, as the
- * compute back end's mesh buffer.
+ * (12 bytes; for 1D, fill y and z with 1 and copy x), then MESH_IND_CAP first tasks (the array the
+ * programs read at 4 * DrawIndex), the raw and validated counts and one error word per batch slot.
+ * Ordered by full barriers like the compute back end's mesh buffer.
  */
 static struct {
     VkBuffer buf;
     VkDeviceMemory mem;
     uint64_t addr;
-    bool tried, filled;
+    bool tried;
+    nvn_buffer_pass check;
+    staging errors;
+    bool pending[NVN_SLOTS];
 } mind;
 
+/* Report the device's cumulative count at normal batch retirement, never wait just to validate a draw. */
+static void mesh_grid_finished(uint32_t slot)
+{
+    if (!mind.pending[slot])
+        return;
+    mind.pending[slot] = false;
+    uint32_t rejected;
+    if (!nvn_vk_read_bytes(&rejected, mind.errors.map + 4 * slot, 4))
+        rl_log(RL_LOG_ERROR, "nvn", "cannot read indirect mesh validation status");
+    else if (rejected)
+        rl_log(RL_LOG_ERROR, "nvn", "rejected %u indirect mesh grids exceeding workgroup limits", rejected);
+}
+
 #define MESH_IND_FIRSTS (12ull * MESH_IND_CAP)
-#define MESH_IND_COUNT_AT (16ull * MESH_IND_CAP)
+#define MESH_IND_RAW_COUNT (16ull * MESH_IND_CAP)
+#define MESH_IND_DRAW_COUNT (MESH_IND_RAW_COUNT + 4)
+#define MESH_IND_ERRORS (MESH_IND_DRAW_COUNT + 4)
+#define MESH_IND_BYTES (MESH_IND_ERRORS + 4 * NVN_SLOTS)
 
 static bool mesh_ind_buffer(void)
 {
@@ -5330,8 +5353,10 @@ static bool mesh_ind_buffer(void)
     if (nvn_vk_range_worker())
         return nvn_vk_range_fail("the mesh indirect buffer is not made yet") == RL_OK;
     mind.tried = true;
+    if (!g.bda)
+        return nvn_vk_gpu_buffer(&mind.buf, &mind.mem, MESH_IND_BYTES);
     VkBufferCreateInfo bci = { .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-                               .size = MESH_IND_COUNT_AT + 4,
+                               .size = MESH_IND_BYTES,
                                .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
                                         VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
                                         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT };
@@ -5365,12 +5390,13 @@ static bool mesh_ind_buffer(void)
     return true;
 }
 
-uint64_t nvn_mesh_ind_first_tasks(void) { return mesh_ind_buffer() ? mind.addr + MESH_IND_FIRSTS : 0; }
+uint64_t nvn_mesh_ind_first_tasks(void) { return g.bda && mesh_ind_buffer() ? mind.addr + MESH_IND_FIRSTS : 0; }
 
 VkBuffer nvn_mesh_ind_device(uint64_t *firsts, uint64_t *count)
 {
     *firsts = MESH_IND_FIRSTS;
-    *count = MESH_IND_COUNT_AT;
+    /* Pool-migration tests also exercise the copy alone on hosts without mesh shaders. */
+    *count = g.mesh_shader ? MESH_IND_DRAW_COUNT : MESH_IND_RAW_COUNT;
     return mesh_ind_buffer() ? mind.buf : NULL;
 }
 
@@ -5378,28 +5404,47 @@ bool nvn_mesh_ind_convert(VkCommandBuffer cb, const nvn_mesh_ind *ind)
 {
     if (NVN_OWNER("a mesh indirect conversion"))
         return false;
-    if (!mesh_ind_buffer() || ind->max > MESH_IND_CAP)
+    if (!ind->max || ind->max > MESH_IND_CAP || !mesh_ind_buffer())
+        return false;
+    const uint32_t *limits = ind->task ? g.task_limits : g.mesh_limits;
+    uint32_t slot = g.slot;
+    uint32_t push[] = { limits[0], limits[1], limits[2], limits[3], ind->max,
+                        ind->cnt ? MESH_IND_RAW_COUNT / 4 : 0, MESH_IND_DRAW_COUNT / 4,
+                        g.max_draw_indirect, MESH_IND_ERRORS / 4 + slot };
+    if (g.mesh_shader && ((!mind.errors.buf && !nvn_vk_readback_new(&mind.errors, 4 * NVN_SLOTS)) ||
+                          (!mind.check.pipeline && !nvn_buffer_pass_make(&mind.check, mind.buf, MESH_IND_BYTES,
+                              nvn_mesh_grid_spv, sizeof nvn_mesh_grid_spv, sizeof push))))
         return false;
     nvn_vk_barrier(cb);
-    if (!mind.filled) {
-        VK(vkCmdFillBuffer)(cb, mind.buf, 0, MESH_IND_FIRSTS, 1);
+    if (!ind->grid) {
+        VK(vkCmdFillBuffer)(cb, mind.buf, 0, 12ull * ind->max, 1);
         nvn_vk_barrier(cb);
-        mind.filled = true;
     }
     VkBufferCopy cp[256];
     uint32_t n = 0;
     for (uint32_t i = 0; i < ind->max; i++) {
         uint64_t at = ind->src_off + (uint64_t)i * ind->stride;
-        cp[n++] = (VkBufferCopy){ at, 12ull * i, 4 };
-        cp[n++] = (VkBufferCopy){ at + 4, MESH_IND_FIRSTS + 4ull * i, 4 };
+        cp[n++] = (VkBufferCopy){ at, 12ull * i, ind->grid ? 12 : 4 };
+        if (!ind->grid)
+            cp[n++] = (VkBufferCopy){ at + 4, MESH_IND_FIRSTS + 4ull * i, 4 };
         if (n == sizeof cp / sizeof cp[0] || i + 1 == ind->max) {
             VK(vkCmdCopyBuffer)(cb, ind->src, mind.buf, n, cp);
             n = 0;
         }
     }
     if (ind->cnt) {
-        VkBufferCopy c = { ind->cnt_off, MESH_IND_COUNT_AT, 4 };
+        VkBufferCopy c = { ind->cnt_off, MESH_IND_RAW_COUNT, 4 };
         VK(vkCmdCopyBuffer)(cb, ind->cnt, mind.buf, 1, &c);
+    }
+    if (g.mesh_shader) {
+        VkBufferCopy status = { MESH_IND_ERRORS + 4 * slot, 4 * slot, 4 };
+        if (!mind.pending[slot])
+            VK(vkCmdFillBuffer)(cb, mind.buf, status.srcOffset, 4, 0);
+        nvn_vk_barrier(cb);
+        nvn_buffer_pass_run(cb, &mind.check, push, sizeof push, (ind->max + 63) / 64, 1);
+        nvn_vk_barrier(cb);
+        VK(vkCmdCopyBuffer)(cb, mind.buf, mind.errors.buf, 1, &status);
+        mind.pending[slot] = true;
     }
     nvn_vk_barrier(cb);
     return true;
@@ -5409,8 +5454,10 @@ void nvn_mesh_ind_draw(VkCommandBuffer cb, const nvn_mesh_ind *ind)
 {
     if (NVN_OWNER("a native indirect mesh command"))
         return;
+    nvn_vk_before_cmd(VKG_COUNT);
+    nvn_vk_command_note();
     if (ind->cnt)
-        g.draw_mesh_indirect_count(cb, mind.buf, 0, mind.buf, MESH_IND_COUNT_AT, ind->max, 12);
+        g.draw_mesh_indirect_count(cb, mind.buf, 0, mind.buf, MESH_IND_DRAW_COUNT, ind->max, 12);
     else
         g.draw_mesh_indirect(cb, mind.buf, 0, ind->max, 12);
 }
@@ -5795,6 +5842,8 @@ static int draw_mesh(replay *r, uint32_t first, uint32_t count, mesh_ind *ind)
         if (mods[1] && !(k.mods[1] = nvn_module_fragment_for(mesh, mods[1])))
             return nvn_vk_stop(r, "cannot make the fragment program %s for the varyings the mesh program writes",
                                mods[1]->key);
+        if (ind)
+            ind->task = task != NULL;
         rc = draw_mesh_native(r, mods, &k, ind ? 0 : first, count, ind);
     } else {
         /* The compute back end runs passes before its draw; only the native draw is gated on the device. */

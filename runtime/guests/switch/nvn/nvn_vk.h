@@ -477,6 +477,7 @@ typedef struct nvn_vkdev {
     bool custom_border, integer_sampler_bank;
     /** @brief bufferDeviceAddress and multiDrawIndirect are on; maxDrawIndirectCount of the device. */
     bool bda, multi_draw_indirect, draw_indirect_count;
+    uint32_t task_limits[4], mesh_limits[4];
     uint32_t max_draw_indirect;
     uint32_t max_vertex_output_components;
     /** @brief VK_EXT_transform_feedback's transformFeedback is on, with its commands (nvn_xfb.c). */
@@ -1586,6 +1587,19 @@ void nvn_motion_present(replay *r, const vimg *target, const uint32_t rect[4], u
  * ("objects") also counts each draw's own inputs (about 2 ms a frame). */
 int nvn_motion_log_level(const char *env);
 /** @brief A device-local buffer of size bytes with the given usage (storage, index, indirect and transfer ones). */
+typedef struct nvn_buffer_pass {
+    VkDescriptorSetLayout dsl;
+    VkPipelineLayout layout;
+    VkPipeline pipeline;
+    VkDescriptorPool pool;
+    VkDescriptorSet set;
+} nvn_buffer_pass;
+bool nvn_buffer_pass_make(nvn_buffer_pass *pass, VkBuffer buffer, uint64_t bytes, const uint32_t *code,
+                          size_t code_size, uint32_t push_size);
+void nvn_buffer_pass_free(nvn_buffer_pass *pass);
+void nvn_buffer_pass_run(VkCommandBuffer cb, const nvn_buffer_pass *pass, const void *push, uint32_t push_size,
+                         uint32_t x, uint32_t y);
+
 bool nvn_vk_gpu_buffer(VkBuffer *buf, VkDeviceMemory *memory, uint64_t size);
 /** @brief Frees s once the device is done with it: a pooled buffer goes back to the staging pool for reuse. */
 void nvn_vk_staging_free(staging *s);
@@ -1627,6 +1641,7 @@ typedef struct nvn_mesh_ind {
     uint64_t src_off, cnt_off;
     uint32_t max, stride;
     int why;
+    bool grid, task;
 } nvn_mesh_ind;
 /**
  * @brief Records into cb, outside a render pass and between full barriers (the work before it that wrote the records
@@ -1645,7 +1660,7 @@ void nvn_mesh_ind_draw(VkCommandBuffer cb, const nvn_mesh_ind *ind);
 uint64_t nvn_mesh_ind_first_tasks(void);
 /**
  * @brief The device buffer nvn_mesh_ind_convert writes (NULL without it): commands at 0, first tasks at *firsts, the
- * count at *count (tests read it back).
+ * validated draw count at *count (raw copy on hosts without mesh shaders).
  */
 VkBuffer nvn_mesh_ind_device(uint64_t *firsts, uint64_t *count);
 bool nvn_vk_begin(replay *r);
