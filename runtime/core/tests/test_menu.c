@@ -202,6 +202,59 @@ TEST(menu_licenses_reader_scrolls_to_both_bounds)
     cleanup();
 }
 
+TEST(menu_licenses_reader_wraps_a_long_utf8_subtitle)
+{
+    char subtitle[401];
+    for (int i = 0; i < 200; i++)
+        memcpy(subtitle + i * 2, "\xc3\xa9", 2);
+    subtitle[400] = 0;
+    rl_notice doc = { .title = "Fixture", .license = "\xc3\xa9", .body = "Text.", .body_len = 5 };
+    rl_menu_model m = { .w = 390, .h = 844, .notices.items = &doc, .notice_reader = true, .notice_link = -1 };
+    m.cv = (rl_tp_canvas){ .w = m.w, .h = m.h, .px = calloc((size_t)m.w * m.h, 4) };
+    CHECK(m.cv.px);
+    rl_menu_draw_notices(&m);
+    float single_line_top = m.notice_top;
+    doc.license = subtitle;
+    rl_menu_draw_notices(&m);
+    free(m.cv.px);
+    CHECK(m.notice_top > single_line_top + 22);
+}
+
+TEST(menu_licenses_portrait_reader_does_not_draw_partial_lines_at_the_bottom)
+{
+    char body[1201];
+    for (int i = 0; i < 100; i++)
+        memcpy(body + i * 12, "gggggggggg\n\n", 12);
+    body[1200] = 0;
+    rl_notice doc = { .title = "Fixture", .license = "MIT", .body = body, .body_len = strlen(body) };
+    rl_menu_model m = { .w = 390, .h = 844, .dark = true, .notices.items = &doc,
+                        .notice_reader = true, .notice_link = -1 };
+    m.cv = (rl_tp_canvas){ .w = m.w, .h = m.h, .px = calloc((size_t)m.w * m.h, 4) };
+    CHECK(m.cv.px);
+    bool line_on_border = false;
+    for (int offset = 0; offset < 26; offset++) {
+        m.notice_y = (float)offset;
+        rl_menu_draw_notices(&m);
+        for (int y = (int)m.notice_bottom - 22; y < (int)m.notice_bottom - 2; y++)
+            for (int x = 26; x < 343; x++) {
+                const uint8_t *px = m.cv.px + ((size_t)y * m.w + (size_t)x) * 4;
+                line_on_border |= px[0] > 150 && px[1] > 150 && px[2] > 150;
+            }
+    }
+    CHECK(m.notice_max > 0);
+    m.notice_y = m.notice_max;
+    rl_menu_draw_notices(&m);
+    bool last_line_visible = false;
+    for (int y = (int)m.notice_bottom - 43; y < (int)m.notice_bottom - 17; y++)
+        for (int x = 26; x < 343; x++) {
+            const uint8_t *px = m.cv.px + ((size_t)y * m.w + (size_t)x) * 4;
+            last_line_visible |= px[0] > 150 && px[1] > 150 && px[2] > 150;
+        }
+    free(m.cv.px);
+    CHECK(!line_on_border);
+    CHECK(last_line_visible);
+}
+
 TEST(menu_licenses_explains_a_missing_notice_file)
 {
     fresh(false, "licenses_missing");

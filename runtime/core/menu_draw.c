@@ -1710,7 +1710,8 @@ static void license_document(const dc *d, const rl_notice *doc, float x, float r
     float length = fmaxf(20, fminf(right - x - 2 * pad - 11, size * 79 * .55f));
     layout_notice(doc, length, size, size * (phone ? 1.5f : 1.52f));
     float ptop = phone ? 14 : 19;
-    float full = g_wrap.height + ptop + (phone ? 17 : 26);
+    float bottom_pad = phone ? 22 : 26;
+    float full = g_wrap.height + ptop + bottom_pad;
     notice_viewport(d, x, right, top, top + view);
     M->notice_max = fmaxf(0, full - view);
     M->notice_y = clamp_px(M->notice_y, 0, M->notice_max);
@@ -1733,7 +1734,9 @@ static void license_document(const dc *d, const rl_notice *doc, float x, float r
     for (size_t i = lo; i < g_wrap.n; i++) {
         const notice_line *line = &g_wrap.lines[i];
         float y = top + ptop + line->y - M->notice_y;
-        if (y + size * .3f >= top + view)
+        float cy = y + g_wrap.leading / 2;
+        /* Leave room for the entire glyph box, not only the top of the line. */
+        if (phone ? cy + size * .70f > top + view - bottom_pad : y + size * .3f >= top + view)
             break;
         if (line->style == N_RULE) {
             if (y + g_wrap.leading / 2 >= top)
@@ -1791,7 +1794,8 @@ void rl_menu_draw_notices(rl_menu_model *m)
     const char *sub = reading ? doc->license : "Third-party software, fonts and shaders. Not every game uses every component.";
     char standfirst[LINES_MAX][LINE_LEN];
     float sub_left = !reading && phone ? x + 40 : x;
-    int ns = wrap(sub, sub_size, right - sub_left, 1, standfirst, LINES_MAX);
+    int ns = reading ? license_wrap(sub, sub_size, right - sub_left, false, standfirst, LINES_MAX)
+                     : wrap(sub, sub_size, right - sub_left, 1, standfirst, LINES_MAX);
     float sub_y = y + 4;
     y = sub_y + ns * sub_size * 1.48f;
     float links_y = y + 2, links_x = x, linksize = phone ? 14 : size * .82f;
