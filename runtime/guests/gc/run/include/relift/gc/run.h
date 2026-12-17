@@ -153,9 +153,10 @@ RL_RUNTIME_API int rl_gc_halt(rl_ctx *c, uint8_t *mem);
  * takes it there, at the next instruction (the Gekko frontend's
  * gc.msr_written). msr is the value written: lifted code stores an
  * instruction's registers after its intrinsics, so c->msr still holds the
- * old value here.
+ * old value here. The v2 symbol takes the written value explicitly; older
+ * two-argument emitted objects must be re-emitted (they fail to link).
  */
-RL_RUNTIME_API int64_t rl_gc_msr_written(rl_ctx *c, int64_t budget, uint64_t msr);
+RL_RUNTIME_API int64_t rl_gc_msr_written_v2(rl_ctx *c, int64_t budget, uint64_t msr);
 
 /**
  * @brief After rfi writes msr: as rl_gc_msr_written outside an interrupt entry, where the rfi block's exit sync point

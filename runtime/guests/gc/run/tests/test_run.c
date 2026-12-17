@@ -793,7 +793,7 @@ static uint64_t ee_prog(rl_ctx *c, uint8_t *mem)
             return RL_PENDING;
         budget = c->time.budget;
     }
-    budget = rl_gc_msr_written(c, budget, c->msr | 0x8000u);
+    budget = rl_gc_msr_written_v2(c, budget, c->msr | 0x8000u);
     c->msr |= 0x8000u;
     budget -= 1;
     if (budget <= 0) {
@@ -948,7 +948,7 @@ TEST(gc_run_enabling_a_pending_irq_preserves_the_current_cycle)
     rl_gc_pe_finish(m);
     budget_from_now(c, 1000000);
     uint64_t before = c->time.deadline - 999983;
-    int64_t left = rl_gc_msr_written(c, 999983, 0xa032);
+    int64_t left = rl_gc_msr_written_v2(c, 999983, 0xa032);
     CHECK_EQ(left, 0);
     CHECK_EQ(c->time.deadline - (uint64_t)left, before);
     budget_from_now(c, 1000000);

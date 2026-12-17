@@ -611,10 +611,10 @@ int64_t rl_gc_rfi_written(rl_ctx *c, int64_t budget, uint64_t msr)
     /* Inside an interrupt entry the entry's close takes what the return lets in (exception, below). */
     if (g_irq_depth)
         return budget;
-    return rl_gc_msr_written(c, budget, msr);
+    return rl_gc_msr_written_v2(c, budget, msr);
 }
 
-int64_t rl_gc_msr_written(rl_ctx *c, int64_t budget, uint64_t msr)
+int64_t rl_gc_msr_written_v2(rl_ctx *c, int64_t budget, uint64_t msr)
 {
     if (g_m->hw.trace) {
         /* debug.ios_trace: where MSR[EE] last changed, and an interrupt that waits while the guest keeps writing MSR
