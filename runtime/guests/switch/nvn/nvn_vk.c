@@ -170,7 +170,163 @@ static void tline_put(const char *fmt, ...)
     va_end(ap);
 }
 
-/** @brief Signal and actual wake can be separate when the mutex is still held. */
+/**
+ * @brief What recording a batch's commands keeps between commands: the open render pass and compute span, the images
+ * the op samples, the barrier and bind dedupe, the owed barrier after uniform updates, the count of recorded calls
+ * the dedupe compares, and the batch's work count. The replay records with rc_main; a thread that prepares a replay
+ * range on its own records with a context of its own (nvn_vk_rctx_use), so it changes none of this for the batch
+ * the replay records, and the owner adopts the context's end state when it joins the range.
+ */
+/** @brief Guest address ranges of the open dispatches (or the next one's), each read or written. */
+typedef struct cs_set {
+    uint32_t n;
+    bool full;
+    struct {
+        uint64_t lo, hi;
+        bool write;
+    } r[64];
+} cs_set;
+
+struct nvn_rctx {
+    /**
+     * @brief The render pass left open after the commands that drew into it, and what it renders to: draws, clears
+     * and mesh draws into the same attachments run in one pass, as the console runs them without anything between.
+     */
+    struct {
+        bool open;
+        uint32_t ncolor;
+        VkImageView color[MAX_RT], depth, rate;
+        const vimg *images[MAX_RT + 1];
+        /** @brief The level and layer each color target renders to (the flash trigger's thumbnails). */
+        uint32_t level[MAX_RT], layer[MAX_RT];
+        /** @brief What wrote the pass's targets, for the flash trigger's thumbnails: "clear" for a texture clear. */
+        const char *what;
+        bool has_depth, has_stencil;
+        VkRect2D area;
+        /** @brief The layers it renders (more than 1 for a layered draw's 2D array views). */
+        uint32_t layers;
+        /** @brief For gpu.profile: its draws, and the first draw's fragment program key. */
+        uint32_t draws;
+        char fs[9];
+        /**
+         * @brief Attachments (bit i: color i, bit MAX_RT: depth and stencil) that an op recorded into the pass may
+         * write, and those a draw of the pass samples as a texture. A pass holds a sampled attachment only while no op
+         * of the pass writes it: a write after the read ends the pass, and so does a read after the write.
+         */
+        uint32_t wrote, read;
+    } open_pass;
+    /** @brief Attachments the next op begin_rendering opens or keeps a pass for may write (nvn_vk_pass_next_writes). */
+    uint32_t next_writes;
+    /**
+     * @brief The images the op being prepared samples (nvn_vk_reading), so the pass begin_rendering opens or keeps
+     * for it notes which of its attachments the op reads; full: more than fit, every attachment taken as read.
+     */
+    struct {
+        const vimg *v[32];
+        uint32_t n;
+        bool full;
+    } op_reads;
+    /**
+     * @brief Dispatches recorded since the last barrier, which the console runs without ordering between them, and
+     * what the next dispatch binds: it runs without a barrier before it unless it touches what an open one writes.
+     */
+    struct {
+        bool open;
+        cs_set done, next;
+    } open_cs;
+    /** @brief Calls recorded with this context (nvn_vk_note_call); the barrier dedupe compares it. */
+    uint64_t call_seq;
+    /** @brief The command buffer and call count right after the last full barrier recorded (nvn_vk_barrier). */
+    VkCommandBuffer bar_cb;
+    uint64_t bar_seq;
+    /**
+     * @brief Uniform buffer updates recorded since the last barrier, with nothing recorded after them: the barrier
+     * after them is owed until another command is recorded (ubo_pay). Their ranges, so an update over one pays first.
+     */
+    struct {
+        bool owed;
+        uint32_t n;
+        uint64_t lo[32], hi[32];
+    } ubo_owed;
+    bool ubo_in_update;
+    /** @brief Dynamic states recorded and their values (nvn_dyn_changed). */
+    struct {
+        bool valid[NVN_DYN_COUNT];
+        uint8_t v[NVN_DYN_COUNT][32];
+    } dyn;
+    /** @brief What the recording command buffer has bound (nvn_cmd_*), cleared with the dynamic states. */
+    struct {
+        VkPipeline pipe[2];
+        struct {
+            VkPipelineLayout layout;
+            VkDescriptorSet set;
+        } sets[2][8];
+        struct {
+            VkPipelineLayout layout;
+            VkShaderStageFlags stages;
+            uint32_t nbytes;
+            uint8_t data[128];
+        } push;
+        struct {
+            VkBuffer buf;
+            VkDeviceSize off;
+        } vertex[NVN_VERTEX_BUFFERS + NVN_VERTEX_ATTRIBS];
+        struct {
+            VkBuffer buf;
+            VkDeviceSize off;
+            VkIndexType type;
+        } index;
+    } held;
+    /** @brief Draws and dispatches recorded in the batch (chunk splitting). */
+    uint32_t batch_work;
+};
+
+/** @brief Every attachment bit of RC()->open_pass.wrote and read. */
+#define ALL_ATTACHMENTS ((1u << (MAX_RT + 1)) - 1)
+
+static struct nvn_rctx rc_main = { .next_writes = ALL_ATTACHMENTS };
+/** @brief The context the calling thread records with when it is not the replay's (nvn_vk_rctx_use). */
+static _Thread_local struct nvn_rctx *rc_cur;
+_Thread_local uint64_t *nvn_vk_call_seq_tl;
+uint64_t *const nvn_vk_call_seq_main = &rc_main.call_seq;
+
+static inline __attribute__((always_inline)) struct nvn_rctx *RC(void)
+{
+    return __builtin_expect(rc_cur != NULL, 0) ? rc_cur : &rc_main;
+}
+
+
+nvn_rctx *nvn_vk_rctx_new(void)
+{
+    nvn_rctx *c = calloc(1, sizeof *c);
+    if (c)
+        c->next_writes = ALL_ATTACHMENTS;
+    return c;
+}
+
+void nvn_vk_rctx_free(nvn_rctx *c) { free(c); }
+
+void nvn_vk_rctx_copy(nvn_rctx *to, const nvn_rctx *from) { memcpy(to, from ? from : &rc_main, sizeof *to); }
+
+void nvn_vk_rctx_adopt(const nvn_rctx *from)
+{
+    /* The replay's call count goes on from its own value (other threads count calls into it too); the barrier the
+     * range recorded last keeps its distance from the count, so a barrier right after the range is dropped exactly
+     * when it would have been with the range recorded in place. */
+    uint64_t seq = __atomic_load_n(&rc_main.call_seq, __ATOMIC_RELAXED);
+    uint64_t since = from->call_seq - from->bar_seq;
+    memcpy(&rc_main, from, sizeof rc_main);
+    rc_main.call_seq = seq + since + 1;
+    rc_main.bar_seq = rc_main.call_seq - since;
+}
+
+void nvn_vk_rctx_use(nvn_rctx *c)
+{
+    rc_cur = c;
+    nvn_vk_call_seq_tl = c ? &c->call_seq : NULL;
+}
+
+/** @brief Signal and actual wake can be separate when the mutex is still RC()->held. */
 static void tline_signal_hook(const hos_thread *waiter)
 {
     uint64_t now = rl_clock_ns();
@@ -2884,7 +3040,7 @@ static bool placed_sorted_on(void)
     return nvn_flag("RELIFT_NVN_PLACED_SORTED", &on, &is_ab);
 }
 
-/** @brief The placements' indexes sorted by guest start, for placed.n entries as of placed.gen; placed.lock held. */
+/** @brief The placements' indexes sorted by guest start, for placed.n entries as of placed.gen; placed.lock RC()->held. */
 static struct {
     uint32_t n;
     uint64_t gen, longest;
@@ -3651,15 +3807,9 @@ static void staging_destroy(staging *s)
 
 static void bar_note(void *at);
 
-uint64_t nvn_vk_call_seq;
-
 /* A producer can defer guest compute ordering only inside its uninterrupted recording slice. */
 static _Thread_local VkCommandBuffer cs_recording_cb, cs_clean_cb;
 static _Thread_local bool cs_guest_debt, cs_guest_next;
-
-/** @brief The command buffer and call count right after the last full barrier recorded (nvn_vk_barrier). */
-static VkCommandBuffer bar_cb;
-static uint64_t bar_seq;
 
 void nvn_vk_barrier(VkCommandBuffer cb)
 {
@@ -3668,7 +3818,7 @@ void nvn_vk_barrier(VkCommandBuffer cb)
         cs_guest_debt = cs_guest_next = false;
     /* A full barrier right after another in the same command buffer, with nothing recorded between them, orders
      * nothing the first did not: it is left out. */
-    if (cb == bar_cb && __atomic_load_n(&nvn_vk_call_seq, __ATOMIC_RELAXED) == bar_seq) {
+    if (cb == RC()->bar_cb && __atomic_load_n(&RC()->call_seq, __ATOMIC_RELAXED) == RC()->bar_seq) {
         if (own_batch)
             cs_clean_cb = cb;
         return;
@@ -3681,8 +3831,8 @@ void nvn_vk_barrier(VkCommandBuffer cb)
                              0, NULL, 0, NULL);
     if (own_batch)
         cs_clean_cb = cb;
-    bar_cb = cb;
-    bar_seq = __atomic_load_n(&nvn_vk_call_seq, __ATOMIC_RELAXED);
+    RC()->bar_cb = cb;
+    RC()->bar_seq = __atomic_load_n(&RC()->call_seq, __ATOMIC_RELAXED);
 }
 
 /** @brief The size of nvn_vk_fill's pattern buffer, the length of each copy past NVN_VK_FILL_LIMIT. */
@@ -3731,62 +3881,17 @@ void nvn_vk_dispatch_indirect(VkCommandBuffer cb, VkBuffer ibuf, uint64_t ioff, 
 
 static bool wait_submitted(void);
 
-/**
- * @brief The render pass left open after the commands that drew into it, and what it renders to: draws, clears and
- * mesh draws into the same attachments run in one pass, as the console runs them without anything between them.
- */
-static struct {
-    bool open;
-    uint32_t ncolor;
-    VkImageView color[MAX_RT], depth, rate;
-    const vimg *images[MAX_RT + 1];
-    /** @brief The level and layer each color target renders to (the flash trigger's thumbnails). */
-    uint32_t level[MAX_RT], layer[MAX_RT];
-    /** @brief What wrote the pass's targets, for the flash trigger's thumbnails: "clear" for a texture clear, else NULL (a pass of draws). */
-    const char *what;
-    bool has_depth, has_stencil;
-    VkRect2D area;
-    /** @brief The layers it renders (more than 1 for a layered draw's 2D array views). */
-    uint32_t layers;
-    /** @brief For gpu.profile: its draws, and the first draw's fragment program key. */
-    uint32_t draws;
-    char fs[9];
-    /**
-     * @brief Attachments (bit i: color i, bit MAX_RT: depth and stencil) that an op recorded into the pass may write,
-     * and those a draw of the pass samples as a texture. A pass holds a sampled attachment only while no op of the pass
-     * writes it: a write after the read ends the pass, and so does a read after the write (nvn_vk_reading).
-     */
-    uint32_t wrote, read;
-} open_pass;
-
-/** @brief Every attachment bit of open_pass.wrote and read. */
-#define ALL_ATTACHMENTS ((1u << (MAX_RT + 1)) - 1)
-
-/** @brief Attachments the next op begin_rendering opens or keeps a pass for may write (nvn_vk_pass_next_writes). */
-static uint32_t next_writes = ALL_ATTACHMENTS;
-
-void nvn_vk_pass_next_writes(uint32_t mask) { next_writes = mask & ALL_ATTACHMENTS; }
-
-/**
- * @brief The images the op being prepared samples (nvn_vk_reading), so the pass begin_rendering opens or keeps for it
- * notes which of its attachments the op reads; full: more than fit, every attachment taken as read. Taken by
- * begin_rendering and cleared after a dispatch.
- */
-static struct {
-    const vimg *v[32];
-    uint32_t n;
-    bool full;
-} op_reads;
+void nvn_vk_pass_next_writes(uint32_t mask) { RC()->next_writes = mask & ALL_ATTACHMENTS; }
 
 /** @brief The attachment bits of the open pass that op_reads holds. */
 static uint32_t op_read_bits(void)
 {
-    if (op_reads.full)
+    if (RC()->op_reads.full)
         return ALL_ATTACHMENTS;
     uint32_t bits = 0;
-    for (uint32_t j = 0; j < op_reads.n; j++)
+    for (uint32_t j = 0; j < RC()->op_reads.n; j++)
         for (uint32_t i = 0; i <= MAX_RT; i++)
-            if (open_pass.images[i] == op_reads.v[j])
+            if (RC()->open_pass.images[i] == RC()->op_reads.v[j])
                 bits |= 1u << i;
     return bits;
 }
@@ -3795,26 +3900,6 @@ static VkImageSubresourceRange range_of(const vimg *v);
 
 /** @brief Whether g.cb holds commands not yet submitted (nvn_vk_recording). */
 static bool g_recording;
-
-/** @brief Guest address ranges of the open dispatches (or the next one's), each read or written. */
-typedef struct cs_set {
-    uint32_t n;
-    bool full;
-    struct {
-        uint64_t lo, hi;
-        bool write;
-    } r[64];
-} cs_set;
-
-/**
- * @brief Dispatches recorded since the last barrier, which the console runs without ordering between them, and what
- * the next dispatch binds: it runs without a barrier before it unless it touches what an open one writes, or writes
- * what one reads.
- */
-static struct {
-    bool open;
-    cs_set done, next;
-} open_cs;
 
 static void cs_add(cs_set *s, uint64_t lo, uint64_t size, bool write)
 {
@@ -3829,13 +3914,13 @@ static void cs_add(cs_set *s, uint64_t lo, uint64_t size, bool write)
 
 void nvn_vk_dispatch_reset(void)
 {
-    open_cs.next.n = 0;
-    open_cs.next.full = false;
+    RC()->open_cs.next.n = 0;
+    RC()->open_cs.next.full = false;
 }
 
-void nvn_vk_dispatch_buffer(uint64_t addr, uint64_t size, bool write) { cs_add(&open_cs.next, addr, size, write); }
+void nvn_vk_dispatch_buffer(uint64_t addr, uint64_t size, bool write) { cs_add(&RC()->open_cs.next, addr, size, write); }
 
-void nvn_vk_dispatch_anywhere(void) { open_cs.next.full = true; }
+void nvn_vk_dispatch_anywhere(void) { RC()->open_cs.next.full = true; }
 
 bool nvn_dispatch_unbounded(uint32_t kind)
 {
@@ -3854,7 +3939,7 @@ void nvn_vk_dispatch_image(const vimg *v, uint32_t level, bool one_level, uint32
     uint32_t nlev = d->levels ? d->levels : 1, nlay = range_of(v).layerCount;
     if (d->target == NVN_TARGET_3D || d->target == NVN_TARGET_BUFFER || !d->layer_stride || nlev > NVN_TEX_MAX_LEVELS ||
         level >= nlev || layer >= nlay) {
-        cs_add(&open_cs.next, v->storage, d->size, write);
+        cs_add(&RC()->open_cs.next, v->storage, d->size, write);
         return;
     }
     if (!layers || layers > nlay - layer)
@@ -3863,28 +3948,28 @@ void nvn_vk_dispatch_image(const vimg *v, uint32_t level, bool one_level, uint32
     uint64_t end = last + 1 < nlev ? d->level_offset[last + 1] : d->layer_stride;
     if (end <= d->level_offset[level] || end > d->layer_stride ||
         (uint64_t)(layer + layers) * d->layer_stride > d->size) {
-        cs_add(&open_cs.next, v->storage, d->size, write);
+        cs_add(&RC()->open_cs.next, v->storage, d->size, write);
         return;
     }
     if (layers > 8) {
-        cs_add(&open_cs.next, v->storage + (uint64_t)layer * d->layer_stride + d->level_offset[level],
+        cs_add(&RC()->open_cs.next, v->storage + (uint64_t)layer * d->layer_stride + d->level_offset[level],
                (uint64_t)(layers - 1) * d->layer_stride + end - d->level_offset[level], write);
         return;
     }
     for (uint32_t k = layer; k < layer + layers; k++)
-        cs_add(&open_cs.next, v->storage + (uint64_t)k * d->layer_stride + d->level_offset[level],
+        cs_add(&RC()->open_cs.next, v->storage + (uint64_t)k * d->layer_stride + d->level_offset[level],
                end - d->level_offset[level], write);
 }
 
 /** @brief Whether the next dispatch may run beside the open ones: no range of it meets one of theirs that either writes. */
 static bool cs_independent(void)
 {
-    if (open_cs.done.full || open_cs.next.full)
+    if (RC()->open_cs.done.full || RC()->open_cs.next.full)
         return false;
-    for (uint32_t i = 0; i < open_cs.next.n; i++)
-        for (uint32_t j = 0; j < open_cs.done.n; j++)
-            if ((open_cs.next.r[i].write || open_cs.done.r[j].write) && open_cs.next.r[i].lo < open_cs.done.r[j].hi &&
-                open_cs.done.r[j].lo < open_cs.next.r[i].hi)
+    for (uint32_t i = 0; i < RC()->open_cs.next.n; i++)
+        for (uint32_t j = 0; j < RC()->open_cs.done.n; j++)
+            if ((RC()->open_cs.next.r[i].write || RC()->open_cs.done.r[j].write) && RC()->open_cs.next.r[i].lo < RC()->open_cs.done.r[j].hi &&
+                RC()->open_cs.done.r[j].lo < RC()->open_cs.next.r[i].hi)
                 return false;
     return true;
 }
@@ -3892,11 +3977,11 @@ static bool cs_independent(void)
 /** @brief Ends the open dispatches with a barrier on all commands. */
 static void cs_close(void)
 {
-    if (!open_cs.open)
+    if (!RC()->open_cs.open)
         return;
-    open_cs.open = false;
-    open_cs.done.n = 0;
-    open_cs.done.full = false;
+    RC()->open_cs.open = false;
+    RC()->open_cs.done.n = 0;
+    RC()->open_cs.done.full = false;
     nvn_vk_barrier(g.cb);
     nvn_gpuprof_mark_kinds();
 }
@@ -3932,7 +4017,7 @@ static bool ubo_pending(void);
 
 bool nvn_vk_begin_dispatch(replay *r)
 {
-    if (g_recording && open_cs.open && cs_guest_next) {
+    if (g_recording && RC()->open_cs.open && cs_guest_next) {
         if (ubo_pending())
             return nvn_vk_begin(r);
         VkMemoryBarrier b = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
@@ -3945,22 +4030,22 @@ bool nvn_vk_begin_dispatch(replay *r)
                                  0, NULL, 0, NULL);
         cs_clean_cb = g.cb;
         cs_guest_debt = true;
-        open_cs.done.n = 0;
-        open_cs.done.full = false;
+        RC()->open_cs.done.n = 0;
+        RC()->open_cs.done.full = false;
         nvn_gpuprof_mark_kinds();
         return true;
     }
-    if (g_recording && open_cs.open && r->st->compute_overlap && cs_independent())
+    if (g_recording && RC()->open_cs.open && r->st->compute_overlap && cs_independent())
         return true;
-    if (g_recording && open_cs.open && !open_pass.open && cs_narrow_barrier()) {
+    if (g_recording && RC()->open_cs.open && !RC()->open_pass.open && cs_narrow_barrier()) {
         /* Dispatch after dispatch: only shader reads and writes need ordering, not every stage and access. */
         VkMemoryBarrier b = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
                               .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
                               .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT };
         VK(vkCmdPipelineBarrier)(g.cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &b,
                                  0, NULL, 0, NULL);
-        open_cs.done.n = 0;
-        open_cs.done.full = false;
+        RC()->open_cs.done.n = 0;
+        RC()->open_cs.done.full = false;
         return true;
     }
     return nvn_vk_begin(r);
@@ -3968,16 +4053,16 @@ bool nvn_vk_begin_dispatch(replay *r)
 
 void nvn_vk_pass_drew(const char *vs, const char *fs, uint32_t count)
 {
-    if (!open_pass.draws++ && fs)
-        snprintf(open_pass.fs, sizeof open_pass.fs, "%s", fs);
-    nvn_gpuprof_draw(vs, fs, open_pass.area.extent.width, open_pass.area.extent.height, count);
+    if (!RC()->open_pass.draws++ && fs)
+        snprintf(RC()->open_pass.fs, sizeof RC()->open_pass.fs, "%s", fs);
+    nvn_gpuprof_draw(vs, fs, RC()->open_pass.area.extent.width, RC()->open_pass.area.extent.height, count);
 }
 
 static uint64_t mesh_draws_kept;
 
 void nvn_vk_mesh_drew(const char *ms, const char *fs, uint32_t count)
 {
-    if (open_pass.open)
+    if (RC()->open_pass.open)
         __atomic_fetch_add(&mesh_draws_kept, 1, __ATOMIC_RELAXED);
     nvn_vk_pass_drew(ms, fs, count);
 }
@@ -3986,12 +4071,12 @@ uint64_t nvn_vk_mesh_draws_kept(void) { return __atomic_load_n(&mesh_draws_kept,
 
 void nvn_vk_dispatched(void)
 {
-    op_reads.n = 0;
-    op_reads.full = false;
-    open_cs.open = true;
-    for (uint32_t i = 0; i < open_cs.next.n; i++)
-        cs_add(&open_cs.done, open_cs.next.r[i].lo, open_cs.next.r[i].hi - open_cs.next.r[i].lo, open_cs.next.r[i].write);
-    open_cs.done.full |= open_cs.next.full;
+    RC()->op_reads.n = 0;
+    RC()->op_reads.full = false;
+    RC()->open_cs.open = true;
+    for (uint32_t i = 0; i < RC()->open_cs.next.n; i++)
+        cs_add(&RC()->open_cs.done, RC()->open_cs.next.r[i].lo, RC()->open_cs.next.r[i].hi - RC()->open_cs.next.r[i].lo, RC()->open_cs.next.r[i].write);
+    RC()->open_cs.done.full |= RC()->open_cs.next.full;
     nvn_vk_dispatch_reset();
     if (nvn_flash_pending()) {
         cs_close();
@@ -4007,19 +4092,19 @@ void nvn_vk_reading(const vimg *v)
 {
     if (!v)
         return;
-    if (op_reads.n < sizeof op_reads.v / sizeof *op_reads.v)
-        op_reads.v[op_reads.n++] = v;
+    if (RC()->op_reads.n < sizeof RC()->op_reads.v / sizeof *RC()->op_reads.v)
+        RC()->op_reads.v[RC()->op_reads.n++] = v;
     else
-        op_reads.full = true;
-    if (!open_pass.open)
+        RC()->op_reads.full = true;
+    if (!RC()->open_pass.open)
         return;
     for (uint32_t i = 0; i <= MAX_RT; i++)
-        if (open_pass.images[i] == v) {
-            if (open_pass.wrote & (1u << i)) {
+        if (RC()->open_pass.images[i] == v) {
+            if (RC()->open_pass.wrote & (1u << i)) {
                 pend_reading++;
                 nvn_vk_end_rendering();
             } else {
-                open_pass.read |= 1u << i;
+                RC()->open_pass.read |= 1u << i;
             }
             return;
         }
@@ -4034,7 +4119,7 @@ static bool gbar_bound(uint32_t bits)
 {
     static int on = -1;
     static int8_t is_ab = -1;
-    return bits == 0x12 && open_pass.open && nvn_flag("RELIFT_NVN_GBAR_BOUND", &on, &is_ab);
+    return bits == 0x12 && RC()->open_pass.open && nvn_flag("RELIFT_NVN_GBAR_BOUND", &on, &is_ab);
 }
 
 void nvn_vk_game_barrier_bits(replay *r, uint32_t bits)
@@ -4043,7 +4128,7 @@ void nvn_vk_game_barrier_bits(replay *r, uint32_t bits)
         __atomic_fetch_add(&nvn_ab_engaged, 1, __ATOMIC_RELAXED);
         return;
     }
-    if (bits == 0x20 && g_recording && open_cs.open && !open_pass.open && g.cb && cs_clean_cb == g.cb) {
+    if (!rc_cur && bits == 0x20 && g_recording && RC()->open_cs.open && !RC()->open_pass.open && g.cb && cs_clean_cb == g.cb) {
         cs_guest_debt = cs_guest_next = true;
         return;
     }
@@ -4055,9 +4140,9 @@ void nvn_vk_game_barrier(replay *r)
     (void)r;
     if (!g_recording)
         return;
-    if (open_cs.open)
+    if (RC()->open_cs.open)
         cs_close();
-    else if (open_pass.open)
+    else if (RC()->open_pass.open)
         nvn_vk_end_rendering();
     else
         nvn_vk_barrier(g.cb);
@@ -4072,7 +4157,7 @@ static uint64_t passes_begun, passes_ended, passes_ended_rw;
 /** @brief Chunk hand-offs made inside an open render pass (nvn_vk_chunk_split), for nvn_vk_pass_report. */
 static uint64_t midpass_handoffs;
 
-bool nvn_vk_pass_open(void) { return g_recording && open_pass.open; }
+bool nvn_vk_pass_open(void) { return g_recording && RC()->open_pass.open; }
 
 uint64_t nvn_vk_passes_begun(void) { return __atomic_load_n(&passes_begun, __ATOMIC_RELAXED); }
 
@@ -4164,10 +4249,10 @@ static void pass_sites_report(double frames)
 
 void nvn_vk_end_rendering(void)
 {
-    if (!open_pass.open)
+    if (!RC()->open_pass.open)
         return;
     pend_by_op[cur_op < NVN_CMD_COUNT ? cur_op : NVN_CMD_COUNT]++;
-    open_pass.open = false;
+    RC()->open_pass.open = false;
     __atomic_fetch_add(&passes_ended, 1, __ATOMIC_RELAXED);
     /* The caller's caller by the frame chain (the runtime is built with frame pointers): saved frame, then return. */
     void *const *fp = __builtin_frame_address(0);
@@ -4175,18 +4260,18 @@ void nvn_vk_end_rendering(void)
     pass_site_note(__builtin_return_address(0), up ? up[1] : NULL, ab.on > 0 ? ab.arm : 0);
     nvn_counters_close_query();
     VK(vkCmdEndRendering)(g.cb);
-    nvn_gpucount_pass_end("pass %ux%u c%u%s %u draws%s%.8s", open_pass.area.extent.width, open_pass.area.extent.height,
-                          open_pass.ncolor, open_pass.depth ? " d" : "", open_pass.draws, open_pass.fs[0] ? " fs " : "",
-                          open_pass.fs);
+    nvn_gpucount_pass_end("pass %ux%u c%u%s %u draws%s%.8s", RC()->open_pass.area.extent.width, RC()->open_pass.area.extent.height,
+                          RC()->open_pass.ncolor, RC()->open_pass.depth ? " d" : "", RC()->open_pass.draws, RC()->open_pass.fs[0] ? " fs " : "",
+                          RC()->open_pass.fs);
     nvn_vk_barrier(g.cb);
     if (nvn_flash_on()) {
-        for (uint32_t i = 0; i < open_pass.ncolor; i++)
-            nvn_flash_wrote(open_pass.images[i], open_pass.level[i], open_pass.layer[i]);
-        nvn_flash_thumbs(NULL, open_pass.what ? open_pass.what : "pass");
+        for (uint32_t i = 0; i < RC()->open_pass.ncolor; i++)
+            nvn_flash_wrote(RC()->open_pass.images[i], RC()->open_pass.level[i], RC()->open_pass.layer[i]);
+        nvn_flash_thumbs(NULL, RC()->open_pass.what ? RC()->open_pass.what : "pass");
     }
-    nvn_gpuprof_mark("pass %ux%u c%u%s %u draws%s%.8s", open_pass.area.extent.width, open_pass.area.extent.height,
-                     open_pass.ncolor, open_pass.depth ? " d" : "", open_pass.draws, open_pass.fs[0] ? " fs " : "",
-                     open_pass.fs);
+    nvn_gpuprof_mark("pass %ux%u c%u%s %u draws%s%.8s", RC()->open_pass.area.extent.width, RC()->open_pass.area.extent.height,
+                     RC()->open_pass.ncolor, RC()->open_pass.depth ? " d" : "", RC()->open_pass.draws, RC()->open_pass.fs[0] ? " fs " : "",
+                     RC()->open_pass.fs);
 }
 
 bool nvn_vk_recording(void) { return g_recording; }
@@ -4196,7 +4281,6 @@ void nvn_vk_assume_recording(bool on) { g_recording = on; }
 /** @brief When the batch being recorded began (host clock, ns); chunked submission measures its age from here. */
 static int64_t g_batch_t0;
 /** @brief Draws and dispatches replayed into the batch being recorded (reset when a batch begins; RELIFT_NVN_CHUNK_WORK). */
-static uint32_t g_batch_work;
 
 /**
  * @brief How long a command set's batch records before it is submitted at the next render-pass boundary, so the GPU
@@ -4266,34 +4350,22 @@ static bool midpass_on(void)
     return nvn_flag_on("RELIFT_NVN_MIDPASS", &on, &is_ab) == 1;
 }
 
-/**
- * @brief Uniform buffer updates recorded since the last barrier, with nothing recorded after them: the barrier after
- * them is owed until another command is recorded (ubo_pay), so updates back to back share one. Their ranges, so an
- * update over one of them pays first (two transfer writes to the same bytes are ordered by a barrier).
- */
-static struct {
-    bool owed;
-    uint32_t n;
-    uint64_t lo[32], hi[32];
-} ubo_owed;
-static bool ubo_in_update;
-
-static bool ubo_pending(void) { return ubo_owed.owed; }
+static bool ubo_pending(void) { return RC()->ubo_owed.owed; }
 
 /** @brief Records the barrier owed after uniform buffer updates, if any. */
 static void ubo_pay(void)
 {
-    if (!ubo_owed.owed)
+    if (!RC()->ubo_owed.owed)
         return;
-    ubo_owed.owed = false;
-    ubo_owed.n = 0;
+    RC()->ubo_owed.owed = false;
+    RC()->ubo_owed.n = 0;
     nvn_vk_barrier(g.cb);
 }
 
 bool nvn_vk_begin(replay *r)
 {
     (void)r;
-    if (g_recording && !ubo_in_update)
+    if (g_recording && !RC()->ubo_in_update)
         ubo_pay();
     if (g_recording) {
         nvn_vk_end_rendering();
@@ -4311,7 +4383,7 @@ bool nvn_vk_begin(replay *r)
     cs_recording_cb = cs_clean_cb = g.cb;
     g_recording = true;
     g_batch_t0 = now_ns();
-    g_batch_work = 0;
+    RC()->batch_work = 0;
     if (!gpu_ts.pool && !gpu_ts.failed && gpu_ts.period_ns > 0 && !g.device_on_cpu) {
         VkQueryPoolCreateInfo qi = { .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
                                      .queryType = VK_QUERY_TYPE_TIMESTAMP,
@@ -8713,7 +8785,7 @@ static bool upload_from(replay *r, vimg *v, tx_cause cause, vimg *fresh)
     __atomic_fetch_add(&uploads_total, 1, __ATOMIC_RELAXED);
     tx_count(cause);
     int64_t t0 = now_ns();
-    if (g_recording && !open_pass.open)
+    if (g_recording && !RC()->open_pass.open)
         nvn_gpuprof_mark_kinds();
     move_path = "other";
     bool ok = fresh && nvn_untile_refill(r, fresh, v);
@@ -8729,7 +8801,7 @@ static bool upload_from(replay *r, vimg *v, tx_cause cause, vimg *fresh)
         alias_uploads++;
         alias_bytes += v->d.size;
     }
-    if (ok && g_recording && !open_pass.open)
+    if (ok && g_recording && !RC()->open_pass.open)
         nvn_gpuprof_mark("upload");
     ppc.upload_ns += (uint64_t)(now_ns() - t0);
     ppc.uploads++;
@@ -9118,7 +9190,7 @@ static bool write_back(replay *r, vimg *u)
     wb_total++;
     if (nvn_vk_sample_bits(&u->d) != VK_SAMPLE_COUNT_1_BIT)
         wb_msaa++;
-    if (g_recording && !open_pass.open)
+    if (g_recording && !RC()->open_pass.open)
         nvn_gpuprof_mark_kinds();
     move_path = "other";
     bool ok = write_back_body(r, u);
@@ -9127,7 +9199,7 @@ static bool write_back(replay *r, vimg *u)
         u->wb_opened = false;
         watch_storage_exact(u);
     }
-    if (ok && g_recording && !open_pass.open)
+    if (ok && g_recording && !RC()->open_pass.open)
         nvn_gpuprof_mark("write-back");
     if (ok)
         nvn_vk_wb_note(u);
@@ -9335,7 +9407,7 @@ int nvn_vk_reading_buffer(replay *r, uint64_t guest, uint64_t size)
                                 "are not written back first",
                                 (unsigned long long)guest, (unsigned long long)size, n, n - READ_WB_MAX);
     int64_t t0 = now_ns();
-    bool prof = nvn_gpuprof_on() && g_recording && !open_pass.open;
+    bool prof = nvn_gpuprof_on() && g_recording && !RC()->open_pass.open;
     if (prof)
         nvn_gpuprof_mark_kinds();
     for (uint32_t i = 0; i < n && i < READ_WB_MAX; i++) {
@@ -9356,7 +9428,7 @@ int nvn_vk_reading_buffer(replay *r, uint64_t guest, uint64_t size)
         wb_buffer++;
         ppc.wbs++;
     }
-    if (prof && g_recording && !open_pass.open)
+    if (prof && g_recording && !RC()->open_pass.open)
         nvn_gpuprof_mark("write-back (buffer read)");
     ppc.wb_ns += (uint64_t)(now_ns() - t0);
     return RL_OK;
@@ -10154,7 +10226,7 @@ static struct {
 static bool image_named(const vimg *v)
 {
     for (uint32_t i = 0; i <= MAX_RT; i++)
-        if (open_pass.open && open_pass.images[i] == v)
+        if (RC()->open_pass.open && RC()->open_pass.images[i] == v)
             return true;
     for (uint32_t q = 0; q < MAX_QUEUES && queues[q].st; q++) {
         const nvn_gfx *st = queues[q].st;
@@ -11329,8 +11401,8 @@ static bool rect_holds(VkRect2D a, VkRect2D b)
 
 static bool begin_rendering(replay *r, VkRect2D *area, bool layered, const VkRect2D *part)
 {
-    uint32_t writes = next_writes;
-    next_writes = ALL_ATTACHMENTS;
+    uint32_t writes = RC()->next_writes;
+    RC()->next_writes = ALL_ATTACHMENTS;
     for (uint32_t i = 0; i < r->st->ncolor; i++)
         if (r->st->color[i].v && r->st->color[i].v->sync_pending && !sync_alias(r, r->st->color[i].v))
             return false;
@@ -11397,19 +11469,19 @@ static bool begin_rendering(replay *r, VkRect2D *area, bool layered, const VkRec
     /* Without robustFragmentShadingRateAttachmentAccess the attachment must cover the whole render area. */
     if (rate && (w > 16u * r->st->shading.grid.width || h > 16u * r->st->shading.grid.height))
         return false;
-    if (open_pass.open && g_recording && open_pass.rate == rate && open_pass.ncolor == r->st->ncolor &&
-        open_pass.has_depth == depth && open_pass.has_stencil == stencil &&
-        (!(depth || stencil) || open_pass.depth == dv) && rect_holds(open_pass.area, ra) &&
-        (part || open_pass.area.extent.width == w) && (part || open_pass.area.extent.height == h) &&
-        open_pass.layers == layers) {
+    if (RC()->open_pass.open && g_recording && RC()->open_pass.rate == rate && RC()->open_pass.ncolor == r->st->ncolor &&
+        RC()->open_pass.has_depth == depth && RC()->open_pass.has_stencil == stencil &&
+        (!(depth || stencil) || RC()->open_pass.depth == dv) && rect_holds(RC()->open_pass.area, ra) &&
+        (part || RC()->open_pass.area.extent.width == w) && (part || RC()->open_pass.area.extent.height == h) &&
+        RC()->open_pass.layers == layers) {
         bool same = true;
         for (uint32_t i = 0; i < r->st->ncolor && same; i++)
-            same = open_pass.color[i] == cv[i];
-        if (same && !(open_pass.read & writes)) {
-            open_pass.wrote |= writes;
-            open_pass.read |= op_read_bits();
-            op_reads.n = 0;
-            op_reads.full = false;
+            same = RC()->open_pass.color[i] == cv[i];
+        if (same && !(RC()->open_pass.read & writes)) {
+            RC()->open_pass.wrote |= writes;
+            RC()->open_pass.read |= op_read_bits();
+            RC()->op_reads.n = 0;
+            RC()->op_reads.full = false;
             return true;
         }
         if (same) {
@@ -11439,29 +11511,29 @@ static bool begin_rendering(replay *r, VkRect2D *area, bool layered, const VkRec
     nvn_gpucount_pass_begin();
     VK(vkCmdBeginRendering)(g.cb, &ri);
     __atomic_fetch_add(&passes_begun, 1, __ATOMIC_RELAXED);
-    open_pass.open = true;
-    open_pass.what = NULL;
-    open_pass.draws = 0;
-    snprintf(open_pass.fs, sizeof open_pass.fs, "%s", ra.extent.width != w || ra.extent.height != h ? "part" : "");
-    open_pass.ncolor = r->st->ncolor;
-    open_pass.rate = rate;
-    memset(open_pass.images, 0, sizeof open_pass.images);
+    RC()->open_pass.open = true;
+    RC()->open_pass.what = NULL;
+    RC()->open_pass.draws = 0;
+    snprintf(RC()->open_pass.fs, sizeof RC()->open_pass.fs, "%s", ra.extent.width != w || ra.extent.height != h ? "part" : "");
+    RC()->open_pass.ncolor = r->st->ncolor;
+    RC()->open_pass.rate = rate;
+    memset(RC()->open_pass.images, 0, sizeof RC()->open_pass.images);
     for (uint32_t i = 0; i < r->st->ncolor; i++) {
-        open_pass.color[i] = cv[i];
-        open_pass.images[i] = r->st->color[i].v;
-        open_pass.level[i] = r->st->color[i].level;
-        open_pass.layer[i] = r->st->color[i].layer;
+        RC()->open_pass.color[i] = cv[i];
+        RC()->open_pass.images[i] = r->st->color[i].v;
+        RC()->open_pass.level[i] = r->st->color[i].level;
+        RC()->open_pass.layer[i] = r->st->color[i].layer;
     }
-    open_pass.images[MAX_RT] = depth || stencil ? r->st->depth.v : NULL;
-    open_pass.depth = depth || stencil ? dv : NULL;
-    open_pass.layers = layers;
-    open_pass.has_depth = depth;
-    open_pass.has_stencil = stencil;
-    open_pass.area = ra;
-    open_pass.wrote = writes;
-    open_pass.read = op_read_bits();
-    op_reads.n = 0;
-    op_reads.full = false;
+    RC()->open_pass.images[MAX_RT] = depth || stencil ? r->st->depth.v : NULL;
+    RC()->open_pass.depth = depth || stencil ? dv : NULL;
+    RC()->open_pass.layers = layers;
+    RC()->open_pass.has_depth = depth;
+    RC()->open_pass.has_stencil = stencil;
+    RC()->open_pass.area = ra;
+    RC()->open_pass.wrote = writes;
+    RC()->open_pass.read = op_read_bits();
+    RC()->op_reads.n = 0;
+    RC()->op_reads.full = false;
     return true;
 }
 
@@ -11607,7 +11679,7 @@ static int clear_one(replay *r, rt t, VkRect2D rect, const uint8_t *color, uint3
     VkRect2D area;
     bool ok = begin_rendering(r, &area, false, &rect);
     if (ok) {
-        open_pass.what = "clear";
+        RC()->open_pass.what = "clear";
         if (color && mask == 0xf) {
             VkClearAttachment ca = { .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT };
             memcpy(&ca.clearValue.color, color, 16);
@@ -11666,7 +11738,7 @@ static int clear_color(replay *r, const nvn_cmd *e)
 
 static int clear_color_to(replay *r, uint32_t idx, const uint8_t *val)
 {
-    /* A clear the device may skip (a device-decided condition) leaves what the target held. */
+    /* A clear the device may skip (a device-decided condition) leaves what the target RC()->held. */
     if (r->st->color[idx].v->sync_pending && !r->st->cond_buf && nvn_vk_clears_all(r, &r->st->color[idx]))
         r->st->color[idx].v->sync_pending = false;
     VkRect2D area, part = clear_part(r);
@@ -11704,8 +11776,8 @@ int nvn_vk_clear_check(replay *r, vimg *v)
     VkRect2D want = clip(r, (VkRect2D){ { 0, 0 }, { v->d.width, v->d.height } });
     if (clear_color_to(r, 0, (const uint8_t *)green) != RL_OK)
         return 2;
-    bool area_ok = open_pass.open && open_pass.area.offset.x == want.offset.x && open_pass.area.offset.y == want.offset.y &&
-                   open_pass.area.extent.width == want.extent.width && open_pass.area.extent.height == want.extent.height;
+    bool area_ok = RC()->open_pass.open && RC()->open_pass.area.offset.x == want.offset.x && RC()->open_pass.area.offset.y == want.offset.y &&
+                   RC()->open_pass.area.extent.width == want.extent.width && RC()->open_pass.area.extent.height == want.extent.height;
     nvn_vk_end_rendering();
     st->scissor_set = false;
     if (!area_ok)
@@ -12267,7 +12339,7 @@ static int update_uniform_buffer(replay *r, const nvn_cmd *e)
 {
     if (kind_on()) {
         ubo_stat.n++;
-        ubo_stat.in_pass += open_pass.open;
+        ubo_stat.in_pass += RC()->open_pass.open;
         if (ubo_stat.last_set == r->s) {
             ubo_stat.same_set++;
             ubo_stat.after_update += r->pos == ubo_stat.last_pos + 1;
@@ -12288,9 +12360,9 @@ static int update_uniform_buffer(replay *r, const nvn_cmd *e)
         if (mirror && !nvn_mirror_sync(r, false))
             return nvn_vk_stop(r, "the host device failed to bring a memory pool up to date for %s: %s",
                                nvn_cmd_name(e->op), nvn_mirror_failure());
-        ubo_in_update = true;
+        RC()->ubo_in_update = true;
         nvn_vk_begin(r);
-        ubo_in_update = false;
+        RC()->ubo_in_update = false;
         /* the barrier before it orders every earlier command's reads and writes of the bytes; one owed by updates
          * just before it already does, unless they wrote the same bytes */
         static int share_on = -1;
@@ -12298,22 +12370,22 @@ static int update_uniform_buffer(replay *r, const nvn_cmd *e)
         bool share = nvn_flag_on("RELIFT_NVN_UBO_SHARE", &share_on, &share_ab);
         if (!share)
             ubo_pay();
-        bool hit = !ubo_owed.owed || ubo_owed.n == sizeof ubo_owed.lo / sizeof ubo_owed.lo[0];
-        for (uint32_t i = 0; i < ubo_owed.n && !hit; i++)
-            hit = at < ubo_owed.hi[i] && ubo_owed.lo[i] < at + size;
+        bool hit = !RC()->ubo_owed.owed || RC()->ubo_owed.n == sizeof RC()->ubo_owed.lo / sizeof RC()->ubo_owed.lo[0];
+        for (uint32_t i = 0; i < RC()->ubo_owed.n && !hit; i++)
+            hit = at < RC()->ubo_owed.hi[i] && RC()->ubo_owed.lo[i] < at + size;
         if (hit) {
-            ubo_owed.owed = false;
-            ubo_owed.n = 0;
+            RC()->ubo_owed.owed = false;
+            RC()->ubo_owed.n = 0;
             nvn_vk_barrier(g.cb);
         }
         VK(vkCmdUpdateBuffer)(g.cb, (VkBuffer)pool, off, size, data);
         if (mirror)
             nvn_mirror_written_by(e->x[1] + e->x[3], size, NVN_MW_UNIFORM);
         nvn_vk_mark_uniform_update(at, size, data);
-        ubo_owed.lo[ubo_owed.n] = at;
-        ubo_owed.hi[ubo_owed.n] = at + size;
-        ubo_owed.n++;
-        ubo_owed.owed = true;
+        RC()->ubo_owed.lo[RC()->ubo_owed.n] = at;
+        RC()->ubo_owed.hi[RC()->ubo_owed.n] = at + size;
+        RC()->ubo_owed.n++;
+        RC()->ubo_owed.owed = true;
         if (!share)
             ubo_pay();
         g.uniform_pending = true;
@@ -13082,10 +13154,10 @@ static int run_one(replay *r, const nvn_cmd *e)
     case NVN_CMD_COPY_TEXTURE_TO_BUFFER:
         return copy_texture_to_buffer(r, e);
     case NVN_CMD_EVALUATE_DLSS: {
-        if (g_recording && !open_pass.open)
+        if (g_recording && !RC()->open_pass.open)
             nvn_gpuprof_mark_kinds();
         int rc = nvn_dlss_run(r, e);
-        if (rc == RL_OK && g_recording && !open_pass.open)
+        if (rc == RL_OK && g_recording && !RC()->open_pass.open)
             nvn_gpuprof_mark("upscaler (DLSS evaluation)");
         return rc;
     }
@@ -13094,16 +13166,16 @@ static int run_one(replay *r, const nvn_cmd *e)
             nvn_label_event(r, g.cb, e);
         return RL_OK;
     case NVN_CMD_CUDA_LAUNCH: {
-        if (g_recording && !open_pass.open)
+        if (g_recording && !RC()->open_pass.open)
             nvn_gpuprof_mark_kinds();
         int rc = nvn_dlss_launch(r, e);
-        if (rc == RL_OK && g_recording && !open_pass.open)
+        if (rc == RL_OK && g_recording && !RC()->open_pass.open)
             nvn_gpuprof_mark("console DLSS (CUDA kernels)");
         return rc;
     }
     case NVN_CMD_BARRIER:
         if (kind_on())
-            game_barrier_note((uint32_t)e->x[1], open_pass.open, open_cs.open);
+            game_barrier_note((uint32_t)e->x[1], RC()->open_pass.open, RC()->open_cs.open);
         nvn_vk_game_barrier_bits(r, (uint32_t)e->x[1]);
         return RL_OK;
     case NVN_CMD_SET_SHADER_SCRATCH_MEMORY:
@@ -13421,7 +13493,7 @@ static void bar_note(void *at)
         if (bar_sites.at[i] == at || !bar_sites.at[i]) {
             bar_sites.at[i] = at;
             bar_sites.n[i]++;
-            bar_sites.open[i] += open_pass.open;
+            bar_sites.open[i] += RC()->open_pass.open;
             return;
         }
 }
@@ -14478,7 +14550,7 @@ void nvn_vk_retire_poll(void)
     uint64_t sig = __atomic_load_n(&seq_signal[want % SEQ_RING], __ATOMIC_ACQUIRE);
     if (sig && reap_reached_now() < sig)
         return;
-    /* The batch is done on the device: waiting for its fence does not block. Called with the lock held. */
+    /* The batch is done on the device: waiting for its fence does not block. Called with the lock RC()->held. */
     const char *site = nvn_wait_site;
     nvn_wait_site = "nvn_vk_retire_poll";
     wait_through(want);
@@ -14871,7 +14943,7 @@ static bool range_start(replay *r)
     rng.flushes_at = g.flushes;
     g.memo_gen++;
     nvn_dyn_reset();
-    bar_cb = NULL;
+    RC()->bar_cb = NULL;
     if (g_recording) {
         ubo_pay();
         nvn_counters_close_query();
@@ -14969,7 +15041,7 @@ bool nvn_vk_chunk_split(replay *r)
 {
     if (!g_recording)
         return true;
-    if (open_pass.open) {
+    if (RC()->open_pass.open) {
         __atomic_fetch_add(&midpass_handoffs, 1, __ATOMIC_RELAXED);
         __atomic_add_fetch(&nvn_ab_engaged, 1, __ATOMIC_RELAXED);
     }
@@ -15042,9 +15114,9 @@ static bool chunk_due_now(int rc)
 {
     if (rc != RL_OK || !g_recording || chunk_ns() <= 0)
         return false;
-    if (chunk_work_on() && g_batch_work < chunk_work_min())
+    if (chunk_work_on() && RC()->batch_work < chunk_work_min())
         return false;
-    return nvn_vk_chunk_due(now_ns() - g_batch_t0, open_pass.open && !midpass_on(), open_cs.open, chunk_ns(),
+    return nvn_vk_chunk_due(now_ns() - g_batch_t0, RC()->open_pass.open && !midpass_on(), RC()->open_cs.open, chunk_ns(),
                             device_busy_now());
 }
 
@@ -15384,7 +15456,7 @@ static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s)
     uint32_t sampled = pump_sampling;
     pump_sampling = false;
     int rc = run_cmd(r, e);
-    g_batch_work += op_is_work(e->op);
+    RC()->batch_work += op_is_work(e->op);
     PX("pump: run_cmd exit (stats, counters)");
     pump_sampling = sampled;
     int64_t ps1 = pump_sampling == PP_AFTER ? now_ns() : 0;
@@ -16677,64 +16749,35 @@ bool nvn_vk_window_early(void)
 /** @brief Logs the guest's present rate every few seconds (info), so a run's speed shows without a profiler. */
 uint32_t nvn_vk_count_on;
 
-static struct {
-    bool valid[NVN_DYN_COUNT];
-    uint8_t v[NVN_DYN_COUNT][32];
-} dyn;
-
 bool nvn_dyn_changed(nvn_dyn state, const void *val, size_t n)
 {
-    if (dyn.valid[state] && !memcmp(dyn.v[state], val, n))
+    if (RC()->dyn.valid[state] && !memcmp(RC()->dyn.v[state], val, n))
         return false;
-    memcpy(dyn.v[state], val, n);
-    dyn.valid[state] = true;
+    memcpy(RC()->dyn.v[state], val, n);
+    RC()->dyn.valid[state] = true;
     return true;
 }
 
-/** @brief What the recording command buffer has bound (nvn_cmd_*), cleared with the dynamic states. */
-static struct {
-    VkPipeline pipe[2];
-    struct {
-        VkPipelineLayout layout;
-        VkDescriptorSet set;
-    } sets[2][8];
-    struct {
-        VkPipelineLayout layout;
-        VkShaderStageFlags stages;
-        uint32_t nbytes;
-        uint8_t data[128];
-    } push;
-    struct {
-        VkBuffer buf;
-        VkDeviceSize off;
-    } vertex[NVN_VERTEX_BUFFERS + NVN_VERTEX_ATTRIBS];
-    struct {
-        VkBuffer buf;
-        VkDeviceSize off;
-        VkIndexType type;
-    } index;
-} held;
-
 void nvn_dyn_reset(void)
 {
-    memset(dyn.valid, 0, sizeof dyn.valid);
-    memset(&held, 0, sizeof held);
+    memset(RC()->dyn.valid, 0, sizeof RC()->dyn.valid);
+    memset(&RC()->held, 0, sizeof RC()->held);
 }
 
-VkPipeline nvn_cmd_held_pipeline(VkPipelineBindPoint at) { return at <= VK_PIPELINE_BIND_POINT_COMPUTE ? held.pipe[at] : NULL; }
+VkPipeline nvn_cmd_held_pipeline(VkPipelineBindPoint at) { return at <= VK_PIPELINE_BIND_POINT_COMPUTE ? RC()->held.pipe[at] : NULL; }
 
 void nvn_cmd_forget_pipeline(VkPipelineBindPoint at)
 {
     if (at <= VK_PIPELINE_BIND_POINT_COMPUTE)
-        held.pipe[at] = NULL;
+        RC()->held.pipe[at] = NULL;
 }
 
 void nvn_cmd_bind_pipeline(VkPipelineBindPoint at, VkPipeline p)
 {
-    if (at <= VK_PIPELINE_BIND_POINT_COMPUTE && held.pipe[at] == p)
+    if (at <= VK_PIPELINE_BIND_POINT_COMPUTE && RC()->held.pipe[at] == p)
         return;
     if (at <= VK_PIPELINE_BIND_POINT_COMPUTE)
-        held.pipe[at] = p;
+        RC()->held.pipe[at] = p;
     VK(vkCmdBindPipeline)(g.cb, at, p);
 }
 
@@ -16746,7 +16789,7 @@ void nvn_cmd_bind_sets(VkPipelineBindPoint at, VkPipelineLayout layout, uint32_t
     }
     uint32_t lo = n, hi = 0;
     for (uint32_t i = 0; i < n; i++)
-        if (held.sets[at][first + i].layout != layout || held.sets[at][first + i].set != sets[i]) {
+        if (RC()->held.sets[at][first + i].layout != layout || RC()->held.sets[at][first + i].set != sets[i]) {
             lo = lo < i ? lo : i;
             hi = i + 1;
         }
@@ -16754,27 +16797,27 @@ void nvn_cmd_bind_sets(VkPipelineBindPoint at, VkPipelineLayout layout, uint32_t
         return;
     /* A bind with another layout can disturb the sets above it that were bound with the first. */
     for (uint32_t k = first + n; k < 8; k++)
-        if (held.sets[at][k].layout != layout)
-            memset(&held.sets[at][k], 0, sizeof held.sets[at][k]);
+        if (RC()->held.sets[at][k].layout != layout)
+            memset(&RC()->held.sets[at][k], 0, sizeof RC()->held.sets[at][k]);
     for (uint32_t i = lo; i < hi; i++) {
-        held.sets[at][first + i].layout = layout;
-        held.sets[at][first + i].set = sets[i];
+        RC()->held.sets[at][first + i].layout = layout;
+        RC()->held.sets[at][first + i].set = sets[i];
     }
-    if (held.push.layout != layout)
-        memset(&held.push, 0, sizeof held.push);
+    if (RC()->held.push.layout != layout)
+        memset(&RC()->held.push, 0, sizeof RC()->held.push);
     VK(vkCmdBindDescriptorSets)(g.cb, at, layout, first + lo, hi - lo, sets + lo, 0, NULL);
 }
 
 void nvn_cmd_push(VkPipelineLayout layout, VkShaderStageFlags flags, uint32_t nbytes, const void *bytes)
 {
-    if (nbytes <= sizeof held.push.data) {
-        if (held.push.layout == layout && held.push.stages == flags && held.push.nbytes == nbytes &&
-            !memcmp(held.push.data, bytes, nbytes))
+    if (nbytes <= sizeof RC()->held.push.data) {
+        if (RC()->held.push.layout == layout && RC()->held.push.stages == flags && RC()->held.push.nbytes == nbytes &&
+            !memcmp(RC()->held.push.data, bytes, nbytes))
             return;
-        held.push.layout = layout;
-        held.push.stages = flags;
-        held.push.nbytes = nbytes;
-        memcpy(held.push.data, bytes, nbytes);
+        RC()->held.push.layout = layout;
+        RC()->held.push.stages = flags;
+        RC()->held.push.nbytes = nbytes;
+        memcpy(RC()->held.push.data, bytes, nbytes);
     }
     VK(vkCmdPushConstants)(g.cb, layout, flags, 0, nbytes, bytes);
 }
@@ -16782,21 +16825,21 @@ void nvn_cmd_push(VkPipelineLayout layout, VkShaderStageFlags flags, uint32_t nb
 void nvn_cmd_bind_vertex(uint32_t binding, VkBuffer buf, VkDeviceSize off)
 {
     if (binding < NVN_VERTEX_BUFFERS + NVN_VERTEX_ATTRIBS) {
-        if (held.vertex[binding].buf == buf && held.vertex[binding].off == off)
+        if (RC()->held.vertex[binding].buf == buf && RC()->held.vertex[binding].off == off)
             return;
-        held.vertex[binding].buf = buf;
-        held.vertex[binding].off = off;
+        RC()->held.vertex[binding].buf = buf;
+        RC()->held.vertex[binding].off = off;
     }
     VK(vkCmdBindVertexBuffers)(g.cb, binding, 1, &buf, &off);
 }
 
 void nvn_cmd_bind_index(VkBuffer buf, VkDeviceSize off, VkIndexType type)
 {
-    if (held.index.buf == buf && held.index.off == off && held.index.type == type)
+    if (RC()->held.index.buf == buf && RC()->held.index.off == off && RC()->held.index.type == type)
         return;
-    held.index.buf = buf;
-    held.index.off = off;
-    held.index.type = type;
+    RC()->held.index.buf = buf;
+    RC()->held.index.off = off;
+    RC()->held.index.type = type;
     VK(vkCmdBindIndexBuffer)(g.cb, buf, off, type);
 }
 uint64_t nvn_vk_calls[VKG_COUNT], nvn_vk_count_cmds, nvn_vk_count_draws;
@@ -17406,7 +17449,7 @@ int nvn_present(rl_ctx *c, const uint8_t *mem, uint64_t queue, uint64_t texture,
         VkImage native;
         (void)nvn_motion_native_shown(&native, nrect);
         /* Finish the native resolve before sizing the slot, but never acquire
-         * it with the replay lock held. A busy mailbox keeps its picture. */
+         * it with the replay lock RC()->held. A busy mailbox keeps its picture. */
         pthread_mutex_unlock(&g.lock);
         acquired = rl_present_slot_try_begin(pres, nrect[2], nrect[3], &slot, &busy);
         pthread_mutex_lock(&g.lock);
