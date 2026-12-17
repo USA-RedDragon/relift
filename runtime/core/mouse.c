@@ -85,6 +85,10 @@ static const rl_setting_def g_defs[] = {
 static struct {
     pthread_mutex_t lock;
     bool captured;
+    bool hid_active;
+    bool hid_release; /* The host still holds a grab that the last native reader no longer needs. */
+    uint64_t hid_generation;
+    rl_input_pointer hid;
     double lx, ly;
     int64_t next_tick;
     int64_t dx, dy;
@@ -166,7 +170,10 @@ void rl_mouse_give_back(float x, float y)
 void rl_mouse_set_captured(bool captured)
 {
     pthread_mutex_lock(&g.lock);
+    if (g.captured != captured)
+        g.hid = (rl_input_pointer){ 0 };
     g.captured = captured;
+    g.hid_release = false;
     g.lx = g.ly = 0;
     g.dx = g.dy = 0;
     g.next_tick = 0;
@@ -322,17 +329,43 @@ int32_t relift_wheel(void) { return rl_mouse_wheel_take(); }
 
 bool relift_picture_size(uint32_t *width, uint32_t *height) { return rl_mouse_picture_size(width, height); }
 
-bool rl_mouse_wanted(void)
+bool rl_mouse_hid_requested(uint64_t *generation)
+{
+    pthread_mutex_lock(&g.lock);
+    bool active = g.hid_active;
+    if (generation)
+        *generation = g.hid_generation;
+    pthread_mutex_unlock(&g.lock);
+    return active;
+}
+
+bool rl_mouse_capture_allowed(void)
+{
+    pthread_mutex_lock(&g.lock);
+    bool active = g.hid_active, release = g.hid_release;
+    pthread_mutex_unlock(&g.lock);
+    if (release || rl_mouse_pointing())
+        return false;
+    return active ? rl_setting_bool("input.mouse.capture") : rl_mouse_mode() != RL_MOUSE_MODE_OFF;
+}
+
+static bool generic_reader(void)
 {
     int mode = rl_mouse_mode();
-    if (mode == RL_MOUSE_MODE_OFF || !rl_setting_bool("input.mouse.capture") || rl_mouse_pointing())
+    if (mode == RL_MOUSE_MODE_STICK)
+        return rl_ports_look_bound();
+    if (mode != RL_MOUSE_MODE_DELTA)
         return false;
-    if (mode == RL_MOUSE_MODE_STICK && rl_ports_look_bound())
-        return true;
     pthread_mutex_lock(&g.lock);
     bool recent = g.taken && (int64_t)rl_clock_ns() - g.taken_ns < WANT_NS;
     pthread_mutex_unlock(&g.lock);
-    return mode == RL_MOUSE_MODE_DELTA && recent;
+    return recent;
+}
+
+bool rl_mouse_wanted(void)
+{
+    return rl_setting_bool("input.mouse.capture") && !rl_mouse_pointing() &&
+           (rl_mouse_hid_requested(NULL) || generic_reader());
 }
 
 static void decay(void)
@@ -427,10 +460,84 @@ void rl_mouse_sensitivity_step(int dir)
     rl_settings_save("input.mouse.sensitivity", text);
 }
 
+/* Lock held: discard published input and invalidate any unpublished host counts. */
+static void hid_clear_locked(void)
+{
+    ++g.hid_generation;
+    g.hid = (rl_input_pointer){ 0 };
+}
+
+void rl_mouse_hid_request(bool active)
+{
+    bool keep = !active && rl_setting_bool("input.mouse.capture") && generic_reader();
+    pthread_mutex_lock(&g.lock);
+    if (g.hid_active != active) {
+        hid_clear_locked();
+        g.hid_release = !active && g.captured && !keep;
+        g.hid_active = active;
+    }
+    pthread_mutex_unlock(&g.lock);
+}
+
+static int32_t add_counts(int32_t a, int32_t b)
+{
+    int64_t n = (int64_t)a + b;
+    return n < INT32_MIN ? INT32_MIN : n > INT32_MAX ? INT32_MAX : (int32_t)n;
+}
+
+void rl_mouse_hid_publish(const rl_input_pointer *p, const uint64_t *generation)
+{
+    pthread_mutex_lock(&g.lock);
+    if (g.hid_active && (!generation || *generation == g.hid_generation)) {
+        g.hid.dx = add_counts(g.hid.dx, p->dx);
+        g.hid.dy = add_counts(g.hid.dy, p->dy);
+        g.hid.wheel_x = add_counts(g.hid.wheel_x, p->wheel_x);
+        g.hid.wheel = add_counts(g.hid.wheel, p->wheel);
+        g.hid.buttons = p->buttons;
+        g.hid.x = p->x;
+        g.hid.y = p->y;
+        g.hid.look_x = p->look_x;
+        g.hid.look_y = p->look_y;
+    }
+    pthread_mutex_unlock(&g.lock);
+}
+
+void rl_mouse_hid_clear(void)
+{
+    pthread_mutex_lock(&g.lock);
+    hid_clear_locked();
+    pthread_mutex_unlock(&g.lock);
+}
+
+bool rl_mouse_hid_current(uint64_t generation)
+{
+    pthread_mutex_lock(&g.lock);
+    bool current = generation == g.hid_generation;
+    pthread_mutex_unlock(&g.lock);
+    return current;
+}
+
+rl_mouse_hid_state rl_mouse_hid_snapshot(rl_input_pointer *pointer, bool from_source, bool consume)
+{
+    pthread_mutex_lock(&g.lock);
+    rl_mouse_hid_state state = { .captured = g.captured, .generation = g.hid_generation };
+    if (g.hid_active && !from_source) {
+        /* Port bindings and native devices must see the same buttons, even
+           after capture loss clears the queue without a host publication. */
+        *pointer = g.hid;
+        if (consume)
+            g.hid.dx = g.hid.dy = g.hid.wheel_x = g.hid.wheel = 0;
+    }
+    pthread_mutex_unlock(&g.lock);
+    return state;
+}
+
 void rl_mouse_reset(void)
 {
     pthread_mutex_lock(&g.lock);
     g.captured = false;
+    g.hid_active = g.hid_release = false;
+    hid_clear_locked();
     g.lx = g.ly = 0;
     g.next_tick = 0;
     g.dx = g.dy = 0;

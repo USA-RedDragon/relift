@@ -100,6 +100,39 @@ The right stick has no key; player 1's right stick also reads the mouse's look
 `bind.p1.a=gamepad:east,key:f`, or give `p2` and up their own keys. A pad and the keyboard work together: a control follows whichever
 input is held hardest.
 
+## Switch mouse and Joy-Con mouse
+
+A Switch game can read a mouse two ways. The classic mouse is a USB mouse
+(nn::hid::GetMouseState). On Switch 2 the game can also read a Joy-Con 2
+used as a mouse: its sensor tracks the surface the Joy-Con lies on
+(nn::hid Nmouse). The host mouse plays both, the way a PC game uses a
+mouse:
+
+- With `input.mouse.capture` enabled, clicking in the window after the
+  game activates either mouse captures the host mouse. The cursor is hidden
+  and motion is relative, with no window edge. That click is not passed to
+  the game.
+- Escape, switching to another window, or closing the window releases the
+  capture. When the last active Switch mouse stops (for example, when the
+  game finalizes the Joy-Con mouse), the host releases capture unless a
+  generic relative mouse reader still needs it.
+- The classic mouse starts at the center of a 1280 × 720 range. Its position
+  is clamped to the range; the reported deltas are the original relative
+  counts. Both devices expose left, right, middle, back and forward buttons
+  and both wheel axes.
+- While captured, the Joy-Con mouse lies on its surface. The game reads
+  that as mouse mode. Clicks also press that Joy-Con's own buttons (left
+  click R, right click ZR; L and ZL for the left Joy-Con), as on the
+  console. That Joy-Con's motion sensor reads it lying on its rail at
+  rest.
+- Released, the Joy-Con mouse is lifted and the pad works as before.
+- Games that read no Joy-Con mouse are not affected.
+
+| Setting | Values | Default |
+| --- | --- | --- |
+| `input.joycon_mouse` | `auto` (the right Joy-Con, or the left one when the game takes its mouse only from the left), `right`, `left`, `off` | `auto` |
+| `input.joycon_mouse_speed` | pointer units per mouse count, 0.1 to 10 | `1` |
+
 ## Extra ports and controls
 
 `relift.toml` or a mod adds ports or controls:

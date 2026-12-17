@@ -833,7 +833,7 @@ $(ARM32_TESTS): $(ARM32_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS)
 $(MIPS_TESTS): $(MIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MIPS_OBJS)
 $(PPC_TESTS): $(PPC_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(PPC_OBJS)
 $(RSP_TESTS): $(RSP_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(RSP_OBJS)
-$(SWITCH_TESTS): $(SWITCH_TEST_OBJS) $(RUNNER_OBJS) $(RT_OBJS)
+$(SWITCH_TESTS): $(SWITCH_TEST_OBJS) $(RUNNER_OBJS) $(RT_OBJS) | check-hid-snapshot
 $(VK_TESTS): $(VK_TEST_OBJS) $(RUNNER_OBJS) $(RT_OBJS)
 $(GB_TESTS): $(GB_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(GB_OBJS)
 $(GBA_TESTS): $(GBA_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(GBA_OBJS)
@@ -965,6 +965,11 @@ vk-present: $(VK_PRESENT)
 # Each object also depends on every header its compile read (the -MMD lists
 # next to it), so a header outside a rule's *_HDRS still rebuilds it.
 -include $(sort $(patsubst %.o,%.d,$(foreach v,$(filter %_OBJS,$(.VARIABLES)),$(filter %.o,$($(v))))))
+
+.PHONY: check-hid-snapshot
+check-hid-snapshot:
+	$(PYTHON) guests/switch/tests/check_hid_snapshot.py
+	$(PYTHON) guests/switch/tests/test_check_hid_snapshot.py
 
 charter:
 	$(PYTHON) charter/check.py

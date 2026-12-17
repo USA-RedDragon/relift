@@ -44,7 +44,29 @@ static const char *const g_ui_net_mode_help[] = {
     "Other relift games and consoles with ldn_mitm on the same network can join",
 };
 
+static const char *const g_joycon_mouse[] = { "auto", "right", "left", "off" };
+
 static const rl_setting_def g_defs[] = {
+    {
+        .key = "input.joycon_mouse",
+        .type = RL_SETTING_ENUM,
+        .label = "Joy-Con mouse",
+        .description = "Which Joy-Con a Switch 2 game sees as a mouse: right, left, auto (right unless the game "
+                       "asks only for left), or off. Games that do not use Joy-Con mouse are unaffected",
+        .env = "RELIFT_JOYCON_MOUSE",
+        .choices = g_joycon_mouse,
+        .nchoices = 4,
+    },
+    {
+        .key = "input.joycon_mouse_speed",
+        .type = RL_SETTING_FLOAT,
+        .label = "Joy-Con mouse speed",
+        .description = "How many pointer units one host mouse count moves the Joy-Con mouse",
+        .env = "RELIFT_JOYCON_MOUSE_SPEED",
+        .def_float = 1.0,
+        .min_float = 0.1,
+        .max_float = 10.0,
+    },
     {
         .key = "vi.follow_display",
         .type = RL_SETTING_BOOL,

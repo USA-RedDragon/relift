@@ -85,6 +85,7 @@ static struct {
     uint64_t ts;
     uint64_t dt_ns;
     uint64_t now_ns;
+    int32_t mouse_x, mouse_y;
 } g;
 
 static pthread_mutex_t g_m = PTHREAD_MUTEX_INITIALIZER;
@@ -444,7 +445,7 @@ static hid_six_axis_state six_state(bool connected)
 
 static void six_push(hid_six_axis_lifo *l, hid_six_axis_state st) { PUSH(l, st, 8); }
 
-static void npad_write_six(hid_npad_internal *n)
+static void npad_write_six(hid_npad_internal *n, bool mouse, bool left)
 {
     hid_six_axis_state live = six_state(true);
     hid_six_axis_state none = six_state(false);
@@ -468,14 +469,26 @@ static void npad_write_six(hid_npad_internal *n)
     default:
         return;
     }
-    six_push(used, live);
+    hid_six_axis_state rail = live;
+    if (mouse) {
+        /* Inferred from the controller frame: a quarter turn about Y puts the rail down. */
+        float s = left ? 1.0f : -1.0f;
+        rail.acceleration[0] = s;
+        rail.angle[1] = -s * 0.25f;
+        const float direction[9] = { 0, 0, -s, 0, 1, 0, s, 0, 0 };
+        memcpy(rail.direction, direction, sizeof direction);
+    }
+    bool side_matches = n->style_set == HID_STYLE_JOY_LEFT || n->style_set == HID_STYLE_JOY_DUAL ? left :
+                        n->style_set != HID_STYLE_JOY_RIGHT || !left;
+    six_push(used, mouse && side_matches ? rail : live);
     hid_six_axis_lifo *all[] = { &n->full_key_six, &n->handheld_six, &n->joy_dual_six, &n->joy_left_six, &n->joy_right_six };
     for (size_t i = 0; i < sizeof all / sizeof all[0]; i++)
         if (all[i] != used)
             six_push(all[i], none);
     hid_six_axis_state idle = none;
     idle.attributes = 1;
-    six_push(&n->joy_dual_right_six, n->style_set == HID_STYLE_JOY_DUAL ? live : idle);
+    six_push(&n->joy_dual_right_six,
+             n->style_set == HID_STYLE_JOY_DUAL ? (mouse && !left ? rail : live) : idle);
 }
 
 _Static_assert(RL_PAD_A == HID_BTN_A && RL_PAD_LSTICK == HID_BTN_STICK_L && RL_PAD_ZR == HID_BTN_ZR &&
@@ -495,11 +508,18 @@ static void pad_publish(uint32_t player, const hid_npad_state *st)
     rl_pad_publish(player, &p);
 }
 
-static void npad_write_input(hid_npad_internal *n, uint32_t player, const rl_input_snapshot *s)
+static void npad_write_input(hid_npad_internal *n, uint32_t slot, uint32_t player, const hid_tick *tick)
 {
+    const rl_input_snapshot *s = &tick->input;
     uint64_t buttons;
     rl_pad_state raw;
     const rl_input_pad bp = bound_pad_raw(player, s, &buttons, &raw);
+    bool left = tick->rail == HID_RAIL_LEFT;
+    bool mouse = slot == HID_ID_PLAYER1 && tick->rail != HID_RAIL_NONE && tick->mouse.captured;
+    if (mouse && (tick->input.pointer.buttons & (1u << RL_PTR_LEFT)))
+        buttons |= left ? HID_BTN_L : HID_BTN_R;
+    if (mouse && (tick->input.pointer.buttons & (1u << RL_PTR_RIGHT)))
+        buttons |= left ? HID_BTN_ZL : HID_BTN_ZR;
     const rl_input_pad *p = &bp;
     hid_npad_state st;
     memset(&st, 0, sizeof st);
@@ -538,7 +558,7 @@ static void npad_write_input(hid_npad_internal *n, uint32_t player, const rl_inp
     for (size_t i = 0; i < sizeof others / sizeof others[0]; i++)
         if (others[i] != used)
             PUSH(others[i], zero, 0);
-    npad_write_six(n);
+    npad_write_six(n, mouse, left);
 }
 
 static void npad_write_disconnected(hid_npad_internal *n)
@@ -555,8 +575,9 @@ static void npad_write_disconnected(hid_npad_internal *n)
         six_push(six[i], st);
 }
 
-static uint32_t update_npads(const rl_input_snapshot *s)
+static uint32_t update_npads(const hid_tick *tick)
 {
+    const rl_input_snapshot *s = &tick->input;
     ports_init();
     uint32_t changed = 0, live = 0;
     for (uint32_t slot = 0; slot < NPAD_SLOTS; slot++) {
@@ -569,7 +590,7 @@ static uint32_t update_npads(const rl_input_snapshot *s)
         }
         uint32_t player = slot == HID_NPAD_HANDHELD ? 0 : slot;
         live |= 1u << player;
-        npad_write_input(n, player, s);
+        npad_write_input(n, slot, player, tick);
     }
     for (uint32_t player = 0; player < RL_PAD_PLAYERS; player++)
         if (!(live & (1u << player)))
@@ -633,7 +654,7 @@ static void update_touch(const rl_input_snapshot *s)
     PUSH(&g.mem->touch_screen, st, 0);
 }
 
-static uint32_t map_pointer_buttons(uint32_t b)
+uint32_t hid_mouse_buttons(uint32_t b)
 {
     uint32_t r = 0;
     if (b & (1u << RL_PTR_LEFT))
@@ -669,8 +690,18 @@ static uint64_t map_modifiers(uint32_t m)
     return r;
 }
 
-static void update_all(const rl_input_snapshot *s)
+enum { MOUSE_RANGE_W = 1280, MOUSE_RANGE_H = 720 };
+
+static int32_t move_mouse(int32_t pos, int32_t delta, int32_t extent)
 {
+    int64_t next = (int64_t)pos + delta;
+    return next < 0 ? 0 : next >= extent ? extent - 1 : (int32_t)next;
+}
+
+static void update_all(const hid_tick *tick)
+{
+    const rl_input_snapshot *s = &tick->input;
+    const rl_input_pointer *mouse = &tick->input.pointer;
     hid_debug_pad_state dp;
     memset(&dp, 0, sizeof dp);
     PUSH(&g.mem->debug_pad, dp, 0);
@@ -680,15 +711,17 @@ static void update_all(const rl_input_snapshot *s)
     hid_mouse_state ms;
     memset(&ms, 0, sizeof ms);
     if (g.active[HID_DEV_MOUSE]) {
-        ms.x = s->pointer.x;
-        ms.y = s->pointer.y;
-        ms.delta_x = s->pointer.dx;
-        ms.delta_y = s->pointer.dy;
-        ms.wheel_delta_y = s->pointer.wheel;
-        ms.buttons = map_pointer_buttons(s->pointer.buttons);
+        ms.x = g.mouse_x = move_mouse(g.mouse_x, mouse->dx, MOUSE_RANGE_W);
+        ms.y = g.mouse_y = move_mouse(g.mouse_y, mouse->dy, MOUSE_RANGE_H);
+        ms.delta_x = mouse->dx;
+        ms.delta_y = mouse->dy;
+        ms.wheel_delta_x = mouse->wheel_x;
+        ms.wheel_delta_y = mouse->wheel;
+        ms.buttons = hid_mouse_buttons(mouse->buttons);
         ms.attributes = HID_MOUSE_CONNECTED;
     }
     PUSH(&g.mem->mouse, ms, 0);
+    hid_nmouse_update(tick);
 
     hid_mouse_state dm;
     memset(&dm, 0, sizeof dm);
@@ -726,27 +759,36 @@ static void signal_events(uint32_t mask)
             rl_hos_event_signal(g.events[i]);
 }
 
-static uint32_t update_locked(const rl_input_snapshot *s)
+static uint32_t update_locked(const rl_input_hid_source *source, hid_tick_hook dequeued, hid_tick_hook delivered, void *arg)
 {
+    hid_tick tick;
+    if (!hid_snapshot(source, true, &tick))
+        return 0;
+    if (dequeued)
+        dequeued(arg);
     uint64_t ns = hos_clock_ns();
     g.dt_ns = g.last_ns ? ns - g.last_ns : UPDATE_NS;
     g.last_ns = ns;
     g.now_ns = ns;
     g.ts = rl_ns_to_ticks(ns);
-    update_all(s);
-    return update_npads(s);
+    update_all(&tick);
+    if (delivered)
+        delivered(arg);
+    return update_npads(&tick);
 }
 
-void rl_hid_update_now(void)
+void rl_hid_update_now(void) { hid_update_with_hooks(NULL, NULL, NULL); }
+
+void hid_update_with_hooks(hid_tick_hook dequeued, hid_tick_hook delivered, void *arg)
 {
-    rl_input_snapshot s;
-    rl_input_sample(&s);
+    rl_input_hid_source source;
+    rl_input_hid_prepare(&source);
     pthread_mutex_lock(&g_m);
     if (!mem_enter()) {
         pthread_mutex_unlock(&g_m);
         return;
     }
-    uint32_t changed = update_locked(&s);
+    uint32_t changed = update_locked(&source, dequeued, delivered, arg);
     mem_leave();
     pthread_mutex_unlock(&g_m);
     signal_events(changed);
@@ -832,6 +874,7 @@ void rl_hid_stop(void)
     hos_shmem *shm = g.shm;
     hos_revent *ev[NPAD_SLOTS];
     memcpy(ev, g.events, sizeof ev);
+    hid_mouse_reset();
     bool manual = g.manual;
     memset(&g, 0, sizeof g);
     g.manual = manual;
@@ -871,9 +914,17 @@ void rl_hid_set_manual(bool manual)
 
 void hid_core_activate(enum hid_device d)
 {
-    rl_input_snapshot s;
-    rl_input_sample(&s);
+    rl_input_hid_source source;
+    rl_input_hid_prepare(&source);
     pthread_mutex_lock(&g_m);
+    hid_tick tick;
+    if (!hid_snapshot(&source, false, &tick))
+        tick = (hid_tick){ 0 };
+    if (d == HID_DEV_MOUSE && !g.active[d]) {
+        g.mouse_x = MOUSE_RANGE_W / 2;
+        g.mouse_y = MOUSE_RANGE_H / 2;
+        hid_mouse_set_classic(true);
+    }
     g.active[d] = true;
     uint32_t changed = 0;
     if (mem_enter()) {
@@ -886,7 +937,7 @@ void hid_core_activate(enum hid_device d)
                 break;
             }
             case HID_DEV_TOUCH: {
-                rl_input_snapshot idle = s;
+                rl_input_snapshot idle = tick.input;
                 idle.touch_count = 0;
                 update_touch(&idle);
                 break;
@@ -906,7 +957,7 @@ void hid_core_activate(enum hid_device d)
                 break;
             }
             case HID_DEV_NPAD:
-                changed |= update_npads(&s);
+                changed |= update_npads(&tick);
                 break;
             }
         }

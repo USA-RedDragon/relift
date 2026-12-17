@@ -11,6 +11,7 @@
 #include <relift/abi_core.h>
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /** @brief Most gamepads in a snapshot. */
@@ -114,7 +115,20 @@ typedef struct rl_input_pointer {
     uint32_t buttons;
     /** @brief The look deflection (mouse.h), -1 to 1, right and up positive; what `mouse:look_x` and `mouse:look_y` read. */
     float look_x, look_y;
+    /** @brief Horizontal wheel movement since the previous snapshot. */
+    int32_t wheel_x;
 } rl_input_pointer;
+
+/* The first 32 bytes retain the original pointer layout. */
+_Static_assert(offsetof(rl_input_pointer, x) == 0 && offsetof(rl_input_pointer, y) == 4 &&
+                   offsetof(rl_input_pointer, dx) == 8 && offsetof(rl_input_pointer, dy) == 12 &&
+                   offsetof(rl_input_pointer, wheel) == 16,
+               "rl_input_pointer position, motion and vertical wheel offsets");
+_Static_assert(offsetof(rl_input_pointer, buttons) == 20, "rl_input_pointer buttons offset");
+_Static_assert(offsetof(rl_input_pointer, look_x) == 24 && offsetof(rl_input_pointer, look_y) == 28,
+               "rl_input_pointer look offsets");
+_Static_assert(offsetof(rl_input_pointer, wheel_x) == 32 && sizeof(rl_input_pointer) == 36,
+               "rl_input_pointer horizontal wheel extension");
 
 /** @brief Everything the host reports at one moment. */
 typedef struct rl_input_snapshot {
@@ -141,6 +155,8 @@ typedef void rl_input_source_fn(void *user, rl_input_snapshot *out);
 RL_RUNTIME_API void rl_input_set_source(rl_input_source_fn *fn, void *user);
 /** @brief Publishes the latest snapshot, used when no source function is set. Thread safe. */
 RL_RUNTIME_API void rl_input_publish(const rl_input_snapshot *s);
+/** @brief Publish a host snapshot; only feed its pointer to native HID if the generation still matches. */
+RL_RUNTIME_API void rl_input_publish_mouse(const rl_input_snapshot *s, uint64_t generation);
 /**
  * @brief Samples input: from the source function, else the last published
  * snapshot, else a snapshot with pad 0 connected and nothing pressed. The
