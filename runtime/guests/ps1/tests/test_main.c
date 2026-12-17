@@ -1,0 +1,239 @@
+/** @file test_main.c
+ * @brief The lifted runner through shared window, audio, input and SIO APIs.
+ */
+#include "runner.h"
+#include "ps1_int.h"
+#include "ps1main.h"
+#include "ps1run.h"
+
+#include <pthread.h>
+#include <relift/audio.h>
+#include <relift/input.h>
+#include <relift/menu.h>
+#include <relift/ports.h>
+#include <relift/settings.h>
+#include <relift/window.h>
+
+static struct fixture {
+    rl_window win;
+    rl_audio_out out;
+    uint32_t presents, closes, audio_frames, audio_rate, audio_channels;
+    uint64_t time[3];
+    uint16_t pad[2][2];
+    int16_t first[4];
+    bool red, pause_on_close, bios, bios_zeroed;
+} f;
+static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
+static const rl_window_backend window;
+static const rl_audio_backend audio;
+
+static int window_init(void) { return 0; }
+static void window_run(bool (*done)(void *), void *user)
+{
+    pthread_mutex_lock(&mu);
+    while (!done(user))
+        pthread_cond_wait(&cv, &mu);
+    pthread_mutex_unlock(&mu);
+}
+static void window_wake(void)
+{
+    pthread_mutex_lock(&mu);
+    pthread_cond_signal(&cv);
+    pthread_mutex_unlock(&mu);
+}
+static rl_window *window_open(const char *title, uint32_t w, uint32_t h)
+{
+    (void)title;
+    (void)w;
+    (void)h;
+    f.win.b = &window;
+    return &f.win;
+}
+static void window_close(rl_window *w) { if (w == &f.win) f.closes++; }
+static void window_present(rl_window *w, const uint8_t *rgb, uint32_t width, uint32_t height, uint32_t sw, uint32_t sh)
+{
+    (void)sw;
+    (void)sh;
+    if (w != &f.win || !width || !height)
+        return;
+    f.red = rgb[0] == 255 && rgb[1] == 0 && rgb[2] == 0;
+    if (f.presents < 3)
+        f.time[f.presents] = rl_clock_ns();
+    f.presents++;
+    rl_input_snapshot in = {0};
+    in.pads[0].connected = in.pads[1].connected = true;
+    if (f.presents == 1) {
+        in.pads[0].buttons = 1u << RL_BTN_SOUTH;
+        in.pads[1].buttons = 1u << RL_BTN_EAST;
+    }
+    rl_input_publish(&in);
+    if (f.presents == 4) {
+        if (f.pause_on_close)
+            rl_menu_open(RL_MENU_PAUSE, false);
+        rl_window_emit(w, RL_WINDOW_CLOSE);
+    }
+}
+static const rl_window_backend window = {
+    .name = "ps1-test", .init = window_init, .run = window_run, .wake = window_wake,
+    .open = window_open, .close = window_close, .present_rgb = window_present
+};
+static rl_audio_out *audio_open(uint32_t rate, uint32_t channels)
+{
+    f.audio_rate = rate;
+    f.audio_channels = channels;
+    f.out.b = &audio;
+    return &f.out;
+}
+static void audio_close(rl_audio_out *out) { (void)out; }
+static uint32_t audio_queued(rl_audio_out *out) { (void)out; return 0; }
+static void audio_pause(rl_audio_out *out, bool pause) { (void)out; (void)pause; }
+static void audio_write(rl_audio_out *out, const int16_t *pcm, uint32_t n)
+{
+    (void)out;
+    if (!f.audio_frames && n >= 2)
+        memcpy(f.first, pcm, sizeof f.first);
+    f.audio_frames += n;
+}
+static const rl_audio_backend audio = {
+    .name = "ps1-test", .open = audio_open, .close = audio_close, .queued = audio_queued,
+    .pause = audio_pause, .write = audio_write
+};
+
+static uint16_t pad_read(rl_ps1_run *run, unsigned pad)
+{
+    rl_ps1 *m = run->m;
+    rl_ps1_write(m, 0x1F80104Au, 2, 0x0003u | (pad ? 0x2000u : 0u));
+    static const uint8_t send[] = {1, 0x42, 0, 0, 0};
+    uint32_t v[5];
+    for (unsigned i = 0; i < 5; i++) {
+        rl_ps1_write(m, 0x1F801040u, 1, send[i]);
+        rl_sched_stall(run->k, 1400);
+        rl_ps1_read(m, 0x1F801040u, 1, &v[i]);
+    }
+    rl_ps1_write(m, 0x1F80104Au, 2, 0);
+    return v[1] == 0x41 && v[2] == 0x5A ? (uint16_t)(v[3] | v[4] << 8) : 0;
+}
+
+static uint32_t call_pad_bios(rl_ctx *c, uint8_t *mem, uint32_t fn)
+{
+    c->r[9] = fn;
+    c->r[31] = c->pc;
+    rl_dispatch_miss(c, mem);
+    return c->r[2];
+}
+
+static uint16_t bios_pad(const uint8_t *buf)
+{
+    return buf[0] == 0 && buf[1] == 0x41 ? (uint16_t)(buf[2] | buf[3] << 8) : 0;
+}
+
+static uint64_t program(rl_ctx *c, uint8_t *mem)
+{
+    rl_ps1_run *run = rl_ps1_run_current();
+    rl_ps1 *m = run->m;
+    if (f.bios) {
+        memset(mem + 0x3000, 0xA5, 0x80);
+        c->r[4] = 0x80003000u;
+        c->r[5] = 0x22;
+        c->r[6] = 0x80003040u;
+        c->r[7] = 0x22;
+        /* The BIOS vectors are reached at B0h, regardless of which game calls. */
+        uint64_t pc = c->pc;
+        c->pc = 0xB0;
+        call_pad_bios(c, mem, 0x12);
+        f.bios_zeroed = mem[0x3000] == 0 && mem[0x3021] == 0 && mem[0x3022] == 0xA5 &&
+                       mem[0x3040] == 0 && mem[0x3061] == 0 && mem[0x3062] == 0xA5;
+        if (call_pad_bios(c, mem, 0x13) == 0)
+            return rl_pend_exit_process(c, 83);
+        c->pc = pc;
+        c->cp0_status |= RL_R3000A_SR_IEC | (1u << 10);
+        rl_r3000a_cp0_sync(c);
+    }
+    rl_ps1_gp1(m, 0x03000000u);
+    rl_ps1_gp0(m, 0x020000FFu);
+    rl_ps1_gp0(m, 0);
+    rl_ps1_gp0(m, 0x01E00280u);
+    ps1_spu_output(&m->spu, 1200, -2400);
+    ps1_spu_output(&m->spu, -3600, 4800);
+    rl_ps1_write(m, 0x1F801048u, 2, 0x000Du);
+    rl_ps1_write(m, 0x1F80104Eu, 2, 0x0088u);
+    for (unsigned i = 0; i < 5; i++) {
+        // Do not overshoot the event by a whole frame, or skip device events.
+        for (unsigned step = 0; step < 100000 && rl_ps1_vblanks(m) <= i; step++) {
+            if (rl_sync(c, mem, c->pc) != RL_OK)
+                return RL_PENDING;
+            rl_sched_stall(run->k, c->time.budget > 0 ? (uint64_t)c->time.budget : 1);
+        }
+        if (i == 1 || i == 2) {
+            f.pad[i - 1][0] = f.bios ? bios_pad(mem + 0x3000) : pad_read(run, 0);
+            f.pad[i - 1][1] = f.bios ? bios_pad(mem + 0x3040) : pad_read(run, 1);
+        }
+    }
+    return rl_pend_exit_process(c, 82);
+}
+
+static int run_fixture(bool pause, bool bios)
+{
+    memset(&f, 0, sizeof f);
+    f.pause_on_close = pause;
+    f.bios = bios;
+    static const rl_fn_entry fn = {0x80010000u, 4, 0, program};
+    static const rl_unit unit = {.abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 1, .fns = &fn, .name = "ps1-test"};
+    const rl_unit *units[] = {&unit};
+    uint8_t exe[0x804] = "PS-X EXE";
+    exe[0x12] = exe[0x1A] = 1;
+    exe[0x13] = exe[0x1B] = 0x80;
+    exe[0x1C] = 4;
+    const rl_ps1_program p = {.exe = exe, .exe_len = sizeof exe, .units = units, .unit_count = 1, .title = "PS1 test"};
+    char *argv[] = {"ps1-test", "--no-save", NULL};
+    rl_settings_reset();
+    rl_ports_reset();
+    rl_window_set_backend(&window);
+    rl_audio_set_backend(&audio);
+    int status = rl_ps1_main(&p, 2, argv);
+    rl_window_set_backend(NULL);
+    rl_audio_set_backend(NULL);
+    rl_input_publish(&(rl_input_snapshot){0});
+    rl_ports_reset();
+    rl_settings_reset();
+    return status;
+}
+
+TEST(ps1_main_closes_while_the_pause_menu_is_up)
+{
+    int status = run_fixture(true, false);
+    rl_menu_close();
+    CHECK_EQ(status, 0);
+    CHECK_EQ(f.closes, 1u);
+}
+
+TEST(ps1_main_presents_on_vblank_feeds_audio_maps_both_pads_and_closes)
+{
+    CHECK_EQ(run_fixture(false, false), 0);
+    CHECK_EQ(f.presents, 4u);
+    CHECK_EQ(f.closes, 1u);
+    CHECK(f.red);
+    CHECK(f.time[2] - f.time[0] >= 28000000u);
+    CHECK_EQ(f.audio_rate, 44100u);
+    CHECK_EQ(f.audio_channels, 2u);
+    CHECK(f.audio_frames > 2000u);
+    CHECK_EQ(f.first[0], 1200);
+    CHECK_EQ(f.first[1], -2400);
+    CHECK_EQ(f.first[2], -3600);
+    CHECK_EQ(f.first[3], 4800);
+    CHECK_EQ(f.pad[0][0], 0xBFFFu);
+    CHECK_EQ(f.pad[0][1], 0xDFFFu);
+    CHECK_EQ(f.pad[1][0], 0xFFFFu);
+    CHECK_EQ(f.pad[1][1], 0xFFFFu);
+}
+
+TEST(ps1_main_delivers_bios_digital_pad_buffers_on_vblank)
+{
+    CHECK_EQ(run_fixture(false, true), 0);
+    CHECK_EQ(f.pad[0][0], 0xBFFFu);
+    CHECK_EQ(f.pad[0][1], 0xDFFFu);
+    CHECK_EQ(f.pad[1][0], 0xFFFFu);
+    CHECK_EQ(f.pad[1][1], 0xFFFFu);
+    CHECK(f.bios_zeroed);
+}

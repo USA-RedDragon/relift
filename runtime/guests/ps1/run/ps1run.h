@@ -57,6 +57,12 @@ typedef struct rl_ps1_run {
     rl_ctx *c;
     /** @brief Where the program starts. */
     uint32_t entry;
+    /** @brief Guest RAM buffers registered by B0 InitPad, with validated sizes. */
+    uint8_t *pad_buf[2];
+    uint32_t pad_len[2];
+    bool pad_started;
+    /** @brief Stop at the next lifted scheduler checkpoint, returning exit status 0. */
+    bool stop_requested;
     /** @brief When stop_on is set, a store of stop_value to physical address stop_addr ends the process with code 0 (rl_process_exit, which runs rl_at_process_exit functions; a test program's way to say it is done). */
     bool stop_on;
     /** @brief See stop_on. */

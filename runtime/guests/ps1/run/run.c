@@ -96,6 +96,10 @@ uint64_t rl_ps1_elsewhere(rl_ctx *c, uint64_t to, uint64_t pc)
 static uint64_t irq_enter(rl_ctx *c, uint8_t *mem, uint64_t next)
 {
     (void)mem;
+    if (g_run && g_run->stop_requested) {
+        rl_pend_exit_process(c, 0);
+        return RL_IRQ_REDIRECT;
+    }
     uint64_t pc = rl_r3000a_irq_enter(c, next, rl_ps1_irq_line(machine(c)) ? 1u << RL_PS1_LINE_IRQ : 0u);
     if (pc != RL_NO_IRQ)
         c->pc = pc;

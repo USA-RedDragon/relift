@@ -61,9 +61,9 @@ bool rl_ps1_cards_flush(rl_ps1_cards *cards)
         uint64_t writes = rl_ps1_card_writes(cards->m, i);
         if (!card->path[0] || writes == card->saved_writes)
             continue;
-        char temp[CARD_PATH_MAX + 40];
-        FILE *f = rl_file_save_begin(card->path, temp, sizeof temp);
-        if (!f || !rl_file_save_end(f, temp, card->path, fwrite(card->image, 1, sizeof card->image, f) == sizeof card->image)) {
+        rl_file_save save;
+        FILE *f = rl_file_save_begin(&save, card->path, NULL);
+        if (!f || !rl_file_save_complete(rl_file_save_end(&save, fwrite(card->image, 1, sizeof card->image, f) == sizeof card->image))) {
             rl_log(RL_LOG_WARN, "ps1", "could not save memory card %s", card->path);
             ok = false;
             continue;

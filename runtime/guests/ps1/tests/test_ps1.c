@@ -786,3 +786,29 @@ TEST(vblank_comes_at_the_ntsc_frame_rate)
     rl_sched_destroy(s);
     rl_ps1_destroy(m);
 }
+
+TEST(vblank_tenth_edge_uses_guest_video_cycles_in_both_standards)
+{
+    for (unsigned pal = 0; pal < 2; pal++) {
+        rl_ps1 *m = rl_ps1_create();
+        CHECK(m != NULL);
+        rl_sched *s = rl_sched_create(NULL);
+        CHECK(s != NULL);
+        rl_sched_cpu *k = rl_sched_add_cpu(s, 1);
+        CHECK(k != NULL);
+        rl_ps1_gp1(m, 0x08000000u | (pal ? 8u : 0u));
+        rl_ps1_attach(m, s, k);
+        uint64_t line_clocks_x2 = pal ? 6810u : 6825u;
+        uint64_t lines = pal ? 314u : 263u;
+        uint64_t video_hz = pal ? 53203425u : 53693175u;
+        uint64_t f10 = 10u * line_clocks_x2 * lines * 33868800u / (2u * video_hz);
+        rl_sched_stall(k, f10 - 1);
+        rl_sched_run(k);
+        CHECK_EQ(rl_ps1_vblanks(m), 9u);
+        rl_sched_stall(k, 1);
+        rl_sched_run(k);
+        CHECK_EQ(rl_ps1_vblanks(m), 10u);
+        rl_sched_destroy(s);
+        rl_ps1_destroy(m);
+    }
+}

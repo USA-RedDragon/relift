@@ -539,6 +539,20 @@ void rl_ps1_set_pad(rl_ps1 *m, uint32_t port, bool connected, uint16_t buttons)
     m->sio.pad[port].buttons = buttons;
 }
 
+bool rl_ps1_pad_data(const rl_ps1 *m, uint32_t port, uint8_t out[4])
+{
+    if (port > 1 || !m->sio.pad[port].connected) {
+        out[0] = 0xFF;
+        return false;
+    }
+    uint16_t buttons = (uint16_t)~m->sio.pad[port].buttons;
+    out[0] = 0;
+    out[1] = 0x41;
+    out[2] = (uint8_t)buttons;
+    out[3] = (uint8_t)(buttons >> 8);
+    return true;
+}
+
 void rl_ps1_set_card(rl_ps1 *m, uint32_t slot, uint8_t *data)
 {
     if (slot > 1)
