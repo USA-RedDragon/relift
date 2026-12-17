@@ -6189,7 +6189,15 @@ static bool settle_chain(uint64_t seq)
     return nvn_vk_land_complete_here();
 }
 
-bool(nvn_vk_settle)(void) { return wait_submitted() && settle_chain(UINT64_MAX); }
+bool(nvn_vk_settle)(void)
+{
+    bool ok = wait_submitted() && settle_chain(UINT64_MAX);
+#ifdef RL_CHECKS
+    if (ok && !g_recording && getenv("NVN_FIXTURE_MEMORY") && getenv("NVN_DIFF_TRACE"))
+        nvn_diff_readback(rl_mem_base());
+#endif
+    return ok;
+}
 
 /** @brief Waits for the batches in flight up to and including the one with sequence number seq, oldest first; later batches keep running. */
 static bool wait_through(uint64_t seq)

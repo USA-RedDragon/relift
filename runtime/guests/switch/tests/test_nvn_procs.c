@@ -969,7 +969,7 @@ TEST(nvn_replay_worker_stacks_leave_the_games_memory_as_it_is)
     }
 }
 
-/* ---- A getter the memo misses, asked on a thread preparing a range: run there, on the worker's own guest stack. ---- */
+/* ---- A getter miss is always replayed on the owner, even with a private guest stack. ---- */
 
 typedef struct {
     rl_ctx c;
@@ -991,7 +991,7 @@ static void *worker_getter_thread(void *arg)
     return NULL;
 }
 
-TEST(nvn_a_getter_missed_on_a_range_worker_runs_on_the_workers_own_stack)
+TEST(nvn_a_getter_missed_on_a_range_worker_defers_to_the_owner_even_with_a_known_address)
 {
     rl_ctx *c = t_boot(NULL);
     uint64_t heap = t_heap(c, 0x400000);
@@ -1028,19 +1028,24 @@ TEST(nvn_a_getter_missed_on_a_range_worker_runs_on_the_workers_own_stack)
     CHECK_EQ(ret, 0x17u);
     uint64_t main_sp = c->sp;
     memset(mem + main_sp - 512, 0xee, 512);
+    memset(mem + ((w.c.sp - 512) & ~15ull), 0xab, 512);
     nvn_vk_rctx_copy(w.rc, NULL);
     __atomic_store_n(&getter_calls, 0, __ATOMIC_RELAXED);
     CHECK_EQ(pthread_create(&th, NULL, worker_getter_thread, &w), 0);
     pthread_join(th, NULL);
-    CHECK_EQ(w.rc_call, RL_OK);
-    CHECK(w.why == NULL);
-    CHECK_EQ(w.ret, 0x31u + 7u);
-    /* the driver ran on the worker: its blob is under the worker's stack, and the replay thread's stack is untouched */
-    CHECK_EQ(__atomic_load_n(&getter_calls, __ATOMIC_RELAXED), 1u);
-    CHECK_EQ(mem[((w.c.sp - 512) & ~15ull)], 0x31u);
-    for (unsigned i = 0; i < 512; i++)
+    /* Even a known driver address is guest code and cannot be speculated.
+     * Neither stack may change; replay on the owner returns the serial value. */
+    CHECK_EQ(w.rc_call, RL_PENDING);
+    CHECK(w.why && !strcmp(w.why, "driver getter on a range worker"));
+    CHECK_EQ(__atomic_load_n(&getter_calls, __ATOMIC_RELAXED), 0u);
+    for (unsigned i = 0; i < 512; i++) {
+        CHECK_EQ(mem[((w.c.sp - 512) & ~15ull) + i], 0xabu);
         CHECK_EQ(mem[main_sp - 512 + i], 0xeeu);
+    }
     CHECK_EQ(c->sp, main_sp);
+    CHECK_EQ(nvn_vk_getter(&r, "nvnBlendStateGetBlendTarget", w.blob, 8, NULL, 0, 0, NULL, &ret), RL_OK);
+    CHECK_EQ(ret, 0x31u + 7u);
+    CHECK_EQ(__atomic_load_n(&getter_calls, __ATOMIC_RELAXED), 1u);
     nvn_vk_rctx_free(w.rc);
     h->defined(h->user, "nvnBootstrapLoaderInternal", 0);
 }

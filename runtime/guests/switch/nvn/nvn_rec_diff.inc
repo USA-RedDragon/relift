@@ -14,6 +14,7 @@
  * buffer data is arbitrary. The environment is fixed before recording; one process owns one output file.
  */
 #if defined(RL_CHECKS)
+#include "hos.h"
 enum diff_type {
     D_COMMAND = 1, D_DEVICE, D_BUFFER, D_IMAGE, D_VIEW, D_SAMPLER, D_TEXEL, D_QUERY,
     D_PIPELINE, D_LAYOUT, D_SET_LAYOUT, D_SET, D_POOL, D_ADDRESS, D_TYPES
@@ -101,6 +102,42 @@ void nvn_diff_submit(uint64_t seq, bool chunk)
     diff_require(!diff.active, "submit inside a batch");
     uint32_t h[] = { UINT32_MAX - 3u, 12, (uint32_t)seq, (uint32_t)(seq >> 32), chunk };
     diff_write(h, sizeof h);
+}
+
+/* At fixture waits compare complete imported pool spans, including all
+ * texture readbacks. The generated tests use their smaller explicit ABI. */
+void nvn_diff_readback(const uint8_t *mem)
+{
+    uint32_t count;
+    nvn_pool_spans(NULL, 0, &count);
+    if (!count)
+        return;
+    nvn_span *spans = calloc(count, sizeof *spans);
+    diff_require(spans != NULL, "pool list");
+    uint32_t n;
+    nvn_pool_spans(spans, count, &n);
+    diff_require(n == count, "pool list changed during fixture readback");
+    FILE *file = fopen(getenv("NVN_FIXTURE_MEMORY"), "ab");
+    diff_require(file && fwrite(&n, sizeof n, 1, file) == 1, "open readback");
+    for (uint32_t i = 0; i < n; i++) {
+        uint64_t where[] = { spans[i].memory, spans[i].size };
+        diff_require(fwrite(where, sizeof where, 1, file) == 1, "guest span");
+        /* The mirror tests can revoke pages before landing. Record the
+         * holes as well as the bytes, without faulting pages back in. */
+        uint64_t hp = hos.vm.host_page;
+        for (uint64_t at = where[0], end = at + where[1]; at < end;) {
+            uint64_t next = (at / hp + 1) * hp;
+            if (next > end)
+                next = end;
+            int readable = (rl_vm_host_prot(&hos.vm, at) & 1) != 0; /* PROT_READ */
+            diff_require(fputc(readable, file) != EOF, "page state");
+            if (readable)
+                diff_require(fwrite(mem + at, 1, next - at, file) == next - at, "guest memory");
+            at = next;
+        }
+    }
+    free(spans);
+    diff_require(!fclose(file), "close readback");
 }
 
 static void diff_finish(uint32_t cmd)
@@ -491,6 +528,12 @@ static void diff_record(uint32_t id, const void *p, size_t n, bool buffers)
                     D_HANDLE(ADDRESS, value);
             }
             diff_put(bytes + 72, 8);
+        } else if (!a->off && a->stages == VK_SHADER_STAGE_COMPUTE_BIT && a->size == 24) {
+            /* cond_compute: predicate address followed by the comparison literal. */
+            uint64_t predicate;
+            memcpy(&predicate, bytes, 8);
+            D_HANDLE(ADDRESS, predicate);
+            diff_put(bytes + 8, 16);
         } else if (!a->off && a->stages == VK_SHADER_STAGE_COMPUTE_BIT && a->size == 56) {
             uint64_t src, dst;
             memcpy(&src, bytes, 8);
