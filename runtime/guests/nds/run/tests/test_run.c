@@ -225,7 +225,7 @@ static int run_once(rl_nds_run *r, uint8_t first9) { return run_mode(r, first9, 
 
 static atomic_bool backup_live, background_returned;
 static char battery_path[256];
-static bool saved_in_event, saved_before_halt;
+static bool saved_in_event, saved_before_halt, shutdown_pending, shutdown_before_tick;
 
 static void write_backup(nds_backup *b, uint8_t byte)
 {
@@ -248,6 +248,12 @@ static uint64_t arm9_battery(rl_ctx *c, uint8_t *mem)
     }
     /* Change the image again before the emulation thread can service the request. */
     write_backup(b, 0x52);
+    if (shutdown_pending) {
+        /* Return without reaching the scheduled save. The emulation thread must drain it on exit. */
+        shutdown_before_tick = rl_sched_now(arm->k) < RL_NDS_FRAME_TICKS;
+        saved_before_halt = access(battery_path, F_OK) == 0;
+        return RL_OK;
+    }
     while (rl_sched_now(arm->k) < 2 * RL_NDS_FRAME_TICKS && access(battery_path, F_OK) != 0) {
         c->time.budget = 0;
         if (rl_sync(c, mem, ENTRY9) != RL_OK)
@@ -281,7 +287,7 @@ static void test_window_run(bool (*done)(void *), void *user)
     atomic_store_explicit(&background_returned, true, memory_order_relaxed);
 }
 
-TEST(nds_background_save_runs_on_the_emulation_thread_at_a_safe_point)
+static void run_background_save(bool return_before_tick)
 {
     static const rl_window_backend backend = {
         .name = "test-nds-background", .init = test_window_init, .run = test_window_run, .wake = test_window_wake,
@@ -297,6 +303,8 @@ TEST(nds_background_save_runs_on_the_emulation_thread_at_a_safe_point)
     atomic_store(&backup_live, false);
     atomic_store(&background_returned, false);
     saved_in_event = saved_before_halt = false;
+    shutdown_pending = return_before_tick;
+    shutdown_before_tick = false;
     char *argv[] = {"nds", "--relift-set", "save.type=eeprom512"};
     const char *env = getenv(RL_WINDOW_ENV);
     char *old_video = env ? strdup(env) : NULL;
@@ -310,12 +318,32 @@ TEST(nds_background_save_runs_on_the_emulation_thread_at_a_safe_point)
         unsetenv(RL_WINDOW_ENV);
     }
     rl_window_set_backend(NULL);
+    FILE *f = fopen(battery_path, "rb");
+    CHECK(f != NULL);
+    if (f) {
+        CHECK_EQ(fgetc(f), 0x52);
+        CHECK_EQ(fseek(f, 0, SEEK_END), 0);
+        CHECK_EQ(ftell(f), 512);
+        CHECK_EQ(fclose(f), 0);
+    }
     remove(battery_path);
     CHECK_EQ(rmdir(dir), 0);
     CHECK_EQ(rc, 1); /* Both lifted functions return without entering HALT. */
     CHECK(atomic_load(&backup_live));
     CHECK(!saved_in_event);
-    CHECK(saved_before_halt);
+    CHECK_EQ(saved_before_halt, !return_before_tick);
+    if (return_before_tick)
+        CHECK(shutdown_before_tick);
+}
+
+TEST(nds_background_save_runs_on_the_emulation_thread_at_a_safe_point)
+{
+    run_background_save(false);
+}
+
+TEST(nds_shutdown_flushes_a_background_save_pending_before_the_first_tick)
+{
+    run_background_save(true);
 }
 #endif
 
