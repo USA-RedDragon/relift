@@ -7,6 +7,7 @@
  * is holds the CPU decoder's texels on a host without ASTC.
  */
 #include "hos.h"
+#include "nvn_test_vm.h"
 #include "relift/settings.h"
 #include "bcdec.h"
 #include "nvn/nvn_astc.h"
@@ -352,10 +353,7 @@ TEST(nvn_a_guest_astc_texture_uploaded_on_a_host_without_astc_holds_the_cpu_deco
     nvn_probes probes;
     if (!nvn_vk_probes(&probes))
         return;
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = sizeof k.mem;
-    }
+    nvn_test_guest_memory(k.mem, sizeof k.mem);
     memset(&k, 0, sizeof k);
     k.r.c = &k.c;
     k.r.mem = k.mem;
@@ -422,10 +420,7 @@ TEST(nvn_a_guest_astc_texture_on_a_host_with_astc_keeps_the_guests_blocks)
     nvn_probes probes;
     if (!nvn_vk_probes(&probes))
         return;
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = sizeof k.mem;
-    }
+    nvn_test_guest_memory(k.mem, sizeof k.mem);
     memset(&k, 0, sizeof k);
     k.r.c = &k.c;
     k.r.mem = k.mem;
@@ -531,10 +526,7 @@ TEST(nvn_decoded_astc_moves_between_memories_by_use_with_the_cpu_decoders_texels
     if (!nvn_vk_probes(&probes))
         return;
     CHECK(nvn_texset_layout());
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = sizeof k.mem;
-    }
+    nvn_test_guest_memory(k.mem, sizeof k.mem);
     memset(&k, 0, sizeof k);
     k.r.c = &k.c;
     k.r.mem = k.mem;
@@ -608,10 +600,7 @@ TEST(nvn_a_guest_astc_texture_made_again_with_the_same_blocks_is_copied_not_deco
     nvn_probes probes;
     if (!nvn_vk_probes(&probes))
         return;
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = sizeof k.mem;
-    }
+    nvn_test_guest_memory(k.mem, sizeof k.mem);
     memset(&k, 0, sizeof k);
     k.r.c = &k.c;
     k.r.mem = k.mem;
@@ -788,10 +777,7 @@ TEST(nvn_gpu_compress_textures_keeps_a_large_astc_texture_as_bc3_and_leaves_a_sm
     nvn_probes probes;
     if (!nvn_vk_probes(&probes))
         return;
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = sizeof k.mem;
-    }
+    nvn_test_guest_memory(k.mem, sizeof k.mem);
     memset(&k, 0, sizeof k);
     k.r.c = &k.c;
     k.r.mem = k.mem;
