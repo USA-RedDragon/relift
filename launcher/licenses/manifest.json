@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "scope": "launcher-default-fonts; not a complete dependency inventory or legal clearance",
+  "crate": {
+    "name": "epaint_default_fonts",
+    "version": "0.35.0",
+    "source_url": "https://static.crates.io/crates/epaint_default_fonts/epaint_default_fonts-0.35.0.crate",
+    "sha256": "13ee4e1f553a3584c301f3a56ff1a775f1384781396cea301c8d952e9b93f560"
+  },
+  "files": [
+    {
+      "path": "verbatimfonttexts/UFL.txt",
+      "sha256": "2f0015108d68627bd788d313f529c21ff4da2c2c42a5e1f3883acc83480f9002",
+      "source_url": "https://raw.githubusercontent.com/emilk/egui/6f15dc0e16b26edce1fc2a05212eaf7e749c1d05/crates/epaint_default_fonts/fonts/UFL.txt"
+    },
+    {
+      "path": "verbatimfonttexts/OFL.txt",
+      "sha256": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2",
+      "source_url": "https://raw.githubusercontent.com/emilk/egui/6f15dc0e16b26edce1fc2a05212eaf7e749c1d05/crates/epaint_default_fonts/fonts/OFL.txt"
+    },
+    {
+      "path": "verbatimfonttexts/Hack-Regular.txt",
+      "sha256": "47c0cccbeec7e8614548cc485588b28149e7874188df5f41b36efebcee285c87",
+      "source_url": "https://raw.githubusercontent.com/emilk/egui/6f15dc0e16b26edce1fc2a05212eaf7e749c1d05/crates/epaint_default_fonts/fonts/Hack-Regular.txt"
+    },
+    {
+      "path": "verbatimfonttexts/emoji-icon-font-mit-license.txt",
+      "sha256": "b9d2c1d909aa149996fd4c91dcb92b2362a04431640c1d200959da94caf8cde1",
+      "source_url": "https://raw.githubusercontent.com/emilk/egui/6f15dc0e16b26edce1fc2a05212eaf7e749c1d05/crates/epaint_default_fonts/fonts/emoji-icon-font-mit-license.txt"
+    }
+  ],
+  "fonts": [
+    {
+      "file": "Ubuntu-Light.ttf",
+      "license": "Ubuntu-font-1.0",
+      "copyright": "Copyright 2011 Canonical Ltd.  Licensed under the Ubuntu Font Licence 1.0",
+      "texts": [
+        "verbatimfonttexts/UFL.txt"
+      ]
+    },
+    {
+      "file": "NotoEmoji-Regular.ttf",
+      "license": "OFL-1.1",
+      "copyright": "Copyright 2013 Google Inc. All Rights Reserved.",
+      "texts": [
+        "verbatimfonttexts/OFL.txt"
+      ]
+    },
+    {
+      "file": "Hack-Regular.ttf",
+      "license": "MIT AND Bitstream-Vera",
+      "copyright": "Copyright (c) 2018 Source Foundry Authors / Copyright (c) 2003 by Bitstream, Inc. All Rights Reserved.",
+      "texts": [
+        "verbatimfonttexts/Hack-Regular.txt"
+      ]
+    },
+    {
+      "file": "emoji-icon-font.ttf",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2014 John Slegers",
+      "texts": [
+        "verbatimfonttexts/emoji-icon-font-mit-license.txt"
+      ]
+    }
+  ]
+}
