@@ -58,6 +58,10 @@ jobs:
           python3 scripts/ci/wasm-n64-rom.py "$RUNNER_TEMP/pad.z64"
           python3 scripts/ci/wasm-frames.py "$PWD/target/debug/relift" "$RUNNER_TEMP/n64" "$RUNNER_TEMP/pad.z64" n64 0 0 40 5 24 0
           node scripts/ci/wasm-browser.mjs google-chrome "$RUNNER_TEMP/hello/command.wasm" "" "$RUNNER_TEMP/linux/command.wasm" "gb:$RUNNER_TEMP/pad:160:144" "gba:$RUNNER_TEMP/gba:240:160" "n64:$RUNNER_TEMP/n64:640:480"
+      # The Ubuntu runner already provides Firefox and Node; reuse the streaming GB package above.
+      - name: Exercise the standalone viewer in Firefox
+        timeout-minutes: 1
+        run: node runtime/host/wasm/tests/local-workflow.mjs "$PWD/target/debug/relift" "$RUNNER_TEMP/pad"
 
   release-guard:
     name: release builds load no code
