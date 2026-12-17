@@ -180,14 +180,14 @@ TEST(driver_cache_is_set_up_when_the_vulkan_entry_point_is_asked_for)
         snprintf(keep, sizeof keep, "%s", xdg);
     setenv("XDG_DATA_HOME", abs, 1);
     rl_settings_set_app("driver-cache-test");
-    rl_settings_set_game("0400486024dec000");
+    rl_settings_set_game("0400feedcafe0000");
     rl_driver_cache_rearm();
     (void)rl_hostlib_vulkan_gipa();
     const char *p = getenv("__GL_SHADER_DISK_CACHE_PATH");
     CHECK(p != NULL && !strncmp(p, abs, strlen(abs)));
-    CHECK(strstr(p, "/relift/driver-cache/game-0400486024dec000") != NULL);
+    CHECK(strstr(p, "/relift/driver-cache/game-0400feedcafe0000") != NULL);
     const char *name = getenv("__GL_SHADER_DISK_CACHE_APP_NAME");
-    CHECK(name && !strcmp(name, "game-0400486024dec000"));
+    CHECK(name && !strcmp(name, "game-0400feedcafe0000"));
     rl_settings_set_game(NULL);
     /* Without a cartridge id, settings use argv[0]. The embedded project title is stable across renames. */
     static const char *const langs[] = { "default" }, *const names[] = { "example" };
