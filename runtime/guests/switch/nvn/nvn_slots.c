@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_slots.c
  * @brief See nvn_slots.h.

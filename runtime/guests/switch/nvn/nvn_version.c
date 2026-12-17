@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_version.c
  * @brief What differs between NVN1 (the Switch's API, on the Maxwell

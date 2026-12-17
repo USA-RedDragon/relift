@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_shader.c
  * @brief The game's SM86 (NVN2) and SM53 (NVN1) programs and their SPIR-V

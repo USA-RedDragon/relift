@@ -1,3 +1,6 @@
+#define NVN_COMMIT_LAND
+#define NVN_COMMIT_TRACK
+#include "nvn_memory.h"
 /**
  * @file nvn_watch.c
  * @brief Page write tracking for texture storage (nvn_watch.h).
@@ -394,7 +397,7 @@ uint32_t nvn_watch_log_read(uint64_t *cursor, uint64_t *map_gen, uint64_t (*out)
     if (g_ready && __atomic_load_n(&g_imp_pages, __ATOMIC_ACQUIRE))
         harvest_for_watch();
     uint64_t head = __atomic_load_n(&wlog.head, __ATOMIC_ACQUIRE);
-    uint64_t mg = __atomic_load_n(&hos.vm.map_gen, __ATOMIC_ACQUIRE);
+    uint64_t mg = __atomic_load_n(&NVN_VM_MAP_GEN, __ATOMIC_ACQUIRE);
     bool lost = *map_gen != mg || head - *cursor > LOG_SIZE / 2 || head - *cursor > max;
     *map_gen = mg;
     if (lost) {
@@ -479,8 +482,8 @@ static void scratch_make(void)
     if (__atomic_load_n(&g_scratch, __ATOMIC_ACQUIRE))
         return;
     pthread_mutex_lock(&g_lock);
-    if (!g_scratch && hos.vm.host_page) {
-        void *p = mmap(NULL, (size_t)(NSCRATCH * hos.vm.host_page), PROT_NONE,
+    if (!g_scratch && NVN_VM_HOST_PAGE) {
+        void *p = mmap(NULL, (size_t)(NSCRATCH * NVN_VM_HOST_PAGE), PROT_NONE,
                        MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
         if (p != MAP_FAILED)
             __atomic_store_n(&g_scratch, (uint8_t *)p, __ATOMIC_RELEASE);
@@ -493,7 +496,7 @@ void nvn_track_pend_hook(nvn_track_land_fn *fn)
 {
     scratch_make();
     __atomic_store_n(&g_land, fn, __ATOMIC_RELEASE);
-    __atomic_store_n(&hos.vm.change_hook, &g_vm_hook, __ATOMIC_RELEASE);
+    __atomic_store_n(&NVN_VM_CHANGE_HOOK, &g_vm_hook, __ATOMIC_RELEASE);
 }
 
 /** @brief The owner's change function (nvn_track_change_hook), run first in vm_change_begin. */
@@ -502,7 +505,7 @@ static nvn_track_change_fn *g_change;
 void nvn_track_change_hook(nvn_track_change_fn *fn)
 {
     __atomic_store_n(&g_change, fn, __ATOMIC_RELEASE);
-    __atomic_store_n(&hos.vm.change_hook, &g_vm_hook, __ATOMIC_RELEASE);
+    __atomic_store_n(&NVN_VM_CHANGE_HOOK, &g_vm_hook, __ATOMIC_RELEASE);
 }
 
 #if defined(__linux__)
@@ -516,13 +519,13 @@ void nvn_track_change_hook(nvn_track_change_fn *fn)
  * of seeing zeros. Even a pending page can land before its protection pass. An unsupported move uses the
  * caller's no-move path.
  */
-static uint8_t *to_scratch(uint8_t *guest, size_t len, uint8_t *slot, int prot)
+static uint8_t *to_scratch(const uint8_t *guest, size_t len, uint8_t *slot, int prot)
 {
-    if (mprotect(guest, len, PROT_NONE) != 0)
+    if (mprotect((void *)(uintptr_t)guest, len, PROT_NONE) != 0)
         return NULL;
-    if (mremap(guest, len, len, MREMAP_MAYMOVE | MREMAP_FIXED | MREMAP_DONTUNMAP, slot) != slot) {
+    if (mremap((void *)(uintptr_t)guest, len, len, MREMAP_MAYMOVE | MREMAP_FIXED | MREMAP_DONTUNMAP, slot) != slot) {
         if (prot != PROT_NONE)
-            mprotect(guest, len, prot);
+            mprotect((void *)(uintptr_t)guest, len, prot);
         return NULL;
     }
     if (mprotect(slot, len, PROT_READ | PROT_WRITE) != 0) {
@@ -543,9 +546,9 @@ static uint8_t *move_aside(uint64_t page, int b, bool pending)
 {
 #if defined(__linux__)
     __atomic_add_fetch(&g_moves, 1, __ATOMIC_RELAXED);
-    uint64_t hp = hos.vm.host_page;
+    uint64_t hp = NVN_VM_HOST_PAGE;
     uint8_t *slot = g_scratch + (uint64_t)b * hp;
-    return to_scratch(hos.vm.base + page, (size_t)hp, slot, pending ? PROT_NONE : PROT_READ);
+    return to_scratch(NVN_VM_BASE + page, (size_t)hp, slot, pending ? PROT_NONE : PROT_READ);
 #else
     (void)page;
     (void)b;
@@ -561,10 +564,10 @@ static uint8_t *move_aside(uint64_t page, int b, bool pending)
 static bool move_back(uint64_t page, int b, int prot)
 {
 #if defined(__linux__)
-    uint64_t hp = hos.vm.host_page;
+    uint64_t hp = NVN_VM_HOST_PAGE;
     uint8_t *slot = g_scratch + (uint64_t)b * hp;
     mprotect(slot, (size_t)hp, prot);
-    if (mremap(slot, (size_t)hp, (size_t)hp, MREMAP_MAYMOVE | MREMAP_FIXED, hos.vm.base + page) != hos.vm.base + page)
+    if (mremap(slot, (size_t)hp, (size_t)hp, MREMAP_MAYMOVE | MREMAP_FIXED, NVN_VM_BASE + page) != NVN_VM_BASE + page)
         return false;
     if (mmap(slot, (size_t)hp, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0) !=
         slot)
@@ -587,22 +590,21 @@ static bool move_back(uint64_t page, int b, int prot)
  */
 static bool land_page(chunk *ck, uint64_t c, uint32_t k, int cause)
 {
-    rl_vm *vm = &hos.vm;
-    uint64_t hp = vm->host_page, page = (c * CHUNK_PAGES + k) * hp, per = hp / NVN_SHADOW_UNIT;
+    uint64_t hp = NVN_VM_HOST_PAGE, page = (c * CHUNK_PAGES + k) * hp, per = hp / NVN_SHADOW_UNIT;
     claim_take(ck, k);
     if (!(__atomic_load_n(&ck->flags[k], __ATOMIC_ACQUIRE) & F_PEND)) {
         claim_drop(ck, k);
         return true;
     }
     int b = scratch_take();
-    uint8_t *work = b >= 0 ? move_aside(page, b, true) : NULL;
+    const uint8_t *work = b >= 0 ? move_aside(page, b, true) : NULL;
     if (!work) {
         if (b >= 0)
             scratch_put(b);
         b = -1;
         __atomic_add_fetch(&g_land_inplace, 1, __ATOMIC_RELAXED);
-        rl_vm_host_access(vm, page, hp, true);
-        work = vm->base + page;
+        nvn_vm_host_access(page, hp, true);
+        work = NVN_VM_BASE + page;
     }
     nvn_track_shadow **slots = __atomic_load_n(&ck->shadow, __ATOMIC_ACQUIRE);
     nvn_track_land_fn *land = __atomic_load_n(&g_land, __ATOMIC_ACQUIRE);
@@ -637,7 +639,7 @@ static bool land_page(chunk *ck, uint64_t c, uint32_t k, int cause)
  */
 static void drop_page(chunk *ck, uint64_t c, uint32_t k)
 {
-    uint64_t hp = hos.vm.host_page, page = (c * CHUNK_PAGES + k) * hp, per = hp / NVN_SHADOW_UNIT;
+    uint64_t hp = NVN_VM_HOST_PAGE, page = (c * CHUNK_PAGES + k) * hp, per = hp / NVN_SHADOW_UNIT;
     claim_take(ck, k);
     if (!(__atomic_load_n(&ck->flags[k], __ATOMIC_ACQUIRE) & F_PEND)) {
         claim_drop(ck, k);
@@ -678,18 +680,17 @@ void nvn_track_pend_land(uint64_t addr, uint64_t size, int cause)
 {
     if (!g_ready || !size)
         return;
-    uint64_t hp = hos.vm.host_page;
+    uint64_t hp = NVN_VM_HOST_PAGE;
     for (uint64_t p = addr / hp, end = (addr + size + hp - 1) / hp; p < end; p++)
         land_if_pending(p, cause);
 }
 
-bool nvn_track_write_quiet(uint64_t addr, void (*fn)(uint8_t *at, void *user), void *user)
+bool nvn_track_write_quiet(uint64_t addr, void (*fn)(const uint8_t *at, void *user), void *user)
 {
-    rl_vm *vm = &hos.vm;
-    uint64_t hp = vm->host_page, p = hp ? addr / hp : 0;
+    uint64_t hp = NVN_VM_HOST_PAGE, p = hp ? addr / hp : 0;
     uint32_t k;
     chunk *ck = hp ? page_chunk(p, &k) : NULL;
-    if (!ck || !rl_vm_host_writable(vm, p * hp))
+    if (!ck || !nvn_vm_host_writable(p * hp))
         return false;
     scratch_make();
     claim_take(ck, k);
@@ -699,7 +700,7 @@ bool nvn_track_write_quiet(uint64_t addr, void (*fn)(uint8_t *at, void *user), v
         return false;
     }
     if (!(fl & F_ON)) {
-        fn(vm->base + addr, user);
+        fn(NVN_VM_BASE + addr, user);
         claim_drop(ck, k);
         return true;
     }
@@ -710,10 +711,10 @@ bool nvn_track_write_quiet(uint64_t addr, void (*fn)(uint8_t *at, void *user), v
         ;
     bool ok = true;
     if (!(__atomic_load_n(&ck->flags[k], __ATOMIC_SEQ_CST) & F_ON)) {
-        fn(vm->base + addr, user);
+        fn(NVN_VM_BASE + addr, user);
     } else {
         int b = scratch_take();
-        uint8_t *work = b >= 0 ? move_aside(p * hp, b, false) : NULL;
+        const uint8_t *work = b >= 0 ? move_aside(p * hp, b, false) : NULL;
         if (!work) {
             if (b >= 0)
                 scratch_put(b);
@@ -745,7 +746,7 @@ static pthread_mutex_t g_run_mu = PTHREAD_MUTEX_INITIALIZER;
 static uint8_t *run_aside(uint64_t page, uint64_t n)
 {
 #if defined(__linux__)
-    uint64_t hp = hos.vm.host_page, len = n * hp;
+    uint64_t hp = NVN_VM_HOST_PAGE, len = n * hp;
     if (g_run_dead || n > RUN_SCRATCH)
         return NULL;
     if (!g_run_scratch) {
@@ -755,7 +756,7 @@ static uint8_t *run_aside(uint64_t page, uint64_t n)
         g_run_scratch = p;
     }
     __atomic_add_fetch(&g_moves, 1, __ATOMIC_RELAXED);
-    return to_scratch(hos.vm.base + page, (size_t)len, g_run_scratch, PROT_READ);
+    return to_scratch(NVN_VM_BASE + page, (size_t)len, g_run_scratch, PROT_READ);
 #else
     (void)page;
     (void)n;
@@ -767,10 +768,10 @@ static uint8_t *run_aside(uint64_t page, uint64_t n)
 static bool run_back(uint64_t page, uint64_t n)
 {
 #if defined(__linux__)
-    uint64_t hp = hos.vm.host_page, len = n * hp;
+    uint64_t hp = NVN_VM_HOST_PAGE, len = n * hp;
     mprotect(g_run_scratch, (size_t)len, PROT_READ);
-    if (mremap(g_run_scratch, (size_t)len, (size_t)len, MREMAP_MAYMOVE | MREMAP_FIXED, hos.vm.base + page) !=
-        hos.vm.base + page)
+    if (mremap(g_run_scratch, (size_t)len, (size_t)len, MREMAP_MAYMOVE | MREMAP_FIXED, NVN_VM_BASE + page) !=
+        NVN_VM_BASE + page)
         return false;
     if (mmap(g_run_scratch, (size_t)len, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE,
              -1, 0) != g_run_scratch)
@@ -784,10 +785,9 @@ static bool run_back(uint64_t page, uint64_t n)
 }
 
 bool nvn_track_write_quiet_range(uint64_t addr, uint64_t size,
-                                 void (*fn)(uint8_t *dst, uint64_t guest, uint64_t n, void *user), void *user)
+                                 void (*fn)(const uint8_t *dst, uint64_t guest, uint64_t n, void *user), void *user)
 {
-    rl_vm *vm = &hos.vm;
-    uint64_t hp = vm->host_page;
+    uint64_t hp = NVN_VM_HOST_PAGE;
     if (!hp || !size)
         return false;
     uint64_t p0 = addr / hp, p1 = (addr + size + hp - 1) / hp, end = addr + size;
@@ -805,7 +805,7 @@ bool nvn_track_write_quiet_range(uint64_t addr, uint64_t size,
     bool pend = false, on = false;
     for (uint32_t k = k0; k < k1; k++) {
         uint8_t fl = __atomic_load_n(&ck->flags[k], __ATOMIC_SEQ_CST);
-        pend |= (fl & F_PEND) || !rl_vm_host_writable(vm, (p0 + (k - k0)) * hp);
+        pend |= (fl & F_PEND) || !nvn_vm_host_writable((p0 + (k - k0)) * hp);
         on |= (fl & F_ON) != 0;
     }
     if (pend) {
@@ -829,7 +829,7 @@ bool nvn_track_write_quiet_range(uint64_t addr, uint64_t size,
             e++;
         uint64_t page = (p0 + (k - k0)) * hp, lo = page > addr ? page : addr;
         uint64_t hi = (p0 + (e - k0)) * hp < end ? (p0 + (e - k0)) * hp : end;
-        uint8_t *work = armed ? run_aside(page, e - k) : vm->base + page;
+        const uint8_t *work = armed ? run_aside(page, e - k) : NVN_VM_BASE + page;
         if (work) {
             fn(work + (lo - page), lo, hi - lo, user);
             if (armed) {
@@ -871,7 +871,7 @@ bool nvn_track_pend_any(uint64_t addr, uint64_t size)
 {
     if (!g_ready || !size)
         return false;
-    uint64_t hp = hos.vm.host_page;
+    uint64_t hp = NVN_VM_HOST_PAGE;
     for (uint64_t p = addr / hp, end = (addr + size + hp - 1) / hp; p < end; p++) {
         uint32_t i;
         chunk *ck = page_chunk(p, &i);
@@ -884,7 +884,7 @@ bool nvn_track_pend_any(uint64_t addr, uint64_t size)
 bool nvn_track_pend_claim(uint64_t addr)
 {
     uint32_t i;
-    chunk *ck = page_chunk(addr / hos.vm.host_page, &i);
+    chunk *ck = page_chunk(addr / NVN_VM_HOST_PAGE, &i);
     if (!ck)
         return false;
     claim_take(ck, i);
@@ -894,7 +894,7 @@ bool nvn_track_pend_claim(uint64_t addr)
 void nvn_track_pend_release(uint64_t addr, bool pend)
 {
     uint32_t i;
-    chunk *ck = page_chunk(addr / hos.vm.host_page, &i);
+    chunk *ck = page_chunk(addr / NVN_VM_HOST_PAGE, &i);
     if (!ck)
         return;
     if (pend && !(__atomic_fetch_or(&ck->flags[i], F_PEND, __ATOMIC_SEQ_CST) & F_PEND))
@@ -923,7 +923,7 @@ static void vm_change_begin(uint64_t addr, uint64_t size, int content)
             __atomic_add_fetch(&g_map_unlanded, 1, __ATOMIC_RELAXED);
         return;
     }
-    uint64_t hp = hos.vm.host_page;
+    uint64_t hp = NVN_VM_HOST_PAGE;
     for (uint64_t p = addr / hp, end = (addr + size + hp - 1) / hp; p < end; p++) {
         uint32_t i;
         chunk *ck = page_chunk(p, &i);
@@ -959,7 +959,7 @@ void nvn_track_pend_protect(uint64_t addr, uint64_t size)
     /* One protection change per run of pending pages in a chunk, not per page: each change is a system call with a
      * TLB shootdown, and a readback's pages come in runs. The run's claims are taken in ascending order, as
      * nvn_track_write_quiet_range takes them, and held through its change, as one page's was. */
-    uint64_t hp = hos.vm.host_page;
+    uint64_t hp = NVN_VM_HOST_PAGE;
     chunk *rck = NULL;
     uint32_t r0 = 0, rn = 0;
     uint64_t rp = 0;
@@ -971,9 +971,9 @@ void nvn_track_pend_protect(uint64_t addr, uint64_t size)
         bool pend = ck && (__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_PEND);
         if (rn && (!pend || ck != rck || i != r0 + rn)) {
             __atomic_add_fetch(&g_pend_protects, 1, __ATOMIC_RELAXED);
-            if (rl_vm_host_access(&hos.vm, rp * hp, rn * hp, false) != 0)
+            if (nvn_vm_host_access(rp * hp, rn * hp, false) != 0)
                 for (uint32_t j = 0; j < rn; j++)
-                    rl_vm_host_access(&hos.vm, (rp + j) * hp, hp, false);
+                    nvn_vm_host_access((rp + j) * hp, hp, false);
             for (uint32_t j = 0; j < rn; j++)
                 claim_drop(rck, r0 + j);
             rn = 0;
@@ -1000,7 +1000,7 @@ uint64_t nvn_track_pend_probe(uint64_t *pending)
     if (!g_ready)
         return 0;
 #if defined(__linux__)
-    uint64_t hp = hos.vm.host_page;
+    uint64_t hp = NVN_VM_HOST_PAGE;
     pid_t self = getpid();
     for (uint64_t c = 0; c < g_nchunks; c++) {
         chunk *ck = __atomic_load_n(&g_chunks[c], __ATOMIC_ACQUIRE);
@@ -1010,7 +1010,7 @@ uint64_t nvn_track_pend_probe(uint64_t *pending)
                 continue;
             (*pending)++;
             uint8_t byte;
-            struct iovec local = { &byte, 1 }, remote = { hos.vm.base + (c * CHUNK_PAGES + i) * hp, 1 };
+            struct iovec local = { &byte, 1 }, remote = { (void *)(uintptr_t)(NVN_VM_BASE + (c * CHUNK_PAGES + i) * hp), 1 };
             /* fails on a no-access page without a fault: a read that succeeds would have seen the old bytes */
             if (process_vm_readv(self, &local, 1, &remote, 1, 0) == 1 &&
                 (__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_PEND))
@@ -1027,7 +1027,7 @@ bool nvn_track_dirty_before(uint64_t addr, uint64_t size, uint64_t stamp)
 {
     if (!g_ready || !size)
         return false;
-    uint64_t hp = hos.vm.host_page;
+    uint64_t hp = NVN_VM_HOST_PAGE;
     for (uint64_t p = addr / hp, end = (addr + size + hp - 1) / hp; p < end; p++) {
         uint32_t i;
         chunk *ck = page_chunk(p, &i);
@@ -1061,7 +1061,7 @@ static int g_marks_force = -1;
 void nvn_track_marks_force(int on) { g_marks_force = on; }
 
 /** @brief Whether nvn_track_add_marks tracks by marks: the guest space keeps them and no test forced faults. */
-static bool marks_on(void) { return g_marks_force != 0 && rl_dirty_on(&hos.vm); }
+static bool marks_on(void) { return g_marks_force != 0 && nvn_dirty_on(); }
 
 /** @brief debug.check_marks as read when the tracker was made ready, and a test's choice over it (-1: none). */
 static bool g_check_setting;
@@ -1173,7 +1173,7 @@ static void check_unmarked(uint32_t k)
     code_name(g_chk.fpr[k], c, sizeof c);
     rl_log(RL_LOG_WARN, "nvn",
            "write marks check: unmarked write by %s to tracked page 0x%llx, at %s (return %s, caller %s)",
-           g_chk.layer[k] ? "the layer" : "a guest thread", (unsigned long long)(g_chk.page[k] * hos.vm.host_page), a,
+           g_chk.layer[k] ? "the layer" : "a guest thread", (unsigned long long)(g_chk.page[k] * NVN_VM_HOST_PAGE), a,
            b, c);
     if (g_chk.nsites < CHECK_SITES) {
         g_chk.site[g_chk.nsites].pc = g_chk.pc[k];
@@ -1220,12 +1220,11 @@ static void check_resolve(uint32_t h)
  */
 static uint64_t take_span(uint64_t lo, uint64_t hi, uint32_t h, uint64_t stamp, bool layer)
 {
-    rl_vm *vm = &hos.vm;
-    uint64_t hp = vm->host_page, pages = 0;
+    uint64_t hp = NVN_VM_HOST_PAGE, pages = 0;
     rl_dirty_run runs[256];
     for (uint64_t at = lo; at < hi;) {
         uint64_t next = hi;
-        size_t n = rl_dirty_take(vm, at, hi, runs, sizeof runs / sizeof runs[0], &next);
+        size_t n = nvn_dirty_take(at, hi, runs, sizeof runs / sizeof runs[0], &next);
         for (size_t r = 0; r < n; r++) {
             uint64_t p = runs[r].addr / hp, e = (runs[r].addr + runs[r].size - 1) / hp;
             for (; p <= e; p++) {
@@ -1263,7 +1262,7 @@ static uint64_t take_span(uint64_t lo, uint64_t hi, uint32_t h, uint64_t stamp, 
  */
 static void harvest_range(uint64_t lo, uint64_t hi, bool layer)
 {
-    if (!g_ready || !rl_dirty_on(&hos.vm) || hi <= lo)
+    if (!g_ready || !nvn_dirty_on() || hi <= lo)
         return;
     pthread_mutex_lock(&g_harvest_mu);
     __atomic_add_fetch(&g_hseq, 1, __ATOMIC_SEQ_CST);
@@ -1278,10 +1277,9 @@ static void harvest_range(uint64_t lo, uint64_t hi, bool layer)
 
 static void harvest(void)
 {
-    rl_vm *vm = &hos.vm;
-    if (!g_ready || !rl_dirty_on(vm))
+    if (!g_ready || !nvn_dirty_on())
         return;
-    uint64_t hp = vm->host_page, span = CHUNK_PAGES * hp;
+    uint64_t hp = NVN_VM_HOST_PAGE, span = CHUNK_PAGES * hp;
     pthread_mutex_lock(&g_harvest_mu);
     __atomic_add_fetch(&g_hseq, 1, __ATOMIC_SEQ_CST);
     uint32_t h = g_hgen;
@@ -1336,7 +1334,7 @@ static void shadow_page(chunk *ck, uint64_t c, uint32_t k)
 {
     __atomic_add_fetch(&g_shadow_busy, 1, __ATOMIC_SEQ_CST);
     nvn_track_shadow **slots = __atomic_load_n(&ck->shadow, __ATOMIC_SEQ_CST);
-    uint64_t hp = hos.vm.host_page, per = hp / NVN_SHADOW_UNIT, page = (c * CHUNK_PAGES + k) * hp;
+    uint64_t hp = NVN_VM_HOST_PAGE, per = hp / NVN_SHADOW_UNIT, page = (c * CHUNK_PAGES + k) * hp;
     for (uint64_t j = 0; slots && j < per; j++) {
         nvn_track_shadow *s = __atomic_load_n(&slots[k * per + j], __ATOMIC_SEQ_CST);
         if (!s)
@@ -1344,7 +1342,7 @@ static void shadow_page(chunk *ck, uint64_t c, uint32_t k)
         uint64_t a = page + j * NVN_SHADOW_UNIT, off = a - s->guest, n = s->size - off;
         uint8_t *st = &s->state[off / NVN_SHADOW_UNIT], want = NVN_SHADOW_NONE;
         if (__atomic_compare_exchange_n(st, &want, NVN_SHADOW_BUSY, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
-            memcpy(s->bytes + off, hos.vm.base + a, n < NVN_SHADOW_UNIT ? n : NVN_SHADOW_UNIT);
+            memcpy(s->bytes + off, NVN_VM_BASE + a, n < NVN_SHADOW_UNIT ? n : NVN_SHADOW_UNIT);
             __atomic_add_fetch(&s->held, NVN_SHADOW_UNIT, __ATOMIC_RELAXED);
             __atomic_store_n(st, NVN_SHADOW_HELD, __ATOMIC_RELEASE);
             __atomic_add_fetch(&g_shadow_copies, 1, __ATOMIC_RELAXED);
@@ -1385,8 +1383,7 @@ static bool cpu_hist_hits(const chunk *ck, uint32_t i, uint64_t lo, uint64_t hi,
 
 static bool fault_hook(const rl_fault *f)
 {
-    rl_vm *vm = &hos.vm;
-    uint64_t hp = vm->host_page, page = f->guest_addr / hp;
+    uint64_t hp = NVN_VM_HOST_PAGE, page = f->guest_addr / hp;
     uint64_t c = page / CHUNK_PAGES;
     if (c >= g_nchunks)
         return false;
@@ -1402,7 +1399,7 @@ static bool fault_hook(const rl_fault *f)
      * faults once more and takes the path below) */
     if (fl & F_PEND)
         return land_page(ck, c, i, cause);
-    if (!(fl & F_EVER) || !rl_vm_host_writable(vm, page * hp))
+    if (!(fl & F_EVER) || !nvn_vm_host_writable(page * hp))
         return false;
     raise_enter();
     if (__atomic_load_n(&ck->flags[i], __ATOMIC_SEQ_CST) & F_PEND) {
@@ -1474,7 +1471,7 @@ static bool fault_hook(const rl_fault *f)
             e++;
         if (fault_window_hook)
             fault_window_hook(NVN_WINDOW_OPEN);
-        ok = rl_vm_host_access(vm, ((uint64_t)c * CHUNK_PAGES + k) * hp, (uint64_t)(e - k) * hp, true) == 0 && ok;
+        ok = nvn_vm_host_access(((uint64_t)c * CHUNK_PAGES + k) * hp, (uint64_t)(e - k) * hp, true) == 0 && ok;
         k = e;
     }
     protection_unlock(held);
@@ -1508,7 +1505,7 @@ static void imp_hit(chunk *ck, uint64_t c, uint32_t i, bool layer)
         __atomic_add_fetch(&g_epoch, 1, __ATOMIC_RELEASE);
     }
     __atomic_and_fetch(&ck->flags[i], (uint8_t)~F_ON, __ATOMIC_RELEASE);
-    log_range((c * CHUNK_PAGES + i) * hos.vm.host_page, (c * CHUNK_PAGES + i + 1) * hos.vm.host_page);
+    log_range((c * CHUNK_PAGES + i) * NVN_VM_HOST_PAGE, (c * CHUNK_PAGES + i + 1) * NVN_VM_HOST_PAGE);
     __atomic_add_fetch(&g_imp_hits[layer], 1, __ATOMIC_RELAXED);
 }
 
@@ -1517,7 +1514,7 @@ static bool imp_any(uint64_t addr, uint64_t size)
 {
     if (!__atomic_load_n(&g_imp_pages, __ATOMIC_ACQUIRE) || !size)
         return false;
-    uint64_t hp = hos.vm.host_page;
+    uint64_t hp = NVN_VM_HOST_PAGE;
     for (uint64_t p = addr / hp, end = (addr + size + hp - 1) / hp; p < end && p / CHUNK_PAGES < g_nchunks; p++) {
         chunk *ck = __atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE);
         if (!ck || !__atomic_load_n(&ck->imp, __ATOMIC_ACQUIRE)) {
@@ -1533,7 +1530,7 @@ static bool imp_any(uint64_t addr, uint64_t size)
 /** @brief Takes the marks of the imported pages of [lo, hi) before a watch answers or starts over them. */
 static void imp_absorb(uint64_t lo, uint64_t hi, bool layer)
 {
-    uint64_t hp = hos.vm.host_page;
+    uint64_t hp = NVN_VM_HOST_PAGE;
     lo = lo / hp * hp;
     hi = (hi + hp - 1) / hp * hp;
     if (imp_any(lo, hi - lo))
@@ -1548,17 +1545,16 @@ static void imp_absorb(uint64_t lo, uint64_t hi, bool layer)
  */
 static int watch_ro(uint64_t addr, uint64_t size)
 {
-    rl_vm *vm = &hos.vm;
     if (check_on() || !imp_any(addr, size))
-        return rl_vm_host_watch(vm, addr, size, true);
-    uint64_t hp = vm->host_page, run = 0, n = 0;
+        return nvn_vm_host_watch(addr, size, true);
+    uint64_t hp = NVN_VM_HOST_PAGE, run = 0, n = 0;
     int rc = 0;
     for (uint64_t p = addr / hp, end = (addr + size) / hp; p <= end; p++) {
         uint32_t i;
         chunk *ck = p < end ? page_chunk(p, &i) : NULL;
         bool skip = p == end || (ck && imp_of(ck, i));
         if (skip) {
-            if (n && rl_vm_host_watch(vm, run * hp, n * hp, true) != 0)
+            if (n && nvn_vm_host_watch(run * hp, n * hp, true) != 0)
                 rc = -1;
             n = 0;
             continue;
@@ -1574,17 +1570,16 @@ void nvn_watch_import(uint64_t addr, uint64_t size, bool on)
 {
     if (!ready() || !size)
         return;
-    rl_vm *vm = &hos.vm;
-    uint64_t hp = vm->host_page, first = addr / hp, end = (addr + size + hp - 1) / hp;
+    uint64_t hp = NVN_VM_HOST_PAGE, first = addr / hp, end = (addr + size + hp - 1) / hp;
     if (!on)
         harvest_range(first * hp, end * hp, false);
     if (on) {
-        __atomic_store_n(&vm->host_import_hook, imp_any, __ATOMIC_RELEASE);
+        __atomic_store_n(&NVN_VM_HOST_IMPORT_HOOK, imp_any, __ATOMIC_RELEASE);
         static uint64_t spans[STACK_SPANS][2];
         pthread_mutex_lock(&g_stack_mu);
         uint32_t nspans = hos_stack_spans(spans, STACK_SPANS);
         for (uint64_t p = first; p < end; p++) {
-            rl_vm_block b = rl_vm_query(vm, p * hp);
+            rl_vm_block b = nvn_vm_query(p * hp);
             if (b.size && (uint32_t)b.tag == MS_SHARED_MEMORY)
                 imp_unsafe(p, "shared memory");
             else if (near_stack(spans, nspans, STACK_SPANS, p))
@@ -1615,20 +1610,20 @@ void nvn_watch_import(uint64_t addr, uint64_t size, bool on)
             /* a page armed before the import: open, its watch goes on by marks (the marks set from now on) */
             prot_hold held = protection_lock(ck, i, i + 1);
             if (__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_ON && !(ck->flags[i] & F_PEND))
-                rl_vm_host_access(vm, p * hp, hp, true);
+                nvn_vm_host_access(p * hp, hp, true);
             protection_unlock(held);
         } else if (__atomic_load_n(&imp[i], __ATOMIC_ACQUIRE)) {
             if (__atomic_sub_fetch(&imp[i], 1, __ATOMIC_ACQ_REL) == 0) {
                 __atomic_sub_fetch(&g_imp_pages, 1, __ATOMIC_ACQ_REL);
                 /* the watch goes back on faults: armed again, its marks already taken */
                 prot_hold held = protection_lock(ck, i, i + 1);
-                bool again = __atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_ON && rl_vm_host_writable(vm, p * hp);
+                bool again = __atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_ON && nvn_vm_host_writable(p * hp);
                 if (again)
-                    rl_vm_host_watch(vm, p * hp, hp, true);
+                    nvn_vm_host_watch(p * hp, hp, true);
                 protection_unlock(held);
                 if (again)
                     continue;
-                if ((rl_vm_host_prot(vm, p * hp) & (PROT_READ | PROT_WRITE)) != (PROT_READ | PROT_WRITE))
+                if ((nvn_vm_host_prot(p * hp) & (PROT_READ | PROT_WRITE)) != (PROT_READ | PROT_WRITE))
                     closed = true;
             }
         }
@@ -1639,8 +1634,8 @@ void nvn_watch_import(uint64_t addr, uint64_t size, bool on)
         uint32_t i;
         chunk *ck = page_chunk(p, &i);
         if (ck && !imp_of(ck, i) && !(__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_ON) &&
-            (rl_vm_host_prot(vm, p * hp) & (PROT_READ | PROT_WRITE)) != (PROT_READ | PROT_WRITE))
-            rl_vm_host_reapply(vm, p * hp, hp);
+            (nvn_vm_host_prot(p * hp) & (PROT_READ | PROT_WRITE)) != (PROT_READ | PROT_WRITE))
+            nvn_vm_host_reapply(p * hp, hp);
     }
 }
 
@@ -1648,7 +1643,7 @@ void nvn_watch_wrote(uint64_t addr, uint64_t size, bool before)
 {
     if (!g_ready || !__atomic_load_n(&g_imp_pages, __ATOMIC_ACQUIRE))
         return;
-    uint64_t hp = hos.vm.host_page, lo = addr / hp * hp, hi = (addr + size + hp - 1) / hp * hp;
+    uint64_t hp = NVN_VM_HOST_PAGE, lo = addr / hp * hp, hi = (addr + size + hp - 1) / hp * hp;
     bool armed = false;
     for (uint64_t p = lo / hp; p < hi / hp && !armed; p++) {
         uint32_t i;
@@ -1664,7 +1659,7 @@ static void imp_unsafe(uint64_t page, const char *why)
     if (__atomic_fetch_add(&g_imp_unsafe, 1, __ATOMIC_RELAXED) < 16)
         rl_log(RL_LOG_ERROR, "nvn",
                "imported page 0x%llx is %s: write marks may miss writes to it, so its watches may miss changes",
-               (unsigned long long)(page * hos.vm.host_page), why);
+               (unsigned long long)(page * NVN_VM_HOST_PAGE), why);
 }
 
 uint64_t nvn_watch_import_unsafe(void) { return __atomic_load_n(&g_imp_unsafe, __ATOMIC_RELAXED); }
@@ -1679,9 +1674,8 @@ void nvn_watch_import_counts(uint64_t out[3])
 static bool ready(void)
 {
     pthread_mutex_lock(&g_lock);
-    if (!g_ready && !g_failed && hos.vm.host_page) {
-        rl_vm *vm = &hos.vm;
-        uint64_t pages = vm->size / vm->host_page;
+    if (!g_ready && !g_failed && NVN_VM_HOST_PAGE) {
+        uint64_t pages = NVN_VM_SIZE / NVN_VM_HOST_PAGE;
         g_nchunks = (pages + CHUNK_PAGES - 1) / CHUNK_PAGES;
         g_chunks = calloc(g_nchunks, sizeof *g_chunks);
         if (!rl_fault_installed() || !g_chunks || !rl_fault_add_hook(fault_hook)) {
@@ -1819,17 +1813,16 @@ static bool watch_start(nvn_watch *w, uint64_t addr, uint64_t size, uint8_t extr
     w->on = false;
     if (!ready())
         return false;
-    rl_vm *vm = &hos.vm;
-    uint64_t hp = vm->host_page;
+    uint64_t hp = NVN_VM_HOST_PAGE;
     uint64_t first = (addr + hp - 1) / hp, end = (addr + size) / hp;
-    if (end <= first || !rl_vm_contains(vm, first * hp, (end - first) * hp))
+    if (end <= first || !nvn_vm_contains(first * hp, (end - first) * hp))
         return false;
     for (uint64_t p = first; p < end; p++)
-        if (!rl_vm_host_writable(vm, p * hp))
+        if (!nvn_vm_host_writable(p * hp))
             return false;
     /* marks of imported pages made before the watch begins are writes before it */
     imp_absorb(first * hp, end * hp, false);
-    uint64_t map_gen = __atomic_load_n(&vm->map_gen, __ATOMIC_ACQUIRE);
+    uint64_t map_gen = __atomic_load_n(&NVN_VM_MAP_GEN, __ATOMIC_ACQUIRE);
     uint64_t stamp = __atomic_load_n(&g_stamp, __ATOMIC_ACQUIRE);
     raise_enter();
     for (uint64_t p = first; p < end; p++) {
@@ -1860,8 +1853,7 @@ void nvn_watch_release(uint64_t addr, uint64_t size)
 {
     if (!g_ready || !size)
         return;
-    rl_vm *vm = &hos.vm;
-    uint64_t hp = vm->host_page, first = addr / hp, end = (addr + size + hp - 1) / hp;
+    uint64_t hp = NVN_VM_HOST_PAGE, first = addr / hp, end = (addr + size + hp - 1) / hp;
     uint64_t stamp = __atomic_add_fetch(&g_stamp, 1, __ATOMIC_ACQ_REL);
     log_range(first * hp, end * hp);
     raise_enter();
@@ -1881,7 +1873,7 @@ void nvn_watch_release(uint64_t addr, uint64_t size)
             uint32_t i = (uint32_t)(p % CHUNK_PAGES);
             if (!ck || !(__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_ON)) {
                 if (n)
-                    rl_vm_host_access(vm, run * hp, n * hp, true);
+                    nvn_vm_host_access(run * hp, n * hp, true);
                 n = 0;
                 continue;
             }
@@ -1902,7 +1894,7 @@ void nvn_watch_release(uint64_t addr, uint64_t size)
         if (n) {
             if (fault_window_hook)
                 fault_window_hook(NVN_WINDOW_RELEASE);
-            rl_vm_host_access(vm, run * hp, n * hp, true);
+            nvn_vm_host_access(run * hp, n * hp, true);
         }
         if (ck)
             protection_unlock(held);
@@ -1914,7 +1906,7 @@ uint64_t nvn_watch_stamp(void)
 {
     if (g_ready && __atomic_load_n(&g_imp_pages, __ATOMIC_ACQUIRE))
         harvest_for_watch();
-    return __atomic_load_n(&g_stamp, __ATOMIC_ACQUIRE) + __atomic_load_n(&hos.vm.map_gen, __ATOMIC_ACQUIRE);
+    return __atomic_load_n(&g_stamp, __ATOMIC_ACQUIRE) + __atomic_load_n(&NVN_VM_MAP_GEN, __ATOMIC_ACQUIRE);
 }
 
 bool nvn_watch_changed(const nvn_watch *w) { return nvn_watch_changed_in(w, w->addr, w->size); }
@@ -1952,19 +1944,18 @@ bool nvn_watch_changed_in(const nvn_watch *w, uint64_t addr, uint64_t size)
         atomic_fetch_add_explicit(&why_off, 1, memory_order_relaxed);
         return true;
     }
-    rl_vm *vm = &hos.vm;
     /* A map change counts only over the watch's own pages (the vm's changes ring; one too old to tell counts too). */
     uint64_t wg = __atomic_load_n(&w->map_gen, __ATOMIC_ACQUIRE);
-    if (__atomic_load_n(&vm->map_gen, __ATOMIC_ACQUIRE) != wg) {
+    if (__atomic_load_n(&NVN_VM_MAP_GEN, __ATOMIC_ACQUIRE) != wg) {
         uint64_t at = wg;
-        if (map_any() || rl_vm_changed_since_at(vm, wg, w->addr, w->size, &at)) {
+        if (map_any() || nvn_vm_changed_since_at(wg, w->addr, w->size, &at)) {
             atomic_fetch_add_explicit(&why_map, 1, memory_order_relaxed);
             return true;
         }
         /* No map change up to at touched the watch's pages, so the next check starts
          * there instead of walking the same changes again (a later change has a later map_gen and is still seen) */
         if (map_settle())
-            __atomic_store_n(&((nvn_watch *)w)->map_gen, at, __ATOMIC_RELEASE);
+            __atomic_store_n(&((nvn_watch *)(uintptr_t)w)->map_gen, at, __ATOMIC_RELEASE);
     }
     uint64_t lo = addr > w->addr ? addr : w->addr, hi = addr + size < w->addr + w->size ? addr + size : w->addr + w->size;
     if (hi > lo)
@@ -1973,7 +1964,7 @@ bool nvn_watch_changed_in(const nvn_watch *w, uint64_t addr, uint64_t size)
         return false;
     if (hi <= lo)
         return false;
-    uint64_t hp = vm->host_page;
+    uint64_t hp = NVN_VM_HOST_PAGE;
     if (!pages_after(lo / hp, (hi + hp - 1) / hp, w->stamp, false))
         return false;
     atomic_fetch_add_explicit(&why_page, 1, memory_order_relaxed);
@@ -1984,13 +1975,12 @@ bool nvn_watch_cpu_changed(const nvn_watch *w)
 {
     if (!w->on)
         return true;
-    rl_vm *vm = &hos.vm;
-    if (__atomic_load_n(&vm->map_gen, __ATOMIC_ACQUIRE) != w->map_gen)
+    if (__atomic_load_n(&NVN_VM_MAP_GEN, __ATOMIC_ACQUIRE) != w->map_gen)
         return true;
     imp_absorb(w->addr, w->addr + w->size, false);
     if (__atomic_load_n(&g_stamp, __ATOMIC_ACQUIRE) == w->stamp)
         return false;
-    uint64_t hp = vm->host_page;
+    uint64_t hp = NVN_VM_HOST_PAGE;
     return pages_after(w->addr / hp, (w->addr + w->size + hp - 1) / hp, w->stamp, true);
 }
 
@@ -1999,8 +1989,7 @@ void nvn_watch_touch(uint64_t addr, uint64_t size)
     if (!ready() || !size)
         return;
     nvn_wwatch_note(addr, size, "a GPU write to watched texture pages");
-    rl_vm *vm = &hos.vm;
-    uint64_t hp = vm->host_page, first = addr / hp, end = (addr + size + hp - 1) / hp;
+    uint64_t hp = NVN_VM_HOST_PAGE, first = addr / hp, end = (addr + size + hp - 1) / hp;
     if (end > g_nchunks * CHUNK_PAGES)
         end = g_nchunks * CHUNK_PAGES;
     uint64_t stamp = __atomic_add_fetch(&g_stamp, 1, __ATOMIC_ACQ_REL);
@@ -2070,9 +2059,9 @@ uint64_t nvn_watch_rearm_calls(void) { return __atomic_load_n(&g_rearm_calls, __
  * page's group, so a fault that cleared F_ON before and has not opened the page yet cannot open it after (it would
  * leave it writable with F_ON set: exact watches would miss every later write).
  */
-static void rearm_page(rl_vm *vm, uint64_t p)
+static void rearm_page(uint64_t p)
 {
-    uint64_t hp = vm->host_page;
+    uint64_t hp = NVN_VM_HOST_PAGE;
     chunk *ck = p / CHUNK_PAGES < g_nchunks ? __atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE) : NULL;
     uint32_t i = (uint32_t)(p % CHUNK_PAGES);
     if (!ck)
@@ -2093,12 +2082,11 @@ void nvn_watch_rearm_layer_opened(void)
     uint64_t head = __atomic_load_n(&g_ring.head, __ATOMIC_ACQUIRE), tail = g_ring.tail;
     if (head == tail)
         return;
-    rl_vm *vm = &hos.vm;
     bool lost = __atomic_exchange_n(&g_ring.overflow, false, __ATOMIC_ACQ_REL);
     for (uint64_t k = tail; k < head && k - tail < RING; k++) {
         uint64_t e = __atomic_exchange_n(&g_ring.page[k % RING], 0, __ATOMIC_ACQ_REL);
         if (e)
-            rearm_page(vm, e - 1);
+            rearm_page(e - 1);
         else
             lost = true;
     }
@@ -2108,7 +2096,7 @@ void nvn_watch_rearm_layer_opened(void)
         chunk *ck = __atomic_load_n(&g_chunks[c], __ATOMIC_ACQUIRE);
         for (uint32_t i = 0; ck && i < CHUNK_PAGES; i++)
             if ((__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & (F_EXACT | F_ON)) == F_EXACT && ck->lopen[i])
-                rearm_page(vm, c * CHUNK_PAGES + i);
+                rearm_page(c * CHUNK_PAGES + i);
     }
 }
 
@@ -2118,7 +2106,7 @@ void nvn_watch_rearm_layer_opened(void)
  */
 static bool page_cpu_after(uint64_t p, uint64_t addr, uint64_t size, uint64_t since)
 {
-    uint64_t hp = hos.vm.host_page;
+    uint64_t hp = NVN_VM_HOST_PAGE;
     chunk *ck = __atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE);
     if (!ck)
         return false;
@@ -2135,7 +2123,7 @@ bool nvn_watch_cpu_after(uint64_t addr, uint64_t size, uint64_t since)
         imp_absorb(addr, addr + size, false);
     if (!g_ready || !size || __atomic_load_n(&g_cpu_last, __ATOMIC_ACQUIRE) <= since)
         return false;
-    uint64_t hp = hos.vm.host_page, first = addr / hp, end = (addr + size + hp - 1) / hp;
+    uint64_t hp = NVN_VM_HOST_PAGE, first = addr / hp, end = (addr + size + hp - 1) / hp;
     if (end > g_nchunks * CHUNK_PAGES)
         end = g_nchunks * CHUNK_PAGES;
     for (uint64_t p = first; p < end; p++) {
@@ -2155,7 +2143,7 @@ bool nvn_watch_cpu_opened_after(uint64_t addr, uint64_t size, uint64_t since)
         imp_absorb(addr, addr + size, false);
     if (!g_ready || !size || __atomic_load_n(&g_cpu_last, __ATOMIC_ACQUIRE) <= since)
         return false;
-    uint64_t hp = hos.vm.host_page, first = addr / hp, end = (addr + size + hp - 1) / hp;
+    uint64_t hp = NVN_VM_HOST_PAGE, first = addr / hp, end = (addr + size + hp - 1) / hp;
     if (end > g_nchunks * CHUNK_PAGES)
         end = g_nchunks * CHUNK_PAGES;
     for (uint64_t p = first; p < end; p++) {
@@ -2173,7 +2161,7 @@ bool nvn_watch_cpu_opened_after(uint64_t addr, uint64_t size, uint64_t since)
 void nvn_watch_cpu_pages(uint64_t addr, uint64_t size, uint64_t since, uint64_t *pages, uint64_t *written)
 {
     *pages = *written = 0;
-    uint64_t hp = hos.vm.host_page;
+    uint64_t hp = NVN_VM_HOST_PAGE;
     if (!g_ready || !hp || !size)
         return;
     imp_absorb(addr, addr + size, false);
@@ -2215,7 +2203,7 @@ void nvn_watch_stats(uint64_t *faults, uint64_t *starts)
 /** @brief The pages [first, end) a track call over [addr, addr + size) touches, rounded outward to whole host pages. */
 static void track_pages(uint64_t addr, uint64_t size, uint64_t *first, uint64_t *end)
 {
-    uint64_t hp = hos.vm.host_page;
+    uint64_t hp = NVN_VM_HOST_PAGE;
     *first = addr / hp;
     *end = (addr + size + hp - 1) / hp;
 }
@@ -2238,7 +2226,7 @@ static bool near_stack(const uint64_t (*spans)[2], uint32_t n, uint32_t max, uin
 {
     if (n > max)
         return true;
-    uint64_t hp = hos.vm.host_page, lo = p * hp, hi = lo + hp;
+    uint64_t hp = NVN_VM_HOST_PAGE, lo = p * hp, hi = lo + hp;
     for (uint32_t i = 0; i < n; i++) {
         uint64_t a = spans[i][0] > RL_DIRTY_STACK_REACH ? spans[i][0] - RL_DIRTY_STACK_REACH : 0;
         if (lo < spans[i][1] + RL_DIRTY_STACK_REACH && hi > a)
@@ -2261,7 +2249,7 @@ static void stack_added(uint64_t lo, uint64_t hi)
 {
     if (!g_ready)
         return;
-    uint64_t span[1][2] = { { lo, hi } }, hp = hos.vm.host_page;
+    uint64_t span[1][2] = { { lo, hi } }, hp = NVN_VM_HOST_PAGE;
     uint64_t a = lo > RL_DIRTY_STACK_REACH ? lo - RL_DIRTY_STACK_REACH : 0, b = hi + RL_DIRTY_STACK_REACH;
     pthread_mutex_lock(&g_stack_mu);
     harvest();
@@ -2305,21 +2293,21 @@ static bool track_add(uint64_t addr, uint64_t size, bool marks)
         return false;
     uint64_t first, end;
     track_pages(addr, size, &first, &end);
-    if (end * hos.vm.host_page > hos.vm.size)
+    if (end * NVN_VM_HOST_PAGE > NVN_VM_SIZE)
         return false;
     static uint64_t spans[STACK_SPANS][2];
     uint32_t nspans = 0;
     uint64_t near = 0;
-    /* A mirror add holds mi.lock. A guest map change holds hos.lock while its readback hook takes mi.lock;
-     * an import can also hold g_stack_mu while it waits for hos.lock. Never wait for either here. Without a
+    /* A mirror add holds mi.lock. A guest map change holds NVN_LOCK while its readback hook takes mi.lock;
+     * an import can also hold g_stack_mu while it waits for NVN_LOCK. Never wait for either here. Without a
      * stack snapshot every page must use write faults, including unmarked stack stores. The kernel mutex is
      * recursive, so the successful try covers hos_stack_spans without changing its lock contract. */
     if (marks && pthread_mutex_trylock(&g_stack_mu) != 0)
         marks = false;
     if (marks) {
-        if (pthread_mutex_trylock(&hos.lock) == 0) {
+        if (pthread_mutex_trylock(&NVN_LOCK) == 0) {
             nspans = hos_stack_spans(spans, STACK_SPANS);
-            pthread_mutex_unlock(&hos.lock);
+            pthread_mutex_unlock(&NVN_LOCK);
         } else {
             pthread_mutex_unlock(&g_stack_mu);
             marks = false;
@@ -2399,7 +2387,7 @@ bool nvn_track_any(uint64_t addr, uint64_t size)
 {
     if (!g_ready || !size)
         return false;
-    uint64_t hp = hos.vm.host_page;
+    uint64_t hp = NVN_VM_HOST_PAGE;
     for (uint64_t p = addr / hp, end = (addr + size + hp - 1) / hp; p < end; p++) {
         if (p / CHUNK_PAGES >= g_nchunks)
             return true;
@@ -2412,9 +2400,9 @@ bool nvn_track_any(uint64_t addr, uint64_t size)
 
 bool nvn_track_shadow_set(uint64_t addr, uint64_t size, nvn_track_shadow *s)
 {
-    if (!g_ready || !size || addr % NVN_SHADOW_UNIT || hos.vm.host_page % NVN_SHADOW_UNIT)
+    if (!g_ready || !size || addr % NVN_SHADOW_UNIT || NVN_VM_HOST_PAGE % NVN_SHADOW_UNIT)
         return false;
-    uint64_t per = hos.vm.host_page / NVN_SHADOW_UNIT, first = addr / NVN_SHADOW_UNIT;
+    uint64_t per = NVN_VM_HOST_PAGE / NVN_SHADOW_UNIT, first = addr / NVN_SHADOW_UNIT;
     uint64_t end = (addr + size + NVN_SHADOW_UNIT - 1) / NVN_SHADOW_UNIT;
     bool ok = true;
     pthread_mutex_lock(&g_lock);
@@ -2446,9 +2434,9 @@ uint64_t nvn_track_stamp(void) { return __atomic_load_n(&g_stamp, __ATOMIC_ACQUI
 
 bool nvn_track_cpu_since(uint64_t addr, uint64_t size, uint64_t stamp)
 {
-    if (!g_ready || !hos.vm.host_page || !size)
+    if (!g_ready || !NVN_VM_HOST_PAGE || !size)
         return false;
-    uint64_t hp = hos.vm.host_page;
+    uint64_t hp = NVN_VM_HOST_PAGE;
     for (uint64_t p = addr / hp, end = (addr + size + hp - 1) / hp; p < end; p++) {
         if (p / CHUNK_PAGES >= g_nchunks)
             return false;
@@ -2457,7 +2445,7 @@ bool nvn_track_cpu_since(uint64_t addr, uint64_t size, uint64_t stamp)
             return true;
         /* a page tracked by marks has no CPU stamp: a mark not yet taken may be one made after stamp */
         if (ck && (__atomic_load_n(&ck->flags[p % CHUNK_PAGES], __ATOMIC_ACQUIRE) & F_MARK) &&
-            rl_dirty_any(&hos.vm, p * hp, (p + 1) * hp))
+            nvn_dirty_any(p * hp, (p + 1) * hp))
             return true;
     }
     return false;
@@ -2465,9 +2453,9 @@ bool nvn_track_cpu_since(uint64_t addr, uint64_t size, uint64_t stamp)
 
 bool nvn_track_page_dirty(uint64_t addr)
 {
-    if (!g_ready || !hos.vm.host_page)
+    if (!g_ready || !NVN_VM_HOST_PAGE)
         return false;
-    uint64_t p = addr / hos.vm.host_page;
+    uint64_t p = addr / NVN_VM_HOST_PAGE;
     if (p / CHUNK_PAGES >= g_nchunks)
         return false;
     chunk *ck = __atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE);
@@ -2477,8 +2465,8 @@ bool nvn_track_page_dirty(uint64_t addr)
         if (seq & 1)
             continue;
         uint8_t fl = ck ? __atomic_load_n(&ck->flags[p % CHUNK_PAGES], __ATOMIC_SEQ_CST) : 0;
-        bool dirty = (fl & F_MIRROR) && ((fl & F_DIRTY) || ((fl & F_MARK) && rl_dirty_any(&hos.vm, p * hos.vm.host_page,
-                                                                                            (p + 1) * hos.vm.host_page)));
+        bool dirty = (fl & F_MIRROR) && ((fl & F_DIRTY) || ((fl & F_MARK) && nvn_dirty_any(p * NVN_VM_HOST_PAGE,
+                                                                                            (p + 1) * NVN_VM_HOST_PAGE)));
         if (dirty || __atomic_load_n(&g_hseq, __ATOMIC_SEQ_CST) == seq)
             return dirty;
     }
@@ -2494,14 +2482,14 @@ uint64_t nvn_track_tracked_bytes(void)
         for (uint32_t i = 0; ck && i < CHUNK_PAGES; i++)
             pages += (__atomic_load_n(&ck->flags[i], __ATOMIC_RELAXED) & F_MIRROR) != 0;
     }
-    return pages * hos.vm.host_page;
+    return pages * NVN_VM_HOST_PAGE;
 }
 
 unsigned nvn_track_since(uint64_t addr, uint64_t size, uint64_t take)
 {
     if (!g_ready || !size)
         return 0;
-    uint64_t hp = hos.vm.host_page;
+    uint64_t hp = NVN_VM_HOST_PAGE;
     unsigned out = 0;
     for (uint64_t p = addr / hp, end = (addr + size + hp - 1) / hp; p < end; p++) {
         chunk *ck = p / CHUNK_PAGES < g_nchunks ? __atomic_load_n(&g_chunks[p / CHUNK_PAGES], __ATOMIC_ACQUIRE) : NULL;
@@ -2524,14 +2512,13 @@ unsigned nvn_track_since(uint64_t addr, uint64_t size, uint64_t take)
  */
 static void arm(chunk *ck, uint64_t base, uint32_t first, uint32_t last, bool consume)
 {
-    rl_vm *vm = &hos.vm;
-    uint64_t hp = vm->host_page;
+    uint64_t hp = NVN_VM_HOST_PAGE;
     raise_enter();
     /* the collector copies these pages next (an upload, a take): pending GPU bytes land first */
     for (uint32_t k = first; k < last && !__atomic_load_n(&g_skip_land, __ATOMIC_ACQUIRE); k++)
         land_if_pending(base + k, NVN_LAND_UPLOAD);
     for (uint32_t k = first; k < last;) {
-        if (!arms(__atomic_load_n(&ck->flags[k], __ATOMIC_ACQUIRE)) || !rl_vm_host_writable(vm, (base + k) * hp)) {
+        if (!arms(__atomic_load_n(&ck->flags[k], __ATOMIC_ACQUIRE)) || !nvn_vm_host_writable((base + k) * hp)) {
             if (consume)
                 __atomic_and_fetch(&ck->flags[k], (uint8_t)~(F_DIRTY | F_FRESH), __ATOMIC_RELEASE);
             k++;
@@ -2539,7 +2526,7 @@ static void arm(chunk *ck, uint64_t base, uint32_t first, uint32_t last, bool co
         }
         uint32_t e = k;
         while (e < last && arms(__atomic_load_n(&ck->flags[e], __ATOMIC_ACQUIRE)) &&
-               rl_vm_host_writable(vm, (base + e) * hp))
+               nvn_vm_host_writable((base + e) * hp))
             e++;
         prot_hold held = protection_lock(ck, k, e);
         for (uint32_t j = k; j < e; j++)
@@ -2585,7 +2572,7 @@ void nvn_track_harvest_range(uint64_t addr, uint64_t size)
 {
     if (!g_ready || !size || !marks_on())
         return;
-    uint64_t hp = hos.vm.host_page;
+    uint64_t hp = NVN_VM_HOST_PAGE;
     harvest_range(addr / hp * hp, (addr + size + hp - 1) / hp * hp, false);
 }
 
@@ -2598,7 +2585,7 @@ static void collect(uint64_t take, bool take_marks, void (*run)(void *user, uint
         return;
     if (take_marks)
         harvest();
-    uint64_t hp = hos.vm.host_page;
+    uint64_t hp = NVN_VM_HOST_PAGE;
     for (uint64_t c = 0; c < g_nchunks; c++) {
         chunk *ck = __atomic_load_n(&g_chunks[c], __ATOMIC_ACQUIRE);
         if (!ck || !__atomic_exchange_n(&ck->dirty, 0, __ATOMIC_ACQ_REL))
@@ -2641,13 +2628,12 @@ static bool seg_clip(const nvn_rw_seg *s, uint64_t lo, uint64_t hi, uint64_t *a,
 }
 
 /** @brief Writes segs[i, j) clipped to the host page at p (one page), armed or as is; see nvn_track_write. */
-static void write_page(uint8_t *mem, const nvn_rw_seg *segs, uint32_t i, uint32_t j, uint64_t p, nvn_rw_count *out,
+static void write_page(const uint8_t *mem, const nvn_rw_seg *segs, uint32_t i, uint32_t j, uint64_t p, nvn_rw_count *out,
                        uint64_t *stamp)
 {
-    rl_vm *vm = &hos.vm;
-    uint64_t hp = vm->host_page, e = p + hp, a, b;
+    uint64_t hp = NVN_VM_HOST_PAGE, e = p + hp, a, b;
     chunk *ck = NULL;
-    if (g_ready && hp && mem == vm->base && p / hp / CHUNK_PAGES < g_nchunks)
+    if (g_ready && hp && p / hp / CHUNK_PAGES < g_nchunks)
         ck = __atomic_load_n(&g_chunks[p / hp / CHUNK_PAGES], __ATOMIC_ACQUIRE);
     uint32_t pi = (uint32_t)(p / hp % CHUNK_PAGES);
     raise_enter();
@@ -2655,7 +2641,7 @@ static void write_page(uint8_t *mem, const nvn_rw_seg *segs, uint32_t i, uint32_
     if (ck)
         land_if_pending(p / hp, NVN_LAND_SYNC);
     uint8_t fl = ck ? __atomic_load_n(&ck->flags[pi], __ATOMIC_ACQUIRE) : 0;
-    bool armed = (fl & F_MIRROR) && (fl & F_ON) && rl_vm_host_writable(vm, p);
+    bool armed = (fl & F_MIRROR) && (fl & F_ON) && nvn_vm_host_writable(p);
     static _Thread_local uint8_t *snap;
     static _Thread_local uint64_t snap_size;
     if (armed && snap_size < hp) {
@@ -2671,14 +2657,14 @@ static void write_page(uint8_t *mem, const nvn_rw_seg *segs, uint32_t i, uint32_
     prot_hold held = {0};
     if (armed) {
         held = protection_lock(ck, pi, pi + 1);
-        armed = (__atomic_load_n(&ck->flags[pi], __ATOMIC_ACQUIRE) & F_ON) && rl_vm_host_writable(vm, p);
+        armed = (__atomic_load_n(&ck->flags[pi], __ATOMIC_ACQUIRE) & F_ON) && nvn_vm_host_writable(p);
     }
     if (armed) {
-        pthread_mutex_lock(&vm->lock);
+        pthread_mutex_lock(&NVN_VM_LOCK);
         memcpy(snap, mem + p, hp);
-        armed = rl_vm_host_access(vm, p, hp, true) == 0;
+        armed = nvn_vm_host_access(p, hp, true) == 0;
         if (!armed)
-            pthread_mutex_unlock(&vm->lock);
+            pthread_mutex_unlock(&NVN_VM_LOCK);
     }
     if (!armed && held.ck)
         protection_unlock(held);
@@ -2686,7 +2672,7 @@ static void write_page(uint8_t *mem, const nvn_rw_seg *segs, uint32_t i, uint32_
      * the hook dirties, as before. */
     for (uint32_t k = i; k < j; k++)
         if (seg_clip(&segs[k], p, e, &a, &b))
-            memmove(mem + a, segs[k].src + (a - segs[k].addr), b - a);
+            nvn_land_bytes(mem + a, segs[k].src + (a - segs[k].addr), b - a);
     if (!armed) {
         raise_leave();
         out->plain++;
@@ -2695,7 +2681,7 @@ static void write_page(uint8_t *mem, const nvn_rw_seg *segs, uint32_t i, uint32_
     if (write_window_hook)
         write_window_hook(p);
     watch_ro(p, hp);
-    pthread_mutex_unlock(&vm->lock);
+    pthread_mutex_unlock(&NVN_VM_LOCK);
     protection_unlock(held);
     raise_leave();
     /* Read-only again: a guest write from here faults. One that ran while the page was open changed bytes the
@@ -2721,19 +2707,22 @@ static void write_page(uint8_t *mem, const nvn_rw_seg *segs, uint32_t i, uint32_
     out->armed++;
 }
 
-void nvn_track_write(uint8_t *mem, const nvn_rw_seg *segs, uint32_t nsegs, nvn_rw_count *out)
+void nvn_track_write(const nvn_rw_seg *segs, uint32_t nsegs, nvn_rw_count *out)
 {
-    uint64_t hp = hos.vm.host_page ? hos.vm.host_page : 4096, prev = 0;
+    uint64_t hp = NVN_VM_HOST_PAGE ? NVN_VM_HOST_PAGE : 4096, prev = 0;
     bool sorted = true;
     for (uint32_t k = 0; k < nsegs && sorted; k++) {
         if (!segs[k].n)
             continue;
+        uint64_t at;
+        if (!nvn_guest_range((nvn_guest_view){ 0 }, segs[k].addr, segs[k].n, &at))
+            return;
         sorted = segs[k].addr >= prev;
         prev = segs[k].addr + segs[k].n;
     }
     if (!sorted) {
         for (uint32_t k = 0; k < nsegs; k++)
-            nvn_track_write(mem, &segs[k], 1, out);
+            nvn_track_write(&segs[k], 1, out);
         return;
     }
     uint64_t stamp = 0, lo = UINT64_MAX, hi = 0;
@@ -2747,7 +2736,7 @@ void nvn_track_write(uint8_t *mem, const nvn_rw_seg *segs, uint32_t nsegs, nvn_r
         while (j < nsegs && segs[j].addr < e)
             j++;
         uint64_t armed = out->armed;
-        write_page(mem, segs, i, j, p, out, &stamp);
+        write_page(NVN_VM_BASE, segs, i, j, p, out, &stamp);
         if (out->armed != armed) {
             lo = p < lo ? p : lo;
             hi = e > hi ? e : hi;

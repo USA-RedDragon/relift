@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_pipe.c
  * @brief Pipelines and the persistent pipeline cache (see nvn_pipe.h).

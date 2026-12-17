@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_motion.c
  * @brief The scene's camera found in the game's own constants (relift/camfind.h), for motion without a mod: each

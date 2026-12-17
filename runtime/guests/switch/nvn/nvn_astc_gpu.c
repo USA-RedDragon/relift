@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_astc_gpu.c
  * @brief ASTC LDR decoding on the GPU (astc.comp), the same decoder as nvn_astc.c, bit for bit: a texture upload on a

@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_memsites.c
  * @brief Device memory by the code that allocated it. vkAllocateMemory and vkFreeMemory of the layer's device are

@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_trace.c
  * @brief The NVN frame trace: one frame's draws, mesh draws and dispatches, with everything they read and write, on
@@ -537,8 +538,7 @@ void nvn_trace_present(replay *r)
     if (watch_poison && watch_size) {
         /* every present starts the range as the poison word: a dispatch that reads it shows the game wrote nothing */
         for (uint64_t i = 0; i + 4 <= watch_size; i += 4)
-            memcpy(rl_mem_base() + watch_at + i, &watch_poison, 4);
-        nvn_wrote(rl_mem_base(), watch_at, watch_size);
+            nvn_copy(nvn_guest(rl_mem_base()), watch_at + i, &watch_poison, 4);
         watch_hash = hash_bytes(rl_mem_base() + watch_at, watch_size);
     }
     close_frame(true);

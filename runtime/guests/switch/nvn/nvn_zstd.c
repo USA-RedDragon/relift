@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_zstd.c
  * @brief The host zstd decoder a bundled mod calls (relift/zstd.h), on the vendored decoder the shader tables use.

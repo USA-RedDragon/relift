@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_pools.c
  * @brief The pool table: every imported guest memory pool as pieces of storage buffers, for the translation's search
@@ -555,7 +556,7 @@ uint32_t nvn_pool_pages_update(nvn_pool_pt *st, uint32_t *w, const nvn_pool_piec
         words += PT_UNITS + NVN_POOL_ENTRY_WORDS;
     } else {
         /* the pieces that came or went decide the entries to rewrite, each up to where its answer ends */
-        match_pieces((nvn_pool_piece *)pc, n, st->prev, st->nprev, st->mnew, NULL, false);
+        match_pieces((nvn_pool_piece *)(uintptr_t)pc, n, st->prev, st->nprev, st->mnew, NULL, false);
         match_pieces(st->prev, st->nprev, pc, n, st->mold, NULL, false);
         uint64_t before = 0; /* the furthest last byte of the pieces before k */
         for (uint32_t k = 0; k < n; k++) {

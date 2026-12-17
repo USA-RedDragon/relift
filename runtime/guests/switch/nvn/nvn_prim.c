@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_prim.c
  * @brief Draws of the primitive modes the host has no topology of, as lists.

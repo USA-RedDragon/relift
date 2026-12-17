@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_misc.c
  * @brief NVN procs with little state: descriptor handles, timestamps,
@@ -11,7 +12,7 @@
 #include "nvn_async.h"
 
 /** @brief nvnDeviceGetSeparateTextureHandle(const NVNdevice *, int id): the id with the NVN1 mark, as the driver encodes it. */
-uint64_t nvnh_nvnDeviceGetSeparateTextureHandle(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnDeviceGetSeparateTextureHandle(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     c->x[0] = (uint64_t)(int64_t)(int32_t)c->x[1] | nvn_sampled_handle_mark();
@@ -19,7 +20,7 @@ uint64_t nvnh_nvnDeviceGetSeparateTextureHandle(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnDeviceGetSeparateSamplerHandle(const NVNdevice *, int id): id << 20, as the driver encodes it. */
-uint64_t nvnh_nvnDeviceGetSeparateSamplerHandle(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnDeviceGetSeparateSamplerHandle(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     c->x[0] = (uint64_t)(int64_t)(int32_t)c->x[1] << 20;
@@ -27,7 +28,7 @@ uint64_t nvnh_nvnDeviceGetSeparateSamplerHandle(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnDeviceGetTexelFetchHandle(const NVNdevice *, int id): the id with the NVN1 mark. */
-uint64_t nvnh_nvnDeviceGetTexelFetchHandle(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnDeviceGetTexelFetchHandle(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     c->x[0] = (uint64_t)(int64_t)(int32_t)c->x[1] | nvn_sampled_handle_mark();
@@ -35,7 +36,7 @@ uint64_t nvnh_nvnDeviceGetTexelFetchHandle(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnDeviceGetUniformBufferHandle(const NVNdevice *, NVNbufferAddress, size_t): the driver's packing (sdk 0x5f85b0). */
-uint64_t nvnh_nvnDeviceGetUniformBufferHandle(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnDeviceGetUniformBufferHandle(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     uint64_t hi = (0x1e0000000000ull + (c->x[2] << 41)) & 0xffffe00000000000ull;
@@ -44,7 +45,7 @@ uint64_t nvnh_nvnDeviceGetUniformBufferHandle(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnDeviceGetCommandHandleMemorySize(const NVNdevice *, NVNcommandHandle): relift's handles hold no guest memory. */
-uint64_t nvnh_nvnDeviceGetCommandHandleMemorySize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnDeviceGetCommandHandleMemorySize(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     c->x[0] = 0;
@@ -54,7 +55,7 @@ uint64_t nvnh_nvnDeviceGetCommandHandleMemorySize(rl_ctx *c, uint8_t *mem)
 /** @brief nvnDeviceFinalizeCommandHandle(NVNdevice *, NVNcommandHandle). */
 static void finalize_run(void *arg) { nvn_cmdset_free((uint64_t)(uintptr_t)arg); }
 
-uint64_t nvnh_nvnDeviceFinalizeCommandHandle(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnDeviceFinalizeCommandHandle(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     /* A set the game finalizes may still be queued for the replay worker: it is freed behind it. */
@@ -66,7 +67,7 @@ uint64_t nvnh_nvnDeviceFinalizeCommandHandle(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnDeviceGetCurrentTimestampInNanoseconds(const NVNdevice *). */
-uint64_t nvnh_nvnDeviceGetCurrentTimestampInNanoseconds(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnDeviceGetCurrentTimestampInNanoseconds(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     c->x[0] = rl_guest_clock_ns();
@@ -78,7 +79,7 @@ uint64_t nvnh_nvnDeviceGetCurrentTimestampInNanoseconds(rl_ctx *c, uint8_t *mem)
  * nanoseconds. A counter report holds it in GPU ticks of the 19.2 MHz timer, as the console's GPU writes it (a game
  * may read the word itself), so it is converted here.
  */
-uint64_t nvnh_nvnDeviceGetTimestampInNanoseconds(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnDeviceGetTimestampInNanoseconds(rl_ctx *c, const uint8_t *mem)
 {
     c->x[0] = c->x[1] ? nvn_gpu_ns(rl_ld64(mem, c->x[1] + 8)) : 0;
     return nvn_ret(c);
@@ -90,7 +91,7 @@ typedef struct nvn_event {
 } nvn_event;
 
 /** @brief nvnEventInitialize(NVNevent *, const NVNeventBuilder *): NVNboolean; the value is the u32 at the builder's pool and offset. */
-uint64_t nvnh_nvnEventInitialize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnEventInitialize(rl_ctx *c, const uint8_t *mem)
 {
     uint64_t ev = c->x[0], builder = c->x[1], pool = 0, offset = 0;
     int rc = nvn_driver_call(c, mem, "nvnEventBuilderGetMemoryPool", &builder, 1, &pool);
@@ -119,7 +120,7 @@ uint64_t nvn_event_word(uint64_t event)
 }
 
 /** @brief nvnEventFinalize(NVNevent *). */
-uint64_t nvnh_nvnEventFinalize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnEventFinalize(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_obj_free(nvn_obj_get(c->x[0], NVN_EVENT));
@@ -135,14 +136,14 @@ static nvn_event *event_of(rl_ctx *c)
 }
 
 /** @brief nvnEventGetValue(const NVNevent *): uint32_t. */
-uint64_t nvnh_nvnEventGetValue(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnEventGetValue(rl_ctx *c, const uint8_t *mem)
 {
     nvn_event *e = event_of(c);
     if (!e)
         return RL_PENDING;
     /* event signals queued behind mirror landings (nvn_vk.c, land) are made before the guest reads the word */
-    nvn_vk_land_event_read((uint32_t *)(void *)(mem + e->addr));
-    c->x[0] = __atomic_load_n((uint32_t *)(void *)(mem + e->addr), __ATOMIC_ACQUIRE);
+    nvn_vk_land_event_read((const uint32_t *)(mem + e->addr));
+    c->x[0] = __atomic_load_n((const uint32_t *)(mem + e->addr), __ATOMIC_ACQUIRE);
     return nvn_ret(c);
 }
 
@@ -152,7 +153,7 @@ enum { EVENT_WRITE = 0, EVENT_ADD = 1 };
 /** @brief nvnEventSignal(NVNevent *, NVNeventSignalMode, uint32_t value). */
 typedef struct async_pump {
     rl_ctx *c;
-    uint8_t *mem;
+    const uint8_t *mem;
 } async_pump;
 
 /** @brief Pumps posted by nvnEventSignal that the worker has not run yet (nvn_event_pumps_pending). */
@@ -200,7 +201,7 @@ static void async_pump_run(void *arg)
  * console's GPU goes on by itself; false when it could not be posted (the caller pumps on its own thread).
  * Off by default (one scene ran 5x slower with it, cause not yet named); RELIFT_NVN_ASYNC_EVENTS=1 turns it on.
  */
-static bool pump_posted(rl_ctx *c, uint8_t *mem)
+static bool pump_posted(rl_ctx *c, const uint8_t *mem)
 {
     static int on = -1;
     if (on < 0) {
@@ -221,17 +222,12 @@ static bool pump_posted(rl_ctx *c, uint8_t *mem)
     return false;
 }
 
-uint64_t nvnh_nvnEventSignal(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnEventSignal(rl_ctx *c, const uint8_t *mem)
 {
     nvn_event *e = event_of(c);
     if (!e)
         return RL_PENDING;
-    uint32_t *p = (uint32_t *)(void *)(mem + e->addr);
-    if ((uint32_t)c->x[1] == EVENT_ADD)
-        __atomic_add_fetch(p, (uint32_t)c->x[2], __ATOMIC_RELEASE);
-    else
-        __atomic_store_n(p, (uint32_t)c->x[2], __ATOMIC_RELEASE);
-    nvn_wrote(mem, e->addr, 4);
+    nvn_signal_word(nvn_guest(mem), e->addr, (uint32_t)c->x[2], (uint32_t)c->x[1] == EVENT_ADD, NVN_WRITE_CPU);
     /* The word is written now, as the console's CPU writes it; only the replay it releases moves to the worker. */
     nvn_capture_stats_take(mem);
     if (!pump_posted(c, mem)) {
@@ -242,7 +238,7 @@ uint64_t nvnh_nvnEventSignal(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnEventGetMemoryPool(const NVNevent *). */
-uint64_t nvnh_nvnEventGetMemoryPool(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnEventGetMemoryPool(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_event *e = event_of(c);
@@ -253,7 +249,7 @@ uint64_t nvnh_nvnEventGetMemoryPool(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnEventGetMemoryOffset(const NVNevent *). */
-uint64_t nvnh_nvnEventGetMemoryOffset(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnEventGetMemoryOffset(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_event *e = event_of(c);
@@ -271,7 +267,7 @@ static const uint64_t int_formats[3] = { 0x4001b19b19b19b18ull, 0x01b18400000000
  * color only lets the GPU compress clears; relift's clears do not depend on it. The driver refuses formats with
  * integer channels and accepts the rest while its table has room; relift's table never fills.
  */
-uint64_t nvnh_nvnDeviceRegisterFastClearColor(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnDeviceRegisterFastClearColor(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     uint32_t f = (uint32_t)c->x[2];
@@ -285,7 +281,7 @@ uint64_t nvnh_nvnDeviceRegisterFastClearColor(rl_ctx *c, uint8_t *mem)
  * device's hardware table of clear values and answers whether it had room (NVN1 and NVN2 drivers read: true while the
  * table has an entry free, whatever the value); relift's table never fills.
  */
-uint64_t nvnh_nvnDeviceRegisterFastClearDepth(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnDeviceRegisterFastClearDepth(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     c->x[0] = 1;
@@ -299,7 +295,7 @@ static uint64_t noop(const rl_ctx *c) { return nvn_ret(c); }
  * @brief nvnCommandBufferSetStencilCullCriteria(NVNcommandBuffer *, ...). Does nothing:
  * the driver only appends one GPU method pair to the command memory, which relift never writes: it sets when the GPU may cull a tile early on the stencil value, which is an optimization of the order work is done in that the host's own early tests also take.
  */
-uint64_t nvnh_nvnCommandBufferSetStencilCullCriteria(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnCommandBufferSetStencilCullCriteria(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     return noop(c);
@@ -309,7 +305,7 @@ uint64_t nvnh_nvnCommandBufferSetStencilCullCriteria(rl_ctx *c, uint8_t *mem)
  * @brief nvnCommandBufferOverrideSubtileSize(NVNcommandBuffer *, ...). Does nothing:
  * the driver only appends one GPU method word to the command memory, which relift never writes: it sets the size of the GPU's binning subtiles, a layout the host GPU chooses for itself.
  */
-uint64_t nvnh_nvnCommandBufferOverrideSubtileSize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnCommandBufferOverrideSubtileSize(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     return noop(c);
@@ -319,7 +315,7 @@ uint64_t nvnh_nvnCommandBufferOverrideSubtileSize(rl_ctx *c, uint8_t *mem)
  * @brief nvnCommandBufferSetSubpixelPrecisionBias(NVNcommandBuffer *, int, int). Does nothing:
  * the driver only appends sixteen GPU method words to the command memory, which relift never writes: they bias the sub-pixel grid the GPU snaps vertices to, which a host rasterizer fixes for itself (a vertex may land one sub-pixel step away from the console's).
  */
-uint64_t nvnh_nvnCommandBufferSetSubpixelPrecisionBias(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnCommandBufferSetSubpixelPrecisionBias(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     return noop(c);
@@ -329,7 +325,7 @@ uint64_t nvnh_nvnCommandBufferSetSubpixelPrecisionBias(rl_ctx *c, uint8_t *mem)
  * @brief nvnCommandBufferDiscardColor(NVNcommandBuffer *, int). Does nothing:
  * the driver appends one GPU method word to the command memory, which relift never writes, unless its device flags it off (a byte of the device record); the call says the render target's contents are not needed afterward, so leaving them as they are is one of the values left undefined.
  */
-uint64_t nvnh_nvnCommandBufferDiscardColor(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnCommandBufferDiscardColor(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     return noop(c);
@@ -339,14 +335,14 @@ uint64_t nvnh_nvnCommandBufferDiscardColor(rl_ctx *c, uint8_t *mem)
  * @brief nvnCommandBufferDiscardDepthStencil(NVNcommandBuffer *). Does nothing:
  * the driver appends one GPU method word to the command memory, which relift never writes, unless its device flags it off (a byte of the device record); the call says the depth and stencil contents are not needed afterward, so leaving them as they are is one of the values left undefined.
  */
-uint64_t nvnh_nvnCommandBufferDiscardDepthStencil(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnCommandBufferDiscardDepthStencil(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     return noop(c);
 }
 
 /** @brief Procs that answer 0: no queue error, no command memory relift tracks, no attached debugger. */
-uint64_t nvn_zero(rl_ctx *c, uint8_t *mem)
+uint64_t nvn_zero(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     c->x[0] = 0;
@@ -354,7 +350,7 @@ uint64_t nvn_zero(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnTextureGetTextureAddress(const NVNtexture *): the GPU address of its storage. */
-uint64_t nvnh_nvnTextureGetTextureAddress(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnTextureGetTextureAddress(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_tex_desc dd;

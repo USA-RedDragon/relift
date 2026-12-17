@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_snapshot.c
  * @brief The NVN layer's part of the diagnostic snapshot (core/snapshot.h): the GPU profile of each present of the

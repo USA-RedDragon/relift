@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_sched.c
  * @brief The replay order of submitted command sets, see nvn_sched.h.

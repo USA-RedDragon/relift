@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_probe.c
  * @brief The inputs and checks of the device probes (probe.comp) that the

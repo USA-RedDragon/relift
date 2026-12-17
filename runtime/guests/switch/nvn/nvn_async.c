@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_async.c
  * @brief The replay worker (RELIFT_NVN_ASYNC_REPLAY): one thread that runs queued items in the order they were posted,

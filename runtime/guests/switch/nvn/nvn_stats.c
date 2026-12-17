@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_stats.c
  * @brief The NVN use histogram, see nvn_stats.h.

@@ -53,7 +53,7 @@ typedef struct nvn_sched_ops {
     /** @brief Finishes the device work recorded so far, so the event values are as the commands before left them; false on a device failure. */
     bool (*flush)(void *user);
     /** @brief The guest word at address addr (an event's value), or NULL. */
-    uint32_t *(*word)(void *user, uint64_t addr);
+    const uint32_t *(*word)(void *user, uint64_t addr);
     /**
      * @brief Optional: told of each item of a run as the replay reaches it, in replay order: pos is its index in the
      * run, and for an event wait or signal, value is the event's word after it (a wait's word as it was checked) and
@@ -79,7 +79,7 @@ typedef struct nvn_sched_ops {
      * @brief Optional: takes the write of an event signal (the word, the value, add or set) to make later, in order;
      * false: the signal writes the word now. Without it every signal writes at once.
      */
-    bool (*defer)(void *user, uint32_t *word, uint32_t value, bool add);
+    bool (*defer)(void *user, const uint32_t *word, uint32_t value, bool add);
     /** @brief Optional: after exec, consume adjacent stores and advance pos to the last one consumed. */
     int (*packet)(nvn_sched_run *run);
 } nvn_sched_ops;

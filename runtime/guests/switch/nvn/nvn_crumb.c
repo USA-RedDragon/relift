@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_crumb.c
  * @brief GPU breadcrumbs: see nvn_crumb.h.

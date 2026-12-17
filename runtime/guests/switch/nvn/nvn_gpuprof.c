@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_gpuprof.c
  * @brief The GPU profile (setting gpu.profile): where each batch's GPU time goes, with parts that sum to its span.

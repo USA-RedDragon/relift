@@ -1,3 +1,5 @@
+#include "nvn_memory.h"
+#include "nvn_entry.h"
 /**
  * @file nvn_core.c
  * @brief The NVN layer's loader hook, proc slots, nvnBootstrapLoader and
@@ -33,7 +35,7 @@ typedef struct nvn_impl {
 
 /** @brief Drains the replay worker, then runs the proc: every proc not on the async whitelist is made this way. */
 #define NVN_DRAIN_WRAP(name) \
-    static uint64_t drained_##name(rl_ctx *c, uint8_t *mem) \
+    uint64_t nvn_drain_##name(rl_ctx *c, const uint8_t *mem) \
     { \
         static int slot_##name = -1; \
         nvn_watch_guest_sync(); \
@@ -164,7 +166,7 @@ static nvn_async_class async_class_of(const char *name)
      * worker. The worker writes the word when it replays the signal, after the work before it is done on the device,
      * so the game sees the device's progress as on the console, and a game polling for it polls instead of waiting
      * for every queued submit. */
-    /* RELIFT_NVN_FLUSH_FREE=1: the flushes of CPU writes (no-ops here: pools are the game's memory) run without
+    /* RELIFT_NVN_FLUSH_FREE=1: the flushes of CPU writes (capture and stride invalidation) run without
      * waiting for the worker. Only safe where the game never writes, between a submit and the device's use, the bytes
      * that submit reads; a test until a capture at the flush keeps that exact. */
     if (!strcmp(name, "nvnMemoryPoolFlushMappedRange") || !strcmp(name, "nvnBufferFlushMappedRange")) {
@@ -187,9 +189,9 @@ static nvn_async_class async_class_of(const char *name)
 static bool async_whitelisted(const char *name) { return async_class_of(name) != NVN_ASYNC_DRAIN; }
 
 
-#define NVN_ENTRY(name) { #name, nvnh_##name, NVN_STATS_IMPL, drained_##name },
+#define NVN_ENTRY(name) { #name, nvn_entry_##name, NVN_STATS_IMPL, nvn_drained_##name },
 #define NVN_ENTRY_RECORDED(op, name) NVN_ENTRY(name)
-#define NVN_ENTRY_ZERO(name) { #name, nvn_zero, NVN_STATS_ZERO, nvn_zero },
+#define NVN_ENTRY_ZERO(name) { #name, nvn_entry_zero, NVN_STATS_ZERO, nvn_entry_zero },
 static const nvn_impl impls[] = { NVN_PROCS(NVN_ENTRY) NVN_RECORDED(NVN_ENTRY_RECORDED) NVN_ZERO_PROCS(NVN_ENTRY_ZERO) };
 #undef NVN_ENTRY_ZERO
 #undef NVN_ENTRY_RECORDED
@@ -234,7 +236,7 @@ static struct {
     rl_unit unit;
 } nvn = { .lock = PTHREAD_MUTEX_INITIALIZER };
 
-static uint64_t miss(rl_ctx *c, uint8_t *mem, uint32_t slot)
+uint64_t nvn_miss(rl_ctx *c, const uint8_t *mem, uint32_t slot)
 {
     if (slot < RL_NVN_SLOTS && nvn.recorded[slot])
         return nvn_cmd_record(c, mem, NVN_CMD_COUNT + slot);
@@ -248,38 +250,6 @@ static uint64_t miss(rl_ctx *c, uint8_t *mem, uint32_t slot)
     return (uint64_t)rl_guest_fatal(c, "nvn", "%s is not implemented for %s (called from 0x%llx)", name,
                                     nvn_version_name(), (unsigned long long)c->x[30]);
 }
-
-/*
- * One function per slot: miss_<g><a><b><c><d> is slot (g - 1) * 256 + the
- * base-4 number abcd, so the list below names them in slot order.
- */
-#define MISS_SLOT(t)                                                                                                   \
-    (((t) / 10000 - 1) * 256 + ((t) / 1000 % 10) * 64 + ((t) / 100 % 10) * 16 + ((t) / 10 % 10) * 4 + (t) % 10)
-#define EACH4(M, i) M(i##0) M(i##1) M(i##2) M(i##3)
-#define EACH16(M, i) EACH4(M, i##0) EACH4(M, i##1) EACH4(M, i##2) EACH4(M, i##3)
-#define EACH64(M, i) EACH16(M, i##0) EACH16(M, i##1) EACH16(M, i##2) EACH16(M, i##3)
-#define EACH256(M, i) EACH64(M, i##0) EACH64(M, i##1) EACH64(M, i##2) EACH64(M, i##3)
-#define EACH_SLOT(M) EACH256(M, 1) EACH256(M, 2) EACH256(M, 3) EACH256(M, 4)
-
-#define MISS1(i)                                                                                                       \
-    static uint64_t miss_##i(rl_ctx *c, uint8_t *mem) { return miss(c, mem, MISS_SLOT(i)); }
-EACH_SLOT(MISS1)
-
-/** @brief Each slot's own function, which the counting functions of RELIFT_NVN_STATS call after counting. */
-static rl_fn slot_fns[RL_NVN_SLOTS];
-
-#define COUNT1(i)                                                                                                      \
-    static uint64_t count_##i(rl_ctx *c, uint8_t *mem)                                                                 \
-    {                                                                                                                  \
-        nvn_stats_call(MISS_SLOT(i));                                                                                  \
-        return slot_fns[MISS_SLOT(i)](c, mem);                                                                         \
-    }
-EACH_SLOT(COUNT1)
-
-#define MISS_REF(i) miss_##i,
-#define COUNT_REF(i) count_##i,
-static rl_fn const misses[RL_NVN_SLOTS] = { EACH_SLOT(MISS_REF) };
-static rl_fn const counts[RL_NVN_SLOTS] = { EACH_SLOT(COUNT_REF) };
 
 static int by_name(const void *a, const void *b)
 {
@@ -339,13 +309,13 @@ uint64_t rl_nvn_proc(const char *name)
     return k >= 0 ? nvn.base + 4u * (uint64_t)k : 0;
 }
 
-int nvn_guest_call(rl_ctx *c, uint8_t *mem, uint64_t fn, const uint64_t *args, unsigned n, uint64_t *ret)
+int nvn_guest_call(rl_ctx *c, const uint8_t *mem, uint64_t fn, const uint64_t *args, unsigned n, uint64_t *ret)
 {
     uint64_t lr = c->x[30], pc = c->pc;
     for (unsigned i = 0; i < n && i < 8; i++)
         c->x[i] = args[i];
     c->x[30] = nvn.base;
-    int rc = rl_call_guest(c, mem, fn);
+    int rc = nvn_call_guest(c, mem, fn);
     if (rc != RL_OK)
         return rc;
     c->x[30] = lr;
@@ -356,7 +326,7 @@ int nvn_guest_call(rl_ctx *c, uint8_t *mem, uint64_t fn, const uint64_t *args, u
 }
 
 /** @brief The driver's own function for proc k of nvn_driver.c (0 when it has none), asking its loader once. */
-static int driver_addr(rl_ctx *c, uint8_t *mem, int k, const char *name, uint64_t *addr)
+static int driver_addr(rl_ctx *c, const uint8_t *mem, int k, const char *name, uint64_t *addr)
 {
     uint64_t a = __atomic_load_n(&nvn.driver_addrs[k], __ATOMIC_ACQUIRE);
     if (a || !nvn.driver_loader) {
@@ -366,8 +336,7 @@ static int driver_addr(rl_ctx *c, uint8_t *mem, int k, const char *name, uint64_
     size_t len = strlen(name) + 1;
     uint64_t sp = c->sp;
     c->sp = (sp - len) & ~15ull;
-    memcpy(mem + c->sp, name, len);
-    nvn_wrote(mem, c->sp, len);
+    nvn_copy(nvn_guest(mem), c->sp, name, len);
     uint64_t arg = c->sp;
     int rc = nvn_guest_call(c, mem, nvn.driver_loader, &arg, 1, &a);
     c->sp = sp;
@@ -378,7 +347,7 @@ static int driver_addr(rl_ctx *c, uint8_t *mem, int k, const char *name, uint64_
     return RL_OK;
 }
 
-int nvn_driver_lookup(rl_ctx *c, uint8_t *mem, const char *name, uint64_t *addr)
+int nvn_driver_lookup(rl_ctx *c, const uint8_t *mem, const char *name, uint64_t *addr)
 {
     *addr = 0;
     if (!nvn.driver_loader)
@@ -386,8 +355,7 @@ int nvn_driver_lookup(rl_ctx *c, uint8_t *mem, const char *name, uint64_t *addr)
     size_t len = strlen(name) + 1;
     uint64_t sp = c->sp;
     c->sp = (sp - len) & ~15ull;
-    memcpy(mem + c->sp, name, len);
-    nvn_wrote(mem, c->sp, len);
+    nvn_copy(nvn_guest(mem), c->sp, name, len);
     uint64_t arg = c->sp;
     int rc = nvn_guest_call(c, mem, nvn.driver_loader, &arg, 1, addr);
     c->sp = sp;
@@ -400,7 +368,7 @@ int nvn_driver_lookup(rl_ctx *c, uint8_t *mem, const char *name, uint64_t *addr)
  * is 0: that loader is the console's own code, so its answer is the console's. Games ask for names no NVN driver
  * has (CUDA interop, the movie decoder's NvRm syncs). A name the driver knows but relift does not serve gets a slot that stops when called.
  */
-static int proc_addr(rl_ctx *c, uint8_t *mem, const char *name, uint64_t *addr)
+static int proc_addr(rl_ctx *c, const uint8_t *mem, const char *name, uint64_t *addr)
 {
     *addr = 0;
     if (!name)
@@ -477,7 +445,7 @@ static void proc_lookup(const char *name, int *k, const char **impure)
     *impure = nvn_impure(name);
 }
 
-int nvn_driver_call(rl_ctx *c, uint8_t *mem, const char *name, const uint64_t *args, unsigned n, uint64_t *ret)
+int nvn_driver_call(rl_ctx *c, const uint8_t *mem, const char *name, const uint64_t *args, unsigned n, uint64_t *ret)
 {
     int k;
     const char *impure;
@@ -493,7 +461,7 @@ int nvn_driver_call(rl_ctx *c, uint8_t *mem, const char *name, const uint64_t *a
     return nvn_guest_call(c, mem, a, args, n, ret);
 }
 
-int nvn_gpu_open(rl_ctx *c, uint8_t *mem)
+int nvn_gpu_open(rl_ctx *c, const uint8_t *mem)
 {
     pthread_mutex_lock(&nvn.lock);
     bool done = nvn.gpu_device != 0;
@@ -511,8 +479,7 @@ int nvn_gpu_open(rl_ctx *c, uint8_t *mem)
     uint64_t sp = c->sp;
     c->sp = (sp - 32) & ~15ull;
     uint64_t attr = c->sp, out = c->sp + 16;
-    memset(mem + c->sp, 0, 32);
-    nvn_wrote(mem, c->sp, 32);
+    nvn_fill(nvn_guest(mem), c->sp, 0, 32);
     uint64_t args[4] = { lib, 0xffffffffull, attr, out }, err = 0;
     rc = nvn_guest_call(c, mem, nvn.gpu_device_open, args, 4, &err);
     uint64_t dev = rl_ld64(mem, out);
@@ -530,7 +497,7 @@ int nvn_gpu_open(rl_ctx *c, uint8_t *mem)
     return RL_OK;
 }
 
-int nvn_gpu_info_u32(rl_ctx *c, uint8_t *mem, int64_t off, uint32_t *out)
+int nvn_gpu_info_u32(rl_ctx *c, const uint8_t *mem, int64_t off, uint32_t *out)
 {
     int rc = nvn_gpu_open(c, mem);
     if (rc != RL_OK)
@@ -555,7 +522,7 @@ uint64_t nvn_gpu_device(void)
     return d;
 }
 
-int nvn_proc_call(rl_ctx *c, uint8_t *mem, const char *name, const uint64_t *args, unsigned n, uint64_t *ret)
+int nvn_proc_call(rl_ctx *c, const uint8_t *mem, const char *name, const uint64_t *args, unsigned n, uint64_t *ret)
 {
     uint64_t a = 0;
     int rc = proc_addr(c, mem, name, &a);
@@ -564,7 +531,7 @@ int nvn_proc_call(rl_ctx *c, uint8_t *mem, const char *name, const uint64_t *arg
     return nvn_guest_call(c, mem, a, args, n, ret);
 }
 
-int nvn_os_library_symbol(rl_ctx *c, uint8_t *mem, const char *lib, const char *sym, uint64_t *addr)
+int nvn_os_library_symbol(rl_ctx *c, const uint8_t *mem, const char *lib, const char *sym, uint64_t *addr)
 {
     *addr = 0;
     if (!nvn.lib_load || !nvn.lib_symbol)
@@ -572,11 +539,9 @@ int nvn_os_library_symbol(rl_ctx *c, uint8_t *mem, const char *lib, const char *
     size_t nl = strlen(lib) + 1, ns = strlen(sym) + 1;
     uint64_t sp = c->sp, base = (sp - 16 - ((nl + ns + 15) & ~15ull)) & ~15ull, err = 0;
     uint64_t lib_at = base + 16, sym_at = lib_at + nl;
-    memset(mem + base, 0, 16);
-    nvn_wrote(mem, base, 16);
-    memcpy(mem + lib_at, lib, nl);
-    memcpy(mem + sym_at, sym, ns);
-    nvn_wrote(mem, lib_at, nl + ns);
+    nvn_fill(nvn_guest(mem), base, 0, 16);
+    nvn_copy(nvn_guest(mem), lib_at, lib, nl);
+    nvn_copy(nvn_guest(mem), sym_at, sym, ns);
     c->sp = base;
     uint64_t a[2] = { lib_at, base };
     int rc = nvn_guest_call(c, mem, nvn.lib_load, a, 2, &err);
@@ -589,19 +554,19 @@ int nvn_os_library_symbol(rl_ctx *c, uint8_t *mem, const char *lib, const char *
     return rc;
 }
 
-uint64_t nvn_dlss_callbacks(uint8_t *mem)
+uint64_t nvn_dlss_callbacks(const uint8_t *mem)
 {
     if (!nvn.cb_page)
         return 0;
     uint64_t vt = nvn.cb_page + NVN_DLSS_CB_VTABLE, obj = nvn.cb_page + NVN_DLSS_CB_OBJECT;
     for (uint32_t i = 0; i < NVN_DLSS_CALLBACKS; i++)
-        nvn_st64(mem, vt + 8u * i, nvn.cb_page + 4u * i);
-    nvn_st64(mem, obj, vt);
+        nvn_st64(nvn_guest(mem), vt + 8u * i, nvn.cb_page + 4u * i);
+    nvn_st64(nvn_guest(mem), obj, vt);
     return obj;
 }
 
 /** @brief nvnBootstrapLoader(const char *name): the address of any proc, as nvnDeviceGetProcAddress gives it. */
-uint64_t nvnh_nvnBootstrapLoader(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnBootstrapLoader(rl_ctx *c, const uint8_t *mem)
 {
     const char *name = nvn_str(mem, c->x[0], NVN_NAME_MAX);
     uint64_t a;
@@ -615,7 +580,7 @@ uint64_t nvnh_nvnBootstrapLoader(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnDeviceGetProcAddress(const NVNdevice *device, const char *name): the same for every device. */
-uint64_t nvnh_nvnDeviceGetProcAddress(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnDeviceGetProcAddress(rl_ctx *c, const uint8_t *mem)
 {
     uint64_t a;
     int rc = proc_addr(c, mem, nvn_str(mem, c->x[1], NVN_NAME_MAX), &a);
@@ -628,13 +593,13 @@ uint64_t nvnh_nvnDeviceGetProcAddress(rl_ctx *c, uint8_t *mem)
 static int hook_start(void *user, uint64_t *code_free)
 {
     (void)user;
-    nvn_start_driver(hos.cfg.native_origin);
+    nvn_start_driver(NVN_CFG_NATIVE_ORIGIN);
     uint64_t bytes = (4u * RL_NVN_SLOTS + HOS_PAGE - 1) & ~(HOS_PAGE - 1);
-    if (!hos.vm.native_exec && rl_hos_reserve_at(*code_free, bytes) != KR_SUCCESS) {
+    if (!NVN_VM_NATIVE_EXEC && rl_hos_reserve_at(*code_free, bytes) != KR_SUCCESS) {
         rl_log(RL_LOG_ERROR, "nvn", "no guest address space for the NVN layer");
         return -1;
     }
-    if (hos.vm.native_exec) {
+    if (NVN_VM_NATIVE_EXEC) {
         nvn.base = rl_switch_native_bank(code_free, nvn.entries, RL_NVN_SLOTS);
         if (!nvn.base)
             return -1;
@@ -648,9 +613,9 @@ static int hook_start(void *user, uint64_t *code_free)
     bool count = nvn_stats_on();
     bool async = nvn_async_enabled() || nvn_drain_stats_on() || nvn_render_thread_configured();
     for (uint32_t i = 0; i < RL_NVN_SLOTS; i++) {
-        slot_fns[i] = i < N_IMPLS ? (async && !async_whitelisted(nvn.sorted[i]->name) ? nvn.sorted[i]->drained : nvn.sorted[i]->fn)
-                                  : misses[i];
-        nvn.entries[i] = (rl_fn_entry){ nvn.base + 4u * (uint64_t)i, 4, RL_FN_OVERRIDE, count ? counts[i] : slot_fns[i] };
+        nvn_slot_fns[i] = i < N_IMPLS ? (async && !async_whitelisted(nvn.sorted[i]->name) ? nvn.sorted[i]->drained : nvn.sorted[i]->fn)
+                                  : nvn_misses[i];
+        nvn.entries[i] = (rl_fn_entry){ nvn.base + 4u * (uint64_t)i, 4, RL_FN_OVERRIDE, count ? nvn_counts[i] : nvn_slot_fns[i] };
     }
     nvn.used = N_IMPLS;
     nvn.unit = (rl_unit){
@@ -716,10 +681,10 @@ static rl_fn hook_replace(void *user, const char *symbol)
     if (!nvn.up)
         return NULL;
     if (!strcmp(symbol, "nvnBootstrapLoader"))
-        return nvnh_nvnBootstrapLoader;
+        return nvn_entry_nvnBootstrapLoader;
     if (!strcmp(symbol, "NvRmGpuMappingModify"))
-        return nvnh_NvRmGpuMappingModify;
-    return !strcmp(symbol, "NvRmMemHandleAllocNativeImage") ? nvnh_NvRmMemHandleAllocNativeImage : NULL;
+        return nvn_entry_NvRmGpuMappingModify;
+    return !strcmp(symbol, "NvRmMemHandleAllocNativeImage") ? nvn_entry_NvRmMemHandleAllocNativeImage : NULL;
 }
 
 static void hook_defined(void *user, const char *symbol, uint64_t addr)

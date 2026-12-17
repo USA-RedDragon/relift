@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_objmotion.c
  * @brief Per-object motion vectors for frame generation and upscalers (any game): each depth-tested triangle draw

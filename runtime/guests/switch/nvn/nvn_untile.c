@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_untile.c
  * @brief Texture bytes moved between the guest's storage and a host image on the GPU (untile.comp): an upload reads

@@ -6,7 +6,7 @@
 #ifndef RELIFT_SWITCH_NVN_PRIV_H
 #define RELIFT_SWITCH_NVN_PRIV_H
 
-#include "hos.h"
+#include "nvn_vm.h"
 #include "nvn.h"
 #include "nvn_stats.h"
 #include <relift/prompts.h>
@@ -17,6 +17,8 @@ rl_prompts_write_fn nvn_prompts_write;
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
+
+typedef uint64_t nvn_proc_fn(rl_ctx *c, const uint8_t *mem);
 
 /** @brief The procs the layer implements, one X(name) each; nvnh_<name> is the host function. */
 #define NVN_PROCS(X)                                                                                                   \
@@ -119,10 +121,10 @@ rl_prompts_write_fn nvn_prompts_write;
 /** @brief Remove callbacks before the guest reuses a device address. */
 void nvn_debug_forget(uint64_t device);
 /** @brief Report an API error synchronously on the calling guest thread. */
-int nvn_debug_error(rl_ctx *c, uint8_t *mem, uint64_t device, unsigned id, const char *message);
+int nvn_debug_error(rl_ctx *c, const uint8_t *mem, uint64_t device, unsigned id, const char *message);
 
 /** @brief Returns 0 from a proc of NVN_ZERO_PROCS. */
-uint64_t nvn_zero(rl_ctx *c, uint8_t *mem);
+uint64_t nvn_zero(rl_ctx *c, const uint8_t *mem);
 
 /** @brief Drops the table's hold of the command set of handle (its memory goes with the last run replaying it); any other value does nothing. */
 void nvn_cmdset_free(uint64_t handle);
@@ -148,7 +150,7 @@ bool nvn_sync_is_signaled(uint64_t sync);
  * queued as a run of its own and signals once they finished; a wait on a sync not yet signaled holds the queue's
  * later submits until it is. Returns RL_OK or a stop.
  */
-int nvn_vk_queue_sync(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t sync, bool wait);
+int nvn_vk_queue_sync(rl_ctx *c, const uint8_t *mem, uint64_t queue, uint64_t sync, bool wait);
 /** @brief Batches submitted to the host device so far, and the count of them known finished (nvn_vk.c). */
 uint64_t nvn_vk_submitted(void);
 uint64_t nvn_vk_finished(void);
@@ -200,7 +202,7 @@ int nvn_vk_read_past_readback_check(uint64_t mirror, uint64_t other);
  * after the read to the texture's second page, the writer filling bytes of its first only (the read's bytes kept
  * there); 6: the same with a writer that fills both, which stops the submit. 0 when all held.
  */
-int nvn_vk_spec_check(uint8_t *mem, uint64_t pool, uint64_t at, int mode);
+int nvn_vk_spec_check(const uint8_t *mem, uint64_t pool, uint64_t at, int mode);
 /** @brief Checks that a buffer kept for the open batch (nvn_untile_keep_buffer) serves the batch's copy and leaves the batch open. 0 when it does. */
 int nvn_vk_keep_check(void);
 /**
@@ -243,11 +245,13 @@ void nvn_vk_land_force(int on);
 /** @brief Whether a guest sync on batch seq is met: finished, and its bitmap chain (if any) landed. */
 bool nvn_vk_seq_met(uint64_t seq);
 /** @brief nvnEventGetValue's read of an event word: queued signals of it (and the landings before them) are made first. */
-void nvn_vk_land_event_read(uint32_t *word);
-/** @brief The scheduler's defer of an event signal (land_defer in nvn_vk.c): true when queued behind a handed landing. */
-bool nvn_vk_land_defer(uint32_t *word, uint32_t value, bool add);
+void nvn_vk_land_event_read(const uint32_t *word);
+/** @brief Reserve an event word at replay, forwarding an older report into an ADD. */
+bool nvn_vk_event_reserve(uint64_t addr, uint32_t *value, bool *add);
+/** @brief Test seam for reservation and defer together. True when queued behind a handed landing. */
+bool nvn_vk_land_defer(const uint32_t *word, uint32_t value, bool add);
 /** @brief Before the replay reads an event word: the landings and queued signals before a queued signal of it are made. */
-bool nvn_vk_land_word(uint32_t *word);
+bool nvn_vk_land_word(const uint32_t *word);
 /** @brief Test hook: 1, the landing thread takes landings but lands none; 0, it lands them. */
 void nvn_vk_land_hold(int on);
 /** @brief Counts since the last per-present line: a rule's waits (NVN_LANDRULE_*), landings handed (NVN_LANDRULE_RULES), signals queued (NVN_LANDRULE_RULES + 1). */
@@ -300,7 +304,7 @@ extern _Thread_local bool nvn_bound_guest_sync;
  * calibrated timestamps each time must also be where a second calibrated pair, read after the batch, puts the
  * report's GPU timestamp, within 15 microseconds. 0 when all hold, the failing step's number otherwise.
  */
-int nvn_counters_async_check(uint8_t *mem, uint64_t addr);
+int nvn_counters_async_check(const uint8_t *mem, uint64_t addr);
 /**
  * @brief Checks the reports' values against the waiting path's: three draws with known query results, every counter
  * reset, all fifteen types reported after the first draw, type 3 reset again after the second and all reported after
@@ -309,30 +313,30 @@ int nvn_counters_async_check(uint8_t *mem, uint64_t addr);
  * timestamps, tessellation evaluation primitives and transform feedback). 0 when all match, else 1 + the index of
  * the first wrong report.
  */
-int nvn_counters_order_check(uint8_t *mem, uint64_t addr);
+int nvn_counters_order_check(const uint8_t *mem, uint64_t addr);
 /**
  * @brief Checks the conditional render's wait at guest addr (96 bytes): a report recorded before the check in the
  * same batch is waited for and read, a pair nothing recorded writes is read without a wait in either mode, and a
  * report into the pair's second value is waited for. 0 when all hold.
  */
-int nvn_counters_cond_check(uint8_t *mem, uint64_t addr);
+int nvn_counters_cond_check(const uint8_t *mem, uint64_t addr);
 /**
  * @brief Checks that a submit the device refuses (a lost device) leaves nothing due at the failed batch's report and
  * that a conditional render over it stops, never reads it, at guest addr (32 bytes). 0 when all hold.
  */
-int nvn_counters_lost_check(rl_ctx *c, uint8_t *mem, uint64_t addr);
+int nvn_counters_lost_check(rl_ctx *c, const uint8_t *mem, uint64_t addr);
 /**
  * @brief Checks the device-decided conditional render at guest addr (32 bytes): the predicate of 64-bit sums against
  * a 64-bit counter, carries included, and a samples-passed report's condition decided with no wait, as the waiting
  * path decides it. 0 when all hold, -1 when the host device has no conditional rendering or counter queries.
  */
-int nvn_counters_cond_gpu_exact_check(uint8_t *mem, uint64_t addr);
+int nvn_counters_cond_gpu_exact_check(const uint8_t *mem, uint64_t addr);
 /**
  * @brief Tests nvn_counters_cond_mem on the 32 guest bytes at at, in an imported pool: the predicate against the
  * comparison of the two counters for pairs equal and not, both senses, and against a value the device wrote there
  * earlier in the same batch. 0 when all hold, -1 without conditional rendering.
  */
-int nvn_counters_cond_mem_check(uint8_t *mem, uint64_t at);
+int nvn_counters_cond_mem_check(const uint8_t *mem, uint64_t at);
 /** @brief Whether the host device gives calibrated timestamps (nvn_vk_calibrate). */
 bool nvn_vk_calibrated(void);
 /**
@@ -341,7 +345,7 @@ bool nvn_vk_calibrated(void);
  * the next frame, after the work queue submitted. Returns RL_OK or
  * RL_PENDING.
  */
-int nvn_present(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const int32_t crop[4], uint32_t interval);
+int nvn_present(rl_ctx *c, const uint8_t *mem, uint64_t queue, uint64_t texture, const int32_t crop[4], uint32_t interval);
 /** @brief RELIFT_NVN_PRESENT_LOG=1: notes window present n of texture idx, the last acquired index (nvn_vk.c). */
 void nvn_vk_present_note(uint64_t n, uint32_t idx, int32_t acquired, uint64_t texture);
 /**
@@ -504,6 +508,11 @@ bool nvn_tex_read(const nvn_tex_desc *d, const uint8_t *storage, uint32_t level,
                   uint8_t *packed);
 bool nvn_tex_copy(const nvn_tex_desc *d, uint8_t *storage, uint32_t level, uint32_t layer, const nvn_region *r,
                   uint8_t *packed, bool to_storage);
+bool nvn_tex_guest_transfer(const nvn_tex_desc *d, const uint8_t *mem, uint64_t addr, uint32_t level, uint32_t layer,
+                            const nvn_region *r, uint64_t data, bool write);
+/** Guest storage: order each written span, leaving allocation dirty marking to the caller. */
+bool nvn_tex_guest_copy(const nvn_tex_desc *d, const uint8_t *mem, uint64_t addr, uint32_t level, uint32_t layer,
+                        const nvn_region *r, uint8_t *packed, bool to_storage);
 /** @brief Copies the layout of the texture at guest address tex into out; false when there is none. No pointer into the object escapes. */
 bool nvn_texture_desc(uint64_t tex, nvn_tex_desc *out);
 /** @brief Bytes of an NVN1 texture builder the layer keeps with the texture it initializes (the driver's builder reads up to +108). */
@@ -517,7 +526,7 @@ bool nvn_texture_record(uint64_t tex, const nvn_tex_desc *d, const uint8_t *buil
  * @brief The NVNstorageClass the driver's own function answers for the texture builder at builder (0 when the build
  * read no driver layout), as nvnTextureBuilderGetStorageClass does. Returns RL_OK or a pending stop.
  */
-int nvn_builder_storage_class(rl_ctx *c, uint8_t *mem, uint64_t builder, uint64_t *cls);
+int nvn_builder_storage_class(rl_ctx *c, const uint8_t *mem, uint64_t builder, uint64_t *cls);
 /**
  * @brief Texture id's registration: the texture's guest address (0 when the id is free), whether it was
  * registered as an image, and a copy of its view's bytes (has_view false for none).
@@ -640,7 +649,7 @@ int nvn_counters_known(uint64_t guest, uint64_t *value);
  * @brief Checks that more reports than one batch's event list holds go out with submits, not waits, and that every
  * report lands with value 0 and times in stream order. 0 when they do.
  */
-int nvn_counters_many_check(uint8_t *mem, uint64_t addr);
+int nvn_counters_many_check(const uint8_t *mem, uint64_t addr);
 /** @brief Logs why conditional render waited per present (nvn_draw_render_enabled), then starts over. */
 void nvn_draw_cond_report(double frames);
 /** @brief Logs the programs that store through global addresses, by binds per present, then starts over. */
@@ -1732,7 +1741,7 @@ typedef struct nvn_view {
  * @brief Reads the NVNtextureView whose bytes are view (a copy) through the SDK driver's getters, as a call from
  * the proc running on c. Returns RL_OK, or RL_PENDING, which the caller must return at once.
  */
-int nvn_view_read(rl_ctx *c, uint8_t *mem, const uint8_t view[NVN_VIEW_BYTES], nvn_view *out);
+int nvn_view_read(rl_ctx *c, const uint8_t *mem, const uint8_t view[NVN_VIEW_BYTES], nvn_view *out);
 /** @brief Bytes of an NVNtextureView that hold its swizzle (NVN1: one NVNtextureSwizzle per byte, R, G, B, A). */
 #define NVN_VIEW_SWIZZLE_AT 12u
 /**
@@ -2061,11 +2070,11 @@ typedef struct nvn_deferred_snap {
 /** @brief The snap of the submit the render thread is replaying, NULL inline. */
 extern _Thread_local const nvn_deferred_snap *nvn_deferred_now;
 /** @brief Replays the submitted command sets that wait for an event and can go on now (nvn_vk.c); the CPU calls it after it signals an event. */
-void nvn_vk_pump(rl_ctx *c, uint8_t *mem);
+void nvn_vk_pump(rl_ctx *c, const uint8_t *mem);
 /** @brief The batch number a fence made now is met at: the batch being recorded, else the last one submitted. */
 uint64_t nvn_vk_fence_seq(void);
 /** @brief Runs command set s on relift's Vulkan device for queue (nvn_vk.c). Returns RL_OK, or RL_PENDING after a stop. */
-int nvn_vk_run(rl_ctx *c, uint8_t *mem, uint64_t queue, const nvn_cmdset *s);
+int nvn_vk_run(rl_ctx *c, const uint8_t *mem, uint64_t queue, const nvn_cmdset *s);
 /**
  * @brief The guest context the last replayed command ran with: always the guest thread that pumped it (a submit, a
  * queue sync or a pump), whichever thread had queued it, since replay may call driver code on that context.
@@ -2073,7 +2082,7 @@ int nvn_vk_run(rl_ctx *c, uint8_t *mem, uint64_t queue, const nvn_cmdset *s);
 const rl_ctx *nvn_vk_exec_ctx(void);
 
 /** @brief Records the calling proc as op in its command buffer (x0) and returns as the proc. */
-uint64_t nvn_cmd_record(rl_ctx *c, uint8_t *mem, uint32_t op);
+uint64_t nvn_cmd_record(rl_ctx *c, const uint8_t *mem, uint32_t op);
 /** @brief The proc name of slot (one relift gave a name it has no function for), or NULL. */
 const char *nvn_slot_name(uint32_t slot);
 /** @brief The proc name of op. */
@@ -2095,7 +2104,7 @@ void nvn_cmdset_where(char *out, size_t n);
 /** @brief The sets alive now, their bytes, the sets made so far and those ended because a later recording wrote over their bytes. */
 void nvn_cmdset_stats(uint64_t *live, uint64_t *bytes, uint64_t *made, uint64_t *overwritten);
 /** @brief Runs the command set of handle on queue. Returns RL_OK, or RL_PENDING after a stop. */
-int nvn_cmd_submit(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t handle);
+int nvn_cmd_submit(rl_ctx *c, const uint8_t *mem, uint64_t queue, uint64_t handle);
 /**
  * @brief The frame trace's order file (order.jsonl beside trace.jsonl, nvn_trace.c): one line per submit, per replayed
  * command (with its queue, submit, index in the set, arguments, and for event waits and signals the event's word and
@@ -2154,6 +2163,8 @@ uint64_t nvn_pool_gpu(uint64_t pool);
 
 /** @brief Forget Begin strides in a finalized pool, even if its host buffer is kept. */
 void nvn_xfb_stride_release(uint64_t gpu, uint64_t size);
+/** @brief Forget Begin strides whose word 0 overlaps a CPU flush or device write in guest memory. */
+void nvn_xfb_stride_written(uint64_t guest, uint64_t size);
 
 /** @brief Device, queue, memory and object procs (nvn_dev.c). */
 #define NVN_DEVICE_PROCS(X)                                                                                            \
@@ -2318,7 +2329,7 @@ void nvn_obj_release(nvn_obj *o);
  * which the calling proc returns at once. A name the driver does not have
  * stops the game.
  */
-int nvn_driver_call(rl_ctx *c, uint8_t *mem, const char *name, const uint64_t *args, unsigned n, uint64_t *ret);
+int nvn_driver_call(rl_ctx *c, const uint8_t *mem, const char *name, const uint64_t *args, unsigned n, uint64_t *ret);
 
 
 /** @brief The NVN generation of the program's driver (nvn_version.c): 1 or 2 (also without a build record). */
@@ -2365,13 +2376,13 @@ int nvn_driver_index(const char *name);
  * kept. Stores x0 in *ret (when ret is not NULL). Returns RL_OK, or
  * RL_PENDING, which the proc must return at once.
  */
-int nvn_guest_call(rl_ctx *c, uint8_t *mem, uint64_t fn, const uint64_t *args, unsigned n, uint64_t *ret);
+int nvn_guest_call(rl_ctx *c, const uint8_t *mem, uint64_t fn, const uint64_t *args, unsigned n, uint64_t *ret);
 
 /**
  * @brief Calls proc name as the game would after nvnBootstrapLoader(name): the driver's own function for a proc that
  * stays the driver's, else relift's. Arguments and the result as nvn_guest_call.
  */
-int nvn_proc_call(rl_ctx *c, uint8_t *mem, const char *name, const uint64_t *args, unsigned n, uint64_t *ret);
+int nvn_proc_call(rl_ctx *c, const uint8_t *mem, const char *name, const uint64_t *args, unsigned n, uint64_t *ret);
 
 /** @brief Slots of the driver callback object the console's DLSS library gets from Handshake (.work/dlss/launch.md). */
 #define NVN_DLSS_CALLBACKS 21u
@@ -2384,10 +2395,10 @@ int nvn_proc_call(rl_ctx *c, uint8_t *mem, const char *name, const uint64_t *arg
  * the sdk's own NvOsLibraryLoad(name, &entry) (0 on success) and NvOsLibraryGetSymbol(entry, name) (the address, or
  * 0), run on c with the strings on its stack; *addr is 0 when either fails. RL_OK, RL_PENDING or a stop.
  */
-int nvn_os_library_symbol(rl_ctx *c, uint8_t *mem, const char *lib, const char *sym, uint64_t *addr);
+int nvn_os_library_symbol(rl_ctx *c, const uint8_t *mem, const char *lib, const char *sym, uint64_t *addr);
 
 /** @brief The guest address of the DLSS driver callback object (its vtable written now); 0 before the layer is up. */
-uint64_t nvn_dlss_callbacks(uint8_t *mem);
+uint64_t nvn_dlss_callbacks(const uint8_t *mem);
 
 /** @brief The game's own DLSS library is up and picture.upscaler chooses it. */
 bool nvn_dlss_game(void);
@@ -2397,7 +2408,7 @@ bool nvn_dlss_game(void);
  * record time as the driver does (sdk 0x6594c0), which records its work into cmd through the callbacks. Returns as a
  * proc does.
  */
-uint64_t nvn_dlss_evaluate(rl_ctx *c, uint8_t *mem);
+uint64_t nvn_dlss_evaluate(rl_ctx *c, const uint8_t *mem);
 
 /** @brief The host function of callback slot i (nvn_dlss.c). */
 rl_fn nvn_dlss_callback(uint32_t i);
@@ -2408,10 +2419,10 @@ rl_fn nvn_dlss_callback(uint32_t i);
  * device, which ask nvdrv about the GPU. Once per process; RL_OK, RL_PENDING,
  * or a stop when either fails.
  */
-int nvn_gpu_open(rl_ctx *c, uint8_t *mem);
+int nvn_gpu_open(rl_ctx *c, const uint8_t *mem);
 
 /** @brief The driver's own function for any proc name, through its loader (0 when it has none); RL_OK or RL_PENDING. */
-int nvn_driver_lookup(rl_ctx *c, uint8_t *mem, const char *name, uint64_t *addr);
+int nvn_driver_lookup(rl_ctx *c, const uint8_t *mem, const char *name, uint64_t *addr);
 
 /**
  * @brief Writes into the guest's device object at dev, once, the fields the
@@ -2421,14 +2432,14 @@ int nvn_driver_lookup(rl_ctx *c, uint8_t *mem, const char *name, uint64_t *addr)
  * state, so it never reads the guest's object. Returns RL_OK or a pending
  * stop.
  */
-int nvn_device_fields(rl_ctx *c, uint8_t *mem, uint64_t dev);
+int nvn_device_fields(rl_ctx *c, const uint8_t *mem, uint64_t dev);
 
 /** @brief nvn_device_fields on the device of the texture builder at builder. */
-int nvn_builder_device_fields(rl_ctx *c, uint8_t *mem, uint64_t builder);
+int nvn_builder_device_fields(rl_ctx *c, const uint8_t *mem, uint64_t builder);
 
 /** @brief The SDK's NvRmGpuMappingModify, on the pool mappings the layer owns (nvn_dev.c). */
-uint64_t nvnh_NvRmGpuMappingModify(rl_ctx *c, uint8_t *mem);
-uint64_t nvnh_NvRmMemHandleAllocNativeImage(rl_ctx *c, uint8_t *mem);
+uint64_t nvnh_NvRmGpuMappingModify(rl_ctx *c, const uint8_t *mem);
+uint64_t nvnh_NvRmMemHandleAllocNativeImage(rl_ctx *c, const uint8_t *mem);
 
 /** @brief The NvRmGpuDevice nvn_gpu_open opened (a guest address), 0 before. */
 uint64_t nvn_gpu_device(void);
@@ -2436,7 +2447,7 @@ uint64_t nvn_gpu_device(void);
  * @brief The u32 at byte off of what the program's NvRmGpuDeviceGetInfo
  * returns for the GPU (opened first). Returns RL_OK or a pending stop.
  */
-int nvn_gpu_info_u32(rl_ctx *c, uint8_t *mem, int64_t off, uint32_t *out);
+int nvn_gpu_info_u32(rl_ctx *c, const uint8_t *mem, int64_t off, uint32_t *out);
 
 /** @brief A normal return from a proc: the guest address the return goes to (docs/abi.md section 5.4). */
 static inline uint64_t nvn_ret(const rl_ctx *c) { return c->x[30]; }
@@ -2448,52 +2459,49 @@ static inline uint64_t nvn_ret(const rl_ctx *c) { return c->x[30]; }
 /** @brief Per present: the bytes the layer's own writes dirtied in mirrors, by code offset in the binary (a measurement). */
 void nvn_mirror_wrote_sites(char *out, size_t size, double frames);
 void nvn_mirror_wrote(uint64_t addr, uint64_t size);
-/**
- * @brief Sets the write marks of guest [addr, addr + size) after the layer wrote those bytes into the guest's memory mem
- * for the guest (relift/abi_core.h, RL_DIRTY_SHIFT): pages a capture tracks by marks are then copied by the next take,
- * as a guest store's would be. Nothing when mem is not the guest space's memory (a host buffer). Every write of the
- * layer into guest memory calls it, but those of nvn_track_write, which puts its bytes into the captures itself.
- */
 void nvn_watch_wrote(uint64_t addr, uint64_t size, bool before);
-static inline void nvn_wrote(const uint8_t *mem, uint64_t addr, uint64_t size)
+static inline void nvn_mark_dirty(nvn_guest_view view, uint64_t displacement, uint64_t size)
 {
-    if (mem == hos.vm.base) {
-        nvn_watch_wrote(addr, size, true);
-        rl_dirty_mark_vm(&hos.vm, addr, size);
-        nvn_watch_wrote(addr, size, false);
-        nvn_mirror_wrote(addr, size);
-    }
+    uint64_t addr;
+    if (!nvn_guest_range(view, displacement, size, &addr))
+        return;
+    nvn_watch_wrote(addr, size, true);
+    nvn_dirty_mark_vm(addr, size);
+    nvn_watch_wrote(addr, size, false);
+    nvn_mirror_wrote(addr, size);
 }
-/** @brief rl_st8 into guest memory by the layer, with its write mark (nvn_wrote). */
-static inline void nvn_st8(uint8_t *mem, uint64_t a, uint8_t v)
+/** Logical writes happen once, in stream order. A delayed physical landing is not a new writer.
+ * TRACKED writes have a separate dirty/capture transaction (also event and texture stores).
+ * LANDING marks visibility alone, e.g. a dirty allocation after exact texel writes.
+ * BOUND is only a possible GPU write. */
+typedef enum nvn_write_kind {
+    NVN_WRITE_CPU, NVN_WRITE_TRACKED, NVN_WRITE_DEVICE, NVN_WRITE_BOUND, NVN_WRITE_REPORT,
+    NVN_WRITE_PUBLISH, NVN_WRITE_PUBLISH_TRACKED, NVN_WRITE_LANDING, NVN_WRITE_READBACK
+} nvn_write_kind;
+/** @brief Notify a guest write. For an ordinary CPU copy, pass the source so the store itself
+ * is ordered after any publication already in progress and before dirty-page callbacks. */
+void nvn_notify_write(uint64_t guest, uint64_t size, nvn_write_kind kind, const void *src);
+static inline void nvn_wrote(nvn_guest_view view, uint64_t addr, uint64_t size)
 {
-    rl_st8(mem, a, v);
-    nvn_wrote(mem, a, 1);
+    if (nvn_guest_range(view, addr, size, &addr))
+        nvn_notify_write(addr, size, NVN_WRITE_CPU, NULL);
 }
-/** @brief rl_st16 into guest memory by the layer, with its write mark (nvn_wrote). */
-static inline void nvn_st16(uint8_t *mem, uint64_t a, uint16_t v)
-{
-    rl_st16(mem, a, v);
-    nvn_wrote(mem, a, 2);
-}
-/** @brief rl_st32 into guest memory by the layer, with its write mark (nvn_wrote). */
-static inline void nvn_st32(uint8_t *mem, uint64_t a, uint32_t v)
-{
-    rl_st32(mem, a, v);
-    nvn_wrote(mem, a, 4);
-}
-/** @brief rl_st64 into guest memory by the layer, with its write mark (nvn_wrote). */
-static inline void nvn_st64(uint8_t *mem, uint64_t a, uint64_t v)
-{
-    rl_st64(mem, a, v);
-    nvn_wrote(mem, a, 8);
-}
+void nvn_track_write_range(uint64_t guest, uint64_t size);
+void nvn_copy(nvn_guest_view view, uint64_t addr, const void *src, size_t size);
+void nvn_fill(nvn_guest_view view, uint64_t addr, int byte, size_t size);
+void nvn_publish(nvn_guest_view view, uint64_t addr, unsigned n, uint64_t value, uint64_t ticks);
+uint32_t nvn_signal_word(nvn_guest_view view, uint64_t addr, uint32_t value, bool add, nvn_write_kind kind);
+int nvn_call_guest(rl_ctx *c, const uint8_t *mem, uint64_t fn);
+void nvn_st8(nvn_guest_view view, uint64_t a, uint8_t v);
+void nvn_st16(nvn_guest_view view, uint64_t a, uint16_t v);
+void nvn_st32(nvn_guest_view view, uint64_t a, uint32_t v);
+void nvn_st64(nvn_guest_view view, uint64_t a, uint64_t v);
 
 /** @brief Longest proc name the layer reads from the guest. */
 #define NVN_NAME_MAX 128u
 
 /** @brief The NUL-terminated guest string at a, or NULL when a is 0 or the string does not end within max bytes. */
-static inline const char *nvn_str(uint8_t *mem, uint64_t a, size_t max)
+static inline const char *nvn_str(const uint8_t *mem, uint64_t a, size_t max)
 {
     if (!a)
         return NULL;
@@ -2508,7 +2516,7 @@ const char *nvn_async_unclassified(void);
 /** @brief Whether RELIFT_NVN_SET_LOG=1. */
 bool nvn_set_log_on(void);
 
-#define NVN_DECLARE(name) uint64_t nvnh_##name(rl_ctx *c, uint8_t *mem);
+#define NVN_DECLARE(name) uint64_t nvnh_##name(rl_ctx *c, const uint8_t *mem);
 #define NVN_DECLARE_RECORDED(op, name) NVN_DECLARE(name)
 NVN_PROCS(NVN_DECLARE)
 NVN_RECORDED(NVN_DECLARE_RECORDED)

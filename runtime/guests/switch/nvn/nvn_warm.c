@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_warm.c
  * @brief The shader warm-up: the host driver's compile of the programs a game

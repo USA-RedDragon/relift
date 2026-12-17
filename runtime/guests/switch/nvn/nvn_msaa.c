@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_msaa.c
  * @brief Multisample textures: their samples moved between the host's multisample image and the guest's storage,

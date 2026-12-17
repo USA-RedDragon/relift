@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_rec.c
  * @brief The recorder: a thread that makes the layer's command buffer calls (vkCmd*) for the thread that replays.
