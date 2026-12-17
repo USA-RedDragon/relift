@@ -467,6 +467,7 @@ fn compile_wasi(
                 "core/crash.c",
                 "core/sched.c",
                 "core/sync.c",
+                "core/finish.c",
                 "core/thread.c",
                 "cpus/mips/mips.c",
                 "cpus/mips/cache.c",

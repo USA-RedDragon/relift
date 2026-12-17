@@ -1,5 +1,5 @@
 /** @file support.c
- * @brief Single-threaded WASI: report stops and log on stderr (exit and the thread object come from core/thread.c).
+ * @brief Single-threaded WASI: report stops and log on stderr (exit and the thread object come from core/finish.c and core/thread.c).
  */
 #include "core.h"
 #include <stdlib.h>

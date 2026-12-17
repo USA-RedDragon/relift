@@ -823,6 +823,7 @@ int rl_switch_main(const rl_switch_program *p, int argc, char **argv)
     }
     rl_window_quit_on_signals();
     int ret = g_nhooks ? rl_window_main_with_code(run_program, &a, lifted_code(p)) : run_program(&a);
+    rl_window_set_events(NULL, NULL); /* installed by rl_srv_install_am */
     while (g_nhooks > base)
         g_hooks[--g_nhooks] = NULL;
     return ret;

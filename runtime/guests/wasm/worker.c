@@ -1,4 +1,5 @@
 #include "worker.h"
+#include <relift/finish.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -52,7 +53,7 @@ static void dispatch_message(rlw_realm *r, rlw_val self, rlw_val fn, packet *m)
 {
     rlw_val value, ports;
     if (!move_message(r, m->realm, m->value, &value, m->ports, &ports, RLW_UNDEFINED))
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     rlw_val event = rlw_instance(r, "MessageEvent");
     rlw_set(r, event, "data", value);
     rlw_set(r, event, "ports", ports);
@@ -65,7 +66,7 @@ static int send_value(rlw_worker *w, channel *ch, rlw_realm *r, rlw_val value, r
 {
     packet *p = calloc(1,sizeof *p);
     if (!p)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     p->realm = rlw_realm_new();
     if (!move_message(p->realm,r,value,&p->value,transfer,&p->ports,RLW_UNDEFINED)) {
         discard(p);
@@ -199,7 +200,7 @@ rlw_val rlw_worker_new(rlw_realm *r, const char *url, const char *name, rlw_work
         return RLW_UNDEFINED;
     rlw_worker *w = calloc(1,sizeof *w);
     if (!w)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     pthread_mutex_init(&w->lock,NULL);
     pthread_cond_init(&w->ready,NULL);
     w->init = init;
@@ -321,7 +322,7 @@ static rlw_val port_post(rlw_realm *r, void *data, rlw_val self, const rlw_val *
         return RLW_UNDEFINED;
     packet *msg = calloc(1,sizeof *msg);
     if (!msg)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     msg->realm = rlw_realm_new();
     if (!move_message(msg->realm,r,a[0],&msg->value,n > 1 ? a[1] : RLW_UNDEFINED,&msg->ports,self)) {
         discard(msg);
@@ -350,7 +351,7 @@ static rlw_val new_port(rlw_realm *r, pipe_pair *pair, unsigned side)
     rlw_val port = rlw_instance(r,"MessagePort");
     endpoint *p = malloc(sizeof *p);
     if (!p)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     *p = (endpoint){pair, side, port, 0};
     rlw_set(r,port,"\001port",rlw_host(r,PORT,p,drop_port));
     rlw_set(r,port,"postMessage",rlw_function(r,port_post,NULL));
@@ -414,7 +415,7 @@ rlw_val rlw_message_channel(rlw_loop *loop)
     rlw_realm *r = rlw_loop_realm(loop);
     pipe_pair *pipe = calloc(1, sizeof *pipe);
     if (!pipe || pthread_mutex_init(&pipe->lock, NULL))
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     pipe->open[0] = pipe->open[1] = 1;
     rlw_val pair = rlw_instance(r,"MessageChannel");
     rlw_set(r, pair, "port1", new_port(r, pipe, 0));

@@ -13,6 +13,7 @@
 #include "core.h"
 #include "prefetch.h"
 #include "present.h"
+#include "quit.h"
 
 #include <pthread.h>
 #include <relift/thread_name.h>
@@ -21,6 +22,7 @@
 #if defined(_WIN32)
 #include <windows.h>
 #else
+#include <errno.h>
 #include <signal.h>
 #endif
 #include <string.h>
@@ -30,21 +32,9 @@
 
 static const rl_window_backend *g_set;
 static const rl_window_backend *g_up;
-static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
-static rl_window_event_fn *g_fn;
-static void *g_user;
-
 void rl_window_set_backend(const rl_window_backend *b) { g_set = b; }
 
 const rl_window_backend *rl_window_backend_current(void) { return __atomic_load_n(&g_up, __ATOMIC_ACQUIRE); }
-
-void rl_window_set_events(rl_window_event_fn *fn, void *user)
-{
-    pthread_mutex_lock(&g_lock);
-    g_fn = fn;
-    g_user = user;
-    pthread_mutex_unlock(&g_lock);
-}
 
 struct rl_present *rl_window_presenter(rl_window *w)
 {
@@ -135,79 +125,81 @@ uint32_t rl_window_touches(rl_window *w, rl_window_touch *out, uint32_t max)
 
 void rl_window_emit(rl_window *w, int event)
 {
-    pthread_mutex_lock(&g_lock);
-    rl_window_event_fn *fn = g_fn;
-    void *user = g_user;
-    pthread_mutex_unlock(&g_lock);
+    void *user;
+    rl_window_event_fn *fn = rl_quit_listener(&user);
     if (fn)
         fn(user, w, event);
     else if (event == RL_WINDOW_CLOSE)
         rl_process_exit(0); /* nobody listens (a Linux, macOS, Windows or PS1 guest): the close ends the program */
 }
 
-/** @brief How long the guest gets to leave after a quit signal asked it to (rl_window_set_quit_grace), in milliseconds. */
-static uint32_t g_quit_grace_ms = 3000;
-static int g_quit_forced;
+/* Written exactly once before thread creation. Measure grace at the request,
+ * not when the watchdog eventually gets scheduled. */
+static struct {
+    uint64_t deadline_ns;
+    uint32_t code;
+} g_watchdog;
 
-void rl_window_set_quit_grace(uint32_t ms) { __atomic_store_n(&g_quit_grace_ms, ms, __ATOMIC_RELAXED); }
-
-static void quit_sleep(uint32_t ms)
+static uint64_t quit_now_ns(void)
 {
-    struct timespec t = { ms / 1000, (long)(ms % 1000) * 1000000L };
 #if defined(_WIN32)
-    Sleep(ms);
-    (void)t;
+    return GetTickCount64() * 1000000ull;
 #else
-    while (nanosleep(&t, &t) != 0)
-        ;
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0)
+        rl_quit_stop(g_watchdog.code);
+    return (uint64_t)now.tv_sec * 1000000000ull + now.tv_nsec;
 #endif
 }
 
-typedef struct quit_force {
-    uint32_t code;
-} quit_force;
-
-static void *quit_force_thread(void *p)
+static void *quit_force_thread(void *unused)
 {
-    rl_thread_name("relift-force");
-    uint32_t code = ((quit_force *)p)->code;
-    free(p);
-    quit_sleep(__atomic_load_n(&g_quit_grace_ms, __ATOMIC_RELAXED));
-    rl_log(RL_LOG_INFO, "window", "the guest did not leave within the grace after the quit signal: ending the process");
-    rl_process_exit(code);
-    return NULL;
+    (void)unused;
+    for (;;) {
+        uint64_t now = quit_now_ns();
+        if (now >= g_watchdog.deadline_ns)
+            break;
+        uint64_t left = g_watchdog.deadline_ns - now;
+#if defined(_WIN32)
+        Sleep((DWORD)((left + 999999) / 1000000));
+#else
+        struct timespec wait = { (time_t)(left / 1000000000), (long)(left % 1000000000) };
+        /* Handler time counts too. Retry only interruptions, never a broken clock or sleep. */
+        if (nanosleep(&wait, NULL) != 0 && errno != EINTR)
+            break;
+#endif
+    }
+    rl_quit_stop(g_watchdog.code);
 }
 
-/**
- * @brief A quit signal (SIGTERM, SIGINT, or a console close on Windows) arrived: without a listener the process ends at
- * once with code; with one the listener is asked as for a window close, and a guest that has not ended the process
- * within the grace is ended anyway, so a signal always stops a run (and one that cannot start the timer ends it now).
- */
-static void quit_requested(uint32_t code)
+static void quit_arm(uint32_t code, uint32_t ms)
 {
-    pthread_mutex_lock(&g_lock);
-    bool listened = g_fn != NULL;
-    pthread_mutex_unlock(&g_lock);
-    if (!listened)
-        rl_process_exit(code);
-    rl_window_emit(NULL, RL_WINDOW_CLOSE);
-    if (__atomic_exchange_n(&g_quit_forced, 1, __ATOMIC_ACQ_REL))
-        return;
-    quit_force *f = malloc(sizeof *f);
-    if (!f)
-        rl_process_exit(code);
-    f->code = code;
+    g_watchdog.code = code;
+    g_watchdog.deadline_ns = quit_now_ns() + ms * 1000000ull;
     pthread_t t;
     pthread_attr_t attr;
-    pthread_attr_init(&attr);
-    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-    int rc = pthread_create(&t, &attr, quit_force_thread, f);
+    if (pthread_attr_init(&attr) != 0 || pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED) != 0 ||
+        pthread_create(&t, &attr, quit_force_thread, NULL) != 0)
+        rl_quit_stop(code);
     pthread_attr_destroy(&attr);
-    if (rc != 0) {
-        free(f);
-        rl_process_exit(code);
-    }
 }
+
+static uint32_t dispatch_request(uint32_t code)
+{
+    struct rl_quit_dispatch d = rl_quit_begin(code);
+    if (d.arm)
+        quit_arm(code, d.grace_ms);
+    if (d.dispatch) {
+        if (d.listener)
+            d.listener(d.user, NULL, RL_WINDOW_CLOSE);
+        else
+            rl_process_exit(code);
+        rl_quit_end();
+    }
+    return d.grace_ms;
+}
+
+void rl_quit_request(uint32_t code) { (void)dispatch_request(code); }
 
 #if !defined(_WIN32)
 
@@ -219,7 +211,7 @@ static void *quit_watch(void *p)
         int sig;
         if (sigwait(set, &sig) != 0)
             continue;
-        quit_requested(128u + (uint32_t)sig);
+        rl_quit_request(128u + (uint32_t)sig);
     }
     return NULL;
 }
@@ -251,7 +243,14 @@ static BOOL WINAPI quit_console(DWORD type)
 {
     if (type != CTRL_C_EVENT && type != CTRL_BREAK_EVENT && type != CTRL_CLOSE_EVENT)
         return FALSE;
-    quit_requested(type == CTRL_C_EVENT ? 130u : 143u);
+    uint32_t grace = dispatch_request(type == CTRL_C_EVENT ? 130u : 143u);
+    if (type == CTRL_CLOSE_EVENT) {
+        /* Unlike Ctrl+C/Break, returning from a close handler lets Windows
+         * terminate us immediately. Leave the original watchdog in charge,
+         * even if this handler only observed someone else's dispatch. */
+        WaitForSingleObject(GetCurrentProcess(), grace);
+        rl_quit_stop(143u); /* timeout or wait failure; keep the first signal code */
+    }
     return TRUE;
 }
 

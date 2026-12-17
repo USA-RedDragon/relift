@@ -23,6 +23,7 @@
  * - RELIFT_WIIU_VSYNC=free: GX2WaitForVsync does not wait for the 60 Hz timeline.
  */
 #include "gx2.h"
+#include <relift/finish.h>
 #include "gx2_gpu.h"
 
 #include "png.h"
@@ -457,7 +458,7 @@ static rec *rec_new(int kind)
         g_caprecs = g_caprecs ? 2 * g_caprecs : 64;
         g_recs = realloc(g_recs, g_caprecs * sizeof *g_recs);
         if (!g_recs)
-            abort();
+            rl_finish_exit(RL_EXIT_SOFTWARE);
     }
     rec *r = &g_recs[g_nrecs++];
     memset(r, 0, sizeof *r);
@@ -1507,7 +1508,7 @@ static int draw_record(rl_ctx *c, uint32_t mode, uint32_t count, uint32_t offset
     reg(LATTE_VGT_NUM_INDICES, count);
     rl_wiiu_draw *d = calloc(1, sizeof *d);
     if (!d)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     memcpy(d->ctx, &g_reg[0x28000 / 4], sizeof d->ctx);
     memcpy(d->ps_consts, &g_reg[LATTE_SQ_ALU_CONSTANT0_0 / 4], sizeof d->ps_consts);
     memcpy(d->vs_consts, &g_reg[LR_SQ_ALU_CONSTANT0_256 / 4], sizeof d->vs_consts);
@@ -1522,7 +1523,7 @@ static int draw_record(rl_ctx *c, uint32_t mode, uint32_t count, uint32_t offset
     if (indices) {
         d->indices = malloc(4ull * (count ? count : 1));
         if (!d->indices)
-            abort();
+            rl_finish_exit(RL_EXIT_SOFTWARE);
         for (uint32_t i = 0; i < count; i++) {
             switch (index_type) {
             case 0: d->indices[i] = g_mem[indices + 2 * i] | (uint32_t)g_mem[indices + 2 * i + 1] << 8; break;

@@ -929,7 +929,7 @@ static void set_bundled(const char *env, const char *base, const char *name)
 #endif
 #if defined(__ANDROID__)
 #include <relift/android.h>
-#define RL_APP_FLUSH() rl_android_flush()
+#define RL_APP_MOBILE 1
 static void set_app_dirs(void)
 {
     rl_android_init();
@@ -945,6 +945,7 @@ static void set_app_dirs(void)
 __attribute__((visibility("default"))) int SDL_main(int argc, char **argv)
 #elif defined(__APPLE__) && TARGET_OS_IPHONE
 #include <relift/ios.h>
+#define RL_APP_MOBILE 1
 #define RL_APP_FLUSH() rl_ios_flush()
 static void set_app_dirs(void)
 {
@@ -1089,7 +1090,9 @@ fn program_c(
     if fp.flags || fp.fpcr_const || fp.trampoline || fp.mxcsr_entry {
         t.push_str("#include \"arm64.h\"\n");
     }
-    t.push_str("#include <string.h>\nextern int relift_info_main(void);\n");
+    t.push_str(
+        "#include <relift/finish.h>\n#include <string.h>\nextern int relift_info_main(void);\n",
+    );
     if fp.exec.native() {
         t.push_str("#include <stdio.h>\n#include <stdlib.h>\nextern int rl_program_native_install(uint64_t origin);\n");
     }
@@ -1098,9 +1101,9 @@ fn program_c(
     }
     t.push_str(ENTRY);
     t.push_str(
-        "{\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return relift_info_main();\n",
+        "{\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n",
     );
-    t.push_str("#ifdef RL_APP_FLUSH\n    set_app_dirs();\n    if (rl_app_check_data() != 0) {\n        RL_APP_FLUSH();\n        return 1;\n    }\n#endif\n");
+    t.push_str("#ifdef RL_APP_MOBILE\n    set_app_dirs();\n    if (rl_app_check_data() != 0) {\n#ifdef RL_APP_FLUSH\n        RL_APP_FLUSH();\n#endif\n        return rl_finish_main(1);\n    }\n#endif\n");
     if fp.flags {
         t.push_str("    rl_arm64_set_fp_flags(1);\n");
     }
@@ -1130,11 +1133,11 @@ fn program_c(
             r#"    const char *exec = getenv("RELIFT_CPU_EXEC");
     if (exec && strcmp(exec, "native") != 0) {
         fprintf(stderr, "relift: native-only build cannot run lifted; unset RELIFT_CPU_EXEC or set it to native\n");
-        return 1;
+        return rl_finish_main(1);
     }
     if (rl_program_native_install(native_origin) != 0) {
         fprintf(stderr, "relift: native execution is not available on this host; rebuild with --emit.exec lifted or both\n");
-        return 1;
+        return rl_finish_main(1);
     }
 "#,
         ),
@@ -1145,7 +1148,7 @@ fn program_c(
 "#,
         ),
     }
-    t.push_str("    int status = rl_switch_main(&rl_program, argc, argv);\n#ifdef RL_APP_FLUSH\n    RL_APP_FLUSH();\n#endif\n    return status;\n}\n");
+    t.push_str("    int status = rl_switch_main(&rl_program, argc, argv);\n#ifdef RL_APP_FLUSH\n    RL_APP_FLUSH();\n#endif\n    return rl_finish_main(status);\n}\n");
     t
 }
 
@@ -1512,7 +1515,10 @@ mod tests {
         let only = mk(Exec::Native);
         let install = only.find("if (rl_program_native_install(").unwrap();
         let main = only.find("rl_switch_main(&rl_program").unwrap();
-        assert!(only[install..main].contains("return 1;"), "{only}");
+        assert!(
+            only[install..main].contains("return rl_finish_main(1);"),
+            "{only}"
+        );
         assert!(!only.contains("running lifted"), "{only}");
         let off = mk(Exec::Lifted);
         assert!(

@@ -4,6 +4,7 @@
  * whose reactions run as microtasks in the order they were queued.
  */
 #include "value.h"
+#include <relift/finish.h>
 
 #include <math.h>
 #include <stdio.h>
@@ -134,7 +135,7 @@ static rlw_val alloc(rlw_realm *r, uint8_t kind)
         if (r->n == r->cap) {
             slot *ns = realloc(r->s, (size_t)r->cap * 2 * sizeof *ns);
             if (!ns)
-                abort();
+                rl_finish_exit(RL_EXIT_SOFTWARE);
             r->s = ns;
             r->cap *= 2;
         }
@@ -248,7 +249,7 @@ rlw_val rlw_string(rlw_realm *r, const char *s, size_t len)
 {
     char *c = malloc(len + 1);
     if (!c)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     memcpy(c, s, len);
     c[len] = 0;
     rlw_val v = alloc(r, RLW_K_STRING);
@@ -275,14 +276,14 @@ typedef struct debug_buffer {
 static void append_bytes(debug_buffer *b, const char *s, size_t n)
 {
     if (n > SIZE_MAX - b->len)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     if (b->len + n > b->cap) {
         b->cap = b->len + n;
         if (b->cap < SIZE_MAX / 2)
             b->cap *= 2;
         b->bytes = realloc(b->bytes, b->cap);
         if (!b->bytes)
-            abort();
+            rl_finish_exit(RL_EXIT_SOFTWARE);
     }
     if (n)
         memcpy(b->bytes + b->len, s, n);
@@ -457,14 +458,14 @@ void rlw_set(rlw_realm *r, rlw_val o, const char *key, rlw_val v)
         uint32_t cap = s->u.obj.cap ? s->u.obj.cap * 2 : 4;
         prop *np = realloc(s->u.obj.p, cap * sizeof *np);
         if (!np)
-            abort();
+            rl_finish_exit(RL_EXIT_SOFTWARE);
         s->u.obj.p = np;
         s->u.obj.cap = cap;
     }
     size_t kl = strlen(key) + 1;
     char *k = malloc(kl);
     if (!k)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     memcpy(k, key, kl);
     s->u.obj.p[s->u.obj.n++] = (prop){k, v};
 }
@@ -514,7 +515,7 @@ void rlw_push(rlw_realm *r, rlw_val a, rlw_val v)
         uint32_t cap = s->u.arr.cap ? s->u.arr.cap * 2 : 4;
         rlw_val *nv = realloc(s->u.arr.v, cap * sizeof *nv);
         if (!nv)
-            abort();
+            rl_finish_exit(RL_EXIT_SOFTWARE);
         s->u.arr.v = nv;
         s->u.arr.cap = cap;
     }
@@ -551,7 +552,7 @@ static void *copy_access(void *data)
 {
     rlw_storage_fn **fn = malloc(sizeof *fn);
     if (!fn)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     *fn = *(rlw_storage_fn **)data;
     return fn;
 }
@@ -560,7 +561,7 @@ void rlw_storage(rlw_realm *r, rlw_val buffer, rlw_storage_fn *access)
 {
     rlw_storage_fn **fn = malloc(sizeof *fn);
     if (!fn)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     *fn = access;
     rlw_set(r, buffer, "\001storage", rlw_cloneable_host(r, STORAGE, fn, free, copy_access));
 }
@@ -622,7 +623,7 @@ static void *copy_store(void *data)
     size_t bytes = sizeof *store + store->size;
     void *copy = malloc(bytes);
     if (!copy)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     return memcpy(copy,store,bytes);
 }
 
@@ -699,7 +700,7 @@ static void enqueue(rlw_realm *r, rlw_val fn, rlw_val arg, rlw_val next, int ok)
         size_t cap = r->qcap ? r->qcap * 2 : 16;
         task *nq = malloc(cap * sizeof *nq);
         if (!nq)
-            abort();
+            rl_finish_exit(RL_EXIT_SOFTWARE);
         for (size_t i = 0; i < r->qn; i++)
             nq[i] = r->q[(r->qhead + i) % r->qcap];
         free(r->q);
@@ -807,7 +808,7 @@ rlw_val rlw_then(rlw_realm *r, rlw_val p, rlw_val on_ok, rlw_val on_err)
         uint32_t cap = s->u.pr.cap ? s->u.pr.cap * 2 : 2;
         reaction *nr = realloc(s->u.pr.r, cap * sizeof *nr);
         if (!nr)
-            abort();
+            rl_finish_exit(RL_EXIT_SOFTWARE);
         s = &r->s[p];
         s->u.pr.r = nr;
         s->u.pr.cap = cap;
@@ -940,7 +941,7 @@ int rlw_clone_mapped(rlw_realm *to, const rlw_realm *from, rlw_val value, rlw_va
         return 0;
     rlw_val *seen = calloc(from->n,sizeof *seen);
     if (!seen)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     uint32_t count = rlw_length(from, sources);
     int ok = count == rlw_length(to, destinations);
     for (uint32_t i = 0; ok && i < count; i++) {

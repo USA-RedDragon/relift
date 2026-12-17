@@ -27,6 +27,7 @@
  * a later begin with inheritance info goes back to the secondary.
  */
 #include "vkf.h"
+#include <relift/finish.h>
 
 #include <stdlib.h>
 
@@ -112,7 +113,7 @@ static void take_subs(vkf_wdead *e, vkf_wrapper *w)
         return;
     vkf_wsub **subs = realloc(e->subs, (e->nsubs + 2) * sizeof *subs);
     if (!subs)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     e->subs = subs;
     for (int i = 0; i < 2; i++)
         if (w->sub[i]) {
@@ -126,7 +127,7 @@ static vkf_wdead *retire(vkf_dev *d, vkf_wrapper *w, VkCommandBuffer primary, Vk
 {
     vkf_wdead *e = calloc(1, sizeof *e);
     if (!e)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     e->primary = primary;
     e->pool = pool;
     take_subs(e, w);
@@ -183,7 +184,7 @@ static vkf_wsub *sub_new(const vkf_fns *fns, VkDevice dev, vkf_dev *d)
     else {
         u = calloc(1, sizeof *u);
         if (!u)
-            abort();
+            rl_finish_exit(RL_EXIT_SOFTWARE);
         VkFenceCreateInfo fci = { .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
         if (VKF_FN(fns, vkCreateFence)(dev, &fci, NULL, &u->fence) < 0) {
             free(u);
@@ -273,7 +274,7 @@ static void twin_used(vkf_call *k, vkf_dev *d, const vkf_obj *o, VkCommandBuffer
     if (!w) {
         w = calloc(1, sizeof *w);
         if (!w)
-            abort();
+            rl_finish_exit(RL_EXIT_SOFTWARE);
         w->pool = (VkCommandPool)(uintptr_t)o->pool;
         vkf_map_put(d->wraps, (uint64_t)(uintptr_t)cb, w);
     }
@@ -311,7 +312,7 @@ static VkCommandBuffer wrapped(vkf_call *k, VkDevice dev, vkf_dev *d, VkCommandB
     if (d->wrap_pool && !w) {
         w = calloc(1, sizeof *w);
         if (!w)
-            abort();
+            rl_finish_exit(RL_EXIT_SOFTWARE);
         VkCommandBufferAllocateInfo ai = {
             .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
             .commandPool = d->wrap_pool,
@@ -515,7 +516,7 @@ bool vkf_wrap_pool_destroy(const vkf_fns *fns, void *dev, vkf_dev *d, uint64_t p
         keep->destroy_pool = true;
         keep->subs = calloc(n, sizeof *keep->subs);
         if (!keep->subs)
-            abort();
+            rl_finish_exit(RL_EXIT_SOFTWARE);
         for (vkf_wdead *e = d->wdead; e; e = e->next)
             if (e != keep && !e->destroy_pool && e->pool == p) {
                 e->guest[0] = e->guest[1] = NULL;

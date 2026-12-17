@@ -10,6 +10,7 @@
  * getters.
  */
 #include "nvn_priv.h"
+#include <relift/finish.h>
 
 #include <pthread.h>
 #include <stdio.h>
@@ -87,7 +88,7 @@ static obj_reader *reader_enter(uint64_t *prev)
         r = aligned_alloc(64, sizeof *r);
 #endif
         if (!r)
-            abort();
+            abort(); /* A fault handler can enter a lookup. Do not run finalizers here. */
         r->epoch = 0;
         r->next = __atomic_load_n(&readers, __ATOMIC_RELAXED);
         while (!__atomic_compare_exchange_n(&readers, &r->next, r, true, __ATOMIC_RELEASE, __ATOMIC_RELAXED))
@@ -114,7 +115,7 @@ static void retire(void *p)
 {
     obj_retired *n = malloc(sizeof *n);
     if (!n)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     n->p = p;
     n->tag = __atomic_fetch_add(&epoch, 1, __ATOMIC_SEQ_CST);
     pthread_mutex_lock(&retire_lock);

@@ -21,7 +21,7 @@ mkdir -p "$out"
 "$zig" cc -target x86-linux-gnu -std=c11 -c -o "$out/vki_layout.o" "$root/runtime/gpuapi/vk/gen/i386/vki_layout.c"
 "$zig" cc -target x86-linux-gnu -O2 -o "$out/vulkan_native" "$here/vulkan_native.c" -ldl -Wl,-rpath,"$lib32"
 "$cc" -std=gnu11 -O2 -Wall -Wextra -Werror -I"$root/runtime/core/include" -I"$root/runtime/core" -o "$out/vulkan_harness" \
-    "$here/vulkan_harness.c" "$here/../tg.c" "$here/hostlib_stub.c" "$here/../vulkan_hand.c" "$root/runtime/gpuapi/vk/gen/i386/vki.c" -ldl -lpthread
+    "$here/vulkan_harness.c" "$here/../tg.c" "$root/runtime/core/finish.c" "$here/hostlib_stub.c" "$here/../vulkan_hand.c" "$root/runtime/gpuapi/vk/gen/i386/vki.c" -ldl -lpthread
 
 icd=${VK_ICD:-}
 if [ -z "$icd" ]; then

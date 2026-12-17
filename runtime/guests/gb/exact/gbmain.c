@@ -5,6 +5,7 @@
  * corpus case grading and the lockstep check.
  */
 #define _POSIX_C_SOURCE 200809L
+#include <relift/finish.h>
 #include "gameid.h"
 #include "gbmain.h"
 #include "exact_int.h"
@@ -578,7 +579,7 @@ static const char *arg_value(int argc, char **argv, int *i)
 {
     if (*i + 1 >= argc) {
         fprintf(stderr, "relift-gb: %s needs a value\n", argv[*i]);
-        exit(2);
+        rl_finish_exit(2);
     }
     return argv[++*i];
 }
@@ -588,7 +589,7 @@ static char *append(char *spec, const char *line)
     size_t a = spec ? strlen(spec) : 0, b = strlen(line);
     char *s = realloc(spec, a + b + 2);
     if (!s)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     memcpy(s + a, line, b);
     s[a + b] = '\n';
     s[a + b + 1] = 0;

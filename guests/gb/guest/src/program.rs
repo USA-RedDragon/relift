@@ -1269,7 +1269,7 @@ pub fn program_c(
     p: &Program<'_>,
 ) -> String {
     let mut t = String::from(
-        "#include <stddef.h>\n#include <stdint.h>\n#include <string.h>\n#include \"gbmain.h\"\n",
+        "#include <stddef.h>\n#include <stdint.h>\n#include <string.h>\n#include <relift/finish.h>\n#include \"gbmain.h\"\n",
     );
     for u in units {
         let _ = writeln!(t, "extern const rl_unit {};", u.symbol);
@@ -1324,7 +1324,7 @@ pub fn program_c(
     let mobile = |t: &mut String, header: &str, sig: &str, init: &str, dir: &str| {
         let _ = write!(
             t,
-            "#include <stdio.h>\n#include <relift/{header}>\n#include <relift/settings.h>\n{sig}\n{{\n    {init}();\n    rl_settings_set_app(\"relift\");\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return relift_info_main();\n    const char *dir = {dir}();\n    char save[4096];\n    snprintf(save, sizeof save, \"%s/%s\", dir ? dir : \".\", {});\n",
+            "#include <stdio.h>\n#include <relift/{header}>\n#include <relift/settings.h>\n{sig}\n{{\n    {init}();\n    rl_settings_set_app(\"relift\");\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n    const char *dir = {dir}();\n    char save[4096];\n    snprintf(save, sizeof save, \"%s/%s\", dir ? dir : \".\", {});\n",
             c_string(p.save)
         );
     };
@@ -1344,12 +1344,12 @@ pub fn program_c(
             "rl_ios_documents_dir",
         ),
         Entry::Main => t.push_str(
-            "#if defined(__wasi__)\nint rl_wasi_boot(void)\n{\n    int argc = 0;\n    char **argv = NULL;\n#else\nint main(int argc, char **argv)\n{\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return relift_info_main();\n#endif\n",
+            "#if defined(__wasi__)\nint rl_wasi_boot(void)\n{\n    int argc = 0;\n    char **argv = NULL;\n#else\nint main(int argc, char **argv)\n{\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n#endif\n",
         ),
     }
     let _ = write!(
         t,
-        "    rl_gb_program prog = {{ rl_gb_rom, rl_gb_rom_len, units, {}u, {}, {}, {}, {}, {}, {}u, {}, {}u, {}, {}u, {}, {}u }};\n    int status = rl_gb_main(&prog, argc, argv);\n{}    return status;\n}}\n",
+        "    rl_gb_program prog = {{ rl_gb_rom, rl_gb_rom_len, units, {}u, {}, {}, {}, {}, {}, {}u, {}, {}u, {}, {}u, {}, {}u }};\n    int status = rl_gb_main(&prog, argc, argv);\n{}    return rl_finish_main(status);\n}}\n",
         units.iter().filter(listed).count(),
         c_string(p.title),
         c_string(p.model),
@@ -1372,9 +1372,8 @@ pub fn program_c(
         if live.is_empty() { "NULL" } else { "live" },
         live.len(),
         match p.entry {
-            Entry::Android => "    rl_android_flush();\n",
             Entry::Ios => "    rl_ios_flush();\n",
-            Entry::Main => "",
+            Entry::Android | Entry::Main => "",
         }
     );
     t

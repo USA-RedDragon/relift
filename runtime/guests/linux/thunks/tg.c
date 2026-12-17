@@ -6,6 +6,7 @@
 #define _GNU_SOURCE
 #endif
 #include "tg.h"
+#include <relift/finish.h>
 #include "hostlib.h"
 
 #include <dlfcn.h>
@@ -181,7 +182,7 @@ uint32_t tg_cb_guest_host(const void *h, void **fns, uint32_t *at, const rl_fn *
 _Noreturn void tg_fail(const char *fn, const char *what)
 {
     fprintf(stderr, "relift: thunk %s: %s\n", fn, what);
-    abort();
+    rl_finish_exit(RL_EXIT_SOFTWARE);
 }
 
 uint64_t tg_bits_get(const uint8_t *p, uint64_t b, unsigned w)

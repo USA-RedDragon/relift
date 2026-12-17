@@ -5,6 +5,7 @@
  */
 #ifdef __ANDROID__
 
+#include <relift/finish.h>
 #include "core.h"
 #include "hostlib.h"
 
@@ -65,12 +66,6 @@ static void drain(void)
 }
 
 void rl_android_flush(void) { drain(); }
-
-static void leave(uint32_t code)
-{
-    drain();
-    _exit((int)code);
-}
 
 static bool call_activity(const char *method, const char *arg)
 {
@@ -178,8 +173,7 @@ static void init_once(void)
     pthread_t t;
     if (pthread_create(&t, NULL, pump, NULL) == 0) {
         pthread_detach(t);
-        atexit(drain);
-        rl_set_exit_hook(leave);
+        (void)rl_at_runtime_finish(drain);
     }
 }
 
@@ -191,7 +185,7 @@ void rl_android_init(void)
     if (&rl_lifted_rcpc != NULL) {
         if (!(getauxval(AT_HWCAP) & (1UL << 15))) { /* HWCAP_LRCPC */
             __android_log_print(ANDROID_LOG_FATAL, LOG_TAG, "this CPU lacks FEAT_LRCPC and the game's code was built for it: rebuild with RELIFT_RCPC=0");
-            exit(1);
+            rl_finish_exit(1);
         }
         __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "guest LDAPR runs as the host's LDAPR (FEAT_LRCPC present)");
     } else {

@@ -2,6 +2,7 @@
  * WASI preview 1 command host. Guest offsets are relative to the lifted
  * module's reservation, not the enclosing command's linear memory.
  */
+#include <relift/finish.h>
 #include <wasm.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -102,7 +103,7 @@ int main(int argc, char **argv)
     int64_t entry = rl_wasm_export_index(m, "_start", RL_WASM_FUNC);
     if (entry < 0 || m->func_arity[entry][0] || m->func_arity[entry][1] || m->mem_shared) {
         fprintf(stderr, "expected a single-threaded command with _start: () -> ()\n");
-        return 1;
+        return rl_finish_main(1);
     }
     args = argv;
     nargs = (uint32_t)argc;
@@ -115,7 +116,7 @@ int main(int argc, char **argv)
     rl_ctx *c = m->has_memory ? rl_wasm_new_import(m, m->mem_min, limit, &mem) : rl_wasm_new(m, &mem);
     if (!c) {
         fprintf(stderr, "cannot allocate command memory (64 MiB guest limit)\n");
-        return 1;
+        return rl_finish_main(1);
     }
     int trap = rl_wasm_instantiate(c, mem);
     if (!trap)
@@ -124,5 +125,5 @@ int main(int argc, char **argv)
         fprintf(stderr, "trap: %s at %#llx\n", rl_wasm_trap_message(trap), (unsigned long long)c->trap_pc);
     int status = trap == RL_WASM_TRAP_EXIT ? (int)c->exit_code : !!trap;
     rl_wasm_free(c, mem);
-    return status;
+    return rl_finish_main(status);
 }

@@ -38,6 +38,7 @@
  * Guest swapchain handles are ids from this file (0x57 in the top byte).
  */
 #include "vkf.h"
+#include <relift/finish.h>
 #include "png.h"
 #include "vi.h"
 #include "vk_overlay.h"
@@ -397,7 +398,7 @@ static VkSurfaceFormatKHR pick_format(vkf_swap *s)
     IFN(s, vkGetPhysicalDeviceSurfaceFormatsKHR)(s->phys, s->hsurf, &n, NULL);
     VkSurfaceFormatKHR *f = calloc(n ? n : 1, sizeof *f);
     if (!f)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     IFN(s, vkGetPhysicalDeviceSurfaceFormatsKHR)(s->phys, s->hsurf, &n, f);
     bool srgb = s->format == VK_FORMAT_B8G8R8A8_SRGB || s->format == VK_FORMAT_R8G8B8A8_SRGB ||
                 s->format == VK_FORMAT_A8B8G8R8_SRGB_PACK32;
@@ -829,7 +830,7 @@ uint64_t vkh_vkCreateSwapchainKHR(rl_ctx *restrict c, uint8_t *mem)
     if (s)
         s->last_k = -1;
     if (!s)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     pthread_mutex_init(&s->lock, NULL);
     s->dobj = k.obj;
     s->dev = dev;

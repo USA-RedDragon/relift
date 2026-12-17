@@ -498,7 +498,7 @@ pub fn rom_c(rom: &[u8]) -> String {
 #[must_use]
 pub fn program_c(p: &Program<'_>) -> String {
     let mut s = String::from(
-        "#include <stddef.h>\n#include <stdint.h>\n#include <string.h>\n#include \"n64main.h\"\n",
+        "#include <stddef.h>\n#include <stdint.h>\n#include <string.h>\n#include <relift/finish.h>\n#include \"n64main.h\"\n",
     );
     for u in p.units {
         let _ = writeln!(s, "extern const rl_unit {u};");
@@ -542,7 +542,7 @@ pub fn program_c(p: &Program<'_>) -> String {
     let mobile = |s: &mut String, header: &str, sig: &str, init: &str, dir: &str| {
         let _ = write!(
             s,
-            "#include <stdio.h>\n#include <relift/{header}>\n#include <relift/settings.h>\n{sig}\n{{\n    {init}();\n    rl_settings_set_app(\"relift\");\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return relift_info_main();\n    const char *dir = {dir}();\n    char rom_path[4096];\n    snprintf(rom_path, sizeof rom_path, \"%s/game\", dir ? dir : \".\");\n"
+            "#include <stdio.h>\n#include <relift/{header}>\n#include <relift/settings.h>\n{sig}\n{{\n    {init}();\n    rl_settings_set_app(\"relift\");\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n    const char *dir = {dir}();\n    char rom_path[4096];\n    snprintf(rom_path, sizeof rom_path, \"%s/game\", dir ? dir : \".\");\n"
         );
     };
     let rom_path = match p.launch {
@@ -567,22 +567,21 @@ pub fn program_c(p: &Program<'_>) -> String {
             "rom_path".to_string()
         }
         Entry::Main => {
-            s.push_str("#if defined(__wasi__)\nint rl_wasi_boot(void)\n{\n    int argc = 0;\n    char **argv = NULL;\n#else\nint main(int argc, char **argv)\n{\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return relift_info_main();\n#endif\n");
+            s.push_str("#if defined(__wasi__)\nint rl_wasi_boot(void)\n{\n    int argc = 0;\n    char **argv = NULL;\n#else\nint main(int argc, char **argv)\n{\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n#endif\n");
             c_string(p.rom_path)
         }
     };
     let _ = write!(
         s,
-        "    rl_n64_program prog = {{ rl_n64_rom, rl_n64_rom_len, units, {}u, code, {}u, rl_n64_rsp_images, rl_n64_rsp_count, {}, {}u, {:#x}u, {rom_path}, RL_N64_RENDERER, picture }};\n    int status = rl_n64_main(&prog, argc, argv);\n{}    return status;\n}}\n",
+        "    rl_n64_program prog = {{ rl_n64_rom, rl_n64_rom_len, units, {}u, code, {}u, rl_n64_rsp_images, rl_n64_rsp_count, {}, {}u, {:#x}u, {rom_path}, RL_N64_RENDERER, picture }};\n    int status = rl_n64_main(&prog, argc, argv);\n{}    return rl_finish_main(status);\n}}\n",
         p.units.len(),
         p.code.len(),
         c_string(p.title),
         p.cic,
         p.entry,
         match p.launch {
-            Entry::Android => "    rl_android_flush();\n",
             Entry::Ios => "    rl_ios_flush();\n",
-            Entry::Main => "",
+            Entry::Android | Entry::Main => "",
         }
     );
     s

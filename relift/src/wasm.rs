@@ -14,7 +14,11 @@ use std::path::{Path, PathBuf};
 
 const INCLUDE: &[&str] = &["core/include", "cpus/wasm/include", "cpus/wasm"];
 const HOST: Layers = Layers {
-    files: &["cpus/wasm/wasm.c", "guests/wasm/run/module.c"],
+    files: &[
+        "core/finish.c",
+        "cpus/wasm/wasm.c",
+        "guests/wasm/run/module.c",
+    ],
     lifted_inc: INCLUDE,
     rt_inc: INCLUDE,
     cache: "wasm-runtime",
@@ -25,6 +29,7 @@ const HOST: Layers = Layers {
 
 const WASI: Layers = Layers {
     files: &[
+        "core/finish.c",
         "cpus/wasm/wasm.c",
         "cpus/wasm/wasi.c",
         "guests/wasm/run/threads.c",
@@ -179,6 +184,7 @@ fn layers(bytes: &[u8]) -> Result<Layers, BoxError> {
         }
         return Ok(Layers {
             files: &[
+                "core/finish.c",
                 "cpus/wasm/wasm.c",
                 "cpus/wasm/wasi.c",
                 "guests/wasm/run/module.c",

@@ -11,7 +11,7 @@
 
 #include <stdio.h>
 #if defined(_WIN32)
-#include <windows.h>
+#include <relift/finish.h>
 #else
 #include <signal.h>
 #include <sys/resource.h>
@@ -26,11 +26,11 @@
 
 void mac_die_by_signal(int sig)
 {
+#if defined(_WIN32)
+    rl_finish_exit(128u + (unsigned)sig);
+#else
     fflush(stdout);
     fflush(stderr);
-#if defined(_WIN32)
-    TerminateProcess(GetCurrentProcess(), 128u + (unsigned)sig);
-#else
     struct rlimit no_core = { 0, 0 };
     setrlimit(RLIMIT_CORE, &no_core);
 #if defined(__linux__)

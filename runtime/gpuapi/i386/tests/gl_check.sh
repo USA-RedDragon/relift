@@ -18,7 +18,7 @@ mkdir -p "$out"
 
 "$zig" cc -target x86-linux-gnu -O2 -o "$out/gl_native" "$here/gl_native.c" -ldl -Wl,-rpath,"$lib32"
 "$cc" -std=gnu11 -O2 -Wall -Wextra -Werror -I"$root/runtime/core/include" -I"$root/runtime/core" -o "$out/gl_harness" \
-    "$here/gl_harness.c" "$here/../tg.c" "$here/hostlib_stub.c" "$here/../gl_hand.c" "$here/../glx_hand.c" "$here/../egl_hand.c" "$root/runtime/gpuapi/gl/gen/i386/gl.c" "$root/runtime/gpuapi/egl/gen/i386/egl.c" -ldl -lpthread
+    "$here/gl_harness.c" "$here/../tg.c" "$root/runtime/core/finish.c" "$here/hostlib_stub.c" "$here/../gl_hand.c" "$here/../glx_hand.c" "$here/../egl_hand.c" "$root/runtime/gpuapi/gl/gen/i386/gl.c" "$root/runtime/gpuapi/egl/gen/i386/egl.c" -ldl -lpthread
 
 vendor=
 for d in /usr/share/glvnd/egl_vendor.d /etc/glvnd/egl_vendor.d; do

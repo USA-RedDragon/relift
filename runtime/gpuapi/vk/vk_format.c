@@ -24,6 +24,7 @@
  * differ in layout between the two formats, are not converted.
  */
 #include "vkf.h"
+#include <relift/finish.h>
 
 #include <pthread.h>
 #include <stdlib.h>
@@ -187,7 +188,7 @@ void vkf_depth_note_image(const vkf_dev *d, uint64_t image, const VkImageCreateI
         return;
     depth_image *im = malloc(sizeof *im);
     if (!im)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     *im = (depth_image){ guest->format, guest->extent, guest->mipLevels, guest->arrayLayers };
     pthread_mutex_lock(&g_lock);
     if (!g_images)

@@ -18,7 +18,7 @@ GUESTS = {
     'gb': {
         'defines': ['-DRL_GB_LIFTED_ONLY'],
         'include': ['core', 'core/include', 'cpus/sm83', 'cpus/sm83/include', 'guests/gb', 'guests/gb/exact', 'guests/gb/exact/include'],
-        'sources': ['core/desc.c', 'core/dispatch.c', 'core/crash.c', 'core/thread.c', 'cpus/sm83/sm83.c', 'guests/gb/exact/exact.c',
+        'sources': ['core/desc.c', 'core/dispatch.c', 'core/crash.c', 'core/finish.c', 'core/thread.c', 'cpus/sm83/sm83.c', 'guests/gb/exact/exact.c',
                     'host/wasm/channel.c', 'host/wasm/gb.c', 'host/wasm/support.c'],
         'include_extra': ['host/wasm'],
     },

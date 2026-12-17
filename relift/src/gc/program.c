@@ -1,3 +1,4 @@
+#include <relift/finish.h>
 #include "gcmain.h"
 #include "dol/rels.h"
 #include "rlfl.h"
@@ -13,7 +14,7 @@ int main(int argc, char **argv)
 {
     if (rlfl_abi() != RLFL_ABI) {
         fprintf(stderr, "relift-gc: incompatible Flipper library\n");
-        return 1;
+        return rl_finish_main(1);
     }
     const rl_unit *units[] = {&rl_gc_unit, &rl_gc_app_unit};
     /* The loader, like the exception vectors, isn't in the DOL. Validate
@@ -23,7 +24,7 @@ int main(int argc, char **argv)
     rl_gc_code_region *regions = calloc(count, sizeof *regions);
     char **args = calloc((size_t)argc + 3, sizeof *args);
     if (!regions || !args)
-        return 1;
+        return rl_finish_main(1);
     memcpy(regions, rl_gc_traced, rl_gc_traced_count * sizeof *regions);
     memcpy(regions + rl_gc_traced_count, rl_gc_app_traced, rl_gc_app_traced_count * sizeof *regions);
     regions[count - 1] = (rl_gc_code_region){0x81200000, APP_LEN, loader};
@@ -36,5 +37,5 @@ int main(int argc, char **argv)
     int status = rl_gc_main(&p, argc + 2, args);
     free(args);
     free(regions);
-    return status;
+    return rl_finish_main(status);
 }

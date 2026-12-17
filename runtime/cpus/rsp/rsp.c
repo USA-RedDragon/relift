@@ -4,6 +4,7 @@
  * to IMEM, the run loop of a slice and missed-code reports.
  */
 #include "rsp.h"
+#include <relift/finish.h>
 
 #include <relift/rsp/abi.h>
 
@@ -330,7 +331,7 @@ static _Noreturn void missed(rl_rsp *r, const char *why)
            (unsigned long long)fnv(r->imem, RL_RSP_MEM_SIZE), why, (unsigned long long)now(c), regs);
     dump_mem(r);
     rl_process_exit(RL_EXIT_SOFTWARE);
-    abort();
+    rl_finish_exit(RL_EXIT_SOFTWARE);
 }
 
 /**

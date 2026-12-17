@@ -620,7 +620,7 @@ static int set_stamp_dies(int version)
     }
     int st = 0;
     waitpid(pid, &st, 0);
-    return WIFSIGNALED(st) && WTERMSIG(st) == SIGABRT;
+    return WIFEXITED(st) && WEXITSTATUS(st) == RL_EXIT_SOFTWARE;
 }
 
 TEST(mxcsr_mode_refuses_a_program_built_with_an_older_stamp)

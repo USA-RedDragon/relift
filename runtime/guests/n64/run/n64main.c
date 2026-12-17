@@ -4,6 +4,7 @@
  * window or headless run, framebuffer hashes and PNG dumps.
  */
 #define _POSIX_C_SOURCE 200809L
+#include <relift/finish.h>
 #include "n64.h"
 #include "n64main.h"
 #include "cpu.h"
@@ -445,7 +446,7 @@ static const char *arg_value(int argc, char **argv, int *i)
 {
     if (*i + 1 >= argc) {
         fprintf(stderr, "relift-n64: %s needs a value\n", argv[*i]);
-        exit(2);
+        rl_finish_exit(2);
     }
     return argv[++*i];
 }

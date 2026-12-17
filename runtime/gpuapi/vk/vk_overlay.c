@@ -7,6 +7,7 @@
  * read.
  */
 #include "vkf.h"
+#include <relift/finish.h>
 #include "vk_overlay.h"
 #include "vk_overlay_spv.h"
 #include "spirvval.h"
@@ -367,7 +368,7 @@ vkf_overlay *vkf_overlay_new(VkDevice dev, const vkf_fns *fns, const vkf_dev *d,
 {
     vkf_overlay *o = calloc(1, sizeof *o);
     if (!o)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     o->dev = dev;
     o->fns = fns;
     o->d = d;

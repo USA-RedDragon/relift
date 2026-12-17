@@ -27,7 +27,7 @@ for arch in x86_64 aarch64; do
         archc=arch_a64.c
     fi
     $cc $flags $def $inc -o "$out/gl64_harness_$arch" \
-        "$here/gl64_harness.c" "$here/../tg64.c" "$here/../$archc" "$here/hostlib_stub.c" "$here/../gl_hand.c" "$here/../egl_hand.c" \
+        "$here/gl64_harness.c" "$here/../tg64.c" "$root/runtime/core/finish.c" "$here/../$archc" "$here/hostlib_stub.c" "$here/../gl_hand.c" "$here/../egl_hand.c" \
         "$root/runtime/gpuapi/gl/gen/$arch/gl.c" "$root/runtime/gpuapi/egl/gen/$arch/egl.c" -ldl -lpthread -lm
 done
 

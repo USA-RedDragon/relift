@@ -5,6 +5,7 @@
  * the hand-written instance and device commands.
  */
 #include "vkf.h"
+#include <relift/finish.h>
 
 #include "vkdev.h"
 #include "capture.h"
@@ -41,7 +42,7 @@ static chunk *chunk_new(size_t n)
     size_t size = n > 65536 ? n : 65536;
     chunk *c = malloc(sizeof *c + size);
     if (!c)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     c->next = NULL;
     c->size = size;
     c->used = 0;
@@ -117,7 +118,7 @@ vkf_map *vkf_map_new(void)
 {
     vkf_map *m = calloc(1, sizeof *m);
     if (!m)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     return m;
 }
 
@@ -154,7 +155,7 @@ static void map_grow(vkf_map *m)
     m->keys = calloc(m->cap, sizeof *m->keys);
     m->vals = calloc(m->cap, sizeof *m->vals);
     if (!m->keys || !m->vals)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     m->count = 0;
     for (uint32_t i = 0; i < old.cap; i++)
         if (old.keys[i]) {
@@ -261,7 +262,7 @@ vkf_obj *vkf_obj_add(uint32_t kind, void *host, vkf_obj *parent, vkf_fns *fns)
     if (!g_slots[slot / CHUNK_SLOTS]) {
         vkf_obj **c = calloc(CHUNK_SLOTS, sizeof *c);
         if (!c)
-            abort();
+            rl_finish_exit(RL_EXIT_SOFTWARE);
         __atomic_store_n(&g_slots[slot / CHUNK_SLOTS], c, __ATOMIC_RELEASE);
     }
     o->slot = slot;
@@ -283,7 +284,7 @@ static void remove_locked(vkf_obj *o)
         g_free_cap = g_free_cap ? g_free_cap * 2 : 256;
         g_free = realloc(g_free, g_free_cap * sizeof *g_free);
         if (!g_free)
-            abort();
+            rl_finish_exit(RL_EXIT_SOFTWARE);
     }
     g_free[g_free_n++] = o->slot;
     g_live--;
@@ -484,7 +485,7 @@ static void fault_report(const vkf_dev *d)
     VkDeviceFaultAddressInfoEXT *a = calloc(n.addressInfoCount + 1, sizeof *a);
     VkDeviceFaultVendorInfoEXT *v = calloc(n.vendorInfoCount + 1, sizeof *v);
     if (!a || !v)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     VkDeviceFaultInfoEXT info = { .sType = VK_STRUCTURE_TYPE_DEVICE_FAULT_INFO_EXT, .pAddressInfos = a, .pVendorInfos = v };
     n.vendorBinarySize = 0;
     if (d->fault_info(d->host_dev, &n, &info) >= 0) {
@@ -992,7 +993,7 @@ uint64_t vkh_vkCreateInstance(rl_ctx *restrict c, uint8_t *mem)
     }
     vkf_inst *st = calloc(1, sizeof *st);
     if (!st)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     st->api_version = shared ? rl_vkdev()->instance_api : app->apiVersion;
     st->shared = shared;
     st->vi_surface = vi;
@@ -1054,7 +1055,7 @@ uint64_t vkh_vkCreateDevice(rl_ctx *restrict c, uint8_t *mem)
     }
     vkf_dev *d = calloc(1, sizeof *d);
     if (!d)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     pthread_mutex_init(&d->lock, NULL);
     pthread_mutex_init(&d->queue_lock, NULL);
     pthread_rwlock_init(&d->idle_lock, NULL);

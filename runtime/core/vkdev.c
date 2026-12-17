@@ -3,6 +3,7 @@
  * @brief The core's shared Vulkan device (vkdev.h).
  */
 #include "vkdev.h"
+#include <relift/finish.h>
 
 #include <relift/settings.h>
 #include <relift/window.h>
@@ -641,7 +642,7 @@ void rl_vkdev_require(const char *who, uint32_t api_version, uint32_t queue_flag
                          "the device (guest layers at startup)"
                        : "but too many layers registered");
         pthread_mutex_unlock(&g_lock);
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     }
     g_req[g_nreq++] = (require){ who, api_version, queue_flags, hook, user };
     pthread_mutex_unlock(&g_lock);
@@ -654,7 +655,7 @@ void rl_vkdev_want_instance_ext(const char *who, const char *name)
         rl_log(RL_LOG_ERROR, "vulkan", "%s asked for the instance extension %s %s", who, name,
                g_tried ? "after the device was made: it came too late" : "but too many were asked for");
         pthread_mutex_unlock(&g_lock);
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     }
     g_want_inst[g_nwant_inst++] = name;
     pthread_mutex_unlock(&g_lock);

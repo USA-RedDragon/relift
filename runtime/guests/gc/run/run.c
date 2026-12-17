@@ -7,6 +7,7 @@
  * instruction cache invalidation) and the binding of lifted code.
  */
 #include <stdio.h>
+#include <relift/finish.h>
 #include <stdlib.h>
 #include "gcmain.h"
 #include "gc_int.h"
@@ -266,7 +267,7 @@ static uint64_t sup(rl_ctx *c, uint8_t *mem, unsigned op, uint64_t a)
         return 0;
     default:
         rl_log(RL_LOG_ERROR, "gc", "unknown supervisor operation %u", op);
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     }
 }
 

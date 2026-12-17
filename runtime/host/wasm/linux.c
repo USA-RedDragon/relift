@@ -2,6 +2,7 @@
  * Static x86-64 Linux commands on WASI preview 1. The image is linked in;
  * only the output descriptors cross the host boundary.
  */
+#include <relift/finish.h>
 #include <relift/x64/abi.h>
 #include <stdio.h>
 #include <wasi/api.h>
@@ -69,7 +70,7 @@ int rl_x64_trap(rl_ctx *c, uint8_t *mem, uint32_t code)
         return RL_OK;
     case 60:
     case 231:
-        __wasi_proc_exit((uint32_t)c->r[7] & 255u);
+        rl_finish_exit((uint32_t)c->r[7] & 255u);
     default:
         c->r[0] = (uint64_t)-38;
         return RL_OK;
@@ -91,9 +92,9 @@ int main(void)
     for (uint32_t i = 0; i < unit->fn_count; i++) {
         if (unit->fns[i].guest_addr == c.pc) {
             unit->fns[i].fn(&c, memory);
-            return 1;
+            return rl_finish_main(1);
         }
     }
     fprintf(stderr, "missing lifted Linux entry\n");
-    return 1;
+    return rl_finish_main(1);
 }

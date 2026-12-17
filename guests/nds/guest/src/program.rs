@@ -741,7 +741,7 @@ impl Host<'_> {
 #[must_use]
 pub fn program_c(title: &str, units: &[LiftedUnit], args: &[String], host: Host<'_>) -> String {
     let mut s = String::from(
-        "#include <stddef.h>\n#include <stdint.h>\n#include <string.h>\n#include \"ndsmain.h\"\n",
+        "#include <stddef.h>\n#include <stdint.h>\n#include <string.h>\n#include <relift/finish.h>\n#include \"ndsmain.h\"\n",
     );
     for (k, u) in units.iter().enumerate() {
         let _ = writeln!(s, "extern const rl_unit {};", u.symbol);
@@ -821,7 +821,7 @@ pub fn program_c(title: &str, units: &[LiftedUnit], args: &[String], host: Host<
     let mobile = |s: &mut String, header: &str, sig: &str, init: &str, dir: &str, flush: &str| {
         let _ = write!(
             s,
-            "#include <stdio.h>\n#include <relift/{header}>\n#include <relift/settings.h>\n{sig}\n{{\n    {init}();\n    rl_settings_set_app(\"relift\");\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return relift_info_main();\n    const char *dir = {dir}();\n    char save[4096];\n    snprintf(save, sizeof save, \"%s/%s\", dir ? dir : \".\", {});\n    {program}\n    int status = rl_nds_main(&prog, argc, argv);\n    {flush}();\n    return status;\n}}\n",
+            "#include <stdio.h>\n#include <relift/{header}>\n#include <relift/settings.h>\n{sig}\n{{\n    {init}();\n    rl_settings_set_app(\"relift\");\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n    const char *dir = {dir}();\n    char save[4096];\n    snprintf(save, sizeof save, \"%s/%s\", dir ? dir : \".\", {});\n    {program}\n    int status = rl_nds_main(&prog, argc, argv);\n{flush}    return rl_finish_main(status);\n}}\n",
             c_string(host.save)
         );
     };
@@ -832,7 +832,7 @@ pub fn program_c(title: &str, units: &[LiftedUnit], args: &[String], host: Host<
             "__attribute__((visibility(\"default\"))) int SDL_main(int argc, char **argv)",
             "rl_android_init",
             "rl_android_files_dir",
-            "rl_android_flush",
+            "",
         ),
         relift_guest::Entry::Ios => mobile(
             &mut s,
@@ -840,12 +840,12 @@ pub fn program_c(title: &str, units: &[LiftedUnit], args: &[String], host: Host<
             "int rl_ios_main(int argc, char **argv)",
             "rl_ios_init",
             "rl_ios_documents_dir",
-            "rl_ios_flush",
+            "    rl_ios_flush();\n",
         ),
         relift_guest::Entry::Main => {
             let _ = write!(
                 s,
-                "int main(int argc, char **argv)\n{{\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return relift_info_main();\n    {program}\n    return rl_nds_main(&prog, argc, argv);\n}}\n"
+                "int main(int argc, char **argv)\n{{\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n    {program}\n    return rl_finish_main(rl_nds_main(&prog, argc, argv));\n}}\n"
             );
         }
     }
@@ -957,6 +957,10 @@ mod tests {
             c.contains("    \"--peek\",\n    \"0x10\",\n    NULL,"),
             "{c}"
         );
+        assert!(
+            c.contains("return rl_finish_main(rl_nds_main(&prog, argc, argv));"),
+            "{c}"
+        );
         let d = data_c(&[1, 2, 3], &[&[1], &[]]);
         assert!(d.contains("#embed \"c/unit1.bin\""), "{d}");
         assert!(d.contains("rl_nds_rom_len = 3u"), "{d}");
@@ -978,7 +982,11 @@ mod tests {
             "{android}"
         );
         assert!(android.contains("args, 0u, save }"), "{android}");
-        assert!(android.contains("rl_android_flush();"), "{android}");
+        assert!(!android.contains("rl_android_flush"), "{android}");
+        assert!(
+            android.contains("return rl_finish_main(status);"),
+            "{android}"
+        );
         assert!(!android.contains("int main("), "{android}");
     }
 

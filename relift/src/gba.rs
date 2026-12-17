@@ -422,6 +422,7 @@ fn compile_wasi(
                 "core/crash.c",
                 "core/sched.c",
                 "core/sync.c",
+                "core/finish.c",
                 "core/thread.c",
                 "cpus/arm32/arm32.c",
                 "cpus/arm32/cp15.c",

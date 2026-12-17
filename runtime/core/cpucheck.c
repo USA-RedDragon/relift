@@ -5,6 +5,7 @@
  * with RL_CPU_CHECK, which runs the check from a constructor before the program's other constructors.
  */
 #include <relift/cpucheck.h>
+#include <relift/finish.h>
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -294,7 +295,7 @@ void rl_cpu_check(const rl_cpu_build *b)
     if (!video || strcmp(video, "headless"))
         SDL_ShowSimpleMessageBox(0x10u, "This game needs another CPU", msg, NULL);
 #endif
-    exit(1);
+    rl_finish_exit(1);
 }
 
 #ifdef RL_CPU_CHECK

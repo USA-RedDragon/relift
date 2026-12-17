@@ -6,6 +6,7 @@
  * hot-loaded units (devload.c).
  */
 #include "core.h"
+#include <relift/finish.h>
 #include "crash.h"
 
 #include <stdio.h>
@@ -843,5 +844,5 @@ _Noreturn void rl_bad_resume(rl_ctx *c, uint8_t *mem, uint64_t fn_guest_addr)
              (unsigned long long)rl_common(c)->pend.pc, (unsigned long long)fn_guest_addr);
     rl_report_stop(c, "bad resume", what, &m, NULL, 0);
     rl_process_exit(RL_EXIT_SOFTWARE);
-    abort();
+    rl_finish_exit(RL_EXIT_SOFTWARE);
 }

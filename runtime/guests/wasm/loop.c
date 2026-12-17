@@ -4,6 +4,7 @@
  * and a mutex-guarded inbox other threads post to.
  */
 #include "loop.h"
+#include <relift/finish.h>
 
 #include <errno.h>
 #include <pthread.h>
@@ -71,7 +72,7 @@ static void *grow(void *p, size_t *cap, size_t need, size_t size)
         c *= 2;
     void *np = realloc(p, c * size);
     if (!np)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     *cap = c;
     return np;
 }
@@ -202,7 +203,7 @@ rlw_ticket *rlw_loop_defer(rlw_loop *l, rlw_val fn)
 {
     rlw_ticket *t = calloc(1,sizeof *t);
     if (!t)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     t->loop = l;
     t->fn = rlw_retain(l->r,fn);
     t->next = l->tickets;

@@ -3,6 +3,7 @@
  * @brief See spirvval.h.
  */
 #include "spirvval.h"
+#include <relift/finish.h>
 
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
@@ -359,14 +360,14 @@ void rl_spirv_check(const uint32_t *w, size_t n, const char *what)
     FILE *p = popen(run, "w");
     if (!p) {
         fprintf(stderr, "[relift error spirv] cannot start the SPIR-V validator %s\n", cmd);
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     }
     size_t put = fwrite(w, sizeof *w, n, p);
     int st = pclose(p);
     if (put != n || st != 0) {
         fprintf(stderr, "[relift error spirv] %s is not valid SPIR-V (%zu words; %s rejected it, status %d)\n",
                 what ? what : "a module", n, cmd, st);
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     }
 #if defined(__linux__) && !defined(__ANDROID__)
     if (fd >= 0) {

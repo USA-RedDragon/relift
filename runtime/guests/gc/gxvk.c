@@ -20,6 +20,7 @@
  * vertex program's clip y points up, so the viewport is flipped (negative height) to put EFB row 0 at the top.
  */
 #include "gxvk.h"
+#include <relift/finish.h>
 #include "gxcopy.h"
 #include "gxvk_data.h"
 #include "gxvk_vk.h"
@@ -30,6 +31,7 @@
 
 #include <inttypes.h>
 #if defined(__linux__)
+#include "fault_exit.h"
 #include <errno.h>
 #include <sys/eventfd.h>
 #include <unistd.h>
@@ -1209,8 +1211,11 @@ static void rendezvous(int fd, bool send)
     do {
         n = send ? write(fd, &word, sizeof word) : read(fd, &word, sizeof word);
     } while (n < 0 && errno == EINTR);
-    if (n != sizeof word)
-        abort();
+    if (n != sizeof word) {
+        static const char failure[] = "relift: GameCube copy rendezvous failed\n";
+        /* land_copy also calls here from a synchronous memory fault. */
+        rl_fault_fatal(RL_EXIT_SOFTWARE, failure, sizeof failure - 1);
+    }
 }
 
 static void *copy_worker(void *arg)
@@ -1222,7 +1227,7 @@ static void *copy_worker(void *arg)
         if (!s)
             return NULL;
         if (s->batch == g->batch && !flush(g))
-            abort(); /* A published copy must never expose stale bytes. */
+            rl_finish_exit(RL_EXIT_SOFTWARE); /* Never expose stale bytes after a failed submit. */
         rl_vkdev_buf_invalidate(g->d, &s->buf);
         gx_texture_copy((gx_memory){g->mem.bytes, g->mem.size, NULL, g->mem.mem2, g->mem.mem2_size}, &s->src);
         s->pending = false;

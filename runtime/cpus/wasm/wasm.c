@@ -5,6 +5,7 @@
  * stack, tables, traps, instantiation and calls into lifted functions.
  */
 #include "wasm.h"
+#include <relift/finish.h>
 
 #include <string.h>
 
@@ -419,7 +420,7 @@ rl_wasm_waiter *rl_wasm_wait_async(uint8_t *mem, uint64_t a, uint32_t expected, 
     unsigned b = bucket(mem, a);
     waiter *w = calloc(1,sizeof *w);
     if (!w)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     w->addr = (uint64_t)(uintptr_t)(mem+a);
     w->bucket = b;
     w->wake = wake;
