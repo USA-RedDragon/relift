@@ -584,6 +584,7 @@ fn from_i64(b: u64, m: Mode) -> u128 {
 /// operand that is an infinity or a NaN gives 0: the model never uses such
 /// a result.
 pub fn eval(op: u8, a: u64, b: u64, c: u64, ctl: u8) -> u128 {
+    let op = op & 0xF;
     if op == VEST {
         return u128::from(vmx::lane(a, b as u32, ctl & 32 != 0));
     }
@@ -591,7 +592,6 @@ pub fn eval(op: u8, a: u64, b: u64, c: u64, ctl: u8) -> u128 {
 }
 
 fn other(op: u8, a: u64, b: u64, c: u64, ctl: u8) -> u128 {
-    let op = op & 0xF;
     let m = Mode::of(ctl);
     let xenon = ctl & 64 != 0;
     match op {
