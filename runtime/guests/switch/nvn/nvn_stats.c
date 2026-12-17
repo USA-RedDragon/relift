@@ -32,6 +32,9 @@ static struct {
     uint32_t ndriver;
     char *driver[MAX_DRIVER];
     uint64_t driver_lookups[MAX_DRIVER];
+    uint32_t nrestart;
+    uint32_t restart_index[32];
+    uint64_t restart_n[32];
 } st = { .on = -1, .lock = PTHREAD_MUTEX_INITIALIZER };
 
 /** @brief The mark of the command this thread replays now (nvn_stats_mark). */
@@ -78,6 +81,8 @@ void nvn_stats_reset(const char *path, bool on)
     memset(st.slot_name, 0, sizeof st.slot_name);
     memset(st.ops, 0, sizeof st.ops);
     memset(st.driver_lookups, 0, sizeof st.driver_lookups);
+    st.nrestart = 0;
+    memset(st.restart_n, 0, sizeof st.restart_n);
     hook();
     __atomic_store_n(&st.on, on, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&st.lock);
@@ -103,6 +108,35 @@ void nvn_stats_lookup(const char *name, nvn_stats_kind kind, uint32_t slot)
             st.driver_lookups[i]++;
     }
     pthread_mutex_unlock(&st.lock);
+}
+
+void nvn_stats_restart(uint32_t index)
+{
+    if (!nvn_stats_on())
+        return;
+    pthread_mutex_lock(&st.lock);
+    uint32_t i = 0;
+    while (i < st.nrestart && st.restart_index[i] != index)
+        i++;
+    if (i == st.nrestart && i < 32) {
+        st.restart_index[i] = index;
+        st.nrestart++;
+    } else if (i == st.nrestart) {
+        i = 31;
+    }
+    st.restart_n[i]++;
+    pthread_mutex_unlock(&st.lock);
+}
+
+uint64_t nvn_stats_restart_count(uint32_t index)
+{
+    uint64_t n = 0;
+    pthread_mutex_lock(&st.lock);
+    for (uint32_t i = 0; i < st.nrestart; i++)
+        if (st.restart_index[i] == index)
+            n = st.restart_n[i];
+    pthread_mutex_unlock(&st.lock);
+    return n;
 }
 
 void nvn_stats_call(uint32_t slot)
@@ -160,6 +194,8 @@ void nvn_stats_print(FILE *f)
     }
     for (uint32_t i = 0; i < st.ndriver; i++)
         fprintf(f, "proc\t%s\tdriver\t%llu\t-\t\n", st.driver[i], (unsigned long long)st.driver_lookups[i]);
+    for (uint32_t i = 0; i < st.nrestart; i++)
+        fprintf(f, "restart\t0x%x\t%llu\n", st.restart_index[i], (unsigned long long)st.restart_n[i]);
     pthread_mutex_unlock(&st.lock);
     for (uint32_t op = 0; op < OPS; op++) {
         uint64_t n[NVN_STATS_EVENTS], any = 0;

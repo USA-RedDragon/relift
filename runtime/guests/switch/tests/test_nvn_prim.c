@@ -13,7 +13,7 @@ static uint32_t expand(uint32_t mode, const void *idx, uint32_t itype, uint32_t 
                        bool host_last, uint32_t *out)
 {
     memset(out, 0xee, 4u * 3u * (count + 1));
-    return nvn_prim_expand(mode, idx, itype, count, restart, guest_last, host_last, out);
+    return nvn_prim_expand_marker(mode, idx, itype, count, restart, 0xffffffffu, guest_last, host_last, out);
 }
 
 static bool same(const uint32_t *a, const uint32_t *b, uint32_t n) { return !memcmp(a, b, 4u * n); }
@@ -119,7 +119,7 @@ TEST(nvn_prim_expansion_never_writes_past_its_bound)
             continue;
         for (uint32_t n = 0; n <= 64; n++) {
             memset(out, 0xee, sizeof out);
-            uint32_t got = nvn_prim_expand(mode, NULL, 0, n, false, true, false, out);
+            uint32_t got = nvn_prim_expand_marker(mode, NULL, 0, n, false, 0xffffffffu, true, false, out);
             CHECK(got <= nvn_prim_expand_max(n));
             CHECK_EQ(out[nvn_prim_expand_max(n)], 0xeeeeeeeeu);
         }
@@ -148,4 +148,77 @@ TEST(nvn_prim_what_no_list_repeats_is_named)
     CHECK(nvn_prim_inexact(NVN_DRAW_LINE_LOOP, false, &d));
     d = (nvn_prim_draw){ .fill = true, .vertex_atomics = true };
     CHECK(nvn_prim_inexact(NVN_DRAW_QUADS, false, &d));
+}
+
+TEST(nvn_prim_restart_command_accepts_custom_markers)
+{
+    nvn_gfx st = { 0 };
+    replay r = { .c = t_boot(NULL), .mem = t_mem(), .st = &st };
+    const uint32_t markers[] = { 0x80u, 0x1234u, 0x7f012345u };
+    for (unsigned i = 0; i < sizeof markers / sizeof markers[0]; i++) {
+        nvn_cmd cmd = { .op = NVN_CMD_SET_PRIMITIVE_RESTART, .x = { 0, 1, markers[i] } };
+        CHECK_EQ(nvn_draw_cmd(&r, &cmd), RL_OK);
+        CHECK(st.primitive_restart);
+        CHECK_EQ(st.restart_index, markers[i]);
+        cmd.x[1] = 0;
+        CHECK_EQ(nvn_draw_cmd(&r, &cmd), RL_OK);
+        CHECK(!st.primitive_restart);
+    }
+}
+
+static uint32_t expand_at(uint32_t mode, const void *idx, uint32_t itype, uint32_t count, uint32_t marker, uint32_t *out)
+{
+    memset(out, 0xee, 4u * 3u * (count + 1));
+    return nvn_prim_expand_marker(mode, idx, itype, count, true, marker, false, false, out);
+}
+
+TEST(nvn_prim_restart_compares_in_the_width_of_the_indices)
+{
+    uint32_t out[64];
+    /* a half-word marker that is not all ones: 0xffff is then an ordinary vertex */
+    static const uint16_t h[] = { 1, 2, 3, 0x1234, 0xffff, 5, 6 };
+    /* polygon 1,2,3 (one triangle), restart, polygon 0xffff,5,6 (one triangle) */
+    static const uint32_t tris[] = { 1, 2, 3, 0xffff, 5, 6 };
+    CHECK_EQ(expand_at(NVN_DRAW_POLYGON, h, 1, 7, 0x1234, out), 6u);
+    CHECK(same(out, tris, 6));
+    /* a byte marker is compared in 8 bits: bits above them in the marker do not matter */
+    static const uint8_t b[] = { 1, 2, 3, 0x80, 4, 5, 6 };
+    static const uint32_t btris[] = { 1, 2, 3, 4, 5, 6 };
+    CHECK_EQ(expand_at(NVN_DRAW_POLYGON, b, 0, 7, 0x80, out), 6u);
+    CHECK(same(out, btris, 6));
+    CHECK_EQ(expand_at(NVN_DRAW_POLYGON, b, 0, 7, 0xabcd80, out), 6u);
+    CHECK(same(out, btris, 6));
+    /* the all-ones byte is a vertex when the marker is 0x80 */
+    static const uint8_t ones[] = { 0xff, 0xff, 0xff };
+    CHECK_EQ(expand_at(NVN_DRAW_POLYGON, ones, 0, 3, 0x80, out), 3u);
+    /* 32-bit: an arbitrary marker; two markers in a row and a marker at each end make empty strips */
+    static const uint32_t w[] = { 7, 7, 10, 11, 12, 7, 7, 7 };
+    static const uint32_t wtris[] = { 10, 11, 12 };
+    CHECK_EQ(expand_at(NVN_DRAW_POLYGON, w, 2, 8, 7, out), 3u);
+    CHECK(same(out, wtris, 3));
+}
+
+TEST(nvn_restart_rewrite_makes_the_marker_the_host_sentinel)
+{
+    uint32_t out[8];
+    static const uint16_t h[] = { 1, 0x1234, 0xffff, 2 };
+    CHECK(nvn_restart_rewrite(h, 1, 4, 0x1234, out));
+    CHECK_EQ(out[0], 1u);
+    CHECK_EQ(out[1], 0xffffffffu);
+    CHECK_EQ(out[2], 0xffffu);
+    CHECK_EQ(out[3], 2u);
+    static const uint8_t b[] = { 0xff, 3, 0x80 };
+    CHECK(nvn_restart_rewrite(b, 0, 3, 0x80, out));
+    CHECK_EQ(out[0], 0xffu);
+    CHECK_EQ(out[2], 0xffffffffu);
+    static const uint32_t w[] = { 5, 9, 0x10000 };
+    CHECK(nvn_restart_rewrite(w, 2, 3, 9, out));
+    CHECK_EQ(out[0], 5u);
+    CHECK_EQ(out[1], 0xffffffffu);
+    CHECK_EQ(out[2], 0x10000u);
+    /* a real 32-bit index of all ones cannot be told from the sentinel: the caller must split the draw */
+    static const uint32_t clash[] = { 5, 0xffffffffu, 9 };
+    CHECK(!nvn_restart_rewrite(clash, 2, 3, 9, out));
+    /* but when it is the marker itself it is just a restart */
+    CHECK(nvn_restart_rewrite(clash, 2, 3, 0xffffffffu, out));
 }
