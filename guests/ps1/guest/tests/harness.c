@@ -10,7 +10,11 @@
  * With RELIFT_PS1_SPU_OUT set, the SPU's 44100 Hz frames go to that file as
  * 16-bit little-endian stereo pairs. A digital pad with no button held is
  * on port 1 and a freshly formatted memory card in slot 1; ports 2 are
- * empty. With RELIFT_PS1_SIO_TRACE set, each SIO0 byte goes to that file as
+ * empty. Optional argv[4] and argv[5] instead specify persistent card paths
+ * ('-' for no card; an empty argv[4] keeps the default in-memory card).
+ * argv[6] initializes guest $a0 for multi-phase fixtures, and argv[7] can
+ * detach and reinsert the default in-memory card at the specified vblank.
+ * With RELIFT_PS1_SIO_TRACE set, each SIO0 byte goes to that file as
  * a line "out in ack" (hex, hex, decimal cycles from the byte's start to
  * the /ACK, 0 for none). With RELIFT_PS1_MDEC_TRACE set, each MDEC word
  * goes to that file as a line "kind word offset" (kind 0 a command taken,
@@ -22,6 +26,7 @@
  * little-endian 16-bit words).
  */
 #include "ps1run.h"
+#include "cards.h"
 
 #include "png.h"
 
@@ -35,6 +40,7 @@
 extern const rl_unit rl_unit_ps1;
 
 static rl_ps1 *g_m;
+static rl_ps1_cards *g_cards;
 static FILE *g_audio;
 static unsigned long g_samples;
 static FILE *g_sio;
@@ -65,7 +71,7 @@ static void audio(void *user, int16_t l, int16_t r)
     fwrite(f, sizeof f, 1, g_audio);
     g_samples++;
 }
-static uint64_t g_frame_limit;
+static uint64_t g_frame_limit, g_reinsert_frame;
 static const char *g_shot;
 static const char *g_shot_frames;
 static const char *g_shot_prefix;
@@ -101,6 +107,10 @@ static void screenshot(void) { screenshot_to(g_shot); }
 static void on_vblank(void *user, uint64_t n)
 {
     (void)user;
+    if (n == g_reinsert_frame) {
+        rl_ps1_set_card(g_m, 0, NULL);
+        rl_ps1_set_card(g_m, 0, g_card);
+    }
     if (g_frame_limit && n >= g_frame_limit)
         rl_process_exit(0);
     if (!g_shot_frames || !g_shot_prefix)
@@ -122,6 +132,8 @@ static void on_vblank(void *user, uint64_t n)
 
 static void report(void)
 {
+    if (g_cards && !rl_ps1_cards_flush(g_cards))
+        fprintf(stderr, "test card flush failed\n");
     uint32_t v[3] = {0, 0, 0};
     for (int i = 0; i < 3; i++)
         rl_ps1_read(g_m, 0x1F801000u + 4u * (uint32_t)i, 4, &v[i]);
@@ -192,8 +204,20 @@ int main(int argc, char **argv)
         rl_ps1_set_spu_sink(m, audio, NULL);
     }
     rl_ps1_set_pad(m, 0, true, 0);
-    rl_ps1_card_format(g_card);
-    rl_ps1_set_card(m, 0, g_card);
+    if (argc > 5 && *argv[4]) {
+        const char *slot0 = strcmp(argv[4], "-") ? argv[4] : NULL;
+        const char *slot1 = strcmp(argv[5], "-") ? argv[5] : NULL;
+        g_cards = rl_ps1_cards_open(m, slot0, slot1);
+        if (!g_cards)
+            return 13;
+        if (!slot0)
+            rl_ps1_set_card(m, 0, NULL);
+        if (!slot1)
+            rl_ps1_set_card(m, 1, NULL);
+    } else {
+        rl_ps1_card_format(g_card);
+        rl_ps1_set_card(m, 0, g_card);
+    }
     const char *sio_out = getenv("RELIFT_PS1_SIO_TRACE");
     if (sio_out && *sio_out) {
         g_sio = fopen(sio_out, "w");
@@ -208,13 +232,15 @@ int main(int argc, char **argv)
             return 12;
         rl_ps1_set_mdec_trace(m, mdec_trace, NULL);
     }
-    g_shot = argc > 3 ? argv[3] : NULL;
+    g_shot = argc > 3 && strcmp(argv[3], "-") ? argv[3] : NULL;
     g_shot_frames = getenv("RELIFT_PS1_SHOT_FRAMES");
     g_shot_prefix = getenv("RELIFT_PS1_SHOT_PREFIX");
     const char *fl = getenv("RELIFT_PS1_FRAME_LIMIT");
     if (fl && atoi(fl) > 0)
         g_frame_limit = (uint64_t)atoll(fl);
-    if (g_frame_limit || (g_shot_frames && g_shot_prefix))
+    if (!g_cards && argc > 7)
+        g_reinsert_frame = strtoull(argv[7], NULL, 0);
+    if (g_frame_limit || g_reinsert_frame || (g_shot_frames && g_shot_prefix))
         rl_ps1_set_vblank_hook(m, on_vblank, NULL);
     rl_at_process_exit(report);
     const char *limit = getenv("RELIFT_PS1_TIME_LIMIT");
@@ -225,6 +251,8 @@ int main(int argc, char **argv)
     rl_ps1_run r;
     if (rl_ps1_run_init(&r, m, &x) != 0)
         return 6;
+    if (argc > 6)
+        r.c->r[4] = (uint32_t)strtoul(argv[6], NULL, 0);
     r.stop_on = true;
     r.stop_addr = 0x1F801008u;
     r.stop_value = 0xC0FFEEu;
@@ -232,6 +260,7 @@ int main(int argc, char **argv)
     report();
 
     rl_ps1_run_free(&r);
+    rl_ps1_cards_close(g_cards);
     if (g_audio)
         fclose(g_audio);
     rl_ps1_destroy(m);

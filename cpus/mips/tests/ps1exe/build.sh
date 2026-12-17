@@ -1,7 +1,10 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-for n in t kern libc jt jt2 jt3 fp irq vb vb2 card cd gpu spu spu1 spu2 spu3 spu4 spurel spurel1 spurel2 spurel3 spurel4 sio mdec; do
+if [ "$#" -eq 0 ]; then
+    set -- t kern libc jt jt2 jt3 fp irq vb vb2 card bu cd gpu spu spu1 spu2 spu3 spu4 spurel spurel1 spurel2 spurel3 spurel4 sio mdec
+fi
+for n do
 g=""
 [ "$n" != t ] && g="-G0"
 src=$n.c

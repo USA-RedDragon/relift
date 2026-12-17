@@ -334,6 +334,72 @@ fn the_kernel_card_slots_answer() {
     assert!(text.contains("run: 7 0 0xC0FFEE"), "{text}");
 }
 
+/// One guest creates independent persistent BIOS saves in both slots. A
+/// fresh process reopens the same images, then erases the saves. A third
+/// process leaves slot 2 empty. Each phase reports its first failed check.
+#[test]
+fn bios_card_files_share_the_sio_image_and_persist() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("ps1run-bu");
+    std::fs::create_dir_all(&dir).expect("makes the dir");
+    let slots = [dir.join("slot0.mcd"), dir.join("slot1.mcd")];
+    for p in &slots {
+        match std::fs::remove_file(p) {
+            Ok(()) => (),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(e) => panic!("cannot remove test image {p:?}: {e}"),
+        }
+    }
+    // Slot 1 begins unformatted and nonzero: a stubbed format cannot pass.
+    std::fs::write(&slots[0], vec![0xCC; 128 * 1024]).expect("seeds an unformatted card");
+    let exe = fixture_exe("bu");
+    let bin = build_runtime_harness("bu", &exe);
+    let run = |phase: &str, slot1: &std::ffi::OsStr| {
+        let text = run_runtime_harness(
+            &bin,
+            &exe,
+            &[
+                "-".as_ref(),
+                "-".as_ref(),
+                slots[0].as_os_str(),
+                slot1,
+                phase.as_ref(),
+            ],
+        );
+        assert!(text.contains(&format!("run: 0 {phase} 0xC0FFEE")), "{text}");
+        assert!(!text.contains("test card flush failed"), "{text}");
+    };
+    run("1", slots[1].as_os_str());
+    assert_eq!(std::fs::metadata(&slots[0]).unwrap().len(), 128 * 1024);
+    assert_eq!(std::fs::metadata(&slots[1]).unwrap().len(), 128 * 1024);
+    run("2", slots[1].as_os_str());
+    for p in &slots {
+        assert_eq!(
+            std::fs::read(p).unwrap()[128],
+            0xA1,
+            "deleted save in {p:?}"
+        );
+    }
+    run("3", "-".as_ref());
+}
+
+/// In-memory card operations exercise descriptor isolation, invalidation after
+/// erase, stale vblank latches, IRQ-context start, and same-buffer replacement.
+#[test]
+fn bios_card_rejects_stale_requests_and_preserves_console_fds() {
+    let exe = fixture_exe("bu");
+    let bin = build_runtime_harness("bu-lifecycle", &exe);
+    let mut failures = Vec::new();
+    for phase in ["4", "5", "6", "7", "8"] {
+        let frame = if phase == "8" { "2" } else { "0" };
+        let args = ["-", "-", "", "-", phase, frame].map(std::ffi::OsStr::new);
+        let text = run_runtime_harness(&bin, &exe, &args);
+        if !text.contains(&format!("run: 0 {phase} 0xC0FFEE")) {
+            failures.push(format!("phase {phase}: {text}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 /// ChangeClearRCnt(3, flag) (`vb2.exe`): the flag is the kernel's own
 /// acknowledge of IRQ0 after the program's elements, 1 at start. A
 /// priority 1 element that acknowledges on every second call is called
@@ -414,14 +480,17 @@ fn run_on_runtime(name: &str, cue: Option<&std::path::Path>) -> String {
     }
 }
 
-/// [`run_on_runtime`] with the harness's arguments after the PS-EXE given.
-fn run_on_runtime_args(name: &str, args: &[&std::ffi::OsStr]) -> String {
-    let exe_path = PathBuf::from(concat!(
+fn fixture_exe(name: &str) -> PathBuf {
+    PathBuf::from(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../../cpus/mips/tests/ps1exe"
     ))
-    .join(format!("{name}.exe"));
-    run_exe_on_runtime(name, &exe_path, args)
+    .join(format!("{name}.exe"))
+}
+
+/// [`run_on_runtime`] with the harness's arguments after the PS-EXE given.
+fn run_on_runtime_args(name: &str, args: &[&std::ffi::OsStr]) -> String {
+    run_exe_on_runtime(name, &fixture_exe(name), args)
 }
 
 /// The runtime libraries the harnesses link, built once per test process
@@ -481,6 +550,11 @@ fn host_ldlibs() -> Vec<String> {
 
 /// [`run_on_runtime_args`] for the PS-EXE at `exe_path`.
 fn run_exe_on_runtime(name: &str, exe_path: &std::path::Path, args: &[&std::ffi::OsStr]) -> String {
+    let bin = build_runtime_harness(name, exe_path);
+    run_runtime_harness(&bin, exe_path, args)
+}
+
+fn build_runtime_harness(name: &str, exe_path: &std::path::Path) -> PathBuf {
     let e = Exe::parse(&std::fs::read(exe_path).expect("reads the exe")).expect("a PS-EXE");
     let l = lift(&e, true);
     let tmp = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("ps1run-{name}"));
@@ -522,7 +596,15 @@ fn run_exe_on_runtime(name: &str, exe_path: &std::path::Path, args: &[&std::ffi:
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let mut child = relift_proc::command(&bin)
+    bin
+}
+
+fn run_runtime_harness(
+    bin: &std::path::Path,
+    exe_path: &std::path::Path,
+    args: &[&std::ffi::OsStr],
+) -> String {
+    let mut child = relift_proc::command(bin)
         .arg(exe_path)
         .args(args)
         .stdout(std::process::Stdio::piped())
