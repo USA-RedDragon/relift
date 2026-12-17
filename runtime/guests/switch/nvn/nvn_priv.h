@@ -2338,6 +2338,11 @@ void nvn_obj_release(nvn_obj *o);
  */
 int nvn_driver_call(rl_ctx *c, const uint8_t *mem, const char *name, const uint64_t *args, unsigned n, uint64_t *ret);
 /**
+ * @brief Whether nvn_driver_call(name) would run only the driver's own getter: it is pure and its address is known (no
+ * call of the driver's loader first, which only the replay thread makes).
+ */
+bool nvn_driver_call_ready(const char *name);
+/**
  * @brief The guest stacks of the threads that prepare replay ranges, reserved at start-up in the code region (one per
  * host thread, whatever the replay starts): their count, and the block they fill.
  */
