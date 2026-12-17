@@ -1726,7 +1726,7 @@ static void license_document(const dc *d, const rl_notice *doc, float x, float r
     size_t lo = 0, hi = g_wrap.n;
     while (lo < hi) {
         size_t mid = lo + (hi - lo) / 2;
-        if (g_wrap.lines[mid].y + g_wrap.leading + ptop <= M->notice_y)
+        if (g_wrap.lines[mid].y + g_wrap.leading / 2 < M->notice_y + size * .70f)
             lo = mid + 1;
         else
             hi = mid;
@@ -1736,7 +1736,7 @@ static void license_document(const dc *d, const rl_notice *doc, float x, float r
         float y = top + ptop + line->y - M->notice_y;
         float cy = y + g_wrap.leading / 2;
         /* Leave room for the entire glyph box, not only the top of the line. */
-        if (phone ? cy + size * .70f > top + view - bottom_pad : y + size * .3f >= top + view)
+        if (cy + size * .70f > top + view - bottom_pad)
             break;
         if (line->style == N_RULE) {
             if (y + g_wrap.leading / 2 >= top)
