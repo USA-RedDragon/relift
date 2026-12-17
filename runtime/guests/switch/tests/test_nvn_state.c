@@ -1634,3 +1634,71 @@ TEST(nvn_range_copies_of_a_queues_state_own_their_host_bank_buffers)
     nvn_gfx_range_free(&w2);
     nvn_gfx_range_free(&owner);
 }
+
+/** @brief Replays s on queue q (heap + 0x800) with ranges on the worker thread (par) or in place; hash of the calls. */
+static int par_replay(rl_ctx *c, uint64_t heap, const nvn_cmdset *s, uint64_t mem, bool par, uint64_t *hash,
+                      uint64_t *joined, uint64_t *batches, uint64_t *mismatches)
+{
+    nvn_rec_stats st0, st1;
+    nvn_rec_stats_get(&st0);
+    memset(t_mem() + mem, 0, 0x1000);
+    uint64_t t0, j0, t1, j1;
+    nvn_vk_par_counts(&t0, &j0);
+    nvn_vk_par_force(par ? 1 : 0, 0);
+    nvn_rec_test_mode(2, true);
+    uint64_t hs[64];
+    nvn_rec_test_hashes(hs, 64);
+    int rc = nvn_vk_run(c, t_mem(), heap + 0x800, s);
+    if (rc == RL_OK && !nvn_vk_settle())
+        rc = -1;
+    uint32_t n = nvn_rec_test_hashes(hs, 64);
+    *hash = n;
+    nvn_rec_stats_get(&st1);
+    *batches = st1.batches - st0.batches;
+    *mismatches = st1.mismatches - st0.mismatches;
+    nvn_rec_test_mode(-1, true);
+    nvn_vk_par_force(-1, 4);
+    nvn_vk_par_counts(&t1, &j1);
+    *joined = j1 - j0;
+    return rc;
+}
+
+/**
+ * Replay ranges prepared on the worker thread and joined write the bytes of the same ranges replayed in place, in the
+ * same batches, and the recorder runs every joined call as encoded (check mode): three runs of buffer clears (each a
+ * range), ended by buffer copies, replayed with every range handed to the worker. (The calls themselves were compared
+ * one by one when this was written: the same barriers and fills with the same arguments; two runs differ only in the
+ * batch's command buffer and its done word's sequence, serial runs too, so a whole-batch hash cannot compare them.)
+ */
+TEST(nvn_replay_ranges_prepared_on_a_worker_thread_make_the_calls_of_the_ranges_in_place)
+{
+    RECORDING(c, heap, cb);
+    IMPORTED_POOL(c, heap, gpu, mem, nvn_replay_ranges_prepared_on_a_worker_thread_make_the_calls_of_the_ranges_in_place);
+    for (int k = 0; k < 3; k++) {
+        for (int i = 0; i < 6; i++)
+            CHECK_EQ(call(c, nvnh_nvnCommandBufferClearBuffer, cb, gpu + 0x100 + 0x40 * (uint64_t)(6 * k + i), 32,
+                          0x11223344u * (uint32_t)(k + 1) + (uint32_t)i),
+                     RET);
+        CHECK_EQ(call(c, nvnh_nvnCommandBufferCopyBufferToBuffer, cb, gpu + 0x100 + 0x40 * (uint64_t)(6 * k),
+                      gpu + 0xa00 + 0x40 * (uint64_t)k, 16),
+                 RET);
+    }
+    FINISHED(s, c, cb);
+    CHECK_EQ(s->n, 21);
+    static uint8_t ser[0x1000];
+    uint64_t h_ser, h_par, j_ser, j_par, b_ser, b_par, m_ser, m_par;
+    CHECK_EQ(par_replay(c, heap, s, mem, false, &h_ser, &j_ser, &b_ser, &m_ser), RL_OK);
+    CHECK_EQ(m_ser, 0u);
+    memcpy(ser, t_mem() + mem, sizeof ser);
+    CHECK_EQ(j_ser, 0u);
+    for (int it = 0; it < 5; it++) {
+        CHECK_EQ(par_replay(c, heap, s, mem, true, &h_par, &j_par, &b_par, &m_par), RL_OK);
+        /* every range went to the worker and was joined, in the same batches, each run as encoded */
+        CHECK_EQ(j_par, 3u);
+        CHECK_EQ(h_par, h_ser);
+        CHECK_EQ(b_par, b_ser);
+        CHECK_EQ(m_par, 0u);
+        CHECK(memcmp(t_mem() + mem, ser, sizeof ser) == 0);
+    }
+    CHECK_EQ(t_mem()[mem + 0xa00 + 0x40 * 2], (uint8_t)(0x11223344u * 3));
+}

@@ -709,6 +709,15 @@ void nvn_draw_range_begin(void);
  * the join cannot move: the range is then replayed in place.
  */
 bool nvn_vk_rctx_join_arena(nvn_rctx *c, nvn_rec_seg *seg);
+/** @brief Whether nvn_vk_rctx_join_arena would place c's window now (no submit, the same slot and tracking). */
+bool nvn_vk_rctx_arena_fits(const nvn_rctx *c);
+/**
+ * @brief Test hook: replay ranges go to the worker thread (on 1, off 0, -1 the default) when they hold at least
+ * min_draws draws (the default 4).
+ */
+void nvn_vk_par_force(int on, uint32_t min_draws);
+/** @brief Replay ranges handed to the worker thread, and joined, since the start. */
+void nvn_vk_par_counts(uint64_t *tried, uint64_t *joined);
 /** @brief Whether a range prepared with c needs the replay thread instead, and why. */
 bool nvn_vk_rctx_failed(const nvn_rctx *c, const char **why);
 /** @brief The replay's context becomes from's (after joining the range from recorded), its call count moved on. */
