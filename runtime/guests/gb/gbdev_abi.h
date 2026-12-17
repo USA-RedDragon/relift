@@ -133,6 +133,8 @@ uint8_t rlgbd_double_speed(rlgbd *h);
  * 48-byte clock footer of an MBC3 with a timer. 0 without a battery.
  */
 size_t rlgbd_save_size(rlgbd *h);
+/** @brief The raw battery RAM size, without a clock footer. */
+size_t rlgbd_save_ram_size(rlgbd *h);
 /** @brief Copies the battery save into out (at most cap bytes); returns the bytes copied. */
 size_t rlgbd_save_bytes(rlgbd *h, uint8_t *out, size_t cap);
 /** @brief Loads a .sav file: the RAM prefix, then the clock footer when present. 0, or -1. */

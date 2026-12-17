@@ -10,6 +10,98 @@ mod tiny;
 
 use relift_gb_formats::synth;
 
+#[cfg(unix)]
+#[test]
+fn battery_save_rejections_preserve_the_original_file() {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let root = tiny::scratch("e2e-gb-battery");
+    let project = root.join("sample");
+    fs::create_dir(&project).unwrap();
+    let image = root.join("battery.gb");
+    let cache = root.join("cache");
+    let mut rom = synth::rom(&synth::Spec {
+        cart_type: 0x03, // MBC1 + RAM + battery
+        ram_size: 0x02,  // 8 KiB
+        ..synth::Spec::default()
+    });
+    // Enable cartridge RAM, write $5a at $a000, then loop.
+    let code = [
+        0x3e, 0x0a, 0xea, 0, 0, 0x3e, 0x5a, 0xea, 0, 0xa0, 0x18, 0xfe,
+    ];
+    rom[0x150..0x150 + code.len()].copy_from_slice(&code);
+    synth::fix_checksums(&mut rom);
+    fs::write(&image, rom).unwrap();
+    let cache_arg = cache.to_str().unwrap();
+    for args in [
+        vec!["--cache-dir", cache_arg, "import", image.to_str().unwrap()],
+        vec!["--cache-dir", cache_arg, "-j", "1", "build"],
+    ] {
+        let out = tiny::relift(&project, &args);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let save = root.join("battery.sav");
+    let run = || {
+        let out = relift_proc::command(cache.join("projects/sample/build/host/sample"))
+            .args([
+                "--headless",
+                "--no-audio",
+                "--no-learn",
+                "--frames",
+                "2",
+                "--save",
+                save.to_str().unwrap(),
+            ])
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{err}");
+        err.into_owned()
+    };
+    // Positive control: the same session writes battery RAM and creates a new file.
+    run();
+    let original = fs::read(&save).unwrap();
+    assert_eq!((original.len(), original[0]), (0x2000, 0x5a));
+
+    let unreadable = vec![0xa5; original.len()];
+    fs::write(&save, &unreadable).unwrap();
+    fs::set_permissions(&save, fs::Permissions::from_mode(0o000)).unwrap();
+    // Root can read mode-000 files; that run still exercises the length checks below.
+    let read_error = fs::File::open(&save).is_err();
+    let unreadable_err = read_error.then(run);
+    fs::set_permissions(&save, fs::Permissions::from_mode(0o600)).unwrap();
+    let unreadable_after = fs::read(&save).unwrap();
+
+    fs::write(&save, [0xa5; 17]).unwrap();
+    let short_err = run();
+    let short_after = fs::read(&save).unwrap();
+    fs::write(&save, vec![0x7b; original.len() + 1]).unwrap();
+    let long_err = run();
+    let long_after = fs::read(&save).unwrap();
+
+    assert!(
+        unreadable_after == unreadable
+            && short_after == [0xa5; 17]
+            && long_after == vec![0x7b; original.len() + 1],
+        "overwritten battery save: unreadable={}, short={}, long={}; diagnostics: {unreadable_err:?} {short_err:?} {long_err:?}",
+        unreadable_after != unreadable,
+        short_after != [0xa5; 17],
+        long_after != vec![0x7b; original.len() + 1],
+    );
+    for err in unreadable_err.into_iter().chain([short_err, long_err]) {
+        assert!(err.contains("leaving it untouched"), "{err}");
+    }
+}
+
 /// `ld a, $30; ldh ($00), a; ldh a, ($00); and $0F; ld h, $C0; ld l, a;
 /// jp hl` at `0x150`: with no button down the joypad reads `$0F`, so the
 /// jump at `0x15B` goes to `0xC00F` in work RAM, which holds no lifted code.

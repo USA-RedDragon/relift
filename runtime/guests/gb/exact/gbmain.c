@@ -18,6 +18,7 @@
 #include <relift/touchpad.h>
 #include <relift/window.h>
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -151,20 +152,32 @@ static void save_now(host *H)
 
 static void load_save(host *H)
 {
-    if (!H->save || !*H->save || !rlgbd_save_size(H->h))
+    if (!H->save || !*H->save)
         return;
-    size_t n = 0;
-    uint8_t *b = read_stream(rl_file_save_open(H->save), &n);
-    if (!b)
+    size_t size = rlgbd_save_size(H->h);
+    if (!size)
         return;
-    if (rlgbd_load_save(H->h, b, n) == 0) {
+    FILE *f = rl_file_save_open(H->save);
+    if (!f && errno == ENOENT)
+        return; /* A new save may be created. */
+
+    /* One extra byte detects an oversized image without allocating from its file size. */
+    uint8_t *b = f ? malloc(size + 1) : NULL;
+    size_t n = b ? fread(b, 1, size + 1, f) : 0;
+    bool read_ok = b && !ferror(f);
+    if (f && fclose(f) != 0)
+        read_ok = false;
+    /* MBC3 also accepts a complete RAM image without a clock footer. */
+    if (read_ok && n && (n == size || n == rlgbd_save_ram_size(H->h)) && rlgbd_load_save(H->h, b, n) == 0) {
         rl_log(RL_LOG_INFO, "gb", "loaded the save %s (%zu bytes)", H->save, n);
         H->saved = b;
         H->saved_len = n;
-    } else {
-        rl_log(RL_LOG_WARN, "gb", "the save %s does not fit this cartridge; not loaded", H->save);
-        free(b);
+        return;
     }
+    rl_log(RL_LOG_WARN, "gb", "could not %s the save %s; leaving it untouched (saving disabled for this session)",
+           read_ok ? "load" : "read", H->save);
+    free(b);
+    H->save = NULL;
 }
 
 static void audio_keep(host *H, const int16_t *pcm, uint32_t frames)
@@ -787,8 +800,8 @@ int rl_gb_main(const rl_gb_program *p, int argc, char **argv)
             fprintf(stderr, "relift-gb: a nop sled was refused\n");
             return 1;
         }
-    if (!H.in_case)
-        load_save(&H);
+    /* --case clears H.save; --frames still runs with battery persistence. */
+    load_save(&H);
     if (rl_touchpad_wanted())
         rl_ports_declare(color ? rl_gbc_ports_touchpad : rl_gb_ports_touchpad,
                          color ? rl_gbc_ports_touchpad_count : rl_gb_ports_touchpad_count);
