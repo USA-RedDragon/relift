@@ -23,6 +23,9 @@ void rl_gc_dsp_reset(rl_gc *m)
 {
     memset(&m->zelda, 0, sizeof m->zelda);
     memset(&m->wii_ax, 0, sizeof m->wii_ax);
+    memset(&m->dsp_suspended_ax, 0, sizeof m->dsp_suspended_ax);
+    memset(m->dsp_upload, 0, sizeof m->dsp_upload);
+    m->dsp_suspended_hash = m->dsp_upload_step = 0;
     m->dsp_hash = m->dsp_command = m->dsp_len = 0;
     m->ax_irq = m->ax_words = m->ax_release = 0;
     m->ax_yield = false;
@@ -212,8 +215,72 @@ void rl_gc_dsp_next(rl_gc *m)
     }
 }
 
+/* The ten-word handoff descriptor carries DRAM download, IRAM upload and
+ * DRAM upload triples, with the IRAM entry word between the last two. HLE
+ * switches supported AX profiles by image fingerprint; DSP-private DRAM
+ * transfers have no equivalent here and are rejected without changing tasks. */
+static void wii_ax_upload(rl_gc *m, uint32_t value)
+{
+    m->dsp_upload[m->dsp_upload_step++ - 1] = value;
+    if (m->dsp_upload_step != 11)
+        return;
+    m->dsp_upload_step = 0;
+    unsigned bytes = (uint16_t)m->dsp_upload[4];
+    const uint8_t *image = rl_gc_ram(m, m->dsp_upload[3], bytes);
+    if (!bytes || bytes > 0x2000 || !image || (uint16_t)m->dsp_upload[1] ||
+        (uint16_t)m->dsp_upload[8]) {
+        rl_log(RL_LOG_ERROR, "gc-dsp", "unsupported AX task transfer; retaining the active task");
+        return;
+    }
+    uint32_t hash = 0;
+    for (unsigned i = 0; i < bytes; i++) {
+        hash ^= image[i];
+        hash = hash << 3 | hash >> 29;
+    }
+    if (!rl_wii_ax_known(hash)) {
+        rl_log(RL_LOG_ERROR, "gc-dsp", "unsupported AX replacement ucode %08x; retaining the active task", hash);
+        return;
+    }
+    /* Swapping retires the old task's pending mail and delayed IRQs. Its
+     * mixer state, unlike transport state, survives suspension. */
+    rl_wii_ax *ax = &m->wii_ax;
+    ax->mail_head = ax->mail_count = 0;
+    ax->resume_waiting_for_slot = false;
+    memset(ax->yield_irqs, 0, sizeof ax->yield_irqs);
+    bool resume = hash == m->dsp_suspended_hash;
+    if (resume) {
+        *ax = m->dsp_suspended_ax;
+        m->dsp_suspended_hash = 0;
+        memset(&m->dsp_suspended_ax, 0, sizeof m->dsp_suspended_ax);
+    } else {
+        if (!m->dsp_suspended_hash) {
+            m->dsp_suspended_hash = m->dsp_hash;
+            m->dsp_suspended_ax = *ax;
+        }
+        memset(ax, 0, sizeof *ax);
+    }
+    m->dsp_hash = hash;
+    m->ax_irq = m->ax_words = 0;
+    m->ax_yield = false;
+    m->dsp_control &= ~0x80u;
+    reply(m, resume ? 0xdcd10001 : 0xdcd10000, true);
+}
+
 void rl_gc_dsp_mail(rl_gc *m, uint32_t value)
 {
+    /* Upload fields are data, even when their bits resemble mailbox commands. */
+    if (m->dsp_upload_step) {
+        wii_ax_upload(m, value);
+        return;
+    }
+    if (m->ax_yield && rl_wii_ax_known(m->dsp_hash)) {
+        /* AX task dispatch uses the low command word, not the CDD1 prefix. */
+        if ((uint16_t)value > 3) {
+            rl_log(RL_LOG_WARN, "gc-dsp", "unknown AX task mail %08x; still waiting for a task", value);
+            return;
+        }
+        value = 0xcdd10000u | (uint16_t)value;
+    }
     if (!m->dsp_hash)
         boot(m, value);
     else if (rl_gc_zelda_mail(m, value))
@@ -223,6 +290,10 @@ void rl_gc_dsp_mail(rl_gc *m, uint32_t value)
     else if (m->dsp_hash == AESND_2023 || m->dsp_hash == AESND_2022_PAD)
         aesnd(m, value);
     else if (m->ax_yield) {
+        if (value == 0xcdd10001 && rl_wii_ax_known(m->dsp_hash)) {
+            m->dsp_upload_step = 1;
+            return;
+        }
         if (value == 0xcdd10000) {
             if (rl_wii_ax_known(m->dsp_hash)) {
                 /* A list can use the last slot for YIELD. Accept one RESUME
