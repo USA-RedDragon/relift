@@ -232,19 +232,18 @@ static uint16_t statx(const ps1_spu *s)
 }
 
 /**
- * @brief Brings the SPU up to the current cycle: each step at its cycle,
+ * @brief Brings the SPU up to the requested cycle: each step at its cycle,
  * the transfer engine between them. A DMA block the engine requests on the
  * way moves at the engine's cycle; its port calls come back here and must
  * not move the engine to the CPU's cycle, so a sync inside a sync does
  * nothing.
  */
-static void spu_sync(rl_ps1 *m)
+void ps1_spu_catch_up(rl_ps1 *m, uint64_t now)
 {
     ps1_spu *s = &m->spu;
     if (s->syncing)
         return;
     s->syncing = true;
-    uint64_t now = ps1_now(m);
     while ((s->steps + 1u) * STEP_CYCLES <= now) {
         s->steps++;
         xfer_run(m, s->steps * STEP_CYCLES);
@@ -255,11 +254,15 @@ static void spu_sync(rl_ps1 *m)
     post(m);
 }
 
+static void spu_sync(rl_ps1 *m)
+{
+    ps1_spu_catch_up(m, ps1_now(m));
+}
+
 static void fire(rl_sched *sched, rl_event *e, uint64_t when)
 {
     (void)sched;
-    (void)when;
-    spu_sync(e->opaque);
+    ps1_spu_catch_up(e->opaque, when);
 }
 
 /**

@@ -183,7 +183,7 @@ static void start_seek(rl_ps1 *m, bool plain, uint8_t after)
  * as INT1 (psx-spx "Data/ADPCM Sector Filtering/Delivery", whose second
  * delivery attempt is not modeled).
  */
-static void read_sector(rl_ps1 *m)
+static void read_sector(rl_ps1 *m, uint64_t when)
 {
     ps1_cdrom *c = &m->cd;
     uint32_t slot = c->newest ^ 1u;
@@ -205,6 +205,7 @@ static void read_sector(rl_ps1 *m)
     const uint8_t *sec = c->sector[slot];
     if (c->stat & STAT_PLAY) {
         /* coverage: ps1/modes cd.mode.bit0 */
+        ps1_spu_catch_up(m, when);
         ps1_cdaudio_cdda(&c->audio, sec);
         return;
     }
@@ -212,6 +213,7 @@ static void read_sector(rl_ps1 *m)
     bool match = sec[16] == c->file && sec[17] == c->channel;
     /* coverage: ps1/modes cd.mode.bit3 cd.mode.bit6 */
     if (audio_rt && (c->mode & 0x40u) && (!(c->mode & 0x08u) || match)) {
+        ps1_spu_catch_up(m, when);
         ps1_cdaudio_xa(&c->audio, sec);
         return;
     }
@@ -628,7 +630,9 @@ static void act(rl_ps1 *m, uint32_t kind)
     case CD_SECTOR:
         if (!(c->stat & (STAT_READ | STAT_PLAY)))
             break;
-        read_sector(m);
+        /* A CPU sync can cross multiple sector deadlines. Consume the
+         * previous sector through this event before queuing new audio. */
+        read_sector(m, t);
         if (c->stat & (STAT_READ | STAT_PLAY))
             at(m, CD_SECTOR, t + period(m));
         break;
