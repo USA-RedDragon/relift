@@ -123,10 +123,9 @@ fn checked_forms_lower_to_these_sm86_instructions() {
             ),
             "LOP3.LUT P2, R1, R0, R0, R0, 0x80, !PT",
         ),
-        // Scarlet's four vertex programs (1c64ff71, 2253a56c, cdc54c06, e6f488e8) load P0 and P1 this way.
         (
-            maxwell(Op::R2p, Src::Imm, &[("SrcA", 7), ("Imm20", 3)]),
-            "R2P PR, R7, 0x3",
+            maxwell(Op::R2p, Src::Imm, &[("SrcA", 12), ("Imm20", 5)]),
+            "R2P PR, R12, 0x5",
         ),
         (
             maxwell(
@@ -1054,20 +1053,20 @@ fn texture_forms_lower_by_their_fields() {
             ),
             "stop: TXQ other than the dimensions",
         ),
-        // Scarlet's census word (program f7e360cd at 0x70): tmml lod $r12 $r10 0x8 t2d 0x2
+        // A Y-only result uses the second destination and leaves the X register unused.
         (
             maxwell(
                 Op::Tmml,
                 Src::None,
                 &[
-                    ("Dest", 12),
-                    ("SrcA", 10),
-                    ("TidB", 0x8),
+                    ("Dest", 20),
+                    ("SrcA", 5),
+                    ("TidB", 0x18),
                     ("Dim", 2),
                     ("WMask", 2),
                 ],
             ),
-            "TMML.LOD R14, R12, R10, 0x2, 0x8, 2D, 0x2",
+            "TMML.LOD R22, R20, R5, 0x2, 0x18, 2D, 0x2",
         ),
         (
             maxwell(
@@ -1114,20 +1113,19 @@ fn texture_forms_lower_by_their_fields() {
 #[test]
 fn bindless_surface_stores_and_reductions_lower_to_sm86_surface_forms() {
     let cases: &[(Inst, &str)] = &[
-        // Scarlet's census word: SUST.B 2D, data R4..R7, coordinates R0 and R1, handle R2
         (
             maxwell(
                 Op::SustB,
                 Src::None,
                 &[
-                    ("Dest", 4),
-                    ("SrcA", 0),
-                    ("SrcC", 2),
+                    ("Dest", 16),
+                    ("SrcA", 6),
+                    ("SrcC", 9),
                     ("Dim", 3),
                     ("Rgba", 15),
                 ],
             ),
-            "SUST.P.2D.IGN [R0], R4, R2",
+            "SUST.P.2D.IGN [R6], R16, R9",
         ),
         (
             maxwell(
@@ -1188,21 +1186,20 @@ fn bindless_surface_stores_and_reductions_lower_to_sm86_surface_forms() {
             ),
             "stop: SUST with a cache operation other than .WB",
         ),
-        // Scarlet's census word: SURED.B 2D MAX U32, data R0, coordinates R10 and R11, handle R1
         (
             maxwell(
                 Op::SuredB,
                 Src::None,
                 &[
-                    ("Dest", 0),
-                    ("SrcA", 10),
-                    ("SrcC", 1),
+                    ("Dest", 15),
+                    ("SrcA", 8),
+                    ("SrcC", 3),
                     ("Dim", 3),
                     ("Op", 2),
                     ("Size", 0),
                 ],
             ),
-            "SURED.D.2D.MAX.IGN [R10], R0, R1",
+            "SURED.D.2D.MAX.IGN [R8], R15, R3",
         ),
         (
             maxwell(
@@ -1272,7 +1269,7 @@ fn bindless_surface_stores_and_reductions_lower_to_sm86_surface_forms() {
     };
     assert_eq!(
         (p.fields.ra, p.fields.rb, p.fields.rc, p.fields.rd),
-        (10, 0, 1, 255)
+        (8, 15, 3, 255)
     );
     assert_eq!(
         (p.fields.tex.dim, p.fields.tex.atom, p.fields.tex.ty),
@@ -1285,7 +1282,7 @@ fn bindless_surface_stores_and_reductions_lower_to_sm86_surface_forms() {
     assert!(p.has("P"));
     assert_eq!(
         (p.fields.ra, p.fields.rb, p.fields.rc, p.fields.mask),
-        (0, 4, 2, 15)
+        (6, 16, 9, 15)
     );
 }
 
@@ -1311,7 +1308,7 @@ fn a_cull_pass_does_not_use_up_the_carry_predicate() {
     assert_eq!(free_predicate(&bundle(fcsm)), Some(6));
 }
 
-/// The forms the Scarlet census needed, each as its lowering spells it (their behavior is pinned by the sm86
+/// The forms in this instruction table, each as its lowering spells it (their behavior is pinned by the sm86
 /// crate's Maxwell known answers, `tests/kat/maxwell.rs`).
 #[test]
 fn census_forms_lower_to_these_instructions() {
@@ -1331,21 +1328,20 @@ fn census_forms_lower_to_these_instructions() {
             ),
             "pseudo FCMP.LTU.FTZ R1, R2, 1, R3",
         ),
-        // Scarlet's vertex program 1c64ff71 at 0x158: R10 = R7 >= 0 ? RZ : 1.
         (
             maxwell(
                 Op::Icmp,
                 Src::Imm,
                 &[
-                    ("Dest", 10),
+                    ("Dest", 11),
                     ("SrcA", 255),
-                    ("Imm20", 1),
-                    ("SrcC", 7),
+                    ("Imm20", 17),
+                    ("SrcC", 3),
                     ("IComp", 6),
                     ("Signed", 1),
                 ],
             ),
-            "pseudo ICMP.GE R10, RZ, 0x1, R7",
+            "pseudo ICMP.GE R11, RZ, 0x11, R3",
         ),
         (
             maxwell(
@@ -1489,7 +1485,7 @@ fn census_forms_lower_to_these_instructions() {
     }
 }
 
-/// The compute forms Scarlet's census uses, and the rest of each form's cases, lower to these instructions; the
+/// These compute form variants lower to the specified instructions; the
 /// cases the sources do not settle stop.
 #[test]
 fn compute_forms_lower_to_these_instructions() {

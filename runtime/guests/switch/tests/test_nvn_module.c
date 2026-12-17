@@ -1672,24 +1672,24 @@ TEST(nvn_store_ranges_add_a_c1_word_to_a_c0_base_or_fail_whole)
 }
 
 /*
- * The records relift's table writer gives a program with Pokemon Scarlet's shape (a doubleword at c[0][0x310] +
- * (ctaid.x * 32 + tid.x) * 16 and a word at + 0xc) and one with y and z ids (a word at c[0][0x320] + (ctaid.y * 8 +
+ * The records for a sparse element (a doubleword at c[0][0x18] + (ctaid.x * 8 + tid.x) * 32 and a word at +0x1c)
+ * and one with y and z IDs (a word at c[0][0x50] + (ctaid.y * 8 +
  * tid.y + tid.z * 128 + ctaid.z * 1024) * 4 + 0x10). gpus/table's test reads the lines between the markers and checks
  * its writer gives exactly these records, so the two sides agree on the layout.
  */
 static const nvn_iface_rec affine_recs[] = {
     /* affine records: begin */
     { NVN_IFACE_GLOBAL_STORE, 0x0u, 0x1u, 0x1u },
-    { NVN_IFACE_STORE_AFFINE, 0x310u, 0x0u, 0xcu },
-    { NVN_IFACE_STORE_AFFINE, 0x10310u, 0x0u, 0xfu },
-    { NVN_IFACE_STORE_AFFINE, 0x20310u, 0x200u, 0x0u },
-    { NVN_IFACE_STORE_AFFINE, 0x30310u, 0x0u, 0x10u },
-    { NVN_IFACE_STORE_AFFINE, 0x40310u, 0x0u, 0x0u },
-    { NVN_IFACE_STORE_AFFINE, 0x320u, 0x0u, 0x0u },
-    { NVN_IFACE_STORE_AFFINE, 0x10320u, 0x10u, 0x13u },
-    { NVN_IFACE_STORE_AFFINE, 0x20320u, 0x0u, 0x20u },
-    { NVN_IFACE_STORE_AFFINE, 0x30320u, 0x1000u, 0x0u },
-    { NVN_IFACE_STORE_AFFINE, 0x40320u, 0x4u, 0x200u },
+    { NVN_IFACE_STORE_AFFINE, 0x18u, 0x0u, 0x1cu },
+    { NVN_IFACE_STORE_AFFINE, 0x10018u, 0x0u, 0x1fu },
+    { NVN_IFACE_STORE_AFFINE, 0x20018u, 0x100u, 0x0u },
+    { NVN_IFACE_STORE_AFFINE, 0x30018u, 0x0u, 0x20u },
+    { NVN_IFACE_STORE_AFFINE, 0x40018u, 0x0u, 0x0u },
+    { NVN_IFACE_STORE_AFFINE, 0x50u, 0x0u, 0x0u },
+    { NVN_IFACE_STORE_AFFINE, 0x10050u, 0x10u, 0x13u },
+    { NVN_IFACE_STORE_AFFINE, 0x20050u, 0x0u, 0x20u },
+    { NVN_IFACE_STORE_AFFINE, 0x30050u, 0x1000u, 0x0u },
+    { NVN_IFACE_STORE_AFFINE, 0x40050u, 0x4u, 0x200u },
     /* affine records: end */
 };
 
@@ -1702,22 +1702,20 @@ TEST(nvn_store_ranges_of_affine_stores_span_every_id_below_its_count)
     m.global_store = m.store_ranged = true;
     m.recs = recs;
     m.nrecs = sizeof recs / sizeof recs[0];
-    uint8_t c0[0x400] = { 0 };
-    uint64_t b0 = 0x81230000, b1 = 0x95550000, lo[2], hi[2];
-    memcpy(c0 + 0x310, &b0, 8);
-    memcpy(c0 + 0x320, &b1, 8);
-    /* Scarlet's dispatch: 10 x 1 x 1 workgroups of 32 x 1 x 1: 320 elements of 16 bytes, exactly. The y and z entry:
-     * 1 x 3 x 2 workgroups of 1 x 4 x 5: ctaid.y <= 2, ctaid.z <= 1, tid.y <= 3, tid.z <= 4. */
-    uint32_t dims[6] = { 10, 1, 1, 32, 1, 1 };
+    uint8_t c0[0x60] = { 0 };
+    uint64_t b0 = 0x10000200, b1 = 0x20000800, lo[2], hi[2];
+    memcpy(c0 + 0x18, &b0, 8);
+    memcpy(c0 + 0x50, &b1, 8);
+    uint32_t dims[6] = { 3, 1, 1, 8, 1, 1 };
     uint32_t dims_yz[6] = { 1, 3, 2, 1, 4, 5 };
     CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, NULL, 0, dims, lo, hi, 2), 2u);
     CHECK_EQ(lo[0], b0);
-    CHECK_EQ(hi[0], b0 + 320 * 16);
+    CHECK_EQ(hi[0], b0 + 3 * 8 * 32);
     CHECK_EQ(lo[1], b1 + 0x10); /* no y or z id but 0: the one word */
     CHECK_EQ(hi[1], b1 + 0x14);
     CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, NULL, 0, dims_yz, lo, hi, 2), 2u);
     CHECK_EQ(lo[0], b0); /* ctaid.x and tid.x 0: the one element */
-    CHECK_EQ(hi[0], b0 + 16);
+    CHECK_EQ(hi[0], b0 + 32);
     CHECK_EQ(lo[1], b1 + 0x10);
     CHECK_EQ(hi[1], b1 + 0x10 + 4 * (2 * 8 + 3 + 4 * 128 + 1 * 1024) + 4);
     /* An indirect dispatch (no dims) or no room: written anywhere. */
@@ -1727,18 +1725,18 @@ TEST(nvn_store_ranges_of_affine_stores_span_every_id_below_its_count)
     dims[1] = 0;
     CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, NULL, 0, dims, lo, hi, 2), 0u);
     dims[1] = 1;
-    /* The 32-bit offset of the last invocation is 0xfffffff0 + 0xc at 2^23 workgroups, and wraps at one more. */
-    dims[0] = 0x800000;
+    /* The last 32-byte element ends at 2^32 for 2^24 workgroups; one more group wraps the offsets. */
+    dims[0] = 0x1000000;
     CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, NULL, 0, dims, lo, hi, 2), 2u);
     CHECK_EQ(hi[0], b0 + 0x100000000ull);
-    dims[0] = 0x800001;
+    dims[0] = 0x1000001;
     CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, NULL, 0, dims, lo, hi, 2), UINT32_MAX);
-    dims[0] = 10;
+    dims[0] = 3;
     /* An entry missing a part, or a base past c[0]'s end. */
     m.nrecs--;
     CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, NULL, 0, dims, lo, hi, 2), UINT32_MAX);
     m.nrecs++;
-    CHECK_EQ(nvn_store_ranges(&m, c0, 0x318, NULL, 0, dims, lo, hi, 2), UINT32_MAX);
+    CHECK_EQ(nvn_store_ranges(&m, c0, 0x53, NULL, 0, dims, lo, hi, 2), UINT32_MAX);
 }
 
 /* SR_Y_DIRECTION (Y_DIRECTION_SPEC): -1.0 for the lower-left window origin, where the draw negates Y, and 1.0 for the
@@ -1763,21 +1761,19 @@ TEST(nvn_module_y_direction_follows_the_window_origin)
 }
 
 /*
- * The load records relift's table writer gives Pokemon Scarlet's e446ca06 shapes: words of compute uniform buffer
- * slots 5 and 7 (c[0][0x260] and c[0][0x280] in the Switch 1 table) plus constants, and a doubleword at the storage
- * slot c[0][0x310] + (ctaid.x * 32 + tid.x) * 16. gpus/table's test reads the lines between the markers and checks its
- * writer gives exactly these records.
+ * Two static ranges and a 16-byte element at c[0][0x68] + (ctaid.x * 4 + tid.x) * 16. The table writer's Rust test
+ * checks these packed records byte for byte.
  */
 static const nvn_iface_rec load_recs[] = {
     /* load records: begin */
     { NVN_IFACE_GLOBAL_MEMORY, 0x1u, 0x0u, 0x0u },
-    { NVN_IFACE_LOAD_RANGE, 0x260u, 0xfffffff8u, 0x12fu },
-    { NVN_IFACE_LOAD_RANGE, 0x280u, 0x20u, 0x6fu },
-    { NVN_IFACE_LOAD_AFFINE, 0x310u, 0x0u, 0x0u },
-    { NVN_IFACE_LOAD_AFFINE, 0x10310u, 0x0u, 0xfu },
-    { NVN_IFACE_LOAD_AFFINE, 0x20310u, 0x200u, 0x0u },
-    { NVN_IFACE_LOAD_AFFINE, 0x30310u, 0x0u, 0x10u },
-    { NVN_IFACE_LOAD_AFFINE, 0x40310u, 0x0u, 0x0u },
+    { NVN_IFACE_LOAD_RANGE, 0x18u, 0xffffffecu, 0x2bu },
+    { NVN_IFACE_LOAD_RANGE, 0x38u, 0x9u, 0x1eu },
+    { NVN_IFACE_LOAD_AFFINE, 0x68u, 0x0u, 0x0u },
+    { NVN_IFACE_LOAD_AFFINE, 0x10068u, 0x0u, 0xfu },
+    { NVN_IFACE_LOAD_AFFINE, 0x20068u, 0x40u, 0x0u },
+    { NVN_IFACE_LOAD_AFFINE, 0x30068u, 0x0u, 0x10u },
+    { NVN_IFACE_LOAD_AFFINE, 0x40068u, 0x0u, 0x0u },
     /* load records: end */
 };
 
@@ -1789,20 +1785,20 @@ TEST(nvn_load_ranges_read_the_bases_from_c0_plus_their_constants)
     memset(&m, 0, sizeof m);
     m.recs = recs;
     m.nrecs = sizeof recs / sizeof recs[0];
-    uint8_t c0[0x400] = { 0 };
-    uint64_t u5 = 0x70001000, u7 = 0x70002000, s0 = 0x81230000, lo[3], hi[3];
-    memcpy(c0 + 0x260, &u5, 8);
-    memcpy(c0 + 0x280, &u7, 8);
-    memcpy(c0 + 0x310, &s0, 8);
-    uint32_t dims[6] = { 10, 1, 1, 32, 1, 1 };
+    uint8_t c0[0x80] = { 0 };
+    uint64_t a = 0x10000400, b = 0x20000800, elements = 0x30001000, lo[3], hi[3];
+    memcpy(c0 + 0x18, &a, 8);
+    memcpy(c0 + 0x38, &b, 8);
+    memcpy(c0 + 0x68, &elements, 8);
+    uint32_t dims[6] = { 5, 1, 1, 4, 1, 1 };
     CHECK(nvn_loads_ranged(&m));
     CHECK_EQ(nvn_load_ranges(&m, c0, sizeof c0, dims, lo, hi, 3), 3u);
-    CHECK_EQ(lo[0], u5 - 8);
-    CHECK_EQ(hi[0], u5 + 0x130);
-    CHECK_EQ(lo[1], u7 + 0x20);
-    CHECK_EQ(hi[1], u7 + 0x70);
-    CHECK_EQ(lo[2], s0);
-    CHECK_EQ(hi[2], s0 + 320 * 16);
+    CHECK_EQ(lo[0], a - 0x14);
+    CHECK_EQ(hi[0], a + 0x2c);
+    CHECK_EQ(lo[1], b + 9);
+    CHECK_EQ(hi[1], b + 0x1f);
+    CHECK_EQ(lo[2], elements);
+    CHECK_EQ(hi[2], elements + 5 * 4 * 16);
     /* an indirect dispatch: the affine entry has no range */
     CHECK_EQ(nvn_load_ranges(&m, c0, sizeof c0, NULL, lo, hi, 3), UINT32_MAX);
     /* a program with a load no record bounds reads anywhere */

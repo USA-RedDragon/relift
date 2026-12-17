@@ -1590,25 +1590,30 @@ fn texture_sources_leave_a_uniform_loop_counter_uniform() {
     assert!(spirv_has(&s.spirv, 224), "no OpControlBarrier");
 }
 
-/// UNIFORM_LOOP with its loop's first LDS made `HMMA.16816.F16 R8, R2,
-/// R12, R8`: a matrix operation writes only its destination, not the
-/// registers after its sources (R2 to R5 hold the counter R4), so the
-/// counter stays uniform and the BAR still runs where the whole workgroup
-/// does. Ocarina's d6cbdf3c (a loop of BARs whose HMMA sources sit next to
-/// its block's index) was refused for this.
+/// The loop's R4 counter overlaps the four A source registers R2..R5
+/// of an authored HMMA. Reading the counter does not vary it; writing
+/// a matrix result to the counter does.
 #[test]
 fn matrix_sources_leave_a_uniform_loop_counter_uniform() {
-    let mut words = UNIFORM_LOOP;
-    words[13] = 0x000f_f600_0000_0808_0000_000c_0208_723c;
-    let p = cuda(&words);
+    let with_destination = |dest: u128| {
+        let mut words = UNIFORM_LOOP;
+        words[13] = 0x723c | (dest << 16) | (2 << 24) | (20 << 32) | (255 << 64) | (1 << 75);
+        cuda(&words)
+    };
+    let p = with_destination(16);
     let t = text(&p);
     assert!(
         t.iter()
-            .any(|l| l.contains("HMMA.16816.F16 R8, R2, R12, R8")),
+            .any(|l| l.contains("HMMA.16816.F16 R16, R2, R20, RZ")),
         "{t:?}"
     );
     let s = translate(&p).unwrap_or_else(|e| panic!("{e}"));
     assert!(spirv_has(&s.spirv, 224), "no OpControlBarrier");
+    let e = translate(&with_destination(4)).err().map(|e| e.0);
+    assert!(
+        e.as_deref().is_some_and(|s| s.starts_with("BAR at ") && s.ends_with("in non-uniform control flow")),
+        "{e:?}"
+    );
 }
 
 /// `if (v % 7 == 0) return; c = __syncthreads_count(v & 1); a =
@@ -1616,7 +1621,7 @@ fn matrix_sources_leave_a_uniform_loop_counter_uniform() {
 /// stored per thread, from nvcc -arch=sm_86 -O3: BAR.RED.POPC, .AND and
 /// .OR, each read by B2R.RESULT, after a varying EXIT. Run with 4 groups of
 /// 64 on llvmpipe, its translation gave every word the RTX 3090 gave the
-/// CUDA kernel (scratch replay of the lane oot-gpu-bugs).
+/// CUDA kernel.
 const BAR_REDUCTIONS: [u128; 37] = [
     0x000fe400_078e00ff_00000a00_ff017624,
     0x000e2200_00002500_00000000_00007919,

@@ -3,7 +3,7 @@
 //! so a runtime knows the bytes a dispatch writes from its workgroup counts.
 //! The programs carry the carry pair as Maxwell's `IADD.CC` and `IADD.X` in a
 //! program that also reads the zero flag, which lowers the pair to
-//! `IADD3.CCF` (the form Pokemon Scarlet's compute programs take).
+//! `IADD3.CCF`.
 
 use relift_gpu_sm53::field::Kind;
 use relift_gpu_sm53::form::ENCODINGS;
@@ -210,15 +210,15 @@ fn affine(i: &relift_gpu_nv::translate::Interface) -> Vec<Entry> {
         .collect()
 }
 
-/// Scarlet's shape: `g = ctaid.x * 32 + tid.x`, then a doubleword at
-/// `c[0][0x310] + g * 16` and a word at `+ 0xc`.
-fn scarlet(first: Vec<I>) -> Program {
+/// Store two parts of one 32-byte element, leaving a hole between them.
+/// Eight x lanes per group index elements with `g = ctaid.x * 8 + tid.x`.
+fn sparse_element_store(first: Vec<I>) -> Program {
     let mut c = first;
-    c.extend([iscadd(38, 38, 1, 5), shl(38, 38, 4)]);
-    c.extend(base_pair(32, 38, 0x310));
+    c.extend([iscadd(38, 38, 1, 3), shl(38, 38, 5)]);
+    c.extend(base_pair(32, 38, 0x18));
     c.push(stg(2, 32, 5, 0));
-    c.push(iadd32i(4, 38, 0xc));
-    c.extend(base_pair(4, 4, 0x310));
+    c.push(iadd32i(4, 38, 0x1c));
+    c.extend(base_pair(4, 4, 0x18));
     c.push(stg(3, 4, 4, 0));
     compute(c)
 }
@@ -229,14 +229,14 @@ fn ids() -> Vec<I> {
 
 #[test]
 fn a_store_at_a_base_plus_strided_ids_records_its_exact_bytes() {
-    let i = interface(&scarlet(ids()));
+    let i = interface(&sparse_element_store(ids()));
     assert!(i.global_store);
     assert!(!i.unranged_stores, "{:?}", i.store_affine);
-    // ctaid.x * 512 + tid.x * 16; the doubleword at k 0 reaches bytes 0..=7,
-    // the word at k 0xc bytes 0xc..=0xf
+    // ctaid.x * 256 + tid.x * 32; the doubleword at k 0 reaches bytes 0..=7,
+    // the word at k 0x1c bytes 0x1c..=0x1f.
     assert_eq!(
         affine(&i),
-        vec![(0x310, [512, 0, 0, 16, 0, 0], (0, 0xc, 0, 0xf))]
+        vec![(0x18, [256, 0, 0, 32, 0, 0], (0, 0x1c, 0, 0x1f))]
     );
 }
 
@@ -272,15 +272,15 @@ fn near_misses_keep_the_program_unranged() {
         let i = interface(p);
         !i.unranged_stores && !i.store_affine.is_empty()
     };
-    assert!(ranged(&scarlet(ids())), "the twin");
+    assert!(ranged(&sparse_element_store(ids())), "the twin");
     // tid.x replaced by a value loaded from memory
     assert!(
-        !ranged(&scarlet(vec![s2r(38, CTAID_X), ldg(1, 40)])),
+        !ranged(&sparse_element_store(vec![s2r(38, CTAID_X), ldg(1, 40)])),
         "a loaded value"
     );
     // R1 never written: unbounded
     assert!(
-        !ranged(&scarlet(vec![s2r(38, CTAID_X)])),
+        !ranged(&sparse_element_store(vec![s2r(38, CTAID_X)])),
         "an unwritten register"
     );
     // R1 written on one path only (a guarded S2R)
@@ -289,13 +289,13 @@ fn near_misses_keep_the_program_unranged() {
         ..s2r(1, TID_X)
     };
     assert!(
-        !ranged(&scarlet(vec![s2r(38, CTAID_X), guarded])),
+        !ranged(&sparse_element_store(vec![s2r(38, CTAID_X), guarded])),
         "a guarded write"
     );
-    // g << tid.y: a multiplier that is not a constant (the twin shifts by 4)
+    // g << tid.y: a multiplier that is not a constant (the twin shifts by 5)
     let mut c = ids();
-    c.extend([s2r(2, TID_Y), iscadd(38, 38, 1, 5), shl_r(38, 38, 2)]);
-    c.extend(base_pair(32, 38, 0x310));
+    c.extend([s2r(2, TID_Y), iscadd(38, 38, 1, 3), shl_r(38, 38, 2)]);
+    c.extend(base_pair(32, 38, 0x18));
     c.push(stg(2, 32, 5, 0));
     assert!(!ranged(&compute(c)), "a multiplier that is an id");
 }
@@ -335,18 +335,16 @@ fn guarded(x: I) -> I {
     I { fields: f, ..x }
 }
 
-/// Pokemon Scarlet's e446ca06 loads: a word at `c[0][0x280] + 0x24` (compute
-/// uniform buffer slot 7 of the Switch 1 table), 16 bytes at `+ 0x40`, and
-/// 16 bytes at `c[0][0x310] + (ctaid.x * 32 + tid.x) * 16`: each recorded
-/// with its exact bytes, and the program's loads all ranged.
+/// Read one word and one vector from a static base and a 16-byte element
+/// indexed by four x lanes per group from a separate base.
 #[test]
 fn loads_from_a_c0_pair_or_affine_ids_record_their_bytes() {
     let mut c = ids();
-    c.extend([mov_c0(44, 0x280), mov_c0(45, 0x284)]);
-    c.push(ldg_at(0, 44, 4, 0x24));
-    c.push(ldg_at(4, 44, 6, 0x40));
-    c.extend([iscadd(38, 38, 1, 5), shl(38, 38, 4)]);
-    c.extend(base_pair(32, 38, 0x310));
+    c.extend([mov_c0(44, 0x40), mov_c0(45, 0x44)]);
+    c.push(ldg_at(0, 44, 4, 0x14));
+    c.push(ldg_at(4, 44, 6, 0x30));
+    c.extend([iscadd(38, 38, 1, 2), shl(38, 38, 4)]);
+    c.extend(base_pair(32, 38, 0x68));
     c.push(ldg_at(8, 32, 6, 0));
     let i = interface(&compute(c));
     assert!(i.global_memory);
@@ -356,14 +354,14 @@ fn loads_from_a_c0_pair_or_affine_ids_record_their_bytes() {
             .iter()
             .map(|(&k, &v)| (k, v))
             .collect::<Vec<_>>(),
-        vec![(0x280, (0x24, 0x4f))]
+        vec![(0x40, (0x14, 0x3f))]
     );
     let a: Vec<Entry> = i
         .load_affine
         .iter()
         .map(|(s, a)| (s.c0, s.ids, (a.k_lo, a.k_hi, a.lo, a.hi)))
         .collect();
-    assert_eq!(a, vec![(0x310, [512, 0, 0, 16, 0, 0], (0, 0, 0, 0xf))]);
+    assert_eq!(a, vec![(0x68, [64, 0, 0, 16, 0, 0], (0, 0, 0, 0xf))]);
 }
 
 /// A load whose base came from memory, a pair under a guard the load does
@@ -378,25 +376,25 @@ fn load_near_misses_keep_the_loads_unranged() {
             .interface
             .unranged_loads
     };
-    let pair = || vec![mov_c0(44, 0x280), mov_c0(45, 0x284)];
+    let pair = || vec![mov_c0(44, 0x40), mov_c0(45, 0x44)];
     let mut twin = pair();
     twin.push(ldg_at(0, 44, 4, 0x24));
     assert!(!unranged(twin), "the twin");
-    // the base loaded from memory (dbbf1482's shape)
+    // the base loaded from memory
     let mut c = pair();
     c.push(ldg_at(2, 44, 5, 0));
     c.push(ldg_at(0, 2, 4, 0));
     assert!(unranged(c), "a base loaded from memory");
     // a guarded pair read by an unguarded load
-    let mut c = vec![guarded(mov_c0(44, 0x280)), guarded(mov_c0(45, 0x284))];
+    let mut c = vec![guarded(mov_c0(44, 0x40)), guarded(mov_c0(45, 0x44))];
     c.push(ldg_at(0, 44, 4, 0x24));
     assert!(unranged(c), "a guarded pair");
-    // the same guard on the pair and the load (e446ca06's @P0 MOV, @P0 LDG)
-    let mut c = vec![guarded(mov_c0(4, 0x340)), guarded(mov_c0(5, 0x344))];
-    c.push(guarded(ldg_at(0, 4, 4, 0)));
+    // the same guard on the pair and the load
+    let mut c = vec![guarded(mov_c0(44, 0x40)), guarded(mov_c0(45, 0x44))];
+    c.push(guarded(ldg_at(0, 44, 4, 0x24)));
     assert!(!unranged(c), "one guard");
     // words that are not a doubleword
-    let mut c = vec![mov_c0(44, 0x280), mov_c0(45, 0x28c)];
+    let mut c = vec![mov_c0(44, 0x40), mov_c0(45, 0x4c)];
     c.push(ldg_at(0, 44, 4, 0x24));
     assert!(unranged(c), "a split pair");
 }
