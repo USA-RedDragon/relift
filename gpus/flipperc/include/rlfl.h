@@ -137,6 +137,11 @@ int rlfl_set_pe(rlfl *g, uint32_t mode);
  * Pass NULL to restore full draws. The callback receives the sink user; returns 0 or -1 for a NULL front end. */
 int rlfl_set_empty_sink(rlfl *g, void (*empty)(void *user, uint32_t gen_mode, uint32_t pe_control));
 
+/** @brief Gives a Wii front end its MEM2 (physical 0x10000000 up), where Wii games keep display lists, arrays,
+ * palettes and textures, and switches on Hollywood's wider palette fetch. 0, or -1 for a NULL front end or a NULL
+ * mem2 with a length; mem2 stays readable for the front end's life. */
+int rlfl_set_mem2(rlfl *g, const uint8_t *mem2, size_t mem2_len);
+
 /** @brief Gives the front end the host's write stamps of physical main memory [addr, addr + len): a value that changes
  *  whenever a byte of it is written (rl_wstamp_arm, which also starts watching it). A texture drawn again with the same
  *  registers and stamp is not read again. stamp NULL: none (each draw compares the bytes). 0, or -1 for NULL g. */

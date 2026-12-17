@@ -97,6 +97,44 @@ fn cpu_efb_access_sees_complete_bp_writes_without_a_draw() {
 }
 
 #[test]
+fn a_wii_front_end_reads_display_lists_from_mem2() {
+    unsafe extern "C" fn finish(user: *mut c_void) {
+        // SAFETY: the test supplies a live counter through the sink.
+        unsafe { *user.cast::<u32>() += 1 };
+    }
+    // A display list at MEM2's start (physical 0x1000_0000): a draw-done BP
+    // write, BP 0x45 = 2, that finishes.
+    let mut mem2 = [0u8; 64];
+    mem2[..5].copy_from_slice(&[0x61, 0x45, 0, 0, 2]);
+    let mem1 = [0u8; 64];
+    let mut finishes = 0u32;
+    let sink = RlflSink {
+        user: (&mut finishes as *mut u32).cast(),
+        draw: None,
+        copy: None,
+        finish: Some(finish),
+        token: None,
+        feedback: None,
+    };
+    let call = [0x40_u8, 0x10, 0, 0, 0, 0, 0, 0, 32];
+    // SAFETY: mem1, mem2 and finishes outlive g; the sink matches its user.
+    unsafe {
+        let g = rlfl_new(mem1.as_ptr(), mem1.len(), &sink);
+        assert_ne!(
+            rlfl_write(g, call.as_ptr(), call.len()),
+            0,
+            "MEM1 only: outside memory"
+        );
+        assert_eq!(finishes, 0);
+        assert_eq!(rlfl_set_mem2(g, mem2.as_ptr(), mem2.len()), 0);
+        assert_eq!(rlfl_write(g, call.as_ptr(), call.len()), 0);
+        assert_eq!(finishes, 1);
+        rlfl_free(g);
+        assert_eq!(rlfl_set_mem2(std::ptr::null_mut(), mem2.as_ptr(), 1), -1);
+    }
+}
+
+#[test]
 fn empty_callback_is_optional_and_observes_pe_control() {
     unsafe extern "C" fn empty(user: *mut c_void, mode: u32, pe: u32) {
         // SAFETY: the test supplies a live pair through the sink.
