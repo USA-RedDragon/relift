@@ -2253,9 +2253,9 @@ uint64_t nvn_obj_serial(uint64_t addr, uint32_t kind);
 uint64_t nvn_obj_pools_removed(void);
 /** @brief Describes the last removal of the object at addr (kind, how, thread, age) into out; false when none is remembered. */
 bool nvn_obj_gone(uint64_t addr, char *out, size_t n);
-/** @brief The first vi vsync after t (CLOCK_MONOTONIC ns), for the headless pacing measurement mode. */
+/** @brief The first VI vsync after t, on the guest clock in fixed step and CLOCK_MONOTONIC otherwise. */
 int64_t nvn_vsync_after(int64_t t);
-/** @brief Wait on the same host deadline as the VI event thread. */
+/** @brief Wait on the same deadline as the VI event, in its clock domain. */
 void nvn_vsync_wait(int64_t at);
 /** @brief The time between two vsyncs of the vi timeline (ns). */
 int64_t nvn_vsync_period(void);
@@ -2286,6 +2286,8 @@ void nvn_window_acquire_sync(uint32_t textures, uint64_t sync, uint64_t texture)
  * INT64_MIN without a device timeline.
  */
 int64_t nvn_pace_reap_check(int early);
+/** @brief Exercise window pacing with no GPU work, in the given test mode. */
+void nvn_pace_test_frames(uint32_t frames, uint32_t interval, bool wait_at_present);
 /** @brief One line of the frame trace (stats.trace), with rl_trace's kinds and fields. */
 void nvn_trace(char kind, uint64_t a, uint64_t b, uint64_t c);
 /** @brief Whether the frame trace (stats.trace) is on. */

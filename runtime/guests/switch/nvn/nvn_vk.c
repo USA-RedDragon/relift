@@ -15634,7 +15634,8 @@ static int64_t pace_shown(uint64_t k)
     if (pace.shown[i])
         return pace.shown[i];
     int64_t earliest = pace.call_at[i], done = reaped_at(pace.value[i]);
-    if (done > earliest)
+    /* GPU completion still gates reuse, but its host timestamp is not a guest clock deadline. */
+    if (!hos_fixed() && done > earliest)
         earliest = done;
     if (k && k + PACE_RING > pace.n) {
         int64_t prev = pace_shown(k - 1);
@@ -15651,7 +15652,7 @@ static void pace_present(uint32_t interval, uint64_t source)
     int mode = pace_mode();
     if (mode == 3 || interval == 0)
         return;
-    int64_t now = now_ns();
+    int64_t now = hos_fixed() ? (int64_t)hos_clock_ns() : now_ns();
     int64_t earliest = pace.last + (int64_t)(interval > 1 ? interval - 1 : 0) * nvn_vsync_period();
     int64_t at = nvn_vsync_after(now > earliest ? now : earliest);
     pace.last = at;
@@ -15860,6 +15861,22 @@ static int pace_check(rl_ctx *c, uint64_t sync, bool copied)
 int nvn_pace_check(rl_ctx *c, uint64_t sync) { return pace_check(c, sync, false); }
 
 int nvn_pace_copy_check(rl_ctx *c, uint64_t sync) { return pace_check(c, sync, true); }
+
+void nvn_pace_test_frames(uint32_t frames, uint32_t interval, bool wait_at_present)
+{
+    int saved = pace.mode;
+    memset(&pace, 0, sizeof pace);
+    pace.mode = wait_at_present ? 2 : 1;
+    for (uint32_t i = 0; i < frames; i++) {
+        pace_present(interval, 0);
+        if (!wait_at_present) {
+            nvn_pace_acquire(2);
+            nvn_pace_settle_now();
+        }
+    }
+    memset(&pace, 0, sizeof pace);
+    pace.mode = saved;
+}
 
 int64_t nvn_pace_reap_check(int early)
 {
