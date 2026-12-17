@@ -1896,23 +1896,33 @@ void rl_gxvk_raw_capture(rl_gxvk *g, bool enable)
     pthread_mutex_unlock(&g->lock);
 }
 
+/* Publish the decoded VI frame under g->lock, independently of any dump request. */
+static bool deliver_xfb_frame(rl_gxvk *g, uint64_t field, uint32_t addr, uint32_t odd, uint32_t width,
+                              uint32_t height, uint32_t stride)
+{
+    size_t span = (size_t)(height - 1) * stride + 2 * width;
+    const uint8_t *even = width && height ? gx_ram(g->mem, addr, span) : NULL;
+    const uint8_t *oddp = odd ? gx_ram(g->mem, odd, span) : NULL;
+    if (g->raw_capture || !even || (odd && !oddp) || (width & 1) || width > 2032 || height > 1023 ||
+        !frame_size(g, width, odd ? 2 * height : height))
+        return false;
+
+    for (size_t i = 0; i < height; i++) {
+        uint8_t *row = g->frame + i * width * (odd ? 8 : 4);
+        gx_scanline(even + i * stride, row, width);
+        if (odd)
+            gx_scanline(oddp + i * stride, row + width * 4, width);
+    }
+    g->fno = field;
+    return true;
+}
+
 void rl_gxvk_scanout(void *user, uint64_t field, uint32_t addr, uint32_t odd, uint32_t width, uint32_t height, uint32_t stride)
 {
     rl_gxvk *g = user;
     pthread_mutex_lock(&g->lock);
-    size_t span = (size_t)(height - 1) * stride + 2 * width;
-    const uint8_t *even = width && height ? gx_ram(g->mem, addr, span) : NULL;
-    const uint8_t *oddp = odd ? gx_ram(g->mem, odd, span) : NULL;
-    if (!g->raw_capture && even && (!odd || oddp) && !(width & 1) && width <= 2032 && height <= 1023 &&
-        frame_size(g, width, odd ? 2 * height : height)) {
-        for (size_t i = 0; i < height; i++) {
-            uint8_t *row = g->frame + i * width * (odd ? 8 : 4);
-            gx_scanline(even + i * stride, row, width);
-            if (odd)
-                gx_scanline(oddp + i * stride, row + width * 4, width);
-        }
-        g->fno = field;
-        dump_frame(g, g->fno);
+    if (deliver_xfb_frame(g, field, addr, odd, width, height, stride)) {
+        dump_frame(g, field);
         tex_trim(g);
     }
     pthread_mutex_unlock(&g->lock);
