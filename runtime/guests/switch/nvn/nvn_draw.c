@@ -4805,6 +4805,12 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
                      .xguest_last = st->provoking_last, .xhost_last = k.provoking_last };
     if (ph.on > 0 || NVN_ATTR_ON())
         ph_mark(PH_PIPELINE);
+    /* Preparing the memory scratch waits for its previous use. A flush retires the descriptor sets and arena
+     * ranges stage_draw allocates, so wait first. Native capture marks writes only after staging synced mirrors. */
+    nvn_xfb_draw xd;
+    bool memory = last && last->xfb_record;
+    if (memory && (rc = nvn_xfb_draw_prepare(r, last, mode, count, &xd)) != RL_OK)
+        return rc;
     if ((rc = nvn_vk_stage(r, stage_draw, &dd, "a draw")) != RL_OK)
         return rc;
     if (ph.on > 0 || NVN_ATTR_ON())
@@ -4818,8 +4824,7 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
             nvn_pool_use_read(iaddr, (uint64_t)count << itype);
     }
     AMARK("draw: pool use");
-    nvn_xfb_draw xd;
-    if ((rc = nvn_xfb_draw_prepare(r, last, mode, count, &xd)) != RL_OK)
+    if (!memory && (rc = nvn_xfb_draw_prepare(r, last, mode, count, &xd)) != RL_OK)
         return rc;
     fp.xfb_scratch = xd.scratch;
     VkRect2D area;
