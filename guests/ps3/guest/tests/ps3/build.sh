@@ -5,19 +5,28 @@
 # SELF and pkg for the console.
 #   PS3DEV=<ps3dev> PS3DK=<PSL1GHT install> SAMPLES=<ps3dk/samples/spu> \
 #   INC_SPU=<ps3dk/sdk/include-spu> OUT=<dir> build.sh
+# Set ELF_ONLY=1 to stop at the linked, stripped PPU ELF used by the host tests.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 : "${PS3DEV:?}" "${PS3DK:?}" "${SAMPLES:?}" "${INC_SPU:?}" "${OUT:?}"
-out=$OUT
+PS3DEV=$(cd "$PS3DEV" && pwd)
+PS3DK=$(cd "$PS3DK" && pwd)
 name=hello_spu_simd
-mkdir -p "$out"
+mkdir -p "$OUT"
+out=$(cd "$OUT" && pwd)
 export PS3DK
 PATH="$PS3DEV/bin:$PS3DEV/ppu/bin:$PS3DEV/spu/bin:$PATH"
-s=$SAMPLES/hello-spu-simd
+s=$(cd "$SAMPLES/hello-spu-simd" && pwd)
+spu_inc=$(cd "$INC_SPU" && pwd)
+spu_lib=$(cd "$PS3DK/spu/lib" && pwd)
+spu_sdk_inc=$(cd "$PS3DK/spu/include" && pwd)
 
-"$PS3DEV/spu/bin/spu-g++" -O2 -std=c++17 -Dsys_spu_thread_exit=spu_thread_exit \
-    -I"$INC_SPU" -I"$PS3DK/spu/include" -o "$out/$name.spu.elf" \
-    "$s/spu/source/main.cpp" -L"$PS3DK/spu/lib" -lsputhread -lsimdmath -lm
+# The SPU linker copies its output argument into .note.spu_name. A compiler
+# prefix map does not cover this note, so pass a basename from inside OUT.
+(cd "$out" && spu-g++ -O2 -std=c++17 -Dsys_spu_thread_exit=spu_thread_exit \
+    -ffile-prefix-map="$s"=. -ffile-prefix-map="$out"=. \
+    -I"$spu_inc" -I"$spu_sdk_inc" -o "$name.spu.elf" \
+    "$s/spu/source/main.cpp" -L"$spu_lib" -lsputhread -lsimdmath -lm)
 cp "$out/$name.spu.elf" "$out/${name}_bin"
 (cd "$out" && bin2s -a 64 "${name}_bin" | ppu-as -o spu.o)
 cat > "$out/${name}_bin.h" <<H
@@ -28,15 +37,17 @@ extern const u32 ${name}_bin_size;
 H
 
 cflags="-O2 -mcpu=cell -mhard-float -ffunction-sections -fdata-sections"
-ppu-gcc $cflags -I"$PS3DK/ppu/include" -I"$out" -Dmain=sample_main -Dprintf=rl_printf \
+ppu-gcc $cflags -ffile-prefix-map="$s"=. -ffile-prefix-map="$out"=. \
+    -I"$PS3DK/ppu/include" -I"$out" -Dmain=sample_main -Dprintf=rl_printf \
     -include stdio.h -c "$s/source/main.c" -o "$out/sample.o"
-ppu-gcc $cflags -I"$PS3DK/ppu/include" -DOUT_PATH=\"/dev_hdd0/tmp/$name.txt\" \
+ppu-gcc $cflags -ffile-prefix-map="$here"=. -I"$PS3DK/ppu/include" -DOUT_PATH=\"/dev_hdd0/tmp/$name.txt\" \
     -c "$here/rl_out.c" -o "$out/rl_out.o"
 ppu-gcc -mcpu=cell -B"$PS3DK/ppu/lib/" -B"$PS3DEV/ppu/powerpc64-ps3-elf/lib/" -L"$PS3DK/ppu/lib" \
     "$out/sample.o" "$out/rl_out.o" "$out/spu.o" -lrt -llv2 -lm -o "$out/$name.elf"
 
 ppu-strip "$out/$name.elf" -o "$out/$name.stripped.elf"
 sprxlinker "$out/$name.stripped.elf"
+[ "${ELF_ONLY:-0}" != 1 ] || exit 0
 make_self "$out/$name.stripped.elf" "$out/$name.self"
 
 appid=RLFT00003
