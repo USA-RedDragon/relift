@@ -38,13 +38,14 @@ typedef enum rl_vkacct_kind {
     RL_VKACCT_KIND_N
 } rl_vkacct_kind;
 
-/** @brief One call site's totals (rl_vkacct_site_get). */
+/** @brief One device's call site totals (rl_vkacct_site_get). */
 typedef struct rl_vkacct_site_stats {
     rl_vkacct_kind kind;
     uintptr_t at;
     uint64_t made, gone, bytes;
     uint64_t steady_made;
     bool alarmed;
+    uint64_t device;
 } rl_vkacct_site_stats;
 
 /** @brief Where a present tick comes from: a guest's own frame (rl_frame_presented) or the core presenter. */

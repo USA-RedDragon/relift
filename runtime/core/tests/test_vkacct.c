@@ -240,7 +240,7 @@ TEST(vkacct_counts_are_exact_and_each_device_calls_its_own_functions)
     CHECK(find(RL_VKACCT_BUFFER, &st) && st.made == 111 && st.gone == 111 && st.bytes == 11100 && st.steady_made == 81);
 }
 
-TEST(vkacct_equal_handles_retire_on_the_creating_device)
+static void equal_handles(uintptr_t site2)
 {
     setup(1, 1);
     rlvk_gipa_fn gipa = (rlvk_gipa_fn)rl_vkacct_wrap_gipa((void *)(uintptr_t)f_gipa);
@@ -256,23 +256,37 @@ TEST(vkacct_equal_handles_retire_on_the_creating_device)
     CHECK_EQ(V.cbuf(1, &bi, NULL, &a), RLVK_SUCCESS);
     next_handle = seed; /* Device 2 can issue the same non-dispatchable handle. */
     bi.size = 256;
-    rl_vkacct_from(0xbb);
+    rl_vkacct_from(site2);
     CHECK_EQ(make2(2, &bi, NULL, &b), RLVK_SUCCESS);
     CHECK_EQ(a, b);
     drop2(2, b, NULL);
     rl_vkacct_site_stats first, second;
     CHECK_EQ(rl_vkacct_sites(), 2);
     CHECK(rl_vkacct_site_get(0, &first) && rl_vkacct_site_get(1, &second));
+    CHECK_EQ(first.device, 1);
+    CHECK_EQ(second.device, 2);
     CHECK(first.at == 0xaa && first.made == 1 && first.bytes == 64);
-    CHECK(second.at == 0xbb && second.made == 1 && second.bytes == 256);
+    CHECK(second.at == site2 && second.made == 1 && second.bytes == 256);
     CHECK_EQ(first.gone, 0);
     CHECK_EQ(second.gone, 1);
     rl_vkacct_present();
+    CHECK_EQ(count("device=0x1"), 1);
+    CHECK_EQ(count("device=0x2"), 1);
     V.dbuf(1, a, NULL);
     CHECK(rl_vkacct_site_get(0, &first) && rl_vkacct_site_get(1, &second));
     CHECK_EQ(first.gone, 1);
     CHECK_EQ(second.gone, 1);
     done();
+}
+
+TEST(vkacct_equal_handles_retire_on_the_creating_device)
+{
+    equal_handles(0xbb);
+}
+
+TEST(vkacct_equal_handles_at_one_call_site_keep_separate_device_totals)
+{
+    equal_handles(0xaa);
 }
 
 TEST(vkacct_a_wrapper_above_names_its_own_caller)
