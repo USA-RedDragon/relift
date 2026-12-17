@@ -72,7 +72,11 @@ mod tests {
             ("[game]\ntitle = 42\nname = ' '\n", "relift"),
             ("", "relift"),
         ] {
-            fs::write(root.0.join(crate::projectfile::FILE), project).unwrap();
+            relift_cache::write_if_changed(
+                &root.0.join(crate::projectfile::FILE),
+                project.as_bytes(),
+            )
+            .unwrap();
             stage_viewer(&root.0).unwrap();
             let actual = fs::read(root.0.join("index.html")).unwrap();
             let expected = format!("{before}<p id=\"game-title\">{title}</p>{after}");
