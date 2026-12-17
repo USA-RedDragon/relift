@@ -114,12 +114,33 @@ static uint32_t deliver(rl_ctx *c, uint8_t *mem, uint32_t cls, uint32_t spec)
     return 0;
 }
 
+void ps1_kernel_signal(rl_ctx *c, uint8_t *mem, uint32_t cls, uint32_t spec)
+{
+    uint32_t saved[32], hi = c->hi, lo = c->lo;
+    memcpy(saved, c->r, sizeof saved);
+    deliver(c, mem, cls, spec);
+    memcpy(c->r, saved, sizeof saved);
+    c->hi = hi;
+    c->lo = lo;
+}
+
 /** @brief UnDeliverEvent: ready mode 2000h events of the class and spec go back to busy. */
 static void undeliver(uint32_t cls, uint32_t spec)
 {
     for (uint32_t i = 0; i < EVENTS; i++)
         if (g_events[i].state == EV_READY && g_events[i].cls == cls && g_events[i].spec == spec && g_events[i].mode == 0x2000u)
             g_events[i].state = EV_ENABLED;
+}
+
+void ps1_kernel_enable_card_irq(rl_ctx *c)
+{
+    uint32_t mask = rd32(c, 0x1F801074u);
+    wr32(c, 0x1F801074u, mask | RL_PS1_IRQ_VBLANK);
+    /* Leave IEc off in a callback on the exception stack. RFE restores it. */
+    if (!g_in_exception) {
+        c->cp0_status |= RL_R3000A_SR_IEC | (1u << 10);
+        rl_r3000a_cp0_sync(c);
+    }
 }
 
 static void ktrace(const char *v, rl_ctx *c)
@@ -132,6 +153,8 @@ static void ktrace(const char *v, rl_ctx *c)
 static uint64_t kernel_a(rl_ctx *c, uint8_t *mem)
 {
     ktrace("A", c);
+    if (ps1_kernel_card_call(c, mem, 'A', c->r[9]))
+        return back(c, mem);
     switch (c->r[9]) {
     /* coverage: ps1/modes bios.A0.49 */
     case 0x49: /* GPU_cw(word): a GP0 command word; returns gpu_sync's value */
@@ -180,6 +203,8 @@ static void poll_pads(rl_ps1_run *r)
 static uint64_t kernel_b(rl_ctx *c, uint8_t *mem)
 {
     ktrace("B", c);
+    if (ps1_kernel_card_call(c, mem, 'B', c->r[9]))
+        return back(c, mem);
     event *e;
     switch (c->r[9]) {
     case 0x07: /* DeliverEvent(class, spec) */
@@ -361,6 +386,7 @@ static void default_vblank(rl_ctx *c, uint8_t *mem)
     if (g_clear_rcnt[3])
         rl_ps1_write(c->machine, 0x1F801070u, 4, ~(uint32_t)RL_PS1_IRQ_VBLANK);
     poll_pads(rl_ps1_run_current());
+    ps1_kernel_card_vblank(c, mem);
     deliver(c, mem, 0xF2000003u, 2);
 }
 

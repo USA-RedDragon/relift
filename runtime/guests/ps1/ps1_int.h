@@ -236,6 +236,7 @@ typedef struct ps1_sio_card {
     uint32_t n;
     uint8_t pending[130];
     uint64_t dirty;
+    uint64_t insertion;
 } ps1_sio_card;
 
 /** @brief The MDEC: its FIFOs, the command being run, its tables and the decode state. */

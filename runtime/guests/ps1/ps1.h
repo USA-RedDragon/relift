@@ -315,7 +315,15 @@ RL_RUNTIME_API void rl_ps1_set_pad(rl_ps1 *m, uint32_t port, bool connected, uin
 RL_RUNTIME_API bool rl_ps1_pad_data(const rl_ps1 *m, uint32_t port, uint8_t out[4]);
 /** @brief Inserts the RL_PS1_CARD_SIZE-byte memory card image data (kept and written by the machine; NULL removes the card) in slot 0 or 1; its FLAG byte starts at 08h. */
 RL_RUNTIME_API void rl_ps1_set_card(rl_ps1 *m, uint32_t slot, uint8_t *data);
-/** @brief How many sector writes changed slot's card since it was inserted. */
+/** @brief View the inserted image after advancing SIO to the current cycle; NULL if empty. */
+RL_RUNTIME_API const uint8_t *rl_ps1_card_image(rl_ps1 *m, uint32_t slot);
+/** @brief Insertion identity, or 0 when the slot is empty. Not a write counter. */
+RL_RUNTIME_API uint64_t rl_ps1_card_insertion(const rl_ps1 *m, uint32_t slot);
+/** @brief Write bytes to the inserted image, using the same write counter as SIO. */
+RL_RUNTIME_API bool rl_ps1_card_write_bytes(rl_ps1 *m, uint32_t slot, uint32_t offset, const uint8_t *src, uint32_t size);
+/** @brief Format the inserted image and mark it for the usual card flush. */
+RL_RUNTIME_API bool rl_ps1_card_format_inserted(rl_ps1 *m, uint32_t slot);
+/** @brief Number of card image changes tracked for persistence in this slot. */
 RL_RUNTIME_API uint64_t rl_ps1_card_writes(const rl_ps1 *m, uint32_t slot);
 /** @brief Fills data (RL_PS1_CARD_SIZE bytes) with a freshly formatted card (psx-spx "Memory Card Data Format": header and write test frames "MC", 15 free directory frames, no broken sectors). */
 RL_RUNTIME_API void rl_ps1_card_format(uint8_t *data);

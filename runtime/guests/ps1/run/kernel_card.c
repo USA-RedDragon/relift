@@ -1,0 +1,535 @@
+/** @file kernel_card.c
+ * @brief BIOS file calls on the card already inserted in each SIO slot.
+ * Layout: psx-spx, "Memory Card Data Format" and "BIOS File Functions".
+ * Event timing follows the relift card4/card5 BIOS-oracle observations:
+ * synchronous file completions are software events at the call; sector and
+ * async file operations complete in the vblank service instead.
+ */
+#include "ps1run.h"
+
+#include <string.h>
+
+enum { SECTOR_BYTES = 128, BLOCK_BYTES = 8192, BLOCKS = 15, NAME_BYTES = 20 };
+enum { DIR_FIRST = 0x51, DIR_MIDDLE = 0x52, DIR_LAST = 0x53, DIR_FREE = 0xA0, DELETED = 0x50 };
+enum { F_READ = 1, F_WRITE = 2, F_CREATE = 0x200, F_ASYNC = 0x8000, FD_FIRST = 3, FD_END = 16 };
+enum { NOENT = 2, BADF = 9, IOERR = 5, BUSY = 0x10, EXISTS = 0x11, XDEV = 0x12,
+       NODEV = 0x13, INVAL = 0x16, MFILE = 0x18, NOSPC = 0x1C };
+enum { CARD_SOFT = 0xF0000011u, CARD_HW = 0xF4000001u };
+enum { CARD_DONE = 4, CARD_ABSENT = 0x100, CARD_NEW = 0x2000, CARD_ERROR = 0x8000 };
+enum { REQ_NONE, REQ_READ, REQ_WRITE, REQ_INFO, REQ_SECTOR_READ, REQ_SECTOR_WRITE };
+
+typedef struct card_path {
+    uint8_t slot;
+    char name[NAME_BYTES + 1];
+} card_path;
+
+typedef struct card_chain {
+    uint8_t block[BLOCKS];
+    uint32_t count, size;
+} card_chain;
+
+static uint8_t *guest_ram(rl_ps1 *m, uint32_t addr, uint32_t size)
+{
+    uint32_t off = addr & 0x1FFFFFFFu;
+    return addr && off < RL_PS1_RAM_SIZE && size <= RL_PS1_RAM_SIZE - off ? rl_ps1_ram(m) + off : NULL;
+}
+
+static uint32_t read_le32(const uint8_t *p)
+{
+    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+static void write_le32(uint8_t *p, uint32_t v)
+{
+    for (unsigned i = 0; i < 4; ++i)
+        p[i] = (uint8_t)(v >> (i * 8));
+}
+
+static int path_read(rl_ps1 *m, uint32_t addr, card_path *out)
+{
+    const uint8_t *p = guest_ram(m, addr, 5);
+    if (!p || p[0] != 'b' || p[1] != 'u' || p[2] < '0' || p[2] > '1' ||
+        p[3] < '0' || p[3] > '3' || p[4] != ':')
+        return NODEV;
+    if (p[3] != '0')
+        return BUSY; /* No multitap slots. */
+    *out = (card_path){.slot = (uint8_t)(p[2] - '0')};
+    for (unsigned i = 0; i <= NAME_BYTES; ++i) {
+        const uint8_t *ch = guest_ram(m, addr + 5 + i, 1);
+        if (!ch)
+            return INVAL;
+        if (!*ch)
+            return 0;
+        if (i < NAME_BYTES)
+            out->name[i] = (char)*ch;
+    }
+    return INVAL;
+}
+
+static bool exact_name(const char *name) { return name[0] && !strpbrk(name, "*?"); }
+
+static bool formatted(const uint8_t *image) { return image && image[0] == 'M' && image[1] == 'C'; }
+
+static int card_present(const uint8_t *image) { return !image ? BUSY : !formatted(image) ? IOERR : 0; }
+
+static const uint8_t *entry(const uint8_t *image, unsigned block) { return image + block * SECTOR_BYTES; }
+
+static void store_entry(rl_ps1 *m, unsigned slot, unsigned block, uint8_t frame[SECTOR_BYTES])
+{
+    uint8_t sum = 0;
+    for (unsigned i = 0; i < SECTOR_BYTES - 1; ++i)
+        sum ^= frame[i];
+    frame[SECTOR_BYTES - 1] = sum;
+    rl_ps1_card_write_bytes(m, slot, block * SECTOR_BYTES, frame, SECTOR_BYTES);
+}
+
+static unsigned find_name(const uint8_t *image, const char *name, unsigned state)
+{
+    for (unsigned i = 1; i <= BLOCKS; ++i) {
+        const uint8_t *f = entry(image, i);
+        if (f[0] == state && strncmp((const char *)f + 10, name, NAME_BYTES) == 0)
+            return i;
+    }
+    return 0;
+}
+
+/* Validate the entire chain before performing a read, write, erase or restore.
+ * On disk, a next-link is zero based, unlike its directory frame number. */
+static bool chain_read(const uint8_t *image, unsigned head, bool deleted, card_chain *out)
+{
+    if (!head || head > BLOCKS)
+        return false;
+    uint32_t size = read_le32(entry(image, head) + 4);
+    if (!size || size > BLOCKS * BLOCK_BYTES)
+        return false;
+    out->size = size;
+    out->count = (size + BLOCK_BYTES - 1) / BLOCK_BYTES;
+    uint32_t seen = 0;
+    for (unsigned i = 0; i < out->count; ++i) {
+        if (head > BLOCKS || (seen & (1u << head)))
+            return false;
+        seen |= 1u << head;
+        out->block[i] = (uint8_t)head;
+        const uint8_t *f = entry(image, head);
+        bool last = i + 1 == out->count;
+        unsigned state = i == 0 ? DIR_FIRST : last ? DIR_LAST : DIR_MIDDLE;
+        if (f[0] != state + (deleted ? DELETED : 0))
+            return false;
+        unsigned next = f[8] | (unsigned)f[9] << 8;
+        if (last)
+            return next == 0xFFFF;
+        head = next + 1;
+    }
+    return false;
+}
+
+static unsigned create_file(rl_ps1 *m, const uint8_t *image, const card_path *path, unsigned count)
+{
+    if (!count || count > BLOCKS)
+        return 0;
+    uint8_t blocks[BLOCKS];
+    unsigned n = 0, used = 0;
+    for (unsigned i = 1; i <= BLOCKS && n < count; ++i) {
+        unsigned state = entry(image, i)[0];
+        if (state >= DIR_FREE && state <= DIR_LAST + DELETED) {
+            blocks[n++] = (uint8_t)i;
+            used |= 1u << i;
+        }
+    }
+    if (n != count)
+        return 0;
+
+    /* Reusing any block of a tombstone invalidates its head permanently. A
+     * later delete of the new file must not make that old chain restorable. */
+    for (unsigned i = 1; i <= BLOCKS; ++i) {
+        if ((used & (1u << i)) || entry(image, i)[0] != DIR_FIRST + DELETED)
+            continue;
+        card_chain old;
+        bool intact = chain_read(image, i, true, &old);
+        for (unsigned j = 0; intact && j < old.count; ++j)
+            intact = (used & (1u << old.block[j])) == 0;
+        if (!intact) {
+            uint8_t free_frame[SECTOR_BYTES] = {[0] = DIR_FREE, [8] = 0xFF, [9] = 0xFF};
+            store_entry(m, path->slot, i, free_frame);
+        }
+    }
+    for (unsigned i = 0; i < n; ++i) {
+        bool last = i + 1 == n;
+        unsigned next = last ? 0xFFFF : blocks[i + 1] - 1u;
+        uint8_t f[SECTOR_BYTES] = {0};
+        f[0] = i == 0 ? DIR_FIRST : last ? DIR_LAST : DIR_MIDDLE;
+        f[8] = (uint8_t)next;
+        f[9] = (uint8_t)(next >> 8);
+        if (!i) {
+            write_le32(f + 4, n * BLOCK_BYTES);
+            memcpy(f + 10, path->name, NAME_BYTES);
+        }
+        store_entry(m, path->slot, blocks[i], f);
+    }
+    return blocks[0];
+}
+
+static void signal_card(rl_ctx *c, uint8_t *mem, uint32_t spec, bool both)
+{
+    ps1_kernel_signal(c, mem, CARD_SOFT, spec);
+    if (both)
+        ps1_kernel_signal(c, mem, CARD_HW, spec);
+}
+
+static bool file_result(rl_ctx *c, uint8_t *mem, ps1_card_bios *bios, uint32_t ret, int error, bool event)
+{
+    if (error)
+        bios->error = (uint32_t)error;
+    c->r[2] = ret;
+    if (event)
+        signal_card(c, mem, error == BUSY ? CARD_ABSENT : CARD_DONE, false);
+    return true;
+}
+
+static int open_file(rl_ps1 *m, ps1_card_bios *bios, const uint8_t *image, const card_path *path, uint32_t mode)
+{
+    if (!exact_name(path->name))
+        return -INVAL;
+    unsigned fd = FD_FIRST;
+    while (fd < FD_END && bios->fd[fd].insertion)
+        ++fd;
+    if (fd == FD_END)
+        return -MFILE;
+    unsigned head = find_name(image, path->name, DIR_FIRST);
+    if (mode & F_CREATE) {
+        if (head)
+            return -EXISTS;
+        head = create_file(m, image, path, mode >> 16);
+        if (!head)
+            return -NOSPC;
+    } else if (!head) {
+        return -NOENT;
+    }
+    card_chain chain;
+    if (!chain_read(image, head, false, &chain))
+        return -IOERR;
+    bios->fd[fd] = (ps1_card_fd){.insertion = rl_ps1_card_insertion(m, path->slot),
+                                .mode = mode, .slot = path->slot, .head = (uint8_t)head};
+    return (int)fd;
+}
+
+static int transfer_file(rl_ps1 *m, ps1_card_fd *file, uint32_t addr, uint32_t len, bool write)
+{
+    if (!file->insertion || !(file->mode & (write ? F_WRITE : F_READ)))
+        return -BADF;
+    const uint8_t *image = rl_ps1_card_image(m, file->slot);
+    if (!image || rl_ps1_card_insertion(m, file->slot) != file->insertion)
+        return -BUSY;
+    card_chain chain;
+    if (!formatted(image) || !chain_read(image, file->head, false, &chain))
+        return -IOERR;
+    if (file->pos % SECTOR_BYTES || len % SECTOR_BYTES || file->pos > chain.size)
+        return -INVAL;
+    if (len > chain.size - file->pos)
+        len = chain.size - file->pos;
+    if (!len)
+        return 0;
+    uint8_t *buf = guest_ram(m, addr, len);
+    if (!buf)
+        return -INVAL;
+    for (uint32_t n = 0; n < len;) {
+        uint32_t pos = file->pos + n;
+        uint32_t within = pos % BLOCK_BYTES;
+        uint32_t bytes = BLOCK_BYTES - within;
+        if (bytes > len - n)
+            bytes = len - n;
+        uint32_t offset = chain.block[pos / BLOCK_BYTES] * BLOCK_BYTES + within;
+        if (write)
+            rl_ps1_card_write_bytes(m, file->slot, offset, buf + n, bytes);
+        else
+            memcpy(buf + n, image + offset, bytes);
+        n += bytes;
+    }
+    file->pos += len;
+    return (int)len;
+}
+
+static bool glob_match(const char *pattern, const uint8_t *name)
+{
+    for (unsigned i = 0; i <= NAME_BYTES; ++i) {
+        unsigned ch = i < NAME_BYTES ? name[i] : 0;
+        if (pattern[i] == '*') /* The BIOS ignores anything after '*'. */
+            return true;
+        if (pattern[i] != '?' && (unsigned char)pattern[i] != ch)
+            return false;
+        if (!ch)
+            return true;
+    }
+    return false;
+}
+
+static uint32_t dir_next(rl_ps1 *m, ps1_card_bios *bios, uint32_t addr)
+{
+    uint8_t *out = guest_ram(m, addr, 40);
+    if (!out || !bios->dir.next)
+        return 0;
+    const uint8_t *image = rl_ps1_card_image(m, bios->dir.slot);
+    if (!formatted(image) || rl_ps1_card_insertion(m, bios->dir.slot) != bios->dir.insertion) {
+        bios->dir.next = 0;
+        return 0;
+    }
+    for (unsigned i = bios->dir.next; i <= BLOCKS; ++i) {
+        const uint8_t *f = entry(image, i);
+        if (f[0] != DIR_FIRST || !glob_match(bios->dir.pattern, f + 10))
+            continue;
+        memset(out, 0, 40);
+        memcpy(out, f + 10, NAME_BYTES);
+        write_le32(out + 20, 0x50);
+        write_le32(out + 24, read_le32(f + 4));
+        write_le32(out + 32, i * (BLOCK_BYTES / SECTOR_BYTES));
+        bios->dir.next = (uint8_t)(i + 1);
+        return addr;
+    }
+    bios->dir.next = 0;
+    return 0;
+}
+
+static void invalidate_fds(ps1_card_bios *bios, unsigned slot, unsigned head)
+{
+    for (unsigned fd = FD_FIRST; fd < FD_END; ++fd) {
+        if (bios->fd[fd].slot != slot || (head && bios->fd[fd].head != head))
+            continue;
+        bios->fd[fd].insertion = 0;
+        /* Keep the scheduled failure event, but never follow a recycled fd. */
+        if ((bios->pending.op == REQ_READ || bios->pending.op == REQ_WRITE) && bios->pending.fd == fd)
+            bios->pending.fd = FD_END;
+    }
+}
+
+static int change_file(rl_ps1 *m, ps1_card_bios *bios, const uint8_t *image, const card_path *path, uint32_t fn, uint32_t dest)
+{
+    if (!exact_name(path->name))
+        return INVAL;
+    bool undelete = fn == 0x46;
+    unsigned head = find_name(image, path->name, DIR_FIRST);
+    if (undelete && head)
+        return EXISTS;
+    if (undelete)
+        head = find_name(image, path->name, DIR_FIRST + DELETED);
+    if (!head)
+        return NOENT;
+    if (fn == 0x44) {
+        card_path new_path;
+        int err = path_read(m, dest, &new_path);
+        if (err)
+            return err;
+        if (new_path.slot != path->slot)
+            return XDEV;
+        if (!exact_name(new_path.name))
+            return INVAL;
+        if (find_name(image, new_path.name, DIR_FIRST))
+            return EXISTS;
+        uint8_t f[SECTOR_BYTES];
+        memcpy(f, entry(image, head), sizeof f);
+        memcpy(f + 10, new_path.name, NAME_BYTES + 1);
+        store_entry(m, path->slot, head, f);
+    } else {
+        card_chain chain;
+        if (!chain_read(image, head, undelete, &chain))
+            return IOERR;
+        for (unsigned i = 0; i < chain.count; ++i) {
+            uint8_t f[SECTOR_BYTES];
+            memcpy(f, entry(image, chain.block[i]), sizeof f);
+            f[0] = (uint8_t)(undelete ? f[0] - DELETED : f[0] + DELETED);
+            store_entry(m, path->slot, chain.block[i], f);
+        }
+        if (!undelete)
+            invalidate_fds(bios, path->slot, head);
+    }
+    return 0;
+}
+
+static bool files(rl_ctx *c, uint8_t *mem, ps1_card_bios *bios, uint32_t fn)
+{
+    uint32_t a = c->r[4], b = c->r[5], d = c->r[6];
+    rl_ps1 *m = c->machine;
+    switch (fn) {
+    case 0x32: case 0x41: case 0x42: case 0x44: case 0x45: case 0x46: {
+        uint32_t fail = fn == 0x32 ? UINT32_MAX : 0;
+        if (fn == 0x42)
+            bios->dir.next = 0;
+        card_path path;
+        int err = path_read(m, a, &path);
+        if (err)
+            return file_result(c, mem, bios, fail, err, err == BUSY);
+        const uint8_t *image = rl_ps1_card_image(m, path.slot);
+        if (fn == 0x41) { /* format */
+            if (path.name[0])
+                return file_result(c, mem, bios, 0, INVAL, true);
+            if (!rl_ps1_card_format_inserted(m, path.slot))
+                return file_result(c, mem, bios, 0, BUSY, true);
+            invalidate_fds(bios, path.slot, 0);
+            if (bios->dir.slot == path.slot)
+                bios->dir.next = 0;
+            return file_result(c, mem, bios, 1, 0, true);
+        }
+        if ((err = card_present(image)))
+            return file_result(c, mem, bios, fail, err, true);
+        if (fn == 0x32) { /* open / create */
+            int got = open_file(m, bios, image, &path, b);
+            return file_result(c, mem, bios, got < 0 ? fail : (uint32_t)got, got < 0 ? -got : 0, true);
+        }
+        if (fn == 0x42) { /* firstfile2 */
+            bios->dir.slot = path.slot;
+            bios->dir.insertion = rl_ps1_card_insertion(m, path.slot);
+            bios->dir.next = 1;
+            memcpy(bios->dir.pattern, path.name, sizeof bios->dir.pattern);
+            return file_result(c, mem, bios, dir_next(m, bios, b), 0, true);
+        }
+        err = change_file(m, bios, image, &path, fn, b);
+        return file_result(c, mem, bios, err ? 0 : 1, err, true);
+    }
+    case 0x43: /* nextfile */
+        c->r[2] = dir_next(m, bios, a);
+        return true;
+    case 0x54: /* _get_errno */
+        c->r[2] = bios->error;
+        return true;
+    case 0x33: case 0x34: case 0x35: case 0x36: case 0x3A: case 0x3B: {
+        uint32_t fd = fn == 0x3B ? b : a;
+        ps1_card_fd *f = fd >= FD_FIRST && fd < FD_END ? &bios->fd[fd] : NULL;
+        if (!f || !f->insertion) {
+            if (fn == 0x35 && (fd == 1 || fd == 2))
+                return false; /* Preserve the kernel's existing console write. */
+            return file_result(c, mem, bios, UINT32_MAX, BADF, false);
+        }
+        if (fn == 0x3A || fn == 0x3B) /* Single-byte card I/O has no effect or event. */
+            return file_result(c, mem, bios, fn == 0x3A ? UINT32_MAX : 0, 0, false);
+        bool io_pending = bios->pending.op == REQ_READ || bios->pending.op == REQ_WRITE;
+        if ((io_pending && bios->pending.fd == fd) || ((fn == 0x34 || fn == 0x35) && bios->pending.op))
+            return file_result(c, mem, bios, UINT32_MAX, BUSY, false);
+        if (fn == 0x33) { /* lseek: BIOS treats seek from end as from start. */
+            if (d > 2)
+                return file_result(c, mem, bios, UINT32_MAX, INVAL, false);
+            int64_t pos = (int32_t)b;
+            if (d == 1)
+                pos += f->pos;
+            if (pos < 0 || pos > INT32_MAX)
+                return file_result(c, mem, bios, UINT32_MAX, INVAL, false);
+            f->pos = (uint32_t)pos;
+            return file_result(c, mem, bios, f->pos, 0, false);
+        }
+        if (fn == 0x36) { /* close */
+            f->insertion = 0;
+            return file_result(c, mem, bios, fd, 0, false);
+        }
+        bool write = fn == 0x35;
+        if (f->mode & F_ASYNC) {
+            if (!bios->started)
+                return file_result(c, mem, bios, UINT32_MAX, BUSY, false);
+            bios->pending = (ps1_card_request){.op = write ? REQ_WRITE : REQ_READ, .slot = f->slot,
+                                                .fd = fd, .addr = b, .size = d, .insertion = f->insertion,
+                                                .submitted_vblank = rl_ps1_vblanks(m)};
+            return file_result(c, mem, bios, 0, 0, false);
+        }
+        int got = transfer_file(m, f, b, d, write);
+        return file_result(c, mem, bios, got < 0 ? UINT32_MAX : (uint32_t)got, got < 0 ? -got : 0, true);
+    }
+    default:
+        return false;
+    }
+}
+
+static void start_card(rl_ctx *c, ps1_card_bios *bios)
+{
+    bios->started = true;
+    ps1_kernel_enable_card_irq(c);
+}
+
+bool ps1_kernel_card_call(rl_ctx *c, uint8_t *mem, char vector, uint32_t fn)
+{
+    ps1_card_bios *bios = &rl_ps1_run_current()->card_bios;
+    if (vector == 'A') {
+        if (fn <= 4)
+            return files(c, mem, bios, fn + 0x32);
+        if (fn == 8 || fn == 9)
+            return files(c, mem, bios, fn + 0x32);
+        if (fn == 0x55 || fn == 0x70) { /* _bu_init checks the slots; the final event is slot 2's. */
+            start_card(c, bios);
+            signal_card(c, mem, rl_ps1_card_image(c->machine, 1) ? CARD_DONE : CARD_ABSENT, false);
+            c->r[2] = 0;
+            return true;
+        }
+        if (fn != 0xAB) /* _card_info */
+            return false;
+    } else {
+        if (files(c, mem, bios, fn))
+            return true;
+        switch (fn) {
+        case 0x4A: /* InitCARD2 */
+            bios->pending.op = REQ_NONE;
+            c->r[2] = 1;
+            return true;
+        case 0x4B: /* StartCARD2 */
+            start_card(c, bios);
+            c->r[2] = 1;
+            return true;
+        case 0x4C: /* StopCARD2 */
+            bios->started = false;
+            bios->pending.op = REQ_NONE;
+            c->r[2] = 1;
+            return true;
+        case 0x4E: case 0x4F: /* _card_write / _card_read */
+            if (c->r[5] >= RL_PS1_CARD_SIZE / SECTOR_BYTES) {
+                c->r[2] = 0;
+                return true;
+            }
+            break;
+        default:
+            return false;
+        }
+    }
+    uint32_t port = c->r[4];
+    unsigned slot = (port >> 4) & 1;
+    if (bios->pending.op || !bios->started) {
+        c->r[2] = 0;
+        return true;
+    }
+    bios->pending = (ps1_card_request){.op = vector == 'A' ? REQ_INFO : fn == 0x4E ? REQ_SECTOR_WRITE : REQ_SECTOR_READ,
+                                       .slot = slot, .addr = c->r[6], .sector = c->r[5],
+                                       .insertion = port == slot * 16u ? rl_ps1_card_insertion(c->machine, slot) : 0,
+                                       .submitted_vblank = rl_ps1_vblanks(c->machine)};
+    c->r[2] = 1;
+    return true;
+}
+
+void ps1_kernel_card_vblank(rl_ctx *c, uint8_t *mem)
+{
+    ps1_card_bios *bios = &rl_ps1_run_current()->card_bios;
+    ps1_card_request p = bios->pending;
+    rl_ps1 *m = c->machine;
+    if (!p.op || rl_ps1_vblanks(m) <= p.submitted_vblank)
+        return;
+    bios->pending.op = REQ_NONE;
+    const uint8_t *image = rl_ps1_card_image(m, p.slot);
+    uint32_t spec = !image || rl_ps1_card_insertion(m, p.slot) != p.insertion ? CARD_ABSENT : CARD_DONE;
+    bool both = p.op == REQ_INFO || p.op == REQ_READ || p.op == REQ_WRITE;
+    if (spec == CARD_DONE) {
+        if (p.op == REQ_INFO) {
+            spec = formatted(image) ? CARD_DONE : CARD_NEW;
+        } else if (p.op == REQ_READ || p.op == REQ_WRITE) {
+            int got = p.fd < FD_END ? transfer_file(m, &bios->fd[p.fd], p.addr, p.size, p.op == REQ_WRITE) : -BADF;
+            if (got < 0) {
+                bios->error = (uint32_t)-got;
+                spec = CARD_ERROR;
+            }
+        } else {
+            uint8_t *ram = guest_ram(m, p.addr, SECTOR_BYTES);
+            uint32_t offset = p.sector * SECTOR_BYTES;
+            if (!ram)
+                spec = CARD_ERROR;
+            else if (p.op == REQ_SECTOR_WRITE)
+                rl_ps1_card_write_bytes(m, p.slot, offset, ram, SECTOR_BYTES);
+            else
+                memcpy(ram, image + offset, SECTOR_BYTES);
+        }
+    } else {
+        bios->error = BUSY;
+    }
+    signal_card(c, mem, spec, both);
+}
