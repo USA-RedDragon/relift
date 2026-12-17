@@ -27,7 +27,7 @@
 
 typedef struct host {
     const rl_sms_program *p;
-    char save[RL_FILE_SAVE_PATH_CAP];
+    char save[RL_FILE_SAVE_PATH_CAP], legacy_save[RL_FILE_SAVE_PATH_CAP];
     uint64_t frames;
     uint64_t stop_frames;
     bool stats;
@@ -353,7 +353,8 @@ static int run_body(void *arg)
         if (H->out)
             rl_audio_pause(H->out, false);
     }
-    H->code = sms_run_saved(H->p, H->inputs, H->input_count, on_frame, H, H->save[0] ? H->save : NULL);
+    H->code = sms_run_saved(H->p, H->inputs, H->input_count, on_frame, H, H->save[0] ? H->save : NULL,
+                            H->legacy_save[0] ? H->legacy_save : NULL);
     rl_audio_close(H->out);
     H->out = NULL;
     if (H->win)
@@ -422,8 +423,12 @@ int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
     char save_arg[RL_FILE_SAVE_PATH_CAP];
 #endif
     char id[64];
-    if (rl_sms_game_id(p->rom, p->rom_len, id, sizeof id)) {
-        rl_settings_set_game(id);
+    if (rl_sms_game_id(p->system, p->rom, p->rom_len, id, sizeof id)) {
+        /* The save namespace changes, but existing per-game settings (including
+         * save.dir) still live under the original id. */
+        char settings_id[64];
+        if (rl_sms_game_id(SMS_SYSTEM_MS, p->rom, p->rom_len, settings_id, sizeof settings_id))
+            rl_settings_set_game(settings_id);
     } else {
         uint64_t hash = 0xcbf29ce484222325ull;
         for (size_t i = 0; i < p->rom_len; i++)
@@ -510,6 +515,9 @@ int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
             strcpy(H.save, save);
         } else if (!rl_file_save_path(H.save, sizeof H.save, id, ".sav")) {
             H.save[0] = 0;
+        } else if (p->system == SMS_SYSTEM_GG && sms_legacy_gg_id(p->rom, p->rom_len, id, sizeof id) &&
+                   !rl_file_save_path(H.legacy_save, sizeof H.legacy_save, id, ".sav")) {
+            H.legacy_save[0] = 0;
         }
     }
     if (H.png_dir && !H.png_every)

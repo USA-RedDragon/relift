@@ -8,25 +8,41 @@
 #include <stdlib.h>
 #include <string.h>
 #if !defined(_WIN32)
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
-static bool writing;
-static unsigned read_back;
+static int after, read_back;
 static uint16_t reg, ram_address;
 static uint8_t enable;
+static const char *concurrent_save;
+static const char *profile_dir;
+
+static void write_image(const char *path, size_t len, uint8_t value)
+{
+    uint8_t image[0x8000];
+    CHECK(len <= sizeof image);
+    memset(image, value, len);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    if (f) {
+        CHECK_EQ(fwrite(image, 1, len, f), len);
+        CHECK_EQ(fclose(f), 0);
+    }
+}
 
 static uint64_t battery_guest(rl_ctx *c, uint8_t *mem)
 {
     rl_sms_write(c, mem, reg, 1, enable);
-    if (writing)
-        rl_sms_write(c, mem, ram_address, 1, 0x5A);
-    else
-        read_back = (unsigned)rl_sms_read(c, mem, ram_address, 1);
+    read_back = (int)rl_sms_read(c, mem, ram_address, 1);
+    if (after >= 0)
+        rl_sms_write(c, mem, ram_address, 1, (uint8_t)after);
+    if (concurrent_save)
+        write_image(concurrent_save, 0x2000, 0xAB);
     return rl_pend_exit_process(c, 23);
 }
 
-static void play_battery(sms_system system, sms_mapper mapper, const char *dir, bool write)
+static void play_battery(sms_system system, sms_mapper mapper, const char *dir, int initial, int update)
 {
     static const rl_fn_entry irq[] = {
         {RL_Z80_ENTRY + 0, 1, 0, battery_guest}, {RL_Z80_ENTRY + 1, 1, 0, battery_guest},
@@ -42,6 +58,7 @@ static void play_battery(sms_system system, sms_mapper mapper, const char *dir, 
     memcpy(rom + 0x7FF0, "TMR SEGA", 8);
     rom[0x7FFC] = 0x34;
     rom[0x7FFD] = 0x12;
+    rom[0x7FFF] = system == SMS_SYSTEM_GG ? 0x6C : 0x4C;
     rl_sms_program p = {.rom = rom, .rom_len = sizeof rom, .system = system, .mapper = mapper,
                         .entries = &irqs, .roms = units, .rom_count = 1};
     if (mapper == SMS_MAPPER_SEGA) {
@@ -62,10 +79,18 @@ static void play_battery(sms_system system, sms_mapper mapper, const char *dir, 
     if (child < 0)
         return;
     if (!child) {
-        writing = write;
-        read_back = 0;
-        int rc = rl_sms_main(&p, sizeof argv / sizeof *argv, argv);
-        _exit(rc == 23 && (write || read_back == 0x5A) ? 0 : 1);
+        after = update;
+        read_back = -1;
+        if (profile_dir) {
+            char cwd[4096], profile[4352];
+            if (!getcwd(cwd, sizeof cwd))
+                _exit(2);
+            int n = snprintf(profile, sizeof profile, "%s/%s", cwd, profile_dir);
+            if (n < 0 || (size_t)n >= sizeof profile || setenv("XDG_DATA_HOME", profile, 1) != 0)
+                _exit(2);
+        }
+        int rc = rl_sms_main(&p, profile_dir ? 3 : sizeof argv / sizeof *argv, argv);
+        _exit(rc == 23 && (initial < 0 || read_back == initial) ? 0 : 1);
     }
     int status = 0;
     CHECK_EQ(waitpid(child, &status, 0), child);
@@ -76,8 +101,8 @@ static void relaunch_battery(sms_system system, sms_mapper mapper, size_t len, s
 {
     char dir[] = "sms-battery.XXXXXX", path[256];
     CHECK(mkdtemp(dir));
-    snprintf(path, sizeof path, "%s/sms-1234.sav", dir);
-    play_battery(system, mapper, dir, true);
+    snprintf(path, sizeof path, "%s/%s-1234.sav", dir, system == SMS_SYSTEM_GG ? "gg" : "sms");
+    play_battery(system, mapper, dir, -1, 0x5A);
     FILE *f = fopen(path, "rb");
     if (!f) {
         rmdir(dir);
@@ -90,7 +115,7 @@ static void relaunch_battery(sms_system system, sms_mapper mapper, size_t len, s
     CHECK_EQ(fgetc(f), 0x5A);
     fclose(f);
     /* The reader is a separate child of the untouched test process, not a warmed runtime. */
-    play_battery(system, mapper, dir, false);
+    play_battery(system, mapper, dir, 0x5A, -1);
     CHECK_EQ(remove(path), 0);
     CHECK_EQ(rmdir(dir), 0);
 }
@@ -109,7 +134,7 @@ static void keep_malformed_battery(sms_system system, sms_mapper mapper, size_t 
 {
     char dir[] = "sms-battery.XXXXXX", path[256];
     CHECK(mkdtemp(dir));
-    snprintf(path, sizeof path, "%s/sms-1234.sav", dir);
+    snprintf(path, sizeof path, "%s/%s-1234.sav", dir, system == SMS_SYSTEM_GG ? "gg" : "sms");
     uint8_t expected[0x8000 + 1], got[sizeof expected];
     for (size_t i = 0; i < image_len; i++)
         expected[i] = (uint8_t)(i & 0xff);
@@ -120,7 +145,7 @@ static void keep_malformed_battery(sms_system system, sms_mapper mapper, size_t 
     CHECK_EQ(fwrite(expected, 1, image_len, f), image_len);
     CHECK_EQ(fclose(f), 0);
     /* The guest writes SRAM, so a rejected mount must disarm a later flush. */
-    play_battery(system, mapper, dir, true);
+    play_battery(system, mapper, dir, -1, 0x5A);
     f = fopen(path, "rb");
     CHECK(f != NULL);
     if (f) {
@@ -144,5 +169,146 @@ TEST(sms_and_gg_keep_a_battery_image_that_is_one_byte_too_long)
 {
     keep_malformed_battery(SMS_SYSTEM_MS, SMS_MAPPER_SEGA, 0x8000 + 1);
     keep_malformed_battery(SMS_SYSTEM_GG, SMS_MAPPER_CODEMASTERS, 0x2000 + 1);
+}
+
+static void check_image(const char *path, size_t len, size_t offset, int updated, int original)
+{
+    FILE *f = fopen(path, "rb");
+    CHECK(f != NULL);
+    if (!f)
+        return;
+    bool matches = true;
+    for (size_t i = 0; i < len; i++)
+        if (fgetc(f) != (i == offset ? updated : original)) {
+            matches = false;
+            break;
+        }
+    CHECK(matches && fgetc(f) == EOF && !ferror(f));
+    CHECK_EQ(fclose(f), 0);
+}
+
+TEST(gg_and_sms_with_the_same_product_code_have_separate_saves)
+{
+    char dir[] = "sms-battery.XXXXXX", sms_path[256], gg_path[256];
+    CHECK(mkdtemp(dir));
+    snprintf(sms_path, sizeof sms_path, "%s/sms-1234.sav", dir);
+    snprintf(gg_path, sizeof gg_path, "%s/gg-1234.sav", dir);
+    // Use the same mapper and image size, not just the same product code.
+    play_battery(SMS_SYSTEM_GG, SMS_MAPPER_CODEMASTERS, dir, -1, 0x57);
+    play_battery(SMS_SYSTEM_MS, SMS_MAPPER_CODEMASTERS, dir, -1, 0x45);
+    play_battery(SMS_SYSTEM_GG, SMS_MAPPER_CODEMASTERS, dir, 0x57, -1);
+    play_battery(SMS_SYSTEM_MS, SMS_MAPPER_CODEMASTERS, dir, 0x45, -1);
+    CHECK_EQ(remove(sms_path), 0);
+    CHECK_EQ(remove(gg_path), 0);
+    CHECK_EQ(rmdir(dir), 0);
+}
+
+TEST(gg_migrates_a_matching_legacy_save_on_first_write_only)
+{
+    char dir[] = "sms-battery.XXXXXX", legacy[256], gg[256];
+    CHECK(mkdtemp(dir));
+    snprintf(legacy, sizeof legacy, "%s/sms-1234.sav", dir);
+    snprintf(gg, sizeof gg, "%s/gg-1234.sav", dir);
+    write_image(legacy, 0x2000, 0x69);
+    play_battery(SMS_SYSTEM_GG, SMS_MAPPER_CODEMASTERS, dir, 0x69, -1);
+    CHECK(access(gg, F_OK) != 0);
+    play_battery(SMS_SYSTEM_GG, SMS_MAPPER_CODEMASTERS, dir, 0x69, 0x5A);
+    check_image(legacy, 0x2000, 0, 0x69, 0x69);
+    check_image(gg, 0x2000, 0x123, 0x5A, 0x69);
+    // Subsequent boots use gg- even if the legacy path has changed.
+    write_image(legacy, 0x2000, 0x81);
+    play_battery(SMS_SYSTEM_GG, SMS_MAPPER_CODEMASTERS, dir, 0x5A, -1);
+    check_image(legacy, 0x2000, 0, 0x81, 0x81);
+    CHECK_EQ(remove(legacy), 0);
+    CHECK_EQ(remove(gg), 0);
+    CHECK_EQ(rmdir(dir), 0);
+}
+
+TEST(gg_migration_does_not_replace_an_image_created_during_play)
+{
+    char dir[] = "sms-battery.XXXXXX", legacy[256], gg[256];
+    CHECK(mkdtemp(dir));
+    snprintf(legacy, sizeof legacy, "%s/sms-1234.sav", dir);
+    snprintf(gg, sizeof gg, "%s/gg-1234.sav", dir);
+    write_image(legacy, 0x2000, 0x69);
+    concurrent_save = gg;
+    play_battery(SMS_SYSTEM_GG, SMS_MAPPER_CODEMASTERS, dir, 0x69, 0x5A);
+    concurrent_save = NULL;
+    check_image(legacy, 0x2000, 0, 0x69, 0x69);
+    check_image(gg, 0x2000, 0, 0xAB, 0xAB);
+    CHECK_EQ(remove(legacy), 0);
+    CHECK_EQ(remove(gg), 0);
+    CHECK_EQ(rmdir(dir), 0);
+}
+
+TEST(gg_never_mounts_a_legacy_save_of_the_wrong_mapper_size)
+{
+    char dir[] = "sms-battery.XXXXXX", legacy[256], gg[256];
+    CHECK(mkdtemp(dir));
+    snprintf(legacy, sizeof legacy, "%s/sms-1234.sav", dir);
+    snprintf(gg, sizeof gg, "%s/gg-1234.sav", dir);
+    write_image(legacy, 0x8000, 0x69);
+    play_battery(SMS_SYSTEM_GG, SMS_MAPPER_CODEMASTERS, dir, 0, 0x5A);
+    check_image(legacy, 0x8000, 0, 0x69, 0x69);
+    check_image(gg, 0x2000, 0x123, 0x5A, 0);
+    CHECK_EQ(remove(legacy), 0);
+    CHECK_EQ(remove(gg), 0);
+    CHECK_EQ(rmdir(dir), 0);
+}
+
+#if defined(__linux__) && !defined(__ANDROID__)
+TEST(gg_keeps_the_legacy_per_game_save_directory)
+{
+    char dir[] = "sms-battery.XXXXXX", app[256], games[256], game[256], settings[256];
+    char saves[256], legacy[256], gg[256];
+    CHECK(mkdtemp(dir));
+    snprintf(app, sizeof app, "%s/relift", dir);
+    snprintf(games, sizeof games, "%s/relift/games", dir);
+    snprintf(game, sizeof game, "%s/relift/games/sms-1234", dir);
+    snprintf(settings, sizeof settings, "%s/relift/games/sms-1234/settings.json", dir);
+    snprintf(saves, sizeof saves, "%s/custom", dir);
+    snprintf(legacy, sizeof legacy, "%s/custom/sms-1234.sav", dir);
+    snprintf(gg, sizeof gg, "%s/custom/gg-1234.sav", dir);
+    CHECK_EQ(mkdir(app, 0700), 0);
+    CHECK_EQ(mkdir(games, 0700), 0);
+    CHECK_EQ(mkdir(game, 0700), 0);
+    CHECK_EQ(mkdir(saves, 0700), 0);
+    FILE *f = fopen(settings, "wb");
+    CHECK(f != NULL);
+    if (!f)
+        return;
+    CHECK(fprintf(f, "{\"save.dir\":\"%s\"}", saves) > 0);
+    CHECK_EQ(fclose(f), 0);
+    write_image(legacy, 0x2000, 0x69);
+    profile_dir = dir;
+    play_battery(SMS_SYSTEM_GG, SMS_MAPPER_CODEMASTERS, dir, 0x69, 0x5A);
+    profile_dir = NULL;
+    check_image(legacy, 0x2000, 0, 0x69, 0x69);
+    check_image(gg, 0x2000, 0x123, 0x5A, 0x69);
+    CHECK_EQ(remove(legacy), 0);
+    CHECK_EQ(remove(gg), 0);
+    CHECK_EQ(remove(settings), 0);
+    CHECK_EQ(rmdir(saves), 0);
+    CHECK_EQ(rmdir(game), 0);
+    CHECK_EQ(rmdir(games), 0);
+    CHECK_EQ(rmdir(app), 0);
+    CHECK_EQ(rmdir(dir), 0);
+}
+#endif
+
+TEST(gg_rejected_destination_does_not_fall_back_to_legacy)
+{
+    char dir[] = "sms-battery.XXXXXX", legacy[256], gg[256];
+    CHECK(mkdtemp(dir));
+    snprintf(legacy, sizeof legacy, "%s/sms-1234.sav", dir);
+    snprintf(gg, sizeof gg, "%s/gg-1234.sav", dir);
+    write_image(legacy, 0x2000, 0x69);
+    write_image(gg, 17, 0xAB);
+    play_battery(SMS_SYSTEM_GG, SMS_MAPPER_CODEMASTERS, dir, 0, 0x5A);
+    check_image(legacy, 0x2000, 0, 0x69, 0x69);
+    check_image(gg, 17, 0, 0xAB, 0xAB);
+    CHECK_EQ(remove(legacy), 0);
+    CHECK_EQ(remove(gg), 0);
+    CHECK_EQ(rmdir(dir), 0);
 }
 #endif

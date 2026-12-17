@@ -83,9 +83,9 @@ typedef int rl_sms_frame_hook(void *user, sms *m, uint64_t frame);
  */
 RL_RUNTIME_API int rl_sms_run(const rl_sms_program *p, const uint8_t *inputs, size_t input_count, rl_sms_frame_hook *hook,
                               void *user);
-/** @brief The launcher version of rl_sms_run, with an optional cart battery image. */
+/** @brief The launcher version of rl_sms_run, with an optional battery image and read-only legacy fallback. */
 int sms_run_saved(const rl_sms_program *p, const uint8_t *inputs, size_t input_count, rl_sms_frame_hook *hook,
-                  void *user, const char *save);
+                  void *user, const char *save, const char *legacy_save);
 /** @brief Makes the next run write its first count instructions to f: each boundary's T-state, pc and registers, interrupt entries and port accesses, in the form of the ares oracle's insn.tsv. */
 RL_RUNTIME_API void rl_sms_trace(FILE *f, uint64_t count);
 /** @brief Makes the next run write, for each frame, the hash of work RAM at the first instruction boundary at or after the start of the frame edge line (the ares oracle's ramhash.tsv). */
