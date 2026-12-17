@@ -350,7 +350,8 @@ fn bios_card_files_share_the_sio_image_and_persist() {
         }
     }
     // Slot 1 begins unformatted and nonzero: a stubbed format cannot pass.
-    std::fs::write(&slots[0], vec![0xCC; 128 * 1024]).expect("seeds an unformatted card");
+    relift_cache::write_if_changed(&slots[0], &vec![0xCC; 128 * 1024])
+        .expect("seeds an unformatted card");
     let exe = fixture_exe("bu");
     let bin = build_runtime_harness("bu", &exe);
     let run = |phase: &str, slot1: &std::ffi::OsStr| {
