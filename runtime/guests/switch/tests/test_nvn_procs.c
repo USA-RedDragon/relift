@@ -199,6 +199,35 @@ TEST(nvn_view_offset_uses_selected_subresource_of_retained_layout)
     CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
 }
 
+TEST(nvn_sample_locations_pack_and_round_trip_asymmetric_sixteenths)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000), state = heap + 0x100, data = heap + 0x200, out = heap + 0x300;
+    uint8_t *mem = t_mem();
+    const rl_switch_hook *h = rl_nvn_switch_hook();
+    uint64_t code_free = 0x9000000ull;
+    CHECK_EQ(h->start(h->user, &code_free), 0);
+    rl_dispatch_view(c);
+    c->sp = heap + 0x80000;
+    memset(mem + state, 0xab, 24);
+    memset(mem + out - 1, 0xcd, 26);
+    const float xy[] = { 0.03125f, 0.09375f, -0.25f, 1.5f, 0.75f, 0.3125f };
+    const float expect[] = { 1.f / 16, 2.f / 16, 0, 15.f / 16, 12.f / 16, 5.f / 16 };
+    memcpy(mem + data, xy, sizeof xy);
+    uint64_t args[] = { state, 7, 3, data };
+    CHECK_EQ(nvn_proc_call(c, mem, "nvnMultisampleStateSetSampleLocations", args, 4, NULL), RL_OK);
+    for (unsigned i = 0; i < 24; i++)
+        CHECK_EQ(mem[state + i], i == 11 ? 0x21 : i == 12 ? 0xf0 : i == 13 ? 0x5c : 0xab);
+    args[3] = out;
+    CHECK_EQ(nvn_proc_call(c, mem, "nvnMultisampleStateGetSampleLocations", args, 4, NULL), RL_OK);
+    CHECK(!memcmp(mem + out, expect, sizeof expect));
+    CHECK_EQ(mem[out - 1], 0xcd);
+    CHECK_EQ(mem[out + sizeof expect], 0xcd);
+    args[1] = 14;
+    CHECK_EQ(nvn_proc_call(c, mem, "nvnMultisampleStateGetSampleLocations", args, 4, NULL), RL_PENDING);
+    CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
+}
+
 static uint64_t sampler_loader(rl_ctx *c, uint8_t *mem)
 {
     c->x[0] = !strcmp((const char *)(mem + c->x[0]), "nvnSamplerInitialize") ? t_code(4) : 0;

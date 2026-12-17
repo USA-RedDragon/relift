@@ -99,11 +99,11 @@ static const uint32_t white_frag_spv[] = {
  * @brief The rectangle pipeline into an RGBA8 color and a D32F depth target, made once: depth test less with writes,
  * and color = k * 1 + (1 - k) * color with k the blend constant, so the result depends on the draws' order.
  */
-static VkPipeline rectz_pipe(VkPipelineLayout *layout, bool lines, int quarters)
+static VkPipeline rect_pipe(VkPipelineLayout *layout, bool lines, int quarters, const nvn_pipe_key *sample_key)
 {
     static VkPipeline pipes[6];
     int slot = quarters < 0 ? (int)lines : 2 + quarters;
-    VkPipeline p = pipes[slot];
+    VkPipeline p = sample_key ? NULL : pipes[slot];
     static VkPipelineLayout pl;
     *layout = pl;
     if (p)
@@ -142,10 +142,17 @@ static VkPipeline rectz_pipe(VkPipelineLayout *layout, bool lines, int quarters)
     } conservative = { (VkStructureType)1000101001, NULL, 0, 1, 0.25f * quarters };
     if (quarters >= 0)
         rs.pNext = &conservative;
+    VkSampleLocationEXT loc[16];
+    VkPipelineSampleLocationsStateCreateInfoEXT sl = { .sType = VK_STRUCTURE_TYPE_PIPELINE_SAMPLE_LOCATIONS_STATE_CREATE_INFO_EXT };
+    if (sample_key && sample_key->has_locations) {
+        sl.sampleLocationsEnable = VK_TRUE;
+        sl.sampleLocationsInfo = nvn_pipe_locations(sample_key, loc);
+    }
     VkPipelineMultisampleStateCreateInfo ms = { .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
-                                                .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT };
+                                                .pNext = sl.sampleLocationsEnable ? &sl : NULL,
+                                                .rasterizationSamples = sample_key ? sample_key->samples : VK_SAMPLE_COUNT_1_BIT };
     VkPipelineDepthStencilStateCreateInfo dss = { .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
-                                                  .depthTestEnable = VK_TRUE, .depthWriteEnable = VK_TRUE,
+                                                  .depthTestEnable = !sample_key, .depthWriteEnable = !sample_key,
                                                   .depthCompareOp = VK_COMPARE_OP_LESS };
     VkPipelineColorBlendAttachmentState ba = { .blendEnable = VK_TRUE,
                                                .srcColorBlendFactor = VK_BLEND_FACTOR_CONSTANT_COLOR,
@@ -164,7 +171,7 @@ static VkPipeline rectz_pipe(VkPipelineLayout *layout, bool lines, int quarters)
     VkFormat cf = VK_FORMAT_R8G8B8A8_UNORM;
     VkPipelineRenderingCreateInfo ri = { .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
                                          .colorAttachmentCount = 1, .pColorAttachmentFormats = &cf,
-                                         .depthAttachmentFormat = VK_FORMAT_D32_SFLOAT };
+                                         .depthAttachmentFormat = sample_key ? VK_FORMAT_UNDEFINED : VK_FORMAT_D32_SFLOAT };
     VkGraphicsPipelineCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = &ri,
                                         .stageCount = 2, .pStages = st, .pVertexInputState = &vi,
                                         .pInputAssemblyState = &ia, .pViewportState = &vp, .pRasterizationState = &rs,
@@ -176,9 +183,15 @@ static VkPipeline rectz_pipe(VkPipelineLayout *layout, bool lines, int quarters)
     VK(vkDestroyShaderModule)(g.dev, fm, NULL);
     if (vr != VK_SUCCESS)
         return NULL;
-    pipes[slot] = p = np;
+    if (!sample_key)
+        pipes[slot] = np;
     *layout = pl;
-    return p;
+    return np;
+}
+
+static VkPipeline rectz_pipe(VkPipelineLayout *layout, bool lines, int quarters)
+{
+    return rect_pipe(layout, lines, quarters, NULL);
 }
 
 /** @brief A counted draw of the w by h pixels at x, y of the 8 by 8 targets at depth z with blend constant k. */
@@ -508,6 +521,119 @@ TEST(nvn_wide_lines_match_native_masks_and_reset_without_rebinding)
         CHECK_EQ(n[0], n[3]);
     }
 }
+static uint64_t sample_state_flags(rl_ctx *c, uint8_t *mem)
+{
+    c->x[0] = mem[c->x[0] + (c->pc == t_code(2))];
+    return c->x[30];
+}
+
+static uint64_t sample_state_zero(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    c->x[0] = 0;
+    return c->x[30];
+}
+
+/* Model an SDK with the metadata getters but no separate locations getter. */
+static uint64_t sample_state_loader(rl_ctx *c, uint8_t *mem)
+{
+    const char *name = (const char *)(mem + c->x[0]);
+    c->x[0] = !strcmp(name, "nvnMultisampleStateGetSamples") ? t_code(1)
+        : !strcmp(name, "nvnMultisampleStateGetSampleLocationsEnable") ? t_code(2)
+        : !strcmp(name, "nvnMultisampleStateGetSampleLocations") ? 0 : t_code(3);
+    return c->x[30];
+}
+
+static void resolve_sample_edge(bool custom)
+{
+    rl_ctx *c = t_boot(NULL);
+    bool up = nvn_vk_ready();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    VkPhysicalDeviceProperties props;
+    VK(vkGetPhysicalDeviceProperties)(g.phys, &props);
+    if (!(props.limits.framebufferColorSampleCounts & VK_SAMPLE_COUNT_4_BIT) ||
+        (custom ? !(g.sample_locations && (g.sample_location_counts & VK_SAMPLE_COUNT_4_BIT)) : !g.standard_samples)) {
+        printf("  skipped: host lacks %s 4x samples\n", custom ? "programmable" : "standard");
+        return;
+    }
+    if (!custom)
+        g.sample_locations = false; /* Exercise the non-extension path even on supporting hosts. */
+    uint64_t heap = t_heap(c, 0x200000), pool = heap + 0x100;
+    c->sp = heap + 0x100000;
+    uint64_t addrs[] = { t_code(0), t_code(1), t_code(2), t_code(3) }, code_free = 0x9000000ull;
+    rl_fn fns[] = { sample_state_loader, sample_state_flags, sample_state_flags, sample_state_zero };
+    t_guest_fns(addrs, fns, 4);
+    const rl_switch_hook *hook = rl_nvn_switch_hook();
+    CHECK_EQ(hook->start(hook->user, &code_free), 0);
+    rl_dispatch_view(c);
+    hook->defined(hook->user, "nvnBootstrapLoaderInternal", t_code(0));
+    CHECK(nvn_pool_make(pool, heap + 0x20000, 0x20000, 0));
+    nvn_tex_desc d = { .target = NVN_TARGET_2D_MULTISAMPLE, .format = 37, .width = 4, .height = 4,
+                       .depth = 1, .levels = 1, .samples = 4, .pool = pool, .swizzle = { 2, 3, 4, 5 } };
+    CHECK(nvn_tex_layout(&d));
+    CHECK(nvn_texture_record(heap + 0x200, &d, NULL));
+    d.target = 1;
+    d.samples = 1;
+    d.offset = 0x10000;
+    CHECK(nvn_tex_layout(&d));
+    CHECK(nvn_texture_record(heap + 0x400, &d, NULL));
+    static nvn_gfx st;
+    nvn_gfx_init(&st);
+    uint8_t state[24] = { 4, custom, 0, 0, 0x21, 0x62, 0xa3, 0xec };
+    nvn_cmdset set = { .bytes = state, .nbytes = sizeof state };
+    static replay r;
+    r = (replay){ .c = c, .mem = t_mem(), .st = &st, .s = &set };
+    nvn_cmd bind = { .op = NVN_CMD_BIND_MULTISAMPLE_STATE, .x = { 0, NVN_SNAP } };
+    CHECK_EQ(nvn_draw_cmd(&r, &bind), RL_OK);
+    memset(state, 0, sizeof state); /* Replay must not refer to the source bytes again. */
+    vimg *src = nvn_vk_image(&r, heap + 0x200), *dst = nvn_vk_image(&r, heap + 0x400);
+    CHECK(src && dst);
+    st.ncolor = 1;
+    st.color[0] = (rt){ .v = src, .layers = 1, .view = src->view, .format = src->format };
+    nvn_pipe_key key = { .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST };
+    CHECK_EQ(nvn_draw_fixed_state(&r, &key), RL_OK);
+    CHECK_EQ(key.has_locations, custom);
+    if (custom)
+        CHECK(!memcmp(key.locations, (uint8_t[]){0x21, 0x62, 0xa3, 0xec}, 4));
+    VkPipelineLayout pl;
+    VkPipeline pipe = rect_pipe(&pl, false, -1, &key);
+    CHECK(pipe);
+    VkRect2D area;
+    CHECK(nvn_vk_begin_rendering(&r, &area));
+    VkClearAttachment clear = { .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT };
+    VkClearRect cr = { .rect = area, .layerCount = 1 };
+    VK(vkCmdClearAttachments)(g.cb, 1, &clear, 1, &cr);
+    nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+    VkViewport vp = { 0, 0, 4, 4, 0, 1 };
+    VK(vkCmdSetViewport)(g.cb, 0, 1, &vp);
+    VK(vkCmdSetScissor)(g.cb, 0, 1, &area);
+    VK(vkCmdSetBlendConstants)(g.cb, (float[]){ 1, 1, 1, 1 });
+    const float pc[5] = { -1, -1, 0.25f, 1, 0.5f }; /* Right edge at x = 2.5. */
+    nvn_cmd_push(pl, VK_SHADER_STAGE_VERTEX_BIT, sizeof pc, pc);
+    VK(vkCmdDraw)(g.cb, 6, 1, 0, 0);
+    nvn_vk_end_rendering();
+    const char *why = NULL;
+    CHECK(nvn_msaa_resolve(&r, src, 0, dst->view, dst->format, 4, 4, &why));
+    uint8_t *pixels = nvn_vk_read_rgba8(&r, dst);
+    CHECK(pixels);
+    CHECK(nvn_vk_flush(&r));
+    VK(vkDestroyPipeline)(g.dev, pipe, NULL);
+    unsigned expected = custom ? 191 : 128;
+    for (unsigned y = 0; y < 4; y++) {
+        const uint8_t *row = pixels + y * 16;
+        CHECK_EQ(row[4], 255);
+        CHECK(abs((int)row[8] - (int)expected) <= 1);
+        CHECK_EQ(row[12], 0);
+    }
+    printf("  %s 4x samples: resolved edge %u\n", custom ? "programmable" : "standard", pixels[8]);
+    free(pixels);
+}
+
+TEST(nvn_sample_locations_resolve_the_recorded_custom_edge) { resolve_sample_edge(true); }
+TEST(nvn_sample_locations_resolve_standard_edge_without_extension) { resolve_sample_edge(false); }
+
 TEST(nvn_conservative_masks_include_edge_contact_but_not_degenerates)
 {
     rl_ctx *c = t_boot(NULL);

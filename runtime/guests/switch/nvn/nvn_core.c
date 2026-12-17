@@ -125,6 +125,7 @@ static const nvn_async_entry async_table[] = {
     AF(nvnMemoryPoolGetBufferAddress), AF(nvnMemoryPoolGetFlags), AF(nvnMemoryPoolGetSize), AF(nvnMemoryPoolInitialize),
     AF(nvnMemoryPoolInvalidateMappedRange), AF(nvnMemoryPoolMap), AD(nvnMemoryPoolMapVirtual),
     AF(nvnMemoryPoolSetDebugLabel),
+    AF(nvnMultisampleStateGetSampleLocations), AF(nvnMultisampleStateSetSampleLocations),
     AF(nvnProgramFinalize), AF(nvnProgramInitialize), AD(nvnProgramInitializeFromBuilder), AF(nvnProgramSetDebugLabel),
     AF(nvnProgramSetSampleShading), AF(nvnProgramSetShaders), AF(nvnProgramSetShadersExt),
     AQ(nvnQueueAcquireTexture), AQ(nvnQueueFenceSync), AD(nvnQueueFinalize), AD(nvnQueueFinish), AF(nvnQueueFlush),

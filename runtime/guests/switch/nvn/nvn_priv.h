@@ -75,6 +75,8 @@ typedef uint64_t nvn_proc_fn(rl_ctx *c, const uint8_t *mem);
     X(nvnProgramSetShadersExt)                                                                                         \
     X(nvnProgramSetDebugLabel)                                                                                         \
     X(nvnProgramSetSampleShading)                                                                                      \
+    X(nvnMultisampleStateGetSampleLocations)                                                                           \
+    X(nvnMultisampleStateSetSampleLocations)                                                                           \
     X(nvnDeviceGetSeparateTextureHandle)                                                                               \
     X(nvnDeviceGetSeparateSamplerHandle)                                                                               \
     X(nvnDeviceGetTexelFetchHandle)                                                                                    \
@@ -355,6 +357,9 @@ void nvn_vk_present_note(uint64_t n, uint32_t idx, int32_t acquired, uint64_t te
  * nothing of the texture is left.
  */
 bool nvn_crop_rect(const int32_t crop[4], uint32_t width, uint32_t height, uint32_t out[4]);
+
+/** @brief The state flag word precedes sixteen packed x/y pairs on both NVN generations. */
+#define NVN_SAMPLE_LOCATIONS_OFFSET 4u
 
 /** @brief Texture, sampler and descriptor pool procs (nvn_tex.c). */
 #define NVN_TEXTURE_PROCS(X)                                                                                           \

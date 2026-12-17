@@ -11,6 +11,58 @@
 #include <stdlib.h>
 #include "nvn_async.h"
 
+/** Round to nearest sixteenth, ties upward. NVN1 adds the half in float, NVN2 in double. */
+static uint8_t sample_coord(float f, bool first)
+{
+    if (!(f > 0.0f))
+        return 0;
+    if (f >= 0.9375f)
+        return 15;
+    return first ? (uint8_t)(f * 16.0f + 0.5f) : (uint8_t)((double)f * 16.0 + 0.5);
+}
+
+static uint64_t sample_locations(rl_ctx *c, const uint8_t *mem, bool set)
+{
+    uint32_t start = (uint32_t)c->x[1];
+    int32_t count = (int32_t)c->x[2];
+    if (count <= 0)
+        return nvn_ret(c);
+    if (start >= 16 || (uint32_t)count > 16 - start)
+        return (uint64_t)rl_guest_fatal(c, "nvn", "invalid sample location range %u + %d", start, count);
+    nvn_guest_view view = nvn_guest(mem);
+    uint64_t offset = NVN_SAMPLE_LOCATIONS_OFFSET + start, data = c->x[3], addr;
+    if (c->x[0] > UINT64_MAX - offset ||
+        !nvn_guest_range(view, c->x[0] + offset, (uint32_t)count, &addr) ||
+        !nvn_guest_range(view, data, (uint32_t)count * 2 * sizeof(float), &addr))
+        return (uint64_t)rl_guest_fatal(c, "nvn", "sample locations outside guest memory");
+    uint64_t state = c->x[0] + offset;
+    bool first = nvn_generation() == 1;
+    for (int32_t i = 0; i < count; i++) {
+        float xy[2];
+        uint64_t pair = data + i * sizeof xy;
+        if (set) {
+            memcpy(xy, mem + pair, sizeof xy);
+            nvn_st8(view, state + i, sample_coord(xy[0], first) | (sample_coord(xy[1], first) << 4));
+        } else {
+            uint8_t packed = mem[state + i];
+            xy[0] = (float)(packed & 15) / 16.0f;
+            xy[1] = (float)(packed >> 4) / 16.0f;
+            nvn_copy(view, pair, xy, sizeof xy);
+        }
+    }
+    return nvn_ret(c);
+}
+
+uint64_t nvnh_nvnMultisampleStateSetSampleLocations(rl_ctx *c, const uint8_t *mem)
+{
+    return sample_locations(c, mem, true);
+}
+
+uint64_t nvnh_nvnMultisampleStateGetSampleLocations(rl_ctx *c, const uint8_t *mem)
+{
+    return sample_locations(c, mem, false);
+}
+
 /** @brief nvnDeviceGetSeparateTextureHandle(const NVNdevice *, int id): the id with the NVN1 mark, as the driver encodes it. */
 uint64_t nvnh_nvnDeviceGetSeparateTextureHandle(rl_ctx *c, const uint8_t *mem)
 {
