@@ -28,6 +28,7 @@ use crate::ui::Ui;
 pub const INFO_PATH: &str = "usr/share/relift/info.json";
 
 const LICENSE_RELIFT: &str = include_str!("../../LICENSE");
+const LICENSE_RUNTIME_NOTICES: &str = include_str!("../licenses/runtime-NOTICES");
 /// The license of the Zstandard decoder compiled into Switch programs.
 const LICENSE_ZSTD: &str = include_str!("../../runtime/third_party/zstd/LICENSE");
 /// The notice of the dav1d AV1 decoder the runtime compiles in.
@@ -334,7 +335,7 @@ pub fn desktop_file(slug: &str, name: &str, platform: &str, game: bool) -> Strin
 
 fn licenses_file(name: &str, bundled: &[Bundled], switch: bool) -> String {
     let mut s = format!(
-        "{name}\n\nThis AppImage holds a program built with relift and these third-party components.\nThe game's own code and data belong to their rights holders.\n\n- relift runtime and the code relift generated: MIT (the text is in relift-LICENSE)\n- AppImage type 2 runtime ({}), the start of this file: MIT, {} (the text is in type2-runtime-LICENSE)\n",
+        "{name}\n\nThis AppImage holds a program built with relift and these third-party components.\nThe game's own code and data belong to their rights holders.\n\n- relift-owned runtime code: MIT (the text is in relift-LICENSE); incorporated components retain their own licenses. Recompilation does not grant rights to the guest code or data\n- AppImage type 2 runtime ({}), the start of this file: MIT, {} (the text is in type2-runtime-LICENSE)\n",
         crate::appimage_runtime::TAG,
         crate::appimage_runtime::HOME
     );
@@ -395,6 +396,10 @@ fn write_licenses(
         relift_cache::write_if_changed(&dir.join("dav1d-LICENSE"), LICENSE_DAV1D.as_bytes())?;
     }
     relift_cache::write_if_changed(&dir.join("relift-LICENSE"), LICENSE_RELIFT.as_bytes())?;
+    relift_cache::write_if_changed(
+        &dir.join("runtime-NOTICES"),
+        LICENSE_RUNTIME_NOTICES.as_bytes(),
+    )?;
     relift_cache::write_if_changed(
         &dir.join("type2-runtime-LICENSE"),
         crate::appimage_runtime::LICENSE.as_bytes(),
@@ -808,6 +813,7 @@ mod tests {
             "usr/share/relift/fonts/4.ttf",
             "usr/share/licenses/my-game/BUNDLED.txt",
             "usr/share/licenses/my-game/relift-LICENSE",
+            "usr/share/licenses/my-game/runtime-NOTICES",
             "usr/share/licenses/my-game/type2-runtime-LICENSE",
             "usr/share/licenses/my-game/fxaa-LICENSE",
             "usr/share/licenses/my-game/cmaa2-LICENSE",

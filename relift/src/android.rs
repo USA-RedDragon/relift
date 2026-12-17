@@ -1075,6 +1075,10 @@ pub fn build_apk(a: &Apk<'_>, sdk: &Sdk, ndk: &Ndk, signing: &Signing) -> Result
     for (name, text) in a.deps.adrenotools.iter().flat_map(|t| &t.licenses) {
         z.add(&format!("assets/licenses/{name}.txt"), std::fs::read(text)?);
     }
+    z.add(
+        "assets/licenses/runtime-NOTICES.txt",
+        include_bytes!("../licenses/runtime-NOTICES").to_vec(),
+    );
     z.add("assets/licenses/fxaa.txt", LICENSE_FXAA.as_bytes().to_vec());
     z.add(
         "assets/licenses/cmaa2.txt",

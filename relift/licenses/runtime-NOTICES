@@ -1,0 +1,478 @@
+Relift runtime source-component notices
+
+Additional source-port notices for AppImage/APK runtime distributions; not a complete dependency or guest-rights inventory. Existing individual shader/decoder notices are also bundled by those packagers.
+
+This collection may name components not selected in a particular build.
+Recompilation does not grant rights to guest code or data.
+Upstream notices below are reproduced verbatim, including provenance.
+
+===== GBA machine (ares ISC) =====
+Source in relift: runtime/guests/gba/NOTICE
+
+Provenance of the GBA machine layer (runtime/guests/gba, without bios/)
+
+The timing behavior of the bus, the devices and the display is ported from
+ares, https://github.com/ares-emulator/ares, commit
+0b928930af4cc59ed99e942996f0d3c815379388, ISC license (text below). The
+code here is new C11 in relift's scheduler shape (closed forms of the tick
+and scheduler events instead of per-cycle threads); each ported file keeps
+the ISC notice in its header.
+
+bus.c     wait states, Game Pak bursts and the 128 KiB page rule, the
+          prefetch buffer          gba/cpu/bus.cpp, prefetch.cpp, memory.cpp,
+                                   gba/cartridge/mrom.cpp
+irq.c     IE, IF, IME and their pipeline, the halt loop
+                                   gba/cpu/cpu.cpp, io.cpp
+timer.c   prescalers, cascade, overflow, the control and reload latches
+                                   gba/cpu/timer.cpp, io.cpp, cpu.cpp
+dma.c     channels, start delay, priorities, latches, special starts
+                                   gba/cpu/dma.cpp, io.cpp, timer.cpp
+lcd.c     VCOUNT, DISPSTAT and the line edges
+                                   gba/display/display.cpp, io.cpp
+io.c      system register values, byte-wise register access
+                                   gba/cpu/io.cpp, gba/memory/memory.cpp
+ppu/      the picture unit: registers, backgrounds, sprites, windows, blending,
+          the render order of the fast path
+                                   gba/ppu/io.cpp, background.cpp, object.cpp,
+                                   window.cpp, dac.cpp, ppu.cpp, memory.cpp
+mem.c     VRAM mirror and bitmap-mode rules, byte writes to palette, VRAM
+          and OAM, the memory control register
+                                   gba/ppu/memory.cpp, gba/cpu/memory.cpp
+
+contend.c is relift's own: the cycles in which the picture unit reads video
+RAM, palette RAM and OAM, so that a CPU or DMA access waits for them, were
+measured against NanoBoyAdvance (the oracle of check/oracle/nba) with
+experiment ROMs; no NanoBoyAdvance code is in it.
+
+Changes found by the differential tests against NanoBoyAdvance and the
+console probe records: the prefetch buffer ends the Game Pak burst when it
+stops full (the next fetch is nonsequential), a DMA requests its interrupt
+at the end of the transfer, and the prefetch unit starts idle at power on.
+
+ares license:
+
+Copyright (c) 2004-2025 ares team, Near et al
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+===== GBA replacement BIOS tables (Cult-of-GBA MIT) =====
+Source in relift: runtime/guests/gba/bios/NOTICE
+
+Provenance of the high-level BIOS (runtime/guests/gba/bios)
+
+No code, table or byte of the console's BIOS image is used. Behaviour comes
+from three sources, listed per function below:
+
+  [G] GBATEK, the public hardware documentation: call numbers,
+      argument and data formats.
+  [C] The Cult-of-GBA replacement BIOS, https://github.com/Cult-of-GBA/BIOS,
+      commit a30e9a96df083628b650724b7d4d7112b4070b98, MIT license (text
+      below). Tables were adapted from it; no code was copied, the routines
+      here are new C.
+  [P] The SWI probe ROM's records of the console's BIOS (results, written
+      memory, stack frames and cycle counts of about 3,500 calls), from which
+      the side registers (r1, r3), the stack frames, the edge cases and the
+      cycle cost fits were derived.
+  [I] SWI probe 2's console records (tests/vectors_probe2.h): for each
+      long call, a timer interrupt at every offset, with the time the
+      handler was entered, the return address and SPSR it saw and how much of
+      the destination was written; DMA during the calls; the halt call;
+      copies from SRAM; HuffUnComp of every data size. Only whole-call
+      effects and times were fitted to them: when an interrupt inside a
+      call is taken, what its handler finds, and the call's total cycles.
+      The calls run as whole calls; an interrupt inside one enters from
+      relift's own slide address, not from an address inside the console's
+      BIOS.
+  [N] NanoBoyAdvance runs with the console's BIOS as a black box: the
+      destination bytes of HuffUnComp for data sizes 0 to 15 and the
+      whole-call cycles of IntrWait (no BIOS memory was read or traced).
+
+swi.c
+  dispatcher frames (SPSR, r11, r12, LR on the supervisor stack; r2 and LR on
+  the system stack), r2 and r12 restored                          [P]
+  IRQ stub at 0x18 (r0-r3, r12, LR pushed; LR = 0x138)             [G][P]
+  open-bus values after boot, IRQ and SWI                          [G]
+  GetBiosChecksum, SoftReset, Halt, Stop, CustomHalt, MultiBoot    [G][P]
+  post-boot state and I/O                                          [G]
+  cycle cost fits per call                                         [P]
+  cycles before and after a routine in which no interrupt is taken,
+  the IRQ stub's cycles                                            [I]
+math.c
+  Div, DivArm (quotient loop, signs, r3 = |quotient|, division by
+  zero behaviour)                                                  [G][P]
+  Sqrt (r1, r3 of the last Newton step)                            [P]
+  ArcTan polynomial constants                                      [G][C]
+  ArcTan2 octants and r3                                           [G][P]
+  sine table (BgAffineSet, ObjAffineSet)                           [C]
+  BgAffineSet, ObjAffineSet                                        [G][P]
+copy.c
+  CpuSet, CpuFastSet, the source check on address bits 25-27,
+  the registers they leave                                         [G][P]
+  when an interrupt inside them is taken                           [I]
+decomp.c
+  BitUnPack, LZ77UnComp (WRAM and VRAM), HuffUnComp, RLUnComp
+  (WRAM and VRAM), Diff8bitUnFilter (WRAM and VRAM),
+  Diff16bitUnFilter: formats                                      [G]
+  r0, r1, r3 left, VRAM odd-byte handling, stack contents          [P]
+  LZ77UnComp and RLUnComp: when an interrupt inside them is taken  [I]
+  HuffUnComp output and cycles for every data size                 [I][N]
+misc.c
+  RegisterRamReset areas and order                                 [G][C][P]
+  IntrWait, VBlankIntrWait                                         [G][P]
+  IntrWait's cycles, the registers a handler inside it finds       [I][N]
+  SoundBias                                                        [G]
+  MidiKey2Freq scale and frequency tables                          [C]
+  MidiKey2Freq arithmetic                                          [G][P]
+
+Not used: Normmatt/gba_bios (a disassembly of the console's BIOS without a
+license), and every GPL-licensed emulator.
+
+--- MIT license of the Cult-of-GBA BIOS ---
+
+Copyright 2020 - 2021 DenSinH and fleroviux
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+===== N64 machine (ares ISC) =====
+Source in relift: runtime/guests/n64/NOTICE
+
+Provenance of the Nintendo 64 machine layer (runtime/guests/n64)
+
+The register rules and timing below are ported from ares,
+https://github.com/ares-emulator/ares, commit
+0b928930af4cc59ed99e942996f0d3c815379388, ISC license (text below). The
+code here is new C11 in relift's scheduler shape (closed forms and
+scheduler events instead of per-cycle threads); each ported file keeps the
+ISC notice in its header.
+
+pi.c      the PI registers, the DMA's block shape, its duration from the
+          domain timing, the busy and error rules, the bus write window
+                                   n64/pi/io.cpp, dma.cpp, bus.hpp
+si.c      the SI registers, the DMA durations, the bus write window
+                                   n64/si/io.cpp, dma.cpp
+pif.c     the joybus command block parse, run and timing estimate
+                                   n64/pif/hle.cpp, io.cpp, pif.cpp
+pad.c     the standard controller's answers, the pak CRC
+                                   n64/controller/gamepad/gamepad.cpp
+cart.c    the cartridge bus devices, the latch, the SRAM view
+                                   n64/pi/bus.hpp, device.hpp,
+                                   n64/cartridge/cartridge.hpp
+flash.c   the Flash chip's command set, status and ID reads, timings
+                                   n64/cartridge/flash.cpp
+eeprom.c  the EEPROM joybus commands
+                                   n64/cartridge/joybus.cpp
+bus.c     the CPU's read latency of the RCP and the PI bus
+                                   n64/memory/io.hpp, bus.hpp, n64/pi/bus.hpp
+vi.c      the VI registers, the line counter, field and leap pattern, the
+          interrupt line rules, the frame edge, the scan-out's window,
+          guard band, scaling and field lines
+                                   n64/vi/vi.cpp, io.cpp
+ai.c      the AI registers, the DMA FIFO, the address carry, the
+          interrupt at the start of each buffer, the DAC's rate and decay
+                                   n64/ai/ai.cpp, io.cpp
+
+machine.c (MI, RI, the boot words), save.c and code.c are
+relift's own, written from the public n64brew documentation.
+
+----------------------------------------------------------------------
+ares
+
+Copyright (c) 2004-2025 ares team, Near et al
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+----------------------------------------------------------------------
+
+===== N64 renderer (parallel-rdp and volk MIT) =====
+Source in relift: runtime/guests/n64/rdp/NOTICE
+
+Provenance of the N64 renderer (runtime/guests/n64/rdp)
+
+prdp.cpp drives parallel-rdp, https://github.com/Themaister/parallel-rdp,
+which relift does not vendor: `relift build` fetches the standalone tree
+https://github.com/Themaister/parallel-rdp-standalone at commit
+388d70f5835b352d841d9d9e5a08c5de01470f41 (parallel-rdp
+1cecd042b2619bc505c12bfdc713808386f2b54d) by URL, checks its SHA-256
+(relift/src/parallel_rdp.rs) and builds it into every N64 program. Its
+shaders come precompiled as SPIR-V in that tree; nothing is compiled at run
+time. The tree carries parallel-rdp and its Vulkan backend (MIT, text 1),
+volk (MIT, text 2) and the Vulkan headers (Apache-2.0, headers only). Every
+N64 program built by relift carries these notices in licenses/ beside it.
+
+How prdp.cpp sets up the processor follows ares, n64/vulkan/vulkan.cpp, at
+the commit and under the ISC license named in ../NOTICE.
+
+1. parallel-rdp
+
+Copyright (c) 2020 Themaister
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+2. volk
+
+Copyright (c) 2018-2023 Arseny Kapoulkine
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+===== NDS timers (ares ISC) =====
+Source in relift: runtime/guests/nds/NOTICE
+
+Provenance of the NDS machine layer (runtime/guests/nds)
+
+Most of this layer is fresh C written from GBATEK (problemkaputt.de/gbatek.htm:
+"DS Memory Maps", "DS Memory Control", "DS Memory Timings", "DS Interrupts",
+"DS Inter Process Communication (IPC)", "DS Timers", "DS Maths", "ARM CP15
+Tightly Coupled Memory"): mem.c, bus.c, io.c, irq.c, ipc.c, math.c. The
+ordering of the two CPUs (order.c) follows relift's spike 20-nds q3.
+
+The high-level BIOS (bios.c, bios_copy.c, bios_decomp.c, bios_tables.c) is fresh C
+from GBATEK ("BIOS Function Summary" and the sections it lists, "DS Memory
+Control - BIOS"). Its algorithms follow relift's GBA BIOS (runtime/guests/gba/
+bios), which the DS routines share. No BIOS image, code or table is used. The
+sine and pitch tables are the formulas in bios_tables.c; the volume table is a
+fit of GBATEK's stated range to the values an open BIOS replacement returns
+when run as a black box (its source was not read). Results were checked
+against that replacement as a black box (tests/bios_oracle.h) and, where it
+disagrees with GBATEK, GBATEK is followed (test_bios.c names each case).
+
+ares has no NDS core. The DS timers are the GBA's timers clocked by the DS bus
+(GBATEK "DS Timers"), so timer.c is relift's GBA timer (runtime/guests/gba/
+timer.c) for two CPUs with bus-cycle counters. That file was ported from ares,
+https://github.com/ares-emulator/ares, commit
+0b928930af4cc59ed99e942996f0d3c815379388, ISC license (text below), and
+timer.c keeps the ISC notice in its header.
+
+timer.c   prescalers, cascade, overflow, the control and reload latches
+                                   gba/cpu/timer.cpp, io.cpp, cpu.cpp
+
+ares license:
+
+Copyright (c) 2004-2025 ares team, Near et al
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+===== Sega machine (ares ISC) =====
+Source in relift: runtime/guests/sms/NOTICE
+
+Provenance of the Master System and Game Gear machine layer (runtime/guests/sms)
+
+Device behavior is ported from ares, https://github.com/ares-emulator/ares,
+commit 0b928930af4cc59ed99e942996f0d3c815379388, ISC license (text below).
+The code here is new C11 in relift's catch-up shape; each ported file keeps
+the ISC notice in its header.
+
+psg.c     the SN76489 (tone and noise channels, the 16-bit shift register,
+          the latch), the console's mix and the Game Gear stereo port
+                                   component/audio/sn76489/sn76489.cpp,
+                                   ms/psg/psg.cpp
+vdp.c     the VDP: ports, registers, VRAM and CRAM, the counters, the line
+          and frame interrupts, mode 4 and the TMS9918 graphics modes 1 and
+          2, sprites, the colour output
+                                   ms/vdp/vdp.cpp, io.cpp, irq.cpp,
+                                   background.cpp, sprite.cpp, dac.cpp
+sms.c     the machine: memory map, the Sega, Codemasters and Korean
+          mappers, the memory control port, the I/O ports, the gamepad and
+          the Game Gear's ports and start button, and the clock steps that
+          place VDP work on the CPU's timeline
+                                   ms/cpu/memory.cpp, ms/cpu/cpu.cpp,
+                                   ms/cartridge/board/sega.cpp,
+                                   codemasters.cpp, korea.cpp,
+                                   ms/controller/gamepad/gamepad.cpp,
+                                   ms/system/controls.cpp,
+                                   ares/scheduler/thread.cpp
+tms9918.c the TMS9918A of the SG-1000: ports, registers, the frame
+          interrupt, graphics 1 and 2, text and multicolor modes, sprites,
+          the palette
+                                   component/video/tms9918/tms9918.cpp,
+                                   io.cpp, background.cpp, sprite.cpp,
+                                   dac.cpp, sg/vdp/color.cpp
+ym2413.c  the YM2413 (OPLL): operators, envelopes, the LFOs, rhythm mode,
+          the register writes; the sine and exponent tables precomputed
+                                   component/audio/ym2413/ym2413.cpp,
+                                   io.cpp, operator.cpp, voice.cpp,
+                                   constants.cpp
+
+ares license:
+
+Copyright (c) 2004-2025 ares team, Near et al
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+===== Ryujinx MIT and envytools MIT (shader decoder; Ryujinx also credited in Switch service ports) =====
+Source in relift: gpus/sm53/NOTICE
+
+The opcode patterns in src/form.rs and the field positions in src/field.rs
+(both written by gen.py) come from Ryujinx
+src/Ryujinx.Graphics.Shader/Decoders/InstTable.cs and InstDecoders.cs
+(commit 6af327bd), under this license:
+
+MIT License
+
+Copyright (c) Ryujinx Team and Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+
+The LDG 0xeec8, SURED 0xeb40 and SUATOM 0xea60 encodings in src/form.rs and
+the instruction spelling in src/text.rs come from envytools envydis/gm107.c
+(commit f102b823), under this license:
+
+Copyright (C) 2013 Marcelina Kościelnicka
+Copyright (C) 2013 Ben Skeggs
+Copyright (C) 2013 Martin Peres
+Copyright (C) 2013 Maarten Lankhorst
+Copyright (C) 2013 Roy Spliet
+Copyright (C) 2013 Christoph Bumiller
+Copyright (C) 2013 Marcin Ślusarz
+Copyright (C) 2013 Emil Velikov
+Copyright (C) 2013 Francisco Jerez
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so, 
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all 
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR 
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+===== Berkeley SoftFloat 3e (BSD-3-Clause) =====
+Source in relift: runtime/third_party/softfloat3e/COPYING.txt
+
+
+License for Berkeley SoftFloat Release 3e
+
+John R. Hauser
+2018 January 20
+
+The following applies to the whole of SoftFloat Release 3e as well as to
+each source file individually.
+
+Copyright 2011, 2012, 2013, 2014, 2015, 2016, 2017, 2018 The Regents of the
+University of California.  All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+ 1. Redistributions of source code must retain the above copyright notice,
+    this list of conditions, and the following disclaimer.
+
+ 2. Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions, and the following disclaimer in the
+    documentation and/or other materials provided with the distribution.
+
+ 3. Neither the name of the University nor the names of its contributors
+    may be used to endorse or promote products derived from this software
+    without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE REGENTS AND CONTRIBUTORS "AS IS", AND ANY
+EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE, ARE
+DISCLAIMED.  IN NO EVENT SHALL THE REGENTS OR CONTRIBUTORS BE LIABLE FOR ANY
+DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
+ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
+THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
