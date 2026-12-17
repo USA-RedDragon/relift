@@ -156,24 +156,27 @@ static uint64_t kernel_b(rl_ctx *c, uint8_t *mem)
         return (c->r[2] = (deliver(c, mem, c->r[4], c->r[5])), back(c, mem));
     case 0x08: /* OpenEvent(class, spec, mode, handler) */
         return (c->r[2] = (open_event(c)), back(c, mem));
+    /* coverage: ps1/modes bios.B0.09 */
     case 0x09: /* CloseEvent(event) */
         if ((e = event_of(c->r[4])))
             e->state = EV_FREE;
-        return (c->r[2] = (e != NULL), back(c, mem));
+        return (c->r[2] = 1, back(c, mem)); /* Also returns 1 for invalid handles. */
     case 0x0B: /* TestEvent(event): 1 once, if delivered */
         if ((e = event_of(c->r[4])) && e->state == EV_READY) {
             e->state = EV_ENABLED;
             return (c->r[2] = (1), back(c, mem));
         }
         return (c->r[2] = (0), back(c, mem));
+    /* coverage: ps1/modes bios.B0.0C */
     case 0x0C: /* EnableEvent(event) */
         if ((e = event_of(c->r[4])) && e->state == EV_OPEN)
             e->state = EV_ENABLED;
-        return (c->r[2] = (e != NULL), back(c, mem));
+        return (c->r[2] = 1, back(c, mem)); /* Also returns 1 for invalid handles. */
+    /* coverage: ps1/modes bios.B0.0D */
     case 0x0D: /* DisableEvent(event) */
         if ((e = event_of(c->r[4])) && e->state >= EV_ENABLED)
             e->state = EV_OPEN;
-        return (c->r[2] = (e != NULL), back(c, mem));
+        return (c->r[2] = 1, back(c, mem)); /* Also returns 1 for invalid handles. */
     case 0x35: { /* write(fd, src, len): fds 1 and 2 are the console, which prints to stderr */
         uint32_t src = c->r[5] & 0x1FFFFFFFu, len = c->r[6];
         if ((c->r[4] == 1 || c->r[4] == 2) && src < RL_PS1_RAM_SIZE && len <= RL_PS1_RAM_SIZE - src)

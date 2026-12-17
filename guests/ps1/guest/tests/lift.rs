@@ -227,16 +227,16 @@ fn psn00b_pad_driver_on_the_runtime() {
 
 /// The kernel in C (`runtime/guests/ps1/run/kernel.c`): `kern.exe` calls
 /// the A0h and B0h vectors through Psy-Q's stubs (FlushCache,
-/// ChangeClearPad, OpenEvent, EnableEvent, DeliverEvent, TestEvent,
-/// CloseEvent) and the syscalls of EnterCriticalSection and
-/// ExitCriticalSection. It reports 753 = 0xF1 (the event handle's top byte)
-/// + 0x200 (TestEvent: 0 before DeliverEvent, 1 once after, 0 again, 0 after
-///   CloseEvent) and 11: Status.IEc was on, EnterCriticalSection returned 1,
-///   IEc was off inside, ExitCriticalSection turned it on.
+/// ChangeClearPad, OpenEvent, EnableEvent, DisableEvent, DeliverEvent,
+/// TestEvent, CloseEvent) and Enter/ExitCriticalSection. It reports 753
+/// for the event handle and TestEvent lifecycle. The second word is 251:
+/// the low nibble records interrupt state around the critical section;
+/// bits 4–7 require a successful close and a return of 1 from each of
+/// EnableEvent, DisableEvent and CloseEvent when the handle is invalid.
 #[test]
 fn the_kernel_calls_run_on_the_runtime() {
     let text = run_on_runtime("kern", None);
-    assert!(text.contains("run: 753 11 0xC0FFEE"), "{text}");
+    assert!(text.contains("run: 753 251 0xC0FFEE"), "{text}");
 }
 
 /// A dense switch (`jt.exe`): clang's bounds check, `sll; lui; addu; lw`,
