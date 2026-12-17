@@ -15431,10 +15431,18 @@ static struct {
     int force;
     /** @brief Ranges handed out, joined, and refused by why (since the last report and since the start). */
     uint64_t tried, joined, draws_joined, all_tried, all_joined;
+    /**
+     * @brief Timing of joined ranges (since the last report): the worker's preparation (job), the replay thread's whole
+     * hand-off from post to join end (hand), and the joins alone; and the draws prepared by histogram of a range's
+     * draws (1, 2-3, 4-7, 8-15, 16-31, 32+), with the job time of each bucket, so the cutoff follows the measurement.
+     */
+    uint64_t job_ns, hand_ns, join_ns;
+    uint64_t bucket_n[6], bucket_draws[6], bucket_job_ns[6];
+    int64_t job_t0, job_t1;
     const char *why[8];
     uint64_t why_n[8];
 } par = { .mu = PTHREAD_MUTEX_INITIALIZER, .go = PTHREAD_COND_INITIALIZER, .done = PTHREAD_COND_INITIALIZER,
-          .min_draws = 4, .force = -1 };
+          .min_draws = 1, .force = -1 };
 
 static void par_why(const char *why)
 {
@@ -15453,6 +15461,7 @@ static void par_job(void)
     nvn_counters_ctx_use(par.cc);
     nvn_texset_log_use(par.log);
     nvn_rec_seg_begin(par.seg);
+    par.job_t0 = now_ns();
     int rc = RL_OK;
     for (uint32_t k = par.pos; k < par.end && rc == RL_OK; k++) {
         const nvn_cmd *e = par.u->items[k].e;
@@ -15463,6 +15472,7 @@ static void par_job(void)
         if (rc == RL_OK && RC()->failed)
             rc = RL_PENDING;
     }
+    par.job_t1 = now_ns();
     nvn_rec_seg_end();
     nvn_texset_log_use(NULL);
     nvn_counters_ctx_use(NULL);
@@ -15558,6 +15568,7 @@ static bool par_try(vk_run *u, uint32_t pos)
     par.u = u;
     par.pos = pos;
     par.end = end;
+    int64_t h0 = now_ns();
     nvn_texset_group_begin();
     pthread_mutex_lock(&par.mu);
     par.finished = false;
@@ -15581,6 +15592,7 @@ static bool par_try(vk_run *u, uint32_t pos)
         par_why("the counters' join");
         return false;
     }
+    int64_t j0 = now_ns();
     /* from here the range's effects are in the batch: a refusal would leave it half joined */
     if (!nvn_vk_rctx_join_arena(par.rc, par.seg) || !nvn_texset_log_join(&u->r, par.log) || !nvn_rec_seg_join(par.seg) ||
         !nvn_gfx_range_adopt(u->r.st, &par.wst)) {
@@ -15588,6 +15600,14 @@ static bool par_try(vk_run *u, uint32_t pos)
         return false;
     }
     nvn_vk_rctx_adopt(par.rc);
+    int64_t j1 = now_ns();
+    uint32_t bk = draws < 2 ? 0 : draws < 4 ? 1 : draws < 8 ? 2 : draws < 16 ? 3 : draws < 32 ? 4 : 5;
+    par.job_ns += (uint64_t)(par.job_t1 - par.job_t0);
+    par.hand_ns += (uint64_t)(j1 - h0);
+    par.join_ns += (uint64_t)(j1 - j0);
+    par.bucket_n[bk]++;
+    par.bucket_draws[bk] += draws;
+    par.bucket_job_ns[bk] += (uint64_t)(par.job_t1 - par.job_t0);
     par.joined++;
     par.all_joined++;
     par.draws_joined += draws;
@@ -15610,6 +15630,28 @@ static void par_report(uint64_t presents)
     why[n] = 0;
     rl_log(RL_LOG_INFO, "nvn", "replay ranges per present prepared on another thread: %.1f handed out, %.1f joined with %.0f draws%s",
            (double)par.tried / 300, (double)par.joined / 300, (double)par.draws_joined / 300, why);
+    if (par.joined) {
+        /* the hand-off's own cost per range: what the replay thread spent beyond the worker's preparation */
+        double per_range_us = ((double)par.hand_ns - (double)par.job_ns) / (double)par.joined / 1000;
+        char hist[400];
+        int hn = 0;
+        static const char *const names[6] = { "1", "2-3", "4-7", "8-15", "16-31", "32+" };
+        for (uint32_t i = 0; i < 6; i++)
+            if (par.bucket_n[i])
+                hn += snprintf(hist + hn, sizeof hist - (size_t)hn, " %s draws: %.1f ranges, %.1f us a draw;", names[i],
+                               (double)par.bucket_n[i] / 300,
+                               (double)par.bucket_job_ns[i] / 1000 / (double)(par.bucket_draws[i] ? par.bucket_draws[i] : 1));
+        hist[hn] = 0;
+        rl_log(RL_LOG_INFO, "nvn",
+               "replay range hand-off per present: worker preparation %.2f ms, replay thread's hand-off %.2f ms (joins "
+               "%.2f ms), %.1f us of hand-off cost a range;%s",
+               (double)par.job_ns / 300 / 1e6, (double)par.hand_ns / 300 / 1e6, (double)par.join_ns / 300 / 1e6,
+               per_range_us, hist);
+    }
+    par.job_ns = par.hand_ns = par.join_ns = 0;
+    memset(par.bucket_n, 0, sizeof par.bucket_n);
+    memset(par.bucket_draws, 0, sizeof par.bucket_draws);
+    memset(par.bucket_job_ns, 0, sizeof par.bucket_job_ns);
     par.tried = par.joined = par.draws_joined = 0;
 }
 

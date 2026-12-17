@@ -713,7 +713,7 @@ bool nvn_vk_rctx_join_arena(nvn_rctx *c, nvn_rec_seg *seg);
 bool nvn_vk_rctx_arena_fits(const nvn_rctx *c);
 /**
  * @brief Test hook: replay ranges go to the worker thread (on 1, off 0, -1 the default) when they hold at least
- * min_draws draws (the default 4).
+ * min_draws draws (the default 1, until the hand-off's measured cost per range sets it).
  */
 void nvn_vk_par_force(int on, uint32_t min_draws);
 /** @brief Replay ranges handed to the worker thread, and joined, since the start. */
