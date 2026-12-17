@@ -1152,6 +1152,176 @@ fn a_large_function_is_split_into_pieces_in_shards_of_their_own() {
     assert!(!unit.contains("part"), "{unit}");
 }
 
+#[derive(Debug)]
+struct GuestRow {
+    start: u64,
+    owner: u64,
+    size: u32,
+    host: String,
+}
+
+fn guest_rows(file: &File) -> Vec<GuestRow> {
+    let rows: Vec<_> = file
+        .text
+        .lines()
+        .filter_map(|line| {
+            let row = line.trim().strip_prefix("{ UINT64_C(0x")?;
+            let (start, row) = row.split_once("), UINT64_C(0x")?;
+            let (owner, row) = row.split_once("), ").unwrap();
+            let (size, row) = row.split_once("u, ").unwrap();
+            Some(GuestRow {
+                start: u64::from_str_radix(start, 16).unwrap(),
+                owner: u64::from_str_radix(owner, 16).unwrap(),
+                size: size.parse().unwrap(),
+                host: row.split(", ").nth(1).unwrap().into(),
+            })
+        })
+        .collect();
+    assert!(
+        rows.windows(2)
+            .all(|w| w[0].start + u64::from(w[0].size) <= w[1].start),
+        "{rows:?}"
+    );
+    rows
+}
+
+// crash.c: each shard searches for the last start <= pc, including stubs.
+fn find_guest(maps: &[Vec<GuestRow>], pc: u64) -> Option<&GuestRow> {
+    maps.iter().find_map(|rows| {
+        let end = rows.partition_point(|row| row.start <= pc);
+        rows[..end]
+            .last()
+            .filter(|row| pc - row.start < u64::from(row.size))
+    })
+}
+
+fn split_maps(entry: u64, shard_bytes: usize) -> Vec<Vec<GuestRow>> {
+    let blocks = [0x100, 0x104, entry].map(|pc| (pc, Toy.lift(&word(0x03, 0, 0), pc).unwrap()));
+    let mut later = function(entry, &blocks);
+    later.span = 4;
+    let opts = Options {
+        enter_anywhere: Some(u64::MAX),
+        shard_bytes,
+        ..Options::default()
+    };
+    let out = emit(&Toy, &[function(0x100, &blocks[..1]), later], &[], &opts);
+    out.files
+        .iter()
+        .filter(|f| f.name.starts_with("shard"))
+        .map(guest_rows)
+        .collect()
+}
+
+#[test]
+fn shared_piece_maps_gap_and_entry_separately() {
+    let maps = split_maps(0x108, usize::MAX);
+    assert_eq!(maps.len(), 1);
+    let ranges: Vec<_> = maps[0]
+        .iter()
+        .filter(|r| r.host == "F_108_part1")
+        .map(|r| (r.start, r.owner, r.size))
+        .collect();
+    assert_eq!(ranges, [(0x104, 0x108, 4), (0x108, 0x108, 4)]);
+}
+
+const FAR_ENTRY: u64 = 0x1_0000_0108;
+
+#[test]
+fn large_gap_does_not_consume_the_entry_piece_span() {
+    let maps = split_maps(FAR_ENTRY, 1);
+    assert_eq!(find_guest(&maps, 0x100).unwrap().owner, 0x100);
+    assert_eq!(find_guest(&maps, 0x104).unwrap().owner, FAR_ENTRY);
+    assert!(
+        maps.iter()
+            .flatten()
+            .any(|r| r.start == FAR_ENTRY && r.size == 4),
+        "{maps:?}"
+    );
+}
+
+#[test]
+fn gdb_entry_breakpoint_and_trace_select_the_shared_piece() {
+    let maps = split_maps(0x108, usize::MAX);
+    let hit = find_guest(&maps, 0x108).unwrap();
+    // gdbstub.c requires a nonempty row at exactly the function entry.
+    assert_eq!((hit.start, hit.owner), (0x108, 0x108));
+    assert_eq!(hit.host, "F_108_part1");
+    assert_eq!(
+        maps.iter()
+            .flatten()
+            .filter(|r| r.owner == 0x108 && r.start == r.owner && r.size != 0)
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn crash_lookup_finds_entry_across_a_gap_larger_than_u32() {
+    let maps = split_maps(FAR_ENTRY, usize::MAX);
+    assert_eq!(
+        find_guest(&maps, FAR_ENTRY).map(|r| r.owner),
+        Some(FAR_ENTRY)
+    );
+}
+
+#[test]
+fn below_entry_pieces_never_steal_guest_ownership_when_regrouped() {
+    let blocks = lift_all(
+        &[word(0x03, 0, 0), word(0x05, 0, 1), branch(0x01, 0, -2)],
+        0x100,
+    );
+    // F_108 branches back into F_100. The intervening instruction at
+    // 0x104 is unclaimed, so it should still map to F_108.
+    let mut later = function(0x108, &blocks);
+    later.span = 4;
+    let fns = [function(0x100, &blocks[..1]), later];
+    let heads: Vec<_> = fns.iter().map(Head::of).collect();
+    let from = Stream {
+        heads: &heads,
+        store: None,
+        lend: &|ks, sink| {
+            for &k in ks {
+                sink(k, &fns[k]);
+            }
+        },
+    };
+    let opts = Options {
+        piece_bytes: 1,
+        shard_bytes: 1,
+        ..Options::default()
+    };
+    let owners = |groups: &[&[u64]]| {
+        // One row per shard: the first covering map is rl_fn_find_guest's
+        // result. Retain all matches to catch overlaps in either ordering.
+        let mut hits = [Vec::new(), Vec::new(), Vec::new()];
+        emit_reusing_grouped(
+            &Toy,
+            &from,
+            &[],
+            &opts,
+            groups,
+            &mut |_, _| {},
+            &mut |file| {
+                if file.name.starts_with("shard") || file.name.starts_with("hot") {
+                    for row in guest_rows(&file) {
+                        for (pc, matches) in [0x100, 0x104, 0x108].into_iter().zip(&mut hits) {
+                            if row.start <= pc && pc - row.start < u64::from(row.size) {
+                                matches.push(row.owner);
+                            }
+                        }
+                    }
+                }
+            },
+        );
+        hits
+    };
+    let plain = owners(&[]);
+    let grouped = owners(&[&[0x100]]);
+    assert_eq!(plain[0].first(), grouped[0].first());
+    assert_eq!(plain, [vec![0x100], vec![0x108], vec![0x108]]);
+    assert_eq!(grouped, plain);
+}
+
 #[test]
 fn shards_close_at_their_byte_budget() {
     let code = [word(0x03, 0, 0), word(0x03, 0, 0), word(0x03, 0, 0)];
