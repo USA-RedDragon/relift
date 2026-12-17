@@ -124,19 +124,13 @@ static bool read_source(rl_gc *m, uint16_t *w, int32_t *sample)
     *sample = 0;
     if (w[PB_RUN] != 1)
         return true;
-    uint32_t cur = pair(w, PB_CUR);
+    const uint32_t cur = pair(w, PB_CUR);
     const uint32_t end = pair(w, PB_END);
     const bool adpcm = w[PB_FORMAT] == 0;
     const bool pcm8 = w[PB_FORMAT] == 0x19;
     if (cur > end && w[PB_STREAM] != 1)
         return false;
-    if (adpcm && (cur & 15) < 2) {
-        const uint8_t *header = rl_gc_ram(m, (cur & ~15u) / 2, 1);
-        if (!header)
-            return false;
-        w[PB_PRED] = *header & 0x7f;
-        cur = (cur & ~15u) + 2;
-    }
+
     if (!adpcm && !pcm8 && cur > UINT32_MAX / 2)
         return false;
     const uint32_t byte = adpcm ? cur / 2 : pcm8 ? cur : cur * 2;
@@ -159,8 +153,25 @@ static bool read_source(rl_gc *m, uint16_t *w, int32_t *sample)
     }
     w[PB_Y2] = w[PB_Y1];
     w[PB_Y1] = (uint16_t)*sample;
+    uint32_t next = cur + 1;
+    if (adpcm && !(next & 15)) {
+        const unsigned end_nibble = end & 15;
+        if (end_nibble <= 1 && (end & ~15u) == next) {
+            /* End in the header itself: the accelerator jumps without an
+             * overflow interrupt, leaving predictor and histories intact. */
+            set_pair(w, PB_CUR, pair(w, PB_START) + (1 - end_nibble));
+            return true;
+        }
+        /* A decoded frame's last sample latches the next header before the
+         * end-of-sample interrupt, even if that interrupt stops the voice. */
+        const uint8_t *header = rl_gc_ram(m, next / 2, 1);
+        if (!header)
+            return false;
+        w[PB_PRED] = *header;
+        next += 2;
+    }
     if (cur == end) {
-        cur = pair(w, PB_START);
+        next = pair(w, PB_START);
         if (!w[PB_LOOP]) {
             w[PB_RUN] = 0;
         } else {
@@ -170,19 +181,8 @@ static bool read_source(rl_gc *m, uint16_t *w, int32_t *sample)
                 w[PB_Y2] = w[PB_LOOP_PRED + 2];
             }
         }
-    } else {
-        if (cur == UINT32_MAX)
-            return false;
-        cur++;
-        if (adpcm && !(cur & 15)) {
-            const uint8_t *header = rl_gc_ram(m, cur / 2, 1);
-            if (!header)
-                return false;
-            w[PB_PRED] = *header & 0x7f;
-            cur += 2;
-        }
     }
-    set_pair(w, PB_CUR, cur);
+    set_pair(w, PB_CUR, next);
     return true;
 }
 
@@ -346,6 +346,9 @@ static bool render(rl_gc *m, rl_wii_ax *ax, pb_layout layout, uint16_t *w, unsig
     const uint32_t ratio = pair(w, PB_RATIO);
     if (!bypass && ratio > 4u * 65536)
         return false;
+    /* Loading a PB into the accelerator masks the explicit predictor write;
+     * the accelerator's own frame-header fetch retains the entire byte. */
+    w[PB_PRED] &= 0x7f;
     for (unsigned i = 0; i < count; i++) {
         if (bypass) {
             if (!read_source(m, w, samples + i))

@@ -425,3 +425,113 @@ TEST(wii_ax_voice_remote_lpf_has_independent_history)
     CHECK_EQ(get(p, 94), 0);
     rl_gc_destroy(m);
 }
+
+TEST(wii_ax_voice_adpcm_header_end_wrap_bypasses_stop_and_restore)
+{
+    rl_gc *m = wii();
+    CHECK(m);
+    m->dsp_hash = 0x347112ba;
+    uint8_t *p = m->mem1 + 0x100;
+    m->mem1[0x807] = 0x23;
+    m->mem1[0x808] = 0x31; /* must not be loaded by the header-end path */
+    for (unsigned half = 0; half < 2; half++) {
+        rl_wii_ax ax = {0};
+        voice(p, 53, 0, 0, 0x100e, 0x1010 + half);
+        addr(p, 61, 0x100f);
+        put(p, 55, (uint16_t)half); /* no-stop behavior even in one-shot mode */
+        put(p, 63, 2048);
+        put(p, 80, 1);
+        put(p, 81, 10);
+        put(p, 82, 8);
+        put(p, 90, 7);
+        put(p, 91, 1000);
+        put(p, 92, 999);
+        CHECK(rl_wii_ax_voices(m, &ax, 0x100));
+        CHECK_EQ(ax.bus[0][0], 16);
+        CHECK_EQ(ax.bus[0][1], half ? 20 : 22);
+        CHECK_EQ(ax.bus[0][95], half ? 490 : 586);
+        CHECK_EQ(get(p, 62), 0x100f);
+        CHECK_EQ(get(p, 80), 1);
+        CHECK_EQ(get(p, 81), half ? 490 : 586);
+        CHECK_EQ(get(p, 82), half ? 486 : 580);
+        CHECK_EQ(get(p, 8), 1);
+    }
+    rl_gc_destroy(m);
+}
+
+TEST(wii_ax_voice_adpcm_frame_end_fetches_header_before_one_shot_stop)
+{
+    rl_gc *m = wii();
+    CHECK(m);
+    m->dsp_hash = 0x347112ba;
+    rl_wii_ax ax = {0};
+    uint8_t *p = m->mem1 + 0x100;
+    voice(p, 53, 0, 0, 0x100e, 0x100f);
+    addr(p, 61, 0x100f);
+    put(p, 80, 0xa1);
+    m->mem1[0x807] = 0x03;
+    m->mem1[0x808] = 0xb4;
+    CHECK(rl_wii_ax_voices(m, &ax, 0x100));
+    CHECK_EQ(ax.bus[0][0], 6);
+    CHECK_EQ(ax.bus[0][1], 0);
+    CHECK_EQ(get(p, 62), 0x100e);
+    CHECK_EQ(get(p, 80), 0xb4); /* automatic fetch retains bit 7 */
+    CHECK_EQ(get(p, 81), 6);
+    CHECK_EQ(get(p, 8), 0);
+    rl_gc_destroy(m);
+}
+
+TEST(wii_ax_voice_adpcm_explicit_header_nibbles_are_addressable)
+{
+    rl_gc *m = wii();
+    CHECK(m);
+    m->dsp_hash = 0x347112ba;
+    rl_wii_ax ax = {0};
+    uint8_t *p = m->mem1 + 0x100;
+    voice(p, 53, 0, 0, 0x1000, 0x1002);
+    put(p, 80, 0x81); /* guest-written predictor register keeps seven bits */
+    m->mem1[0x800] = 0x23;
+    m->mem1[0x801] = 0x40;
+    CHECK(rl_wii_ax_voices(m, &ax, 0x100));
+    CHECK_EQ(ax.bus[0][0], 4);
+    CHECK_EQ(ax.bus[0][1], 6);
+    CHECK_EQ(ax.bus[0][2], 8);
+    CHECK_EQ(ax.bus[0][3], 0);
+    CHECK_EQ(get(p, 62), 0x1000);
+    CHECK_EQ(get(p, 80), 1);
+    CHECK_EQ(get(p, 8), 0);
+    rl_gc_destroy(m);
+}
+
+TEST(wii_ax_voice_depop_tracks_last_contribution_and_preserves_stopped_state)
+{
+    rl_gc *m = wii();
+    CHECK(m);
+    m->dsp_hash = 0x347112ba;
+    rl_wii_ax ax = {0};
+    uint8_t *p = m->mem1 + 0x100;
+    voice(p, 53, 0x19, 0x100, 0x800, 0x800);
+    put(p, 55, 1);
+    put(p, 107, 1);
+    put(p, 108, 1);
+    put(p, 109, 0x8000);
+    m->mem1[0x800] = 32;
+    put(p, 41, 0x1234);  /* main left is enabled */
+    put(p, 45, 0x5678);  /* main right is disabled */
+    put(p, 125, 0x2345); /* remote main 0 is enabled */
+    put(p, 129, 0x6789); /* remote aux 0 is disabled */
+    CHECK(rl_wii_ax_voices(m, &ax, 0x100));
+    CHECK_EQ(get(p, 41), 8192);
+    CHECK_EQ(get(p, 45), 0);
+    CHECK_EQ(get(p, 125), 8192);
+    CHECK_EQ(get(p, 129), 0);
+    put(p, 8, 0);
+    put(p, 45, 0x5678);
+    put(p, 129, 0x6789);
+    CHECK(rl_wii_ax_voices(m, &ax, 0x100));
+    CHECK_EQ(get(p, 41), 8192);
+    CHECK_EQ(get(p, 45), 0x5678);
+    CHECK_EQ(get(p, 125), 8192);
+    CHECK_EQ(get(p, 129), 0x6789);
+    rl_gc_destroy(m);
+}
