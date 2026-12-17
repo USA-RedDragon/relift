@@ -8,6 +8,8 @@
 
 #if !defined(_WIN32)
 
+#include "temp_posix.h"
+
 #include <errno.h>
 #include <fcntl.h>
 #include <stdlib.h>
@@ -79,8 +81,8 @@ int64_t hio_memfd(const char *name, uint32_t flags)
 #else
     (void)name;
     (void)flags;
-    char path[] = "/tmp/relift-memfd-XXXXXX";
-    int r = mkstemp(path);
+    char path[4096];
+    int r = rl_posix_mkstemp(path, sizeof path, "relift-memfd-XXXXXX");
     if (r < 0)
         return fail();
     unlink(path);

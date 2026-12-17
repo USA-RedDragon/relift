@@ -1,6 +1,10 @@
 #!/bin/bash
 # RELIFT_WIIU_EXT = the lane folder holding cemu/ and decaf-emu/. cemu-run.sh RPX OUTLOG [seconds]: run an RPX in Cemu under a private Xvfb, copy its log.txt to OUTLOG.
 set -u
+if [ -n "${TMPDIR:-}" ] && [ -z "${RELIFT_TEST_TMP_MOUNT:-}" ]; then
+    root=$(cd "$(dirname "$0")/../../.." && pwd)
+    exec sh "$root/runtime/tools/test-tmp-mount.sh" rw bash "$0" "$@"
+fi
 E=${RELIFT_WIIU_EXT:-$(cd "$(dirname "$0")" && pwd)}/cemu
 RPX=$(realpath "$1"); OUT=$(realpath -m "$2"); T=${3:-25}
 D=$((100 + RANDOM % 400))

@@ -3,6 +3,10 @@
 # (RL_TC_LOADER=1, as on a host with an older glibc): clang, clang's own cc1 child, ld.lld, zig, and `zig cc`, which runs
 # zig again as a child. The copy leaves out rust/. Usage: test.sh [TREE [SCRATCH_PARENT]]
 set -eu
+if [ -n "${TMPDIR:-}" ] && [ -z "${RELIFT_TEST_TMP_MOUNT:-}" ]; then
+  root=$(cd "$(dirname "$0")/../.." && pwd)
+  exec sh "$root/runtime/tools/test-tmp-mount.sh" rw bash "$0" "$@"
+fi
 tc=${1:-$HOME/.cache/relift/remote-tc}
 parent=${2:-${TMPDIR:-/tmp}}
 [ -x "$tc/glibc/ld-linux-x86-64.so.2" ] || { echo "test.sh: $tc has no bundled glibc: run scripts/remote-tc/build.sh $tc" >&2; exit 2; }

@@ -12,6 +12,9 @@ set -eu
 out=${1:?usage: glx_check.sh <out-dir>}
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../../.." && pwd)
+if [ "${XVFB:-1}" = 1 ] && [ -n "${TMPDIR:-}" ] && [ -z "${RELIFT_TEST_TMP_MOUNT:-}" ]; then
+    exec sh "$root/runtime/tools/test-tmp-mount.sh" rw sh "$0" "$@"
+fi
 zig=${ZIG:-zig}
 cc=${CC:-cc}
 lib32=${LIB32:-/usr/lib32}

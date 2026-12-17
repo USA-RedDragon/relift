@@ -945,6 +945,14 @@ test: $(TESTS) $(CRASH_TEST) $(FIBER_TESTS)
 	done
 	$(MAKE) --no-print-directory vk-tests vk-present compile-check-test
 
+.PHONY: test-no-host-tmp
+test-no-host-tmp: export RELIFT_AUDIO := null
+test-no-host-tmp: export RELIFT_VIDEO := headless
+test-no-host-tmp: export RELIFT_REPORT_DIR := $(abspath $(BUILD))/reports
+test-no-host-tmp: $(CORE_TESTS) $(SWITCH_TESTS)
+	sh core/tests/no-host-tmp.sh $(abspath $(CORE_TESTS))
+	sh core/tests/no-host-tmp.sh $(abspath $(SWITCH_TESTS))
+
 # The forwarding layer tests on each host Vulkan device (RELIFT_VK_DEVICE set: that one only).
 vk-tests: $(VK_TESTS) $(SWITCH_TESTS)
 	@if [ -n "$$RELIFT_VK_REQUIRE" ]; then sh core/tests/vk-choice.sh $(abspath $(SWITCH_TESTS)) $(abspath $(VK_TESTS)); fi
