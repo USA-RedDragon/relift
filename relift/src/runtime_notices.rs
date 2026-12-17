@@ -158,8 +158,33 @@ pub fn beside(exe: &Path) -> io::Result<()> {
 pub(crate) fn stage_wasm_viewer(dir: &Path) -> io::Result<()> {
     let viewer = dir.join("index.html");
     require_kind(&viewer, false)?;
-    relift_cache::write_if_changed(&viewer, include_bytes!("../../runtime/host/wasm/index.html"))?;
+    let project = std::fs::read_to_string(dir.join(crate::projectfile::FILE))?
+        .parse::<toml::Table>()
+        .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
+    let title = project
+        .get("game")
+        .and_then(|game| {
+            ["title", "name"].into_iter().find_map(|key| {
+                game.get(key)?
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|title| !title.is_empty())
+            })
+        })
+        .unwrap_or("relift");
+    let html = include_str!("../../runtime/host/wasm/index.html").replacen(
+        r#"<p id="game-title">relift</p>"#,
+        &format!(r#"<p id="game-title">{}</p>"#, html_text(title)),
+        1,
+    );
+    relift_cache::write_if_changed(&viewer, html.as_bytes())?;
     Ok(())
+}
+
+fn html_text(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 #[cfg(test)]
@@ -175,6 +200,25 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn staged_wasm_viewer_treats_project_title_as_text() {
+        let root = Scratch(
+            std::env::temp_dir().join(format!("relift-wasm-viewer-{}", std::process::id())),
+        );
+        fs::create_dir(&root.0).unwrap();
+        fs::write(
+            root.0.join(crate::projectfile::FILE),
+            "[game]\ntitle = '</p><script>test</script> & title'\nname = 'fallback'\n",
+        )
+        .unwrap();
+        stage_wasm_viewer(&root.0).unwrap();
+        let viewer = fs::read_to_string(root.0.join("index.html")).unwrap();
+        assert!(viewer.contains(
+            r#"<p id="game-title">&lt;/p&gt;&lt;script&gt;test&lt;/script&gt; &amp; title</p>"#
+        ));
+        assert!(!viewer.contains("<script>test</script>"));
     }
 
     #[cfg(unix)]

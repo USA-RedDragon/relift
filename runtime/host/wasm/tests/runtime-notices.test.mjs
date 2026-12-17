@@ -21,7 +21,7 @@ const parser = () => {
 };
 
 test('WASI in-game menu offers Licenses and a notice reader', () => {
-    assert.match(html, /id="game-licenses"[^>]*>Licenses</);
+    assert.match(html, /id="game-licenses"[^>]*><span>Licenses<small>Third-party notices<\/small>/);
     assert.match(html, /id="notice-reader"/);
 });
 
