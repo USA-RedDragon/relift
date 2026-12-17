@@ -1313,5 +1313,7 @@ RL_RUNTIME_API FILE *rl_file_save_begin(const char *path, char *tmp, size_t n);
  * fails, removes tmp and leaves path as it was. True when path now holds the new file.
  */
 RL_RUNTIME_API bool rl_file_save_end(FILE *f, const char *tmp, const char *path, bool ok);
+/** @brief Like rl_file_save_end, but discards an identical temporary without syncing or replacing the old file. */
+RL_RUNTIME_API bool rl_file_save_end_if_changed(FILE *f, const char *tmp, const char *path, bool ok);
 
 #endif

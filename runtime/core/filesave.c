@@ -11,6 +11,7 @@
 #include <errno.h>
 #include <stdatomic.h>
 #include <stdio.h>
+#include <string.h>
 
 #if defined(_WIN32)
 #include <io.h>
@@ -35,11 +36,38 @@ FILE *rl_file_save_begin(const char *path, char *tmp, size_t n)
     return fopen(tmp, "wb");
 }
 
-bool rl_file_save_end(FILE *f, const char *tmp, const char *path, bool ok)
+static bool same_contents(const char *tmp, const char *path)
+{
+    FILE *a = fopen(path, "rb");
+    if (!a)
+        return false;
+    FILE *b = fopen(tmp, "rb");
+    bool same = false;
+    if (b) {
+        unsigned char ab[4096], bb[4096];
+        for (;;) {
+            size_t an = fread(ab, 1, sizeof ab, a), bn = fread(bb, 1, sizeof bb, b);
+            if (an != bn || memcmp(ab, bb, an) || ferror(a) || ferror(b))
+                break;
+            if (an < sizeof ab) {
+                same = feof(a) && feof(b);
+                break;
+            }
+        }
+        same = fclose(b) == 0 && same;
+    }
+    return fclose(a) == 0 && same;
+}
+
+static bool save_end(FILE *f, const char *tmp, const char *path, bool ok, bool skip_equal)
 {
     if (!f)
         return false;
     ok = ok && !ferror(f) && fflush(f) == 0;
+    if (ok && skip_equal && same_contents(tmp, path)) {
+        ok = fclose(f) == 0;
+        return remove(tmp) == 0 && ok;
+    }
 #if defined(_WIN32)
     ok = ok && _commit(_fileno(f)) == 0;
 #else
@@ -58,4 +86,14 @@ bool rl_file_save_end(FILE *f, const char *tmp, const char *path, bool ok)
         errno = e;
     }
     return ok;
+}
+
+bool rl_file_save_end(FILE *f, const char *tmp, const char *path, bool ok)
+{
+    return save_end(f, tmp, path, ok, false);
+}
+
+bool rl_file_save_end_if_changed(FILE *f, const char *tmp, const char *path, bool ok)
+{
+    return save_end(f, tmp, path, ok, true);
 }
