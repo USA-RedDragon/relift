@@ -9028,6 +9028,8 @@ static bool upload_body(replay *r, vimg *v)
     if (v->aspect != nvn_vk_guest_aspect(v))
         return false;
     nvn_vk_range_hazard(NVN_HZ_IMAGE);
+    if (rc_cur)
+        return rctx_fail("an image upload");
     dump_upload(r, v);
     const nvn_tex_desc *d = &v->d;
     /* A move on the GPU reads the pool after what the device wrote there (the batches run in order, with a barrier

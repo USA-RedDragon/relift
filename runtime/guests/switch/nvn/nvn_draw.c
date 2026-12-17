@@ -757,6 +757,9 @@ static bool layouts(void)
 {
     if (d.ready)
         return true;
+    /* made once, at the first draw, by the replay thread: a range whose first draw it is stays there */
+    if (nvn_vk_range_worker())
+        return nvn_vk_range_fail("the draws' layouts are not made yet") == RL_OK;
     VkDescriptorSetLayoutBinding ub[USER_BINDINGS * NVN_STAGES], db[(DRIVER_BINDINGS + NVN_STORAGE_SLOTS) * NVN_STAGES];
     static const VkShaderStageFlags stage_bits[NVN_STAGES] = { VK_SHADER_STAGE_VERTEX_BIT,
                                                                VK_SHADER_STAGE_FRAGMENT_BIT,
@@ -861,6 +864,8 @@ static bool mesh_layouts(void)
 {
     if (d.mready)
         return true;
+    if (nvn_vk_range_worker())
+        return nvn_vk_range_fail("the mesh draws' layouts are not made yet") == RL_OK;
     if (!layouts())
         return false;
     VkDescriptorSetLayoutBinding ub[USER_BINDINGS * 3], db[(DRIVER_BINDINGS + NVN_STORAGE_SLOTS) * 3];
@@ -2154,6 +2159,8 @@ void nvn_graphics_table(const nvn_gfx *st, uint32_t s, uint8_t c0[NVN_GFX_C0_BYT
 /** @brief The 16-byte buffer the slots a program never reaches are bound to, made at the first use. */
 static bool blank_buffer(void)
 {
+    if (!d.blank && nvn_vk_range_worker())
+        return nvn_vk_range_fail("the blank buffer is not made yet") == RL_OK;
     return d.blank || nvn_vk_gpu_buffer(&d.blank, &d.blank_mem, 16);
 }
 
@@ -5222,6 +5229,8 @@ static bool mesh_ind_buffer(void)
 {
     if (mind.buf || mind.tried)
         return mind.buf != NULL;
+    if (nvn_vk_range_worker())
+        return nvn_vk_range_fail("the mesh indirect buffer is not made yet") == RL_OK;
     mind.tried = true;
     VkBufferCreateInfo bci = { .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
                                .size = MESH_IND_COUNT_AT + 4,
@@ -5792,6 +5801,8 @@ static bool compute_layouts(void)
 {
     if (d.clayout)
         return true;
+    if (nvn_vk_range_worker())
+        return nvn_vk_range_fail("the compute layouts are not made yet") == RL_OK;
     if (!layouts())
         return false;
     VkDescriptorSetLayoutBinding ub[USER_BINDINGS], db[DRIVER_BINDINGS + NVN_STORAGE_SLOTS + 1];

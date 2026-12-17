@@ -461,6 +461,9 @@ static bool make(void)
 {
     if (t.tried)
         return t.ok;
+    /* made once, by the replay thread: a thread preparing a range never makes it */
+    if (nvn_vk_range_worker())
+        return nvn_vk_range_fail("the texture set is not made yet") == RL_OK;
     t.tried = true;
     VkPhysicalDeviceVulkan12Properties p12 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES };
     VkPhysicalDeviceProperties2 p2 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &p12 };
@@ -1209,6 +1212,10 @@ void nvn_texset_rebinds(uint64_t *flushed, uint64_t *free_of_wait)
 static uint32_t ring_take(replay *r)
 {
     nvn_vk_range_hazard(NVN_HZ_SLOT);
+    if (nvn_vk_range_worker()) {
+        nvn_vk_range_fail("a texture slot taken from the ring");
+        return UINT32_MAX;
+    }
     for (int pass = 0; pass < 2; pass++) {
         uint64_t finished = nvn_vk_finished();
         for (uint32_t i = 0; i < t.ring_n; i++) {

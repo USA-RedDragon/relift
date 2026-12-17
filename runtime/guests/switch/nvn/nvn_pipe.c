@@ -390,6 +390,10 @@ static VkResult create_graphics(VkGraphicsPipelineCreateInfo *ci, const char *wh
                                 VkPipelineCache cache)
 {
     nvn_vk_range_hazard(NVN_HZ_PIPELINE);
+    if (nvn_vk_range_worker()) {
+        nvn_vk_range_fail("a pipeline to make");
+        return VK_ERROR_INITIALIZATION_FAILED;
+    }
     bool probe = P.warmed && P.cache_ctl;
     uint64_t t0 = rl_clock_ns();
     VkPipelineCreateFlags flags = ci->flags;

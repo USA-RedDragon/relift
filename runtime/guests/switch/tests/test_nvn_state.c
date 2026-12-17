@@ -1702,3 +1702,41 @@ TEST(nvn_replay_ranges_prepared_on_a_worker_thread_make_the_calls_of_the_ranges_
     }
     CHECK_EQ(t_mem()[mem + 0xa00 + 0x40 * 2], (uint8_t)(0x11223344u * 3));
 }
+
+typedef struct {
+    nvn_rctx *rc;
+    bool texset, draws;
+    const char *why;
+} lazy_job;
+
+static void *lazy_worker(void *arg)
+{
+    lazy_job *j = arg;
+    nvn_vk_rctx_use(j->rc);
+    j->texset = nvn_texset_layout() != NULL;
+    j->draws = nvn_draw_layouts();
+    nvn_vk_rctx_use(NULL);
+    nvn_vk_rctx_failed(j->rc, &j->why);
+    return NULL;
+}
+
+/**
+ * The objects the replay makes once, at the first draw (the texture set, the draws' layouts), are never made by a
+ * thread preparing a range: it leaves the range to the replay thread instead (in Scarlet's battle the first range went
+ * to the worker before any draw had run, and the worker made the texture set while the replay thread could use it).
+ */
+TEST(nvn_a_range_worker_never_makes_the_objects_the_first_draw_makes)
+{
+    static lazy_job j;
+    memset(&j, 0, sizeof j);
+    j.rc = nvn_vk_rctx_new();
+    CHECK(j.rc != NULL);
+    nvn_vk_rctx_copy(j.rc, NULL);
+    pthread_t th;
+    CHECK_EQ(pthread_create(&th, NULL, lazy_worker, &j), 0);
+    pthread_join(th, NULL);
+    CHECK(!j.texset);
+    CHECK(!j.draws);
+    CHECK(j.why != NULL);
+    nvn_vk_rctx_free(j.rc);
+}
