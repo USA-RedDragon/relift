@@ -64,7 +64,7 @@ typedef struct site {
 
 typedef struct live {
     uint64_t handle;
-    uint64_t bytes;
+    uint64_t device; /* Non-dispatchable handles can repeat across devices. */
     uint32_t site; /* index + 1; 0 empty, UINT32_MAX tombstone */
     uint8_t kind;
 } live;
@@ -234,7 +234,7 @@ static void live_grow(void)
     A.used = used;
 }
 
-static void live_add(int kind, uint64_t handle, uint32_t s, uint64_t bytes)
+static void live_add(uint64_t device, int kind, uint64_t handle, uint32_t s)
 {
     if ((A.used + 1) * 2 > A.cap)
         live_grow();
@@ -245,17 +245,18 @@ static void live_add(int kind, uint64_t handle, uint32_t s, uint64_t bytes)
         j = (j + 1) & (A.cap - 1);
     if (!A.live[j].site)
         A.used++;
-    A.live[j] = (live){ handle, bytes, s + 1, (uint8_t)kind };
+    A.live[j] = (live){ handle, device, s + 1, (uint8_t)kind };
 }
 
 /** @brief Removes a handle; returns its site index + 1, 0 when unknown. */
-static uint32_t live_take(int kind, uint64_t handle)
+static uint32_t live_take(uint64_t device, int kind, uint64_t handle)
 {
     if (!A.cap)
         return 0;
     uint32_t j = (uint32_t)hash64(handle) & (A.cap - 1);
     for (uint32_t n = 0; n < A.cap && A.live[j].site; n++, j = (j + 1) & (A.cap - 1))
-        if (A.live[j].site != UINT32_MAX && A.live[j].handle == handle && A.live[j].kind == kind) {
+        if (A.live[j].site != UINT32_MAX && A.live[j].handle == handle && A.live[j].device == device &&
+            A.live[j].kind == kind) {
             uint32_t s = A.live[j].site;
             A.live[j].site = UINT32_MAX;
             return s;
@@ -263,7 +264,8 @@ static uint32_t live_take(int kind, uint64_t handle)
     return 0;
 }
 
-static void note_made(int kind, uintptr_t at, const uint64_t *handles, uint32_t n, uint64_t bytes, uint64_t ns)
+static void note_made(uint64_t device, int kind, uintptr_t at, const uint64_t *handles, uint32_t n, uint64_t bytes,
+                      uint64_t ns)
 {
     uint64_t p = atomic_load_explicit(&A.presents, memory_order_relaxed);
     pthread_mutex_lock(&A.mu);
@@ -274,7 +276,7 @@ static void note_made(int kind, uintptr_t at, const uint64_t *handles, uint32_t 
         if (handles[k]) {
             got++;
             if (kind != RL_VKACCT_DESCRIPTOR_SET)
-                live_add(kind, handles[k], i, n == 1 ? bytes : 0);
+                live_add(device, kind, handles[k], i);
         }
     s->made += got;
     s->bytes += bytes;
@@ -290,12 +292,12 @@ static void note_made(int kind, uintptr_t at, const uint64_t *handles, uint32_t 
     pthread_mutex_unlock(&A.mu);
 }
 
-static void note_gone(int kind, uint64_t handle, uint64_t ns)
+static void note_gone(uint64_t device, int kind, uint64_t handle, uint64_t ns)
 {
     if (!handle)
         return;
     pthread_mutex_lock(&A.mu);
-    uint32_t i = live_take(kind, handle);
+    uint32_t i = live_take(device, kind, handle);
     if (i) {
         site *s = &A.sites[i - 1];
         s->gone++;
@@ -338,7 +340,7 @@ static rlvk_result create_common(int c, int kind, uintptr_t at, rlvk_handle d, c
     rlvk_result r = f(d, ci, cb, out);
     uint64_t t1 = rl_clock_ns();
     if (r == RLVK_SUCCESS && out)
-        note_made(kind, at, out, 1, bytes, t1 - t0);
+        note_made(d, kind, at, out, 1, bytes, t1 - t0);
     cost(t1);
     return r;
 }
@@ -349,7 +351,7 @@ static void destroy_common(int c, int kind, rlvk_handle d, rlvk_handle h, const 
     uint64_t t0 = rl_clock_ns();
     f(d, h, cb);
     uint64_t t1 = rl_clock_ns();
-    note_gone(kind, h, t1 - t0);
+    note_gone(d, kind, h, t1 - t0);
     cost(t1);
 }
 
@@ -411,7 +413,7 @@ static rlvk_result RLVK_CALL w_adset(rlvk_handle d, const rlvk_descriptor_set_al
     rlvk_result r = f(d, ai, sets);
     uint64_t t1 = rl_clock_ns();
     if (r == RLVK_SUCCESS && ai && sets)
-        note_made(RL_VKACCT_DESCRIPTOR_SET, at, sets, ai->descriptorSetCount, 0, t1 - t0);
+        note_made(d, RL_VKACCT_DESCRIPTOR_SET, at, sets, ai->descriptorSetCount, 0, t1 - t0);
     cost(t1);
     return r;
 }
@@ -433,7 +435,7 @@ static rlvk_result pipes(int c, uintptr_t at, rlvk_handle d, rlvk_handle cache, 
     rlvk_result r = f(d, cache, n, ci, cb, out);
     uint64_t t1 = rl_clock_ns();
     if (r >= 0 && out)
-        note_made(RL_VKACCT_PIPELINE, at, out, n, 0, t1 - t0);
+        note_made(d, RL_VKACCT_PIPELINE, at, out, n, 0, t1 - t0);
     cost(t1);
     return r;
 }
