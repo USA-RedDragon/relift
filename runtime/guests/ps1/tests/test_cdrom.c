@@ -43,7 +43,7 @@ static void sector(uint8_t *s, uint32_t pos, const char *text)
 }
 
 /** @brief Writes a disc of frames sectors and a cue sheet naming it; extra is more cue text after track 1. */
-static bool make_disc_image(uint32_t frames, const char *extra, bool cdda)
+static bool make_disc_image(uint32_t frames, const char *extra, bool cdda, const char *license)
 {
     snprintf(g_dir, sizeof g_dir, "%s/rl_cd_XXXXXX", t_tmpdir());
     if (!mkdtemp(g_dir))
@@ -62,7 +62,7 @@ static bool make_disc_image(uint32_t frames, const char *extra, bool cdda)
                 s[j + 1] = (uint8_t)(4u * (i + 1u));
             }
         } else {
-            sector(s, 150 + i, i == 4 ? "          Licensed  by          Sony Computer Entertainment Amer  ica " : NULL);
+            sector(s, 150 + i, i == 4 ? license : NULL);
         }
         fwrite(s, 1, sizeof s, f);
     }
@@ -76,11 +76,15 @@ static bool make_disc_image(uint32_t frames, const char *extra, bool cdda)
     return true;
 }
 
-static bool make_disc(uint32_t frames, const char *extra)
+static bool make_disc_with_license(uint32_t frames, const char *extra, const char *license)
 {
-    return make_disc_image(frames, extra, false);
+    return make_disc_image(frames, extra, false, license);
 }
 
+static bool make_disc(uint32_t frames, const char *extra)
+{
+    return make_disc_with_license(frames, extra, "          Licensed  by          Sony Computer Entertainment Amer  ica ");
+}
 static void remove_disc(void)
 {
     remove(g_bin);
@@ -244,7 +248,7 @@ static uint32_t results(cd *c, uint8_t *out)
 TEST(cdda_mixes_each_sector_in_its_own_deadline_interval)
 {
     cd c;
-    CHECK(make_disc_image(6, NULL, true));
+    CHECK(make_disc_image(6, NULL, true, NULL));
     CHECK(cd_open_image(&c));
     const uint8_t mode = 1, track = 1;
     command(&c, 0x0E, &mode, 1);
@@ -275,6 +279,98 @@ TEST(cdda_mixes_each_sector_in_its_own_deadline_interval)
     cd_close(&c);
 }
 
+static uint8_t getstat(cd *c)
+{
+    uint8_t r[16] = {0};
+    command(c, 0x01, NULL, 0);
+    advance(c, ACK);
+    results(c, r);
+    ack(c);
+    return r[0];
+}
+
+TEST(cdrom_lid_stops_the_read_and_disc_swap_changes_getid)
+{
+    cd c;
+    CHECK(cd_open(&c, 30));
+    uint8_t loc[3] = {0x00, 0x02, 0x05};
+    command(&c, 0x02, loc, 3);
+    advance(&c, ACK);
+    CHECK_EQ(int_type(&c), 3u);
+    ack(&c);
+    command(&c, 0x06, NULL, 0);
+    advance(&c, ACK);
+    CHECK_EQ(int_type(&c), 3u);
+    ack(&c);
+    advance(&c, FIRST_1X);
+    CHECK_EQ(int_type(&c), 1u);
+    wr8(&c, RL_PS1_CDROM, 0);
+    wr8(&c, RL_PS1_CDROM + 3, 0x80);
+    CHECK_EQ(rd8(&c, RL_PS1_CDROM + 2), 155u);
+
+    rl_ps1_cd_open_shell(c.m);
+    advance(&c, SECTOR_1X);
+    CHECK_EQ(int_type(&c), 0u);
+    CHECK_EQ(getstat(&c), 0x10u);
+    CHECK_EQ(getstat(&c), 0u);
+    uint8_t r[16];
+    command(&c, 0x06, NULL, 0);
+    advance(&c, ACK);
+    CHECK_EQ(int_type(&c), 5u);
+    CHECK_EQ(results(&c, r), 2u);
+    CHECK_EQ(r[1], 0x80u);
+    ack(&c);
+
+    rl_ps1_disc_close(c.d);
+    remove_disc();
+    CHECK(make_disc_with_license(20, NULL, "Licensed by Sony Computer Entertainment Europe"));
+    c.d = rl_ps1_disc_open_cue(g_cue, NULL, 0);
+    CHECK(c.d);
+    rl_ps1_cd_close_shell(c.m, c.d);
+    CHECK_EQ(getstat(&c), 0x12u);
+    CHECK_EQ(getstat(&c), 0x02u);
+    wr8(&c, RL_PS1_CDROM, 0);
+    wr8(&c, RL_PS1_CDROM + 3, 0x80);
+    CHECK_EQ(rd8(&c, RL_PS1_CDROM) & 0x40u, 0u);
+    CHECK_EQ(rd8(&c, RL_PS1_CDROM + 2), 0u);
+    command(&c, 0x1A, NULL, 0);
+    advance(&c, ACK);
+    CHECK_EQ(int_type(&c), 3u);
+    ack(&c);
+    advance(&c, 0x4A00u);
+    CHECK_EQ(int_type(&c), 2u);
+    CHECK_EQ(results(&c, r), 8u);
+    CHECK(memcmp(r + 4, "SCEE", 4) == 0);
+    cd_close(&c);
+}
+
+TEST(cdrom_test_reports_scex_counter_and_region)
+{
+    cd c;
+    CHECK(cd_open(&c, 20));
+    uint8_t r[16], sub = 0x04;
+    command(&c, 0x19, &sub, 1);
+    advance(&c, ACK);
+    CHECK_EQ(int_type(&c), 3u);
+    CHECK_EQ(results(&c, r), 1u);
+    CHECK_EQ(r[0], 0x02u);
+    ack(&c);
+    sub = 0x05;
+    command(&c, 0x19, &sub, 1);
+    advance(&c, ACK);
+    CHECK_EQ(int_type(&c), 3u);
+    CHECK_EQ(results(&c, r), 3u);
+    CHECK_EQ(r[1], 0u);
+    CHECK_EQ(r[2], 0u);
+    ack(&c);
+    sub = 0x22;
+    command(&c, 0x19, &sub, 1);
+    advance(&c, ACK);
+    CHECK_EQ(int_type(&c), 3u);
+    CHECK_EQ(results(&c, r), 7u);
+    CHECK(memcmp(r, "for U/C", 7) == 0);
+    cd_close(&c);
+}
 TEST(cdrom_nop_acknowledges_after_the_response_time)
 {
     cd c;
@@ -622,7 +718,7 @@ TEST(report_mode_follows_the_frame_tens_digit)
 TEST(report_follows_the_frame_tens_digit_across_a_second)
 {
     cd c;
-    CHECK(make_disc_image(150, "  TRACK 02 AUDIO\r\n    INDEX 01 00:00:20\r\n", true));
+    CHECK(make_disc_image(150, "  TRACK 02 AUDIO\r\n    INDEX 01 00:00:20\r\n", true, NULL));
     /* At the second rollover the device selects the right channel. Give it
      * a distinct peak, larger than any other sample in that sector. */
     FILE *bin = fopen(g_bin, "r+b");
@@ -690,7 +786,7 @@ TEST(report_off_gives_no_int1_while_playing)
 TEST(autopause_ends_the_track_with_int4_and_stops_playing)
 {
     cd c;
-    CHECK(make_disc_image(60, "  TRACK 02 AUDIO\r\n    INDEX 01 00:00:20\r\n", true));
+    CHECK(make_disc_image(60, "  TRACK 02 AUDIO\r\n    INDEX 01 00:00:20\r\n", true, NULL));
     CHECK(cd_open_image(&c));
     uint8_t mode = 0x03, tr = 0x01;
     run_cmd(&c, 0x0E, &mode, 1);
@@ -723,7 +819,7 @@ TEST(without_autopause_play_runs_on_to_the_lead_out)
 TEST(forward_and_backward_scan_while_playing)
 {
     cd c;
-    CHECK(make_disc_image(60, "  TRACK 02 AUDIO\r\n    INDEX 01 00:00:20\r\n", true));
+    CHECK(make_disc_image(60, "  TRACK 02 AUDIO\r\n    INDEX 01 00:00:20\r\n", true, NULL));
     CHECK(cd_open_image(&c));
     uint8_t mode = 0x01, tr = 0x01;
     run_cmd(&c, 0x0E, &mode, 1);
