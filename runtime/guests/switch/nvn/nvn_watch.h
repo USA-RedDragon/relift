@@ -331,6 +331,10 @@ void nvn_track_pend_protect(uint64_t addr, uint64_t size);
 uint64_t nvn_track_pend_protects(void);
 /** @brief In RELIFT_NVN_LAND_AT_INVALIDATE mode, leave pending pages readable until a guest invalidate or sync. */
 bool nvn_mirror_land_at_invalidate(void);
+/** @brief Records whether this mirror's pool needs no invalidate after a successful sync. */
+void nvn_mirror_set_uncached(const void *buf, bool uncached);
+/** @brief Lands pending pages belonging to CPU_UNCACHED mirrors in invalidate mode. */
+void nvn_mirror_land_synced(void);
 /** @brief In that mode, land pending mirror pages touched by a guest invalidate. */
 void nvn_mirror_invalidate(uint64_t guest, uint64_t size);
 

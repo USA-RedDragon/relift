@@ -6,6 +6,7 @@
  */
 #include <sys/mman.h>
 #include "nvn/nvn_module.h"
+#include "nvn/nvn_async.h"
 #include "nvn/nvn_mirror_index.h"
 #include "nvn/nvn_sched.h"
 #include "nvn/nvn_priv.h"
@@ -5013,7 +5014,7 @@ typedef struct od_env {
 } od_env;
 
 /** @brief Boots e (e->up false: no device, the test is skipped). */
-static void od_boot(od_env *e)
+static void od_boot_flags(od_env *e, uint32_t flags)
 {
     memset(e, 0, sizeof *e);
     e->c = t_boot(NULL);
@@ -5036,11 +5037,13 @@ static void od_boot(od_env *e)
     e->m = t_mem();
     for (uint32_t i = 0; i < 64; i++)
         rl_st32(e->m, e->at + 4ull * i, 100 + i);
-    CHECK(nvn_pool_make(pool, e->at, 32 * e->hp, 0));
+    CHECK(nvn_pool_make(pool, e->at, 32 * e->hp, flags));
     e->gpu = nvn_pool_gpu(pool);
     e->r.c = e->c;
     e->r.mem = e->m;
 }
+
+static void od_boot(od_env *e) { od_boot_flags(e, 0); }
 
 static void od_end(void)
 {
@@ -5121,6 +5124,57 @@ TEST(nvn_mirror_invalidate_lands_only_the_ordered_overlapping_pages)
     CHECK_EQ(rl_ld32(e.m, p11 + 20), 106u);
     od_end();
 }
+
+static void sync_lands_uncached(bool finish)
+{
+    CHECK_EQ(setenv("RELIFT_NVN_LAND_AT_INVALIDATE", "1", 1), 0);
+    if (finish)
+        nvn_render_thread_force(1);
+    od_env e;
+    od_boot_flags(&e, 0x22); /* GPU_CACHED | CPU_UNCACHED */
+    if (!e.up) {
+        od_end();
+        nvn_render_thread_force(-1);
+        return;
+    }
+    uint64_t cached = e.pool + 0x100, sync = e.pool + 0x300, queue = e.pool + 0x400;
+    uint64_t cold = e.at + 32 * e.hp, p8 = e.at + 8 * e.hp;
+    CHECK(nvn_pool_make(cached, cold, 16 * e.hp, 0x24)); /* GPU_CACHED | CPU_CACHED */
+    CHECK_EQ(call(e.c, nvnh_nvnSyncInitialize, sync, 0, 0, 0), RET);
+    CHECK_EQ(e.c->x[0], 1);
+    CHECK(run_copy(&e.r, e.gpu, e.gpu + 8 * e.hp, 64));
+    CHECK(run_copy(&e.r, e.gpu, nvn_pool_gpu(cached), 64));
+    CHECK(nvn_track_pend_any(p8, 4) && nvn_track_pend_any(cold, 4));
+
+    CHECK_EQ(call(e.c, nvnh_nvnSyncWait, sync, 0, 0, 0), RET);
+    CHECK_EQ(e.c->x[0], 2); /* timeout, never fenced */
+    CHECK(nvn_track_pend_any(p8, 4) && nvn_track_pend_any(cold, 4));
+    CHECK_EQ(rl_ld32(e.m, p8 + 20), 0u);
+    CHECK_EQ(rl_ld32(e.m, cold + 20), 0u);
+    if (finish) {
+        CHECK_EQ(call(e.c, nvnh_nvnQueueFinish, queue, 0, 0, 0), RET);
+    } else {
+        CHECK_EQ(call(e.c, nvnh_nvnQueueFenceSync, queue, sync, 0, 0), RET);
+        nvn_async_drain(); /* Make the posted fence visible before the already-signaled poll. */
+        CHECK_EQ(call(e.c, nvnh_nvnSyncWait, sync, 0, 0, 0), RET);
+        CHECK_EQ(e.c->x[0], 0); /* already signaled */
+    }
+    CHECK(!nvn_track_pend_any(p8, 4));
+    CHECK(nvn_track_pend_any(cold, 4));
+    CHECK_EQ(rl_ld32(e.m, p8 + 20), 106u);
+    CHECK_EQ(rl_ld32(e.m, cold + 20), 0u);
+    nvn_mirror_check check;
+    nvn_mirror_check_take(&check);
+    CHECK_EQ(check.unresolved, 0u); /* Open cached pages are intentional in invalidate mode. */
+    CHECK_EQ(call(e.c, nvnh_nvnMemoryPoolInvalidateMappedRange, cached, 20, 4, 0), RET);
+    CHECK(!nvn_track_pend_any(cold, 4));
+    CHECK_EQ(rl_ld32(e.m, cold + 20), 106u);
+    od_end();
+    nvn_render_thread_force(-1);
+}
+
+TEST(nvn_mirror_sync_visibility_signaled_wait_lands_uncached_not_cached) { sync_lands_uncached(false); }
+TEST(nvn_mirror_sync_visibility_worker_finish_lands_uncached_not_cached) { sync_lands_uncached(true); }
 
 /** A device-written texture stays in the mirror for the GPU's read; a following CPU read still lands it. */
 TEST(nvn_mirror_on_demand_texture_upload_keeps_the_gpu_write_pending)

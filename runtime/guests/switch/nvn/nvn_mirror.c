@@ -138,6 +138,8 @@ typedef struct mirror {
     uint64_t guest, size, gpu;
     VkBuffer buf;
     VkDeviceMemory mem;
+    /** @brief CPU_UNCACHED pool: a successful guest wait makes its pending bytes visible. */
+    bool uncached;
     /** @brief Whether the device bytes were set to zero, which pages never written by the guest rely on. */
     bool cleared;
     /** @brief Its pages are tracked by write marks (nvn_mirror_marks), not by faults. */
@@ -739,6 +741,37 @@ static mirror *by_buf(const void *buf)
         if (mi.v[i]->buf == buf)
             return mi.v[i];
     return NULL;
+}
+
+void nvn_mirror_set_uncached(const void *buf, bool uncached)
+{
+    if (!nvn_mirror_land_at_invalidate())
+        return;
+    pthread_once(&mi_once, mi_init);
+    pthread_mutex_lock(&mi.lock);
+    mirror *m = by_buf(buf);
+    if (m)
+        m->uncached = uncached;
+    pthread_mutex_unlock(&mi.lock);
+}
+
+void nvn_mirror_land_synced(void)
+{
+    if (!nvn_mirror_land_at_invalidate())
+        return;
+    pthread_once(&mi_once, mi_init);
+    pthread_mutex_lock(&mi.lock);
+    if (mi.ondemand && any_live()) {
+        for (uint32_t i = 0; i < mi.n; i++) {
+            mirror *m = mi.v[i];
+            if (!m->uncached || !m->sh.pend)
+                continue;
+            for (uint64_t u = 0; u * PAGE < m->size; u++)
+                if (__atomic_load_n(&m->sh.pend[u], __ATOMIC_ACQUIRE))
+                    nvn_track_pend_land(m->guest + u * PAGE, 1, NVN_LAND_SYNC);
+        }
+    }
+    pthread_mutex_unlock(&mi.lock);
 }
 
 /**
@@ -2802,8 +2835,10 @@ void nvn_mirror_check_take(nvn_mirror_check *out)
     if (check_mode()) {
         uint64_t pending, open = nvn_track_pend_probe(&pending);
         mi.chk.pending_pages = pending;
-        for (uint64_t k = 0; k < open; k++)
-            violation(&mi.chk.unresolved, "a pending page a CPU read reaches without landing", 0);
+        /* Open pending pages are intentional in invalidate mode, not an unresolved landing error. */
+        if (!nvn_mirror_land_at_invalidate())
+            for (uint64_t k = 0; k < open; k++)
+                violation(&mi.chk.unresolved, "a pending page a CPU read reaches without landing", 0);
     }
     for (uint64_t n = nvn_track_pend_map_unlanded(); mi.chk.stale_map < n;)
         violation(&mi.chk.stale_map, "a map or permission change over a pending page that left it pending", 0);
