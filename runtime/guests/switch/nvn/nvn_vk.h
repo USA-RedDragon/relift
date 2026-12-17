@@ -2970,6 +2970,16 @@ void nvn_counters_close_query(void);
  * has no room: the replay then replays the range in place.
  */
 typedef struct nvn_counters_ctx nvn_counters_ctx;
+/**
+ * @brief Why a range's counters made it replay in place: a wait for the device (a report the waiting path writes, a
+ * harvest, fixed-step mode), a report written at once (not deferrable), a query or timestamp pool the replay has not
+ * made yet, or no room in the batch's queries or events.
+ */
+enum { NVN_CC_WAIT, NVN_CC_REPORT, NVN_CC_POOL, NVN_CC_ROOM, NVN_CC_FAIL_KINDS };
+/** @brief Why the counters of the range just replayed in place would have kept it off a worker (bits 1 << NVN_CC_*); clears. */
+uint32_t nvn_counters_range_take(void);
+/** @brief Ranges failed by their counters since the start, by why. */
+void nvn_counters_ctx_fails(uint64_t out[NVN_CC_FAIL_KINDS]);
 nvn_counters_ctx *nvn_counters_ctx_new(void);
 void nvn_counters_ctx_free(nvn_counters_ctx *c);
 bool nvn_counters_ctx_start(nvn_counters_ctx *c);
