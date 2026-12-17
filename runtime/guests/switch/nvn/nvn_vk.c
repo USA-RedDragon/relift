@@ -15442,6 +15442,10 @@ typedef struct vk_run {
     /** @brief The run's items (the scheduler's), for a replay range's look-ahead (par_try). */
     const nvn_sched_item *items;
     uint32_t nitems;
+    /* A scheduler item can survive a failed pump. Conversely a new run can
+     * reuse a finished run's address. Publication belongs to this run only. */
+    uint32_t skip_to;
+    bool join_failed;
 } vk_run;
 
 static nvn_sched sched;
@@ -15843,9 +15847,6 @@ static struct {
     /** @brief The command a refused range stopped at, and its return code, when nothing named a reason. */
     uint32_t stop_op;
     int stop_rc;
-    /** @brief The replay thread's: a joined range's commands are skipped up to skip_to of skip_user. */
-    const void *skip_user;
-    uint32_t skip_to;
     /** @brief Draws a range needs to go to the worker; force: test hook (-1 the default, 0 off, 1 on). */
     uint32_t min_draws;
     int force;
@@ -16195,6 +16196,19 @@ static par_result par_try(vk_run *u, uint32_t pos)
         par_why(why ? why : nvn_counters_ctx_failed(par.cc) ? "counters" : "the range's commands");
         return PAR_REFUSED;
     }
+    /* A segment cannot split at an interior command. Even an apparently
+     * harmless store can select a new backing at adoption. Leave the whole
+     * range to the serial pump, including its per-command migrate_between.
+     * Likewise if a previous migration was deferred (e.g. pool lock busy). */
+    if (nvn_pool_migrations_due()) {
+        par_why("pool migration pending");
+        return PAR_REFUSED;
+    }
+    for (uint32_t i = 0; i < par.rc->effects.used; i++)
+        if (par.rc->effects.v[i].kind == NVN_POOL_STORE) {
+            par_why("pool store may require migration");
+            return PAR_REFUSED;
+        }
     if (!nvn_vk_rctx_arena_fits(par.rc)) {
         par_why("the upload window does not fit the arena");
         return PAR_REFUSED;
@@ -16234,8 +16248,7 @@ static par_result par_try(vk_run *u, uint32_t pos)
     par.joined++;
     par.all_joined++;
     par.draws_joined += draws;
-    par.skip_user = u;
-    par.skip_to = end;
+    u->skip_to = end;
     return PAR_ACCEPTED;
 }
 
@@ -16280,6 +16293,8 @@ static void par_report(uint64_t presents)
 
 static int sched_exec(void *user, const nvn_cmd *e, const nvn_cmdset *s)
 {
+    if (((vk_run *)user)->join_failed)
+        return RL_PENDING;
     if (!chunk_owed_before(user, ((vk_run *)user)->r.pos, e))
         return nvn_vk_stop(&((vk_run *)user)->r, "the host device failed a chunk submit at a replay range's end");
     vk_run *u = user;
@@ -16288,15 +16303,14 @@ static int sched_exec(void *user, const nvn_cmd *e, const nvn_cmdset *s)
     if (!range_before(user, pos, e))
         return nvn_vk_stop(&u->r, "the host device failed a submit at a replay range's start");
     /* the commands of a range a worker prepared and the replay joined: already in the batch */
-    if (par.skip_user) {
-        if (user == par.skip_user && pos < par.skip_to && rng.in)
-            return RL_OK;
-        par.skip_user = NULL;
-    }
+    if (pos < u->skip_to)
+        return RL_OK;
     if (starting && rng.in && u->items && pos < u->nitems && u->items[pos].e == e) {
         switch (par_try(u, pos)) {
         case PAR_ACCEPTED: return RL_OK;
-        case PAR_FATAL: return nvn_vk_stop(&u->r, "a replay range could not be joined after its counters were published");
+        case PAR_FATAL:
+            u->join_failed = true;
+            return nvn_vk_stop(&u->r, "a replay range could not be joined after its counters were published");
         case PAR_REFUSED: break;
         }
     }
@@ -16320,7 +16334,6 @@ int nvn_vk_test_scissor_range(const replay *r, uint32_t width, nvn_rec_seg **seg
     int rc = sched_exec(&u, &cmd, NULL);
     chunk_defer.owed = owed;
     range_end();
-    par.skip_user = NULL;
     *seg = par.seg;
     return rc;
 }
