@@ -29,7 +29,7 @@ bool rl_wii_ax_known(uint32_t hash)
 }
 
 static bool ax_walk(rl_gc *m, rl_wii_ax *ax, enum ax_wire_format format,
-                    const uint16_t *list, unsigned words, bool dispatch)
+                    const uint16_t *list, unsigned words, unsigned *replies)
 {
     static const uint8_t width[] = {
         [0] = 2, [1] = 2, [2] = 2, [3] = 2, [4] = 2, /* Address only. */
@@ -56,8 +56,11 @@ static bool ax_walk(rl_gc *m, rl_wii_ax *ax, enum ax_wire_format format,
             return false;
         const uint16_t *args = list + i;
         i += n;
-        if (!dispatch)
+        if (replies) {
+            if (op == OUTPUT || op == OUTPUT_DPL2)
+                ++*replies;
             continue;
+        }
 
         if (op == PROCESS) {
             if (n)
@@ -88,5 +91,12 @@ bool rl_wii_ax_list(rl_gc *m, rl_wii_ax *ax, uint32_t address, unsigned words)
      * reject structural errors before dispatching even the first command. */
     for (unsigned i = 0; i < words; i++)
         list[i] = (uint16_t)((src[2 * i] << 8) | src[2 * i + 1]);
-    return ax_walk(m, ax, format, list, words, false) && ax_walk(m, ax, format, list, words, true);
+    unsigned replies = 1; /* YIELD, plus a SYNC for each output. */
+    if (!ax_walk(m, ax, format, list, words, &replies))
+        return false;
+    /* Dispatch and enqueue run synchronously, so no other writer can spend
+     * these slots between the check and the task's replies. */
+    if (replies > RL_WII_AX_MAIL_CAPACITY - ax->mail_count + !m->dsp_mail)
+        return false;
+    return ax_walk(m, ax, format, list, words, NULL);
 }
