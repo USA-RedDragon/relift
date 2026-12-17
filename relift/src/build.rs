@@ -2360,7 +2360,7 @@ fn packed_runtime(cache: &Path) -> Option<PathBuf> {
     let hex: String = hash[..8].iter().map(|b| format!("{b:02x}")).collect();
     let dst = cache.join("runtime").join(hex);
     crate::runtime_pack::unpack(RUNTIME_PACK, &dst).ok()?;
-    Some(dst)
+    Some(dst.join("runtime"))
 }
 
 #[cfg(test)]
@@ -2369,16 +2369,37 @@ mod runtime_dir_tests {
 
     #[test]
     fn without_a_source_tree_the_packed_runtime_is_unpacked_into_the_cache() {
-        let cache = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join("target")
-            .join(format!("relift-packed-runtime-{}", std::process::id()));
+        let cache =
+            std::env::temp_dir().join(format!("relift-packed-runtime-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&cache);
         let gone = cache.join("no-source-tree").join("runtime");
         let rt = pick_runtime(Path::new(""), &gone, Some(&cache));
         assert!(rt.starts_with(cache.join("runtime")), "{}", rt.display());
         assert!(rt.join("core/include/relift/abi_core.h").is_file());
         assert!(rt.join("guests/windows/callbacks.txt").is_file());
+        let manifest = rt.join("../cpus/rtcode/Cargo.toml");
+        assert!(manifest.is_file(), "{} is missing", manifest.display());
+        assert!(rt.join("../cpus/rtcode/Cargo.lock").is_file());
+        assert!(rt.join("../LICENSE").is_file());
+        assert!(rt.join("../cpus/arm64/NOTICE-sail-arm").is_file());
+        assert!(rt.join("../cpus/arm64/NOTICE-AARCHMRS").is_file());
+        assert!(rt.join("../cpus/x86/NOTICE-sail-x86").is_file());
+        let result = std::process::Command::new(env!("CARGO"))
+            .current_dir(manifest.parent().unwrap())
+            .args([
+                "metadata",
+                "--offline",
+                "--locked",
+                "--all-features",
+                "--format-version=1",
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
         // The same folder again, already complete.
         assert_eq!(pick_runtime(Path::new(""), &gone, Some(&cache)), rt);
         std::fs::remove_dir_all(&cache).unwrap();
