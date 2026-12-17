@@ -26,7 +26,7 @@ output { color:#8ae7bf } pre { white-space:pre-wrap; overflow-wrap:anywhere }
 #notice-links a { display:inline-flex; align-items:center; min-height:44px; color:#8ab4ff }
 #notice-list,#notice-reader { overflow:auto; overscroll-behavior:contain; scrollbar-color:#8ab4ff #3a3f48; scrollbar-width:thin; scrollbar-gutter:stable; margin:10px 25px }
 #notice-list h3 { color:#9aa1ad; font-size:.8em; margin:12px 0 6px }
-#game-menu #notice-list button,#game-menu #game-licenses { display:block; width:100%; text-align:left; background:#1e2127; border-radius:13px; padding:11px 18px; min-height:56px; margin-bottom:8px }
+#game-menu #notice-list button:not([hidden]),#game-menu #game-licenses:not([hidden]) { display:block; width:100%; text-align:left; background:#1e2127; border-radius:13px; padding:11px 18px; min-height:56px; margin-bottom:8px }
 #game-menu #game-licenses { width:calc(100% - 50px); margin:14px 25px; align-self:start }
 #notice-list small { display:block; color:#9aa1ad; font-size:.77em }
 #notice-reader { border-radius:13px; background:#1e2127; color:#d5d9e0; padding:19px 24px; line-height:1.52 }
@@ -50,10 +50,10 @@ output { color:#8ae7bf } pre { white-space:pre-wrap; overflow-wrap:anywhere }
 <label>Bundled licenses (optional; choose <code>licenses/runtime-NOTICES</code> beside a local module)
     <input id="notices-file" type="file"></label>
 <output>Waiting for a module</output>
-<button type="button" id="game-settings" hidden>Settings</button>
+<button type="button" id="game-settings">Settings</button>
 <dialog id="game-menu" aria-labelledby="notice-heading">
     <header><button type="button" id="notice-back" aria-label="Back">‹</button><h2 id="notice-heading">Settings</h2>
-        <button type="button" id="resume-game">Back to game</button>
+        <button type="button" id="resume-game" hidden>Back to game</button>
         <p id="notice-sub"></p><div id="notice-links"></div>
     </header>
     <button type="button" id="game-licenses">Licenses</button>
@@ -297,6 +297,7 @@ function parseRuntimeNotices(bytes) {
 </script>
 <script>
 const gameMenu = document.querySelector('#game-menu'), settingsButton = document.querySelector('#game-settings');
+const resumeGame = document.querySelector('#resume-game');
 const licenseButton = document.querySelector('#game-licenses'), noticeBack = document.querySelector('#notice-back');
 const noticeHeading = document.querySelector('#notice-heading'), noticeSub = document.querySelector('#notice-sub');
 const noticeLinks = document.querySelector('#notice-links'), noticeList = document.querySelector('#notice-list');
@@ -388,7 +389,7 @@ function listNotices() {
     noticePage('list');
 }
 function openGameMenu() {
-    if (gameMenu.open || settingsButton.hidden) return;
+    if (gameMenu.open) return;
     gameMenu.showModal();
     noticePage('settings');
 }
@@ -400,7 +401,7 @@ function noticeGoBack() {
 settingsButton.onclick = openGameMenu;
 licenseButton.onclick = listNotices;
 noticeBack.onclick = noticeGoBack;
-document.querySelector('#resume-game').onclick = () => gameMenu.close();
+resumeGame.onclick = () => gameMenu.close();
 gameMenu.addEventListener('cancel', e => { e.preventDefault(); noticeGoBack(); });
 function noticeNav(key) {
     if (key === 'Back') { noticeGoBack(); return true; }
@@ -425,7 +426,7 @@ function noticeNav(key) {
     return true;
 }
 function tickNoticeMenu(t) {
-    if (settingsButton.hidden) return;
+    requestAnimationFrame(tickNoticeMenu);
     const p = Array.from(navigator.getGamepads?.() ?? []).find(p => p?.connected && p.mapping === 'standard');
     const b = i => p?.buttons[i]?.pressed;
     const y = noticeState === 'reader' && Math.abs(p?.axes[3] || 0) > .62 ? p.axes[3] : p?.axes[1] || 0;
@@ -442,6 +443,7 @@ function tickNoticeMenu(t) {
         noticeNav(key);
     }
 }
+requestAnimationFrame(tickNoticeMenu);
 </script>
 <script type="text/plain" id="stream-worker">
 'use strict';
@@ -556,7 +558,7 @@ const keys = ['KeyZ','KeyX','ShiftRight','Enter','ArrowRight','ArrowLeft','Arrow
 let loaded, pad = 0, animation, worker;
 function key(event) {
     if (event.defaultPrevented) return;
-    if (event.code === 'F1' && event.type === 'keydown' && !settingsButton.hidden) {
+    if (event.code === 'F1' && event.type === 'keydown') {
         event.preventDefault();
         if (!event.repeat) gameMenu.open ? gameMenu.close() : openGameMenu();
         return;
@@ -581,7 +583,10 @@ gameMenu.addEventListener('close', () => pad = 0);
 // A blocking program in a worker: the page answers each input request at the program's frame rate,
 // so the program's own loop never has to return. Needs a cross-origin isolated page (shared memory).
 async function stream(bytes, name, extra) {
-    if (!crossOriginIsolated) throw Error('This program needs a cross-origin isolated page (COOP same-origin, COEP require-corp)');
+    if (!crossOriginIsolated) {
+        statusLine.textContent = 'This game needs to be served over HTTP from the packaged folder. Run relift serve-web there and open the address it prints.';
+        return;
+    }
     const sab = new SharedArrayBuffer(16), ctl = new Int32Array(sab);
     worker?.terminate();
     worker = new Worker(URL.createObjectURL(new Blob([document.querySelector('#stream-worker').textContent])));
@@ -593,10 +598,10 @@ async function stream(bytes, name, extra) {
         Atomics.add(ctl, 0, 1);
         Atomics.notify(ctl, 0);
     };
-    worker.onerror = e => { statusLine.textContent = 'Worker failed: ' + e.message; };
+    worker.onerror = e => { resumeGame.hidden = true; statusLine.textContent = 'Worker failed: ' + e.message; };
     worker.onmessage = ({data}) => {
         if (data.ready) {
-            canvas.width = data.w; canvas.height = data.h; canvas.hidden = settingsButton.hidden = false; interval = data.ms;
+            canvas.width = data.w; canvas.height = data.h; canvas.hidden = resumeGame.hidden = false; interval = data.ms;
             image = ctx.createImageData(data.w, data.h);
             statusLine.textContent = 'Arrows · Z / X for A / B · Right Shift for Select · Enter for Start · S / A for R / L';
         } else if (data.video) {
@@ -612,13 +617,12 @@ async function stream(bytes, name, extra) {
         } else if (data.want) {
             waiting = true;
         } else if (data.log) log.textContent += data.log;
-        else if ('exit' in data) { gameMenu.close(); settingsButton.hidden = true; statusLine.textContent = `Exit ${data.exit}`; }
-        else if (data.error) statusLine.textContent = data.error;
+        else if ('exit' in data) { resumeGame.hidden = true; statusLine.textContent = `Exit ${data.exit}`; }
+        else if (data.error) { resumeGame.hidden = true; statusLine.textContent = data.error; }
     };
     let frames = 0;
     window.relift = {get frames() { return frames; }};
     function tick(t) {
-        tickNoticeMenu(t);
         if (!gameMenu.open && waiting && t >= next) { next = Math.max(t, next + interval); release(); }
         animation = requestAnimationFrame(tick);
     }
@@ -628,8 +632,7 @@ async function stream(bytes, name, extra) {
 async function run(file) {
     cancelAnimationFrame(animation);
     worker?.terminate();
-    canvas.hidden = settingsButton.hidden = true;
-    gameMenu.close();
+    canvas.hidden = resumeGame.hidden = true;
     pad = 0;
     log.textContent = '';
     statusLine.textContent = 'Loading';
@@ -684,17 +687,16 @@ async function run(file) {
         statusLine.textContent=`Exit ${exit.code ?? 0}`;
         return;
     }
-    canvas.hidden = settingsButton.hidden = false;
+    canvas.hidden = resumeGame.hidden = false;
     statusLine.textContent='Arrows · Z / X for A / B · Right Shift for Select · Enter for Start';
     const ctx=canvas.getContext('2d'), image=ctx.createImageData(160,144);
     const interval = 1000*70224/4194304;
     let next=performance.now();
     function frame(t) {
-        tickNoticeMenu(t);
         if (!gameMenu.open && t>=next) {
             next=Math.max(t,next+interval);
             const p=instance.exports.relift_frame(pad);
-            if (!p) { settingsButton.hidden = true; statusLine.textContent='Program stopped'; return; }
+            if (!p) { resumeGame.hidden = true; statusLine.textContent='Program stopped'; return; }
             const rgb=new Uint8Array(memory.buffer,p,160*144*3);
             for (let i=0,j=0;i<rgb.length;) {
                 image.data[j++]=rgb[i++]; image.data[j++]=rgb[i++]; image.data[j++]=rgb[i++]; image.data[j++]=255;

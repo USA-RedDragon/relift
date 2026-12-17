@@ -4,6 +4,7 @@ from pathlib import Path
 import runpy
 import subprocess
 import sys
+from urllib.request import urlopen
 
 root = Path(__file__).resolve().parents[2]
 gen = runpy.run_path(str(root / 'runtime/guests/gb/devtests/gen_roms.py'))
@@ -23,9 +24,23 @@ work = Path(sys.argv[2]).resolve()
 work.mkdir(parents=True, exist_ok=True)
 rom = work / 'pad.gb'
 rom.write_bytes(gen['cartridge']([(0x150, code), (0x200, tiles), (0x300, tile_map)]))
+relift = str(Path(sys.argv[1]).resolve())
 for args in [['import', str(rom)], ['build', '--target', 'wasm32-wasip1']]:
-    subprocess.run([str(Path(sys.argv[1]).resolve()), '--cache-dir', str(work / 'cache'), *args], cwd=work, check=True)
+    subprocess.run([relift, '--cache-dir', str(work / 'cache'), *args], cwd=work, check=True)
 module = work / 'program.wasm'
+viewer = (work / 'index.html').read_bytes()
+assert viewer == (root / 'runtime/host/wasm/index.html').read_bytes()
+assert (work / 'licenses/runtime-NOTICES').is_file()
+with subprocess.Popen([relift, 'serve-web', '--port', '0'], cwd=work, text=True, stdout=subprocess.PIPE) as server:
+    try:
+        ready = server.stdout.readline().strip()
+        assert ready.startswith('Open http://127.0.0.1:'), ready
+        with urlopen(ready.removeprefix('Open '), timeout=5) as page:
+            assert page.headers['Cross-Origin-Opener-Policy'] == 'same-origin'
+            assert page.headers['Cross-Origin-Embedder-Policy'] == 'require-corp'
+            assert page.read() == viewer
+    finally:
+        server.terminate()
 size = 160 * 144 * 3
 keys = [0] * 4 + [1] * 4 + [0] * 4
 chan = work / 'channel'

@@ -83,6 +83,17 @@ try {
             const {px} = await shown(20);
             same(px, rgb(reference, what), what);
         };
+        if (label === 'gb') {
+            const layout = await evaluate(`(() => {
+                const menu = document.querySelector('#game-menu');
+                document.querySelector('#game-settings').click();
+                document.querySelector('#game-licenses').click();
+                return JSON.stringify({ open: menu.open, title: document.querySelector('#notice-heading').textContent,
+                    boxes: [...menu.querySelectorAll('[hidden]')].filter(el => el.getClientRects().length).map(el => el.id) });
+            })()`);
+            assert.deepEqual(JSON.parse(layout), {open: true, title: 'Licenses', boxes: []});
+            await evaluate('document.querySelector("#game-menu").close()');
+        }
         await matches(40, 'idle');
         await send('Input.dispatchKeyEvent',{type:'keyDown',code:'KeyZ',key:'z'});
         await matches(24, 'pressed');
