@@ -1028,6 +1028,8 @@ nvn-guards:
 
 # The forwarding layer tests on each host Vulkan device (RELIFT_VK_DEVICE set: that one only).
 vk-tests: $(VK_TESTS) $(SWITCH_TESTS) vk-regression-tests nvn-guards
+	sh guests/switch/tests/nvn-path-isolation.sh "$(abspath $(SWITCH_TESTS))"
+	sh guests/switch/tests/nvn-path-isolation.sh "$(abspath $(VK_TESTS))"
 	@if [ -n "$$RELIFT_VK_REQUIRE" ]; then sh core/tests/vk-choice.sh $(abspath $(SWITCH_TESTS)) $(abspath $(VK_TESTS)); fi
 	@if [ -n "$$RELIFT_VK_DEVICE" ]; then echo "$(VK_TESTS) on $$RELIFT_VK_DEVICE"; $(TEST_READ_ONLY_CWD) "$(abspath $(VK_TESTS))"; \
 	else devs=$$(RELIFT_VK_LIST_DEVICES=1 $(abspath $(VK_TESTS)) 2>/dev/null); \
