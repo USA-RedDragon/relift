@@ -1,0 +1,72 @@
+[gb]
+headless: deadline=0
+first: show-w=160 show-h=144 clock=1000000000 nanosleep=16742706 deadline=1016742706
+right-on-deadline: show-w=160 show-h=144 clock=1033485412 deadline=1033485412
+at-reset-boundary: show-w=160 show-h=144 clock=1100456236 deadline=1050228118
+past-reset-boundary-by-one: show-w=160 show-h=144 clock=1117198943 nanosleep=16742706 deadline=1133941649
+clock-jumps-back: show-w=160 show-h=144 clock=1000000000 nanosleep=150684355 deadline=1150684355
+clock-jumps-forward: show-w=160 show-h=144 clock=2674270600 nanosleep=16742706 deadline=2691013306
+equal-limit: pcm-left=16383 pcm-right=57345 show-w=160 show-h=144 queue=2205 deadline=2691013306
+above-then-below: pcm-left=16383 pcm-right=57345 show-w=160 show-h=144 save=1 queue=2206 save=1 nanosleep=1000000 queue=2207 nanosleep=1000000 queue=2204 deadline=2691013306
+quit-during-backlog: pcm-left=16383 pcm-right=57345 show-w=160 show-h=144 queue=2206 quit=1 save=1 nanosleep=1000000 deadline=2691013306
+quit-before-queue-read: pcm-left=16383 pcm-right=57345 show-w=160 show-h=144 deadline=2691013306
+[gba]
+headless: deadline=0
+first: show=1 clock=1000000000 sleep=16742706 deadline=1016742706
+right-on-deadline: show=1 clock=1033485412 deadline=1033485412
+at-reset-boundary: show=1 clock=1100456236 deadline=1050228118
+past-reset-boundary-by-one: show=1 clock=1117198943 sleep=16742706 deadline=1133941649
+clock-jumps-back: show=1 clock=1000000000 sleep=150684355 deadline=1150684355
+clock-jumps-forward: show=1 clock=2674270600 sleep=16742706 deadline=2691013306
+equal-limit: pcm-left=123 pcm-right=65080 show=1 queue=1638 deadline=2691013306
+above-then-below: pcm-left=123 pcm-right=65080 show=1 queue=1639 sleep=1000000 queue=1640 sleep=1000000 queue=1637 deadline=2691013306
+quit-during-backlog: pcm-left=123 pcm-right=65080 show=1 queue=1639 quit=1 sleep=1000000 break=1 deadline=2691013306
+quit-before-queue-read: pcm-left=123 pcm-right=65080 show=1 break=1 deadline=2691013306
+[n64]
+headless: cycles=1500000 deadline=0
+first: cycles=3000000 show-w=320 show-h=240 view-w=640 view-h=480 clock=1000000000 sleep=16000000 deadline=1016000000
+right-on-deadline: cycles=4500000 show-w=320 show-h=240 view-w=640 view-h=480 clock=1032000000 deadline=1032000000
+at-reset-boundary: cycles=6000000 show-w=320 show-h=240 view-w=640 view-h=480 clock=1096000000 deadline=1048000000
+past-reset-boundary-by-one: cycles=7500000 show-w=320 show-h=240 view-w=640 view-h=480 clock=1112000001 sleep=16000000 deadline=1128000001
+clock-jumps-back: cycles=9000000 show-w=320 show-h=240 view-w=640 view-h=480 clock=1000000000 sleep=144000001 deadline=1144000001
+clock-jumps-forward: cycles=10500000 show-w=320 show-h=240 view-w=640 view-h=480 clock=2600000000 sleep=16000000 deadline=2616000000
+short-vi: cycles=11250000 show-w=320 show-h=240 view-w=640 view-h=480 clock=2616000000 sleep=8000000 deadline=2624000000
+long-vi: cycles=14250000 show-w=320 show-h=240 view-w=640 view-h=480 clock=2624000000 sleep=32000000 deadline=2656000000
+late-with-short-vi: cycles=14625000 show-w=320 show-h=240 view-w=640 view-h=480 clock=2696000000 sleep=4000000 deadline=2700000000
+zero-vi: cycles=14625000 show-w=320 show-h=240 view-w=640 view-h=480 clock=2696000000 sleep=4000000 deadline=2700000000
+sound-does-not-gate-vi: pcm-left=123 pcm-right=65080 cycles=16125000 show-w=320 show-h=240 view-w=640 view-h=480 clock=2696000000 sleep=20000000 deadline=2716000000
+[nds]
+headless: deadline=0
+first: show=1 clock=1000000000 sleep=16715279 pen-x=12 pen-y=34 deadline=1016715279
+right-on-deadline: show=1 clock=1033430558 pen-x=12 pen-y=34 deadline=1033430558
+at-reset-boundary: show=1 clock=1100291674 pen-x=12 pen-y=34 deadline=1050145837
+past-reset-boundary-by-one: show=1 clock=1117006954 sleep=16715279 pen-x=12 pen-y=34 deadline=1133722233
+clock-jumps-back: show=1 clock=1000000000 sleep=150437512 pen-x=12 pen-y=34 deadline=1150437512
+clock-jumps-forward: show=1 clock=2671527900 sleep=16715279 pen-x=12 pen-y=34 deadline=2688243179
+equal-limit: show=1 pcm-left=123 pcm-right=65080 queue=1636 pen-x=12 pen-y=34 deadline=2688243179
+above-then-below: show=1 pcm-left=123 pcm-right=65080 queue=1637 sleep=1000000 queue=1638 sleep=1000000 queue=1635 pen-x=12 pen-y=34 deadline=2688243179
+quit-during-backlog: show=1 pcm-left=123 pcm-right=65080 queue=1637 quit=1 sleep=1000000 pen-x=12 pen-y=34 exit=0 deadline=2688243179
+quit-before-queue-read: show=1 pcm-left=123 pcm-right=65080 pen-x=12 pen-y=34 exit=0 deadline=2688243179
+[sms]
+headless: deadline=0
+first: show-w=1 show-h=1 clock=1000000000 sleep=16688154 deadline=1016688154
+right-on-deadline: show-w=1 show-h=1 clock=1033376308 deadline=1033376308
+at-reset-boundary: show-w=1 show-h=1 clock=1100128924 deadline=1050064462
+past-reset-boundary-by-one: show-w=1 show-h=1 clock=1116817079 sleep=16688154 deadline=1133505233
+clock-jumps-back: show-w=1 show-h=1 clock=1000000000 sleep=150193387 deadline=1150193387
+clock-jumps-forward: show-w=1 show-h=1 clock=2668815400 sleep=16688154 deadline=2685503554
+pal-first: show-w=1 show-h=1 clock=1000000000 sleep=16688154 deadline=1016688154
+pal-next: show-w=1 show-h=1 clock=1016688154 sleep=16688154 deadline=1033376308
+equal-limit: pcm-left=123 pcm-right=65080 show-w=1 show-h=1 queue=2205 deadline=1033376308
+above-then-below: pcm-left=123 pcm-right=65080 show-w=1 show-h=1 queue=2206 sleep=1000000 queue=2207 sleep=1000000 queue=2204 deadline=1033376308
+quit-during-backlog: pcm-left=123 pcm-right=65080 show-w=1 show-h=1 queue=2206 quit=1 sleep=1000000 deadline=1033376308
+quit-before-queue-read: pcm-left=123 pcm-right=65080 show-w=1 show-h=1 deadline=1033376308
+[wiiu]
+epoch: clock=1000000000 nanosleep=16666666 clock=1000000000 last-vsync-ticks=62156250
+just-before: clock=1016666665 nanosleep=1 clock=1016666665 last-vsync-ticks=62156250
+exact-boundary: clock=1016666666 nanosleep=16666666 clock=1016666666 last-vsync-ticks=63192187
+clock-jumps-forward: clock=17666666001 nanosleep=16666665 clock=17666666001 last-vsync-ticks=1098093708
+clock-jumps-before-epoch: clock=999999999 nanosleep=3989255 clock=999999999 last-vsync-ticks=61368269
+interval-two: clock=1016666666 nanosleep=16666666 clock=1016666666 last-vsync-ticks=63192187
+interval-zero: clock=1016666666 nanosleep=16666666 clock=1016666666 last-vsync-ticks=63192187
+free: clock=1016666666 last-vsync-ticks=63192187
