@@ -1,0 +1,226 @@
+/**
+ * @file test_nvn_packed16.c
+ * @brief NVN's 16-bit packed color formats that have no Vulkan format of the same bit order (RGB5 and RGB5A1;
+ * NVN names a packed format's channels from the low bits up) are sampled as the guest's channels: a texture whose
+ * texels hold distinct values per channel reads back those values from a program's texelFetch, through the
+ * component swizzle of the host view, and RGB5 reads alpha one whatever its top bit holds.
+ */
+#include "hos.h"
+#include "nvn_priv.h"
+#include "nvn_vk.h"
+#include "runner.h"
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+/**
+ * @brief fetchrow.comp, by `glslc --target-env=vulkan1.3 -O`: texel (x, 0) of a sampled 2D texture, one workgroup
+ * a texel, to a buffer of vec4s:
+ *
+ * #version 450
+ * #extension GL_EXT_samplerless_texture_functions : require
+ * layout(local_size_x = 1) in;
+ * layout(set = 0, binding = 0) uniform texture2D tex;
+ * layout(set = 0, binding = 1) buffer Out { vec4 o[]; };
+ * void main() { o[gl_WorkGroupID.x] = texelFetch(tex, ivec2(gl_WorkGroupID.x, 0), 0); }
+ */
+static const uint32_t fetchrow_spv[] = {
+    0x07230203, 0x00010600, 0x000d000b, 0x00000022, 0x00000000, 0x00020011, 0x00000001, 0x0006000b,
+    0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e, 0x00000000, 0x0003000e, 0x00000000, 0x00000001,
+    0x0008000f, 0x00000005, 0x00000004, 0x6e69616d, 0x00000000, 0x0000000b, 0x00000011, 0x00000018,
+    0x00060010, 0x00000004, 0x00000011, 0x00000001, 0x00000001, 0x00000001, 0x00040047, 0x00000008,
+    0x00000006, 0x00000010, 0x00030047, 0x00000009, 0x00000002, 0x00050048, 0x00000009, 0x00000000,
+    0x00000023, 0x00000000, 0x00040047, 0x0000000b, 0x00000021, 0x00000001, 0x00040047, 0x0000000b,
+    0x00000022, 0x00000000, 0x00040047, 0x00000011, 0x0000000b, 0x0000001a, 0x00040047, 0x00000018,
+    0x00000021, 0x00000000, 0x00040047, 0x00000018, 0x00000022, 0x00000000, 0x00020013, 0x00000002,
+    0x00030021, 0x00000003, 0x00000002, 0x00030016, 0x00000006, 0x00000020, 0x00040017, 0x00000007,
+    0x00000006, 0x00000004, 0x0003001d, 0x00000008, 0x00000007, 0x0003001e, 0x00000009, 0x00000008,
+    0x00040020, 0x0000000a, 0x0000000c, 0x00000009, 0x0004003b, 0x0000000a, 0x0000000b, 0x0000000c,
+    0x00040015, 0x0000000c, 0x00000020, 0x00000001, 0x0004002b, 0x0000000c, 0x0000000d, 0x00000000,
+    0x00040015, 0x0000000e, 0x00000020, 0x00000000, 0x00040017, 0x0000000f, 0x0000000e, 0x00000003,
+    0x00040020, 0x00000010, 0x00000001, 0x0000000f, 0x0004003b, 0x00000010, 0x00000011, 0x00000001,
+    0x0004002b, 0x0000000e, 0x00000012, 0x00000000, 0x00040020, 0x00000013, 0x00000001, 0x0000000e,
+    0x00090019, 0x00000016, 0x00000006, 0x00000001, 0x00000000, 0x00000000, 0x00000000, 0x00000001,
+    0x00000000, 0x00040020, 0x00000017, 0x00000000, 0x00000016, 0x0004003b, 0x00000017, 0x00000018,
+    0x00000000, 0x00040017, 0x0000001d, 0x0000000c, 0x00000002, 0x00040020, 0x00000020, 0x0000000c,
+    0x00000007, 0x00050036, 0x00000002, 0x00000004, 0x00000000, 0x00000003, 0x000200f8, 0x00000005,
+    0x00050041, 0x00000013, 0x00000014, 0x00000011, 0x00000012, 0x0004003d, 0x0000000e, 0x00000015,
+    0x00000014, 0x0004003d, 0x00000016, 0x00000019, 0x00000018, 0x0004007c, 0x0000000c, 0x0000001c,
+    0x00000015, 0x00050050, 0x0000001d, 0x0000001e, 0x0000001c, 0x0000000d, 0x0007005f, 0x00000007,
+    0x0000001f, 0x00000019, 0x0000001e, 0x00000002, 0x0000000d, 0x00060041, 0x00000020, 0x00000021,
+    0x0000000b, 0x0000000d, 0x00000015, 0x0003003e, 0x00000021, 0x0000001f, 0x000100fd, 0x00010038,
+};
+
+/** @brief Fetches texels 0 to n - 1 of row 0 of view into out; false when the host could not. */
+static bool fetch_row(VkImageView view, uint32_t n, float out[][4])
+{
+    VkDescriptorSetLayoutBinding lb[2] = { { 0, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL },
+                                           { 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL } };
+    VkDescriptorSetLayoutCreateInfo li = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .bindingCount = 2,
+                                           .pBindings = lb };
+    VkDescriptorSetLayout sl;
+    if (VK(vkCreateDescriptorSetLayout)(g.dev, &li, NULL, &sl) != VK_SUCCESS)
+        return false;
+    VkPipelineLayoutCreateInfo pli = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1,
+                                       .pSetLayouts = &sl };
+    VkPipelineLayout pl = NULL;
+    VkShaderModuleCreateInfo smi = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = sizeof fetchrow_spv,
+                                     .pCode = fetchrow_spv };
+    VkShaderModule sm = NULL;
+    VkPipeline pipe = NULL;
+    bool ok = VK(vkCreatePipelineLayout)(g.dev, &pli, NULL, &pl) == VK_SUCCESS &&
+              VK(vkCreateShaderModule)(g.dev, &smi, NULL, &sm) == VK_SUCCESS;
+    if (ok) {
+        VkComputePipelineCreateInfo cpi = { .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+                                            .stage = { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                                                       .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = sm, .pName = "main" },
+                                            .layout = pl };
+        ok = VK(vkCreateComputePipelines)(g.dev, NULL, 1, &cpi, NULL, &pipe) == VK_SUCCESS;
+    }
+    VkBufferCreateInfo bci = { .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = 256,
+                               .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT };
+    VkBuffer buf = NULL;
+    VkDeviceMemory mem = NULL;
+    float *map = NULL;
+    ok = ok && VK(vkCreateBuffer)(g.dev, &bci, NULL, &buf) == VK_SUCCESS;
+    VkMemoryRequirements req;
+    VK(vkGetBufferMemoryRequirements)(g.dev, buf, &req);
+    int32_t type = nvn_vk_mem_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    VkMemoryAllocateInfo mai = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = req.size,
+                                 .memoryTypeIndex = (uint32_t)type };
+    ok = ok && type >= 0 && VK(vkAllocateMemory)(g.dev, &mai, NULL, &mem) == VK_SUCCESS &&
+         VK(vkBindBufferMemory)(g.dev, buf, mem, 0) == VK_SUCCESS &&
+         VK(vkMapMemory)(g.dev, mem, 0, 256, 0, (void **)&map) == VK_SUCCESS;
+    if (!ok)
+        return false;
+    for (uint32_t i = 0; i < 64; i++)
+        map[i] = -1.0f;
+    VkDescriptorPoolSize ps[2] = { { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1 }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1 } };
+    VkDescriptorPoolCreateInfo dpi = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 1,
+                                       .poolSizeCount = 2, .pPoolSizes = ps };
+    VkDescriptorPool dp = NULL;
+    VkDescriptorSet set = NULL;
+    ok = VK(vkCreateDescriptorPool)(g.dev, &dpi, NULL, &dp) == VK_SUCCESS;
+    VkDescriptorSetAllocateInfo dai = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorPool = dp,
+                                        .descriptorSetCount = 1, .pSetLayouts = &sl };
+    ok = ok && VK(vkAllocateDescriptorSets)(g.dev, &dai, &set) == VK_SUCCESS;
+    VkDescriptorImageInfo ii = { .imageView = view, .imageLayout = VK_IMAGE_LAYOUT_GENERAL };
+    VkDescriptorBufferInfo bi = { buf, 0, 256 };
+    VkWriteDescriptorSet w[2] = { { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = set, .dstBinding = 0,
+                                    .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+                                    .pImageInfo = &ii },
+                                  { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = set, .dstBinding = 1,
+                                    .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                                    .pBufferInfo = &bi } };
+    VkCommandBufferAllocateInfo cai = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, .commandPool = g.pool,
+                                        .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY, .commandBufferCount = 1 };
+    VkCommandBuffer cb = NULL;
+    ok = ok && VK(vkAllocateCommandBuffers)(g.dev, &cai, &cb) == VK_SUCCESS;
+    if (ok) {
+        VK(vkUpdateDescriptorSets)(g.dev, 2, w, 0, NULL);
+        VkCommandBufferBeginInfo cbi = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
+        VK(vkBeginCommandBuffer)(cb, &cbi);
+        VK(vkCmdBindPipeline)(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
+        VK(vkCmdBindDescriptorSets)(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pl, 0, 1, &set, 0, NULL);
+        VK(vkCmdDispatch)(cb, n, 1, 1);
+        VK(vkEndCommandBuffer)(cb);
+        VkSubmitInfo si = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cb };
+        VK(vkResetFences)(g.dev, 1, &g.fence);
+        ok = VK(vkQueueSubmit)(g.queue, 1, &si, g.fence) == VK_SUCCESS &&
+             VK(vkWaitForFences)(g.dev, 1, &g.fence, VK_TRUE, 10000000000ull) == VK_SUCCESS;
+        memcpy(out, map, n * 16);
+        VK(vkFreeCommandBuffers)(g.dev, g.pool, 1, &cb);
+    }
+    VK(vkDestroyDescriptorPool)(g.dev, dp, NULL);
+    VK(vkUnmapMemory)(g.dev, mem);
+    VK(vkFreeMemory)(g.dev, mem, NULL);
+    VK(vkDestroyBuffer)(g.dev, buf, NULL);
+    VK(vkDestroyPipeline)(g.dev, pipe, NULL);
+    VK(vkDestroyShaderModule)(g.dev, sm, NULL);
+    VK(vkDestroyPipelineLayout)(g.dev, pl, NULL);
+    VK(vkDestroyDescriptorSetLayout)(g.dev, sl, NULL);
+    return ok;
+}
+
+/**
+ * @brief Uploads four 16-bit texels of the guest format `format` (a 4x4 pitch-linear texture's first row) and checks
+ * that a program fetching them reads the channels in expect, which are what the guest's bytes mean.
+ */
+static void sampled_texels_read_as_the_guest_means(uint32_t format, uint64_t pool, uint64_t tex, const uint16_t words[4],
+                                                   const float expect[4][4])
+{
+    VkImageAspectFlags aspect;
+    VkFormat host = nvn_vk_format(format, &aspect);
+    CHECK(host != VK_FORMAT_UNDEFINED);
+    if (host == VK_FORMAT_UNDEFINED)
+        return;
+    nvn_probes probes;
+    bool have_vk = nvn_vk_probes(&probes);
+    CHECK(have_vk);
+    if (!have_vk)
+        return;
+    if (!hos.vm.host_page) {
+        hos.vm.host_page = 4096;
+        hos.vm.size = 0x10000;
+    }
+    static rl_ctx c;
+    static uint8_t mem[0x10000];
+    nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    static replay r;
+    memset(&r, 0, sizeof r);
+    memset(mem, 0, sizeof mem);
+    r.c = &c;
+    r.mem = mem;
+    r.st = &st;
+    memcpy(mem + 0x4000, words, 8);
+    CHECK(nvn_pool_make(pool, 0, 0x10000, 0x2a1));
+    nvn_tex_desc d = { .target = 1, .format = format, .width = 4, .height = 4, .depth = 1, .levels = 1, .flags = 1u << 4,
+                       .stride = 32, .pool = pool, .offset = 0x4000, .swizzle = { 2, 3, 4, 5 } };
+    CHECK(nvn_tex_layout(&d));
+    CHECK(nvn_vk_can_image(&d));
+    CHECK(nvn_texture_record(tex, &d, NULL));
+    vimg *v = nvn_vk_image(&r, tex);
+    CHECK(v != NULL);
+    if (!v)
+        return;
+    /* Only a format in the guest's own bit order is a render target: an attachment view takes no swizzle. */
+    CHECK(!(v->usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT));
+    CHECK(nvn_vk_flush(&r));
+    VkImageView view = nvn_vk_view(v, VK_IMAGE_VIEW_TYPE_2D, NULL);
+    CHECK(view != NULL);
+    float got[4][4];
+    bool fetched = view && fetch_row(view, 4, got);
+    CHECK(fetched);
+    for (uint32_t t = 0; fetched && t < 4; t++)
+        for (uint32_t ch = 0; ch < 4; ch++) {
+            if (fabsf(got[t][ch] - expect[t][ch]) > 1e-3f)
+                fprintf(stderr, "format %u texel %u word %#06x channel %u: read %f, the guest's value is %f\n", format, t,
+                        words[t], ch, got[t][ch], expect[t][ch]);
+            CHECK(fabsf(got[t][ch] - expect[t][ch]) <= 1e-3f);
+        }
+    CHECK(nvn_vk_flush(&r));
+}
+
+/** @brief RGB5A1 (format 59): red in bits 0-4, green 5-9, blue 10-14, alpha 15. */
+TEST(nvn_rgb5a1_texels_sample_as_the_guests_red_green_blue_and_alpha)
+{
+    const uint16_t words[4] = { 5 | 13 << 5 | 26 << 10 | 1 << 15, 31, 31 << 10 | 1 << 15, 31 << 5 };
+    const float e[4][4] = { { 5 / 31.f, 13 / 31.f, 26 / 31.f, 1 },
+                            { 1, 0, 0, 0 },
+                            { 0, 0, 1, 1 },
+                            { 0, 1, 0, 0 } };
+    sampled_texels_read_as_the_guest_means(59, 0x1c0, 0x2c0, words, e);
+}
+
+/** @brief RGB5 (format 58): the RGB5A1 bits without alpha: the top bit is unused and alpha reads one. */
+TEST(nvn_rgb5_texels_sample_as_the_guests_red_green_blue_with_alpha_one)
+{
+    const uint16_t words[4] = { 5 | 13 << 5 | 26 << 10 | 1 << 15, 31, 31 << 10 | 1 << 15, 31 << 5 };
+    const float e[4][4] = { { 5 / 31.f, 13 / 31.f, 26 / 31.f, 1 },
+                            { 1, 0, 0, 1 },
+                            { 0, 0, 1, 1 },
+                            { 0, 1, 0, 1 } };
+    sampled_texels_read_as_the_guest_means(58, 0x1d0, 0x2d0, words, e);
+}
