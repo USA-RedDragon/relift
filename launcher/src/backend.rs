@@ -379,6 +379,9 @@ fn publish_host(
     if package.is_none() && progress.executable.is_none() {
         return Err(io::Error::other("relift reported no output"));
     }
+    if cfg!(windows) && progress.executable.is_some() {
+        crate::publish_notices::copy(&source.join("licenses"), &target.join("licenses"))?;
+    }
     progress.executable.as_deref().map(publish).transpose()
 }
 

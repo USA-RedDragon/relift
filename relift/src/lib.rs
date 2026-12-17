@@ -51,6 +51,7 @@ pub mod report;
 pub mod resources;
 pub mod rtcode;
 pub mod runtime_link;
+pub mod runtime_notices;
 pub(crate) mod runtime_pack;
 pub mod sdkfetch;
 pub mod settings;

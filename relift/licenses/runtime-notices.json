@@ -1,8 +1,9 @@
 {
   "version": 1,
   "output": "relift/licenses/runtime-NOTICES",
-  "description": "Additional source-port notices for AppImage/APK runtime distributions; not a complete dependency or guest-rights inventory. Existing individual shader/decoder notices are also bundled by those packagers.",
+  "description": "Common source-component notices for Relift game distributions; not a complete dependency or guest-rights inventory. Full individual shader, decoder and font notices are also shipped alongside this collection.",
   "components": [
+    {"name": "Screen shaders (librashader MPL-2.0)", "notice": "relift/licenses/screen-shader-NOTICE"},
     {"name": "GBA machine (ares ISC)", "notice": "runtime/guests/gba/NOTICE"},
     {"name": "GBA replacement BIOS tables (Cult-of-GBA MIT)", "notice": "runtime/guests/gba/bios/NOTICE"},
     {"name": "N64 machine (ares ISC)", "notice": "runtime/guests/n64/NOTICE"},

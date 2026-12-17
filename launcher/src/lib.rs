@@ -20,6 +20,7 @@ mod library;
 mod manager;
 mod mods;
 mod options;
+mod publish_notices;
 mod queue;
 mod rebuild;
 mod releases;

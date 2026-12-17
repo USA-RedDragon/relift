@@ -28,14 +28,35 @@ class PackageNotices(unittest.TestCase):
                          'package notice still assumes a game')
         self.assertIn('statically linked dependencies retain their own licenses', source)
 
-    def test_appimage_and_apk_include_the_verbatim_runtime_collection(self):
-        appimage = (ROOT / 'relift/src/appimage.rs').read_text()
-        android = (ROOT / 'relift/src/android.rs').read_text()
-        self.assertIn('include_str!("../licenses/runtime-NOTICES")', appimage)
-        self.assertIn('&dir.join("runtime-NOTICES"),', appimage)
-        self.assertIn('LICENSE_RUNTIME_NOTICES.as_bytes(),', appimage)
-        self.assertIn('include_bytes!("../licenses/runtime-NOTICES")', android)
-        self.assertIn('"assets/licenses/runtime-NOTICES.txt"', android)
+    def test_package_layouts_use_the_complete_notice_stager(self):
+        # Check the actual output paths/routes without requiring signing keys,
+        # SDKs or a game ROM. The byte-level staging test exercises the writer.
+        layouts = {
+            'AppImage': ('relift/src/appimage.rs', '"usr/share/licenses"', 'stage_dir(&dir)'),
+            'APK': ('relift/src/android.rs', '"assets/licenses/{name}"', 'runtime_notices::stage('),
+            'macOS': ('relift/src/macapp.rs', '"Resources"', 'stage_dir(&resources.join("licenses"))'),
+            # iOS has a slug-named executable at the bundle root: use a
+            # directory name no slug can equal (e.g. for a game named licenses).
+            'iOS': ('relift/src/ios.rs', '"{name}.app"', 'stage_dir(&app.join("Relift.Licenses"))'),
+            'Windows PE': ('relift/src/windows.rs', 'out.join("bin")', 'stage_dir(&bin.join("licenses"))'),
+            'Windows native': ('relift/src/build.rs', 'cfg!(windows)', 'runtime_notices::beside('),
+            'Windows launcher publication': ('launcher/src/backend.rs', 'source.join("licenses")', 'publish_notices::copy('),
+            'PS4': ('runtime/hosts/ps4/build.sh', '"$BUILD/licenses"', 'scripts/stage-runtime-notices.sh'),
+            'browser/WASM': ('relift/src/build.rs', 'targets == ["wasm32-wasip1"]', 'stage_dir(Path::new("licenses"))'),
+            'WASM toolchain link': ('scripts/toolchain/llvm-wasm/prove.sh', '$(dirname -- "$out")/licenses', 'stage-runtime-notices.sh'),
+        }
+        for target, (source, destination, stage) in layouts.items():
+            with self.subTest(target=target):
+                text = (ROOT / source).read_text()
+                self.assertTrue(destination in text and stage in text,
+                                f'{target} is missing the complete notices in its release layout')
+
+    def test_runtime_collection_carries_screen_shader_terms_and_source(self):
+        notice = (ROOT / 'relift/licenses/runtime-NOTICES').read_bytes()
+        self.assertIn(b'Mozilla Public License Version 2.0', notice)
+        self.assertIn(b'corresponding source archive', notice)
+        self.assertIn(b'github.com/USA-RedDragon/relift/releases', notice)
+        self.assertIn(b'https://crates.io/api/v1/crates/librashader-runtime-vk/', notice)
 
     def test_missing_stale_or_modified_bundle_is_rejected(self):
         module = generator()
