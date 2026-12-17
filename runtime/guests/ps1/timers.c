@@ -6,6 +6,10 @@
  * and each interrupt event brings a counter up to the current tick, and the
  * next interrupt the counter will raise is a scheduler event at its tick.
  *
+ * Timer 0's dot clock and timer 1's hblank source count the video clock
+ * (video.c arithmetic: 53.693175 MHz NTSC, 53.203425 MHz PAL, 3413 or 3406
+ * cycles a line, dot divider by horizontal resolution) from CPU cycle 0.
+ *
  * Facts: psx-spx "Timers" and the hardware log of ps1-tests timers (MIT):
  * a counter that resets at its target holds the target for one tick, then
  * counts from 0, and never reaches target + 1.
@@ -36,7 +40,7 @@ enum {
 
 /** @brief How many source ticks timer n counts between cycles a and b: the system clock, or for timer 2 with source 2 or 3 the system clock divided by 8 (a free-running prescaler). 0 when its source is the GPU's (dot clock or hblank, not emulated yet) or timer 2 is stopped by its sync mode. */
 /* coverage: ps1/modes tmr.sync.t2 tmr.src.t0 tmr.src.t1 */
-static uint64_t source_ticks(const ps1_timer *t, uint32_t n, uint64_t a, uint64_t b)
+static uint64_t source_ticks(const rl_ps1 *m, const ps1_timer *t, uint32_t n, uint64_t a, uint64_t b)
 {
     uint32_t src = (t->mode >> 8) & 3u;
     if (n == 2) {
@@ -47,8 +51,11 @@ static uint64_t source_ticks(const ps1_timer *t, uint32_t n, uint64_t a, uint64_
             return b / 8u - a / 8u;
         return b - a;
     }
-    if (src & 1u)
-        return 0;
+    if (src & 1u) {
+        /* timer 0: the dot clock; timer 1: hblank (each line). */
+        uint64_t unit = n == 0 ? ps1_video_dot_div(m) : ps1_video_line_cycles(m);
+        return ps1_video_cycles(m, b) / unit - ps1_video_cycles(m, a) / unit;
+    }
     return b - a;
 }
 
@@ -138,7 +145,7 @@ static void update(rl_ps1 *m, uint32_t n, uint64_t now)
 {
     ps1_timer *t = &m->timer[n];
     if (now > t->at)
-        count(m, n, source_ticks(t, n, t->at, now));
+        count(m, n, source_ticks(m, t, n, t->at, now));
     t->at = now;
 }
 
@@ -163,14 +170,31 @@ static void post(rl_ps1 *m, uint32_t n)
         rl_sched_cancel(m->s, e);
     ps1_timer *t = &m->timer[n];
     uint64_t k = to_next_irq(t);
-    if (k == UINT64_MAX || source_ticks(t, n, 0, 8) == 0)
+    if (k == UINT64_MAX || (source_ticks(m, t, n, 0, 8) == 0 && !(n < 2 && (t->mode >> 8 & 1u))))
         return;
     uint64_t cycles = k;
+    if (n < 2 && (t->mode >> 8 & 1u)) {
+        uint64_t unit = n == 0 ? ps1_video_dot_div(m) : ps1_video_line_cycles(m);
+        uint64_t target = ps1_video_cycles(m, t->at) / unit + k;
+        uint64_t at = ps1_video_to_cpu(m, target * unit);
+        e->fire = fire;
+        e->opaque = m;
+        rl_sched_post(m->s, e, at > t->at ? at : t->at + 1);
+        return;
+    }
     if (n == 2 && ((t->mode >> 8) & 3u) >= 2)
         cycles = (t->at / 8u + k) * 8u - t->at;
     e->fire = fire;
     e->opaque = m;
     rl_sched_post(m->s, e, t->at + cycles);
+}
+
+void ps1_timers_sync(rl_ps1 *m)
+{
+    for (uint32_t n = 0; n < 2; n++) {
+        update(m, n, ps1_now(m));
+        post(m, n);
+    }
 }
 
 void ps1_timers_reset(rl_ps1 *m)

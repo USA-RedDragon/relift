@@ -17,8 +17,8 @@
  * spu_reverb.c; the capture buffers and CD audio input not yet), the
  * CD-ROM controller (cdrom.c, with disc images from disc.c), the
  * GPU's command side (gpu.c: GP0 gathering, GP1, GPUSTAT; drawing
- * is a renderer's), the DMA controller (dma.c, transfers not timed yet), the root counters (timers.c, system clock sources only: the dot clock
- * and hblank sources and the timer 0 and 1 sync modes need the GPU) and
+ * is a renderer's), the DMA controller (dma.c, transfers not timed yet), the root counters (timers.c, system clock, dot clock and hblank sources; sync modes of T0/T1 not yet:
+ * the GPU gating is open) and
  * the interrupt controller (I_STAT and I_MASK) are the machine's too: its
  * output drives the CPU's IP2 through a scheduler line (rl_ps1_attach).
  *
