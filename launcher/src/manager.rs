@@ -620,10 +620,10 @@ pub(crate) mod tests {
         m.selection.hosts.insert("linux-x64".into());
         m.download_selected();
         settle(&mut m);
-        m.pin("Pokemon", "runtime-gb-linux-x64", Some("1.0.0"));
+        m.pin("Clockwork Harbor", "runtime-gb-linux-x64", Some("1.0.0"));
         let again = Manager::new(Some(root), Some(&index), Arc::new(FileTransport));
         assert_eq!(
-            again.pins().get("Pokemon", "runtime-gb-linux-x64"),
+            again.pins().get("Clockwork Harbor", "runtime-gb-linux-x64"),
             Some("1.0.0")
         );
         assert_eq!(
@@ -633,7 +633,10 @@ pub(crate) mod tests {
         );
         m.remove("runtime-gb-linux-x64", "1.0.0");
         assert!(m.installed().0.is_empty());
-        assert_eq!(m.pins().get("Pokemon", "runtime-gb-linux-x64"), None);
+        assert_eq!(
+            m.pins().get("Clockwork Harbor", "runtime-gb-linux-x64"),
+            None
+        );
     }
 
     fn server(

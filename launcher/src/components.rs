@@ -758,14 +758,14 @@ mod tests {
         assert_eq!(versions, ["0.10.0", "0.9.0"]);
         assert_eq!(have.0[0].size, 1000);
         let mut pins = Pins::default();
-        pins.pin("Pokemon", "runtime-gb-linux-x64", "0.9.0");
+        pins.pin("Clockwork Harbor", "runtime-gb-linux-x64", "0.9.0");
         pins.save(&dir).unwrap();
         remove(&dir, "runtime-gb-linux-x64", "0.9.0").unwrap();
         let have = Installed::scan(&dir);
         assert!(!have.has("runtime-gb-linux-x64", "0.9.0"));
         assert!(have.has("runtime-gb-linux-x64", "0.10.0"));
         assert_eq!(
-            Pins::load(&dir).get("Pokemon", "runtime-gb-linux-x64"),
+            Pins::load(&dir).get("Clockwork Harbor", "runtime-gb-linux-x64"),
             None
         );
         remove(&dir, "runtime-gb-linux-x64", "0.10.0").unwrap();

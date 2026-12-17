@@ -1282,14 +1282,14 @@ fn steps(ui: &Ui, rect: Rect, phone: bool, active: usize, names: &[&str]) {
 fn a_games_mods_name_the_game_by_its_title_never_a_path() {
     let dir = tempfile::tempdir().unwrap();
     let mut view = SourceView::with_test_mods(dir.path());
-    view.game = "Pokémon Scarlet".into();
+    view.game = "Café Foundry".into();
     view.retitle();
     let Some(Ok(mods)) = &view.mods else {
         unreachable!()
     };
-    assert_eq!(mods.game_title(), "Pokémon Scarlet");
+    assert_eq!(mods.game_title(), "Café Foundry");
     assert!(!mods.game_title().contains('/'));
-    assert_eq!(view.back_label().as_deref(), Some("Pokémon Scarlet"));
+    assert_eq!(view.back_label().as_deref(), Some("Café Foundry"));
 }
 
 #[cfg(test)]
