@@ -151,7 +151,8 @@ bool nvn_rt_ahead_entry(const char *entry)
 {
     static const char *const ahead[] = { "nvnQueueSubmitCommands", "nvnEventSignal", "nvnQueueFenceSync",
                                          "nvnQueueWaitSync", "nvnQueuePresentTexture",
-                                         "nvnDeviceFinalizeCommandHandle", "nvnTexturePoolRegisterTexture" };
+                                         "nvnDeviceFinalizeCommandHandle", "nvnTexturePoolRegisterTexture",
+                                         "nvnSamplerPoolRegisterSampler" };
     if (!entry)
         return false;
     for (size_t i = 0; i < sizeof ahead / sizeof ahead[0]; i++)

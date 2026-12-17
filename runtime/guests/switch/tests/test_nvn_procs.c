@@ -4,7 +4,10 @@
  * (a name no NVN driver has) and a slot that stops when called (a name the driver has and relift does not serve).
  */
 #include "nvn/nvn.h"
+#include "nvn/nvn_async.h"
 #include "nvn/nvn_priv.h"
+
+#include <pthread.h>
 #include "t.h"
 #include "tc.h"
 
@@ -167,6 +170,81 @@ TEST(nvn_sampler_pool_snapshots_a_builder_like_an_initialized_sampler)
     CHECK(!memcmp(object, expected, sizeof object));
     CHECK_EQ(nvn_proc_call(c, mem, "nvnSamplerFinalize", &sampler, 1, NULL), RL_OK);
     CHECK_EQ(nvn_proc_call(c, mem, "nvnSamplerPoolFinalize", &pool, 1, NULL), RL_OK);
+    h->defined(h->user, "nvnBootstrapLoaderInternal", 0);
+    rl_nvn_set_driver(NULL);
+}
+
+static void hold_registration_worker(void *arg)
+{
+    pthread_mutex_t *gate = arg;
+    pthread_mutex_lock(gate);
+    pthread_mutex_unlock(gate);
+}
+
+TEST(nvn_queued_registrations_own_the_sampler_bytes_and_texture_view)
+{
+    rl_ctx *c = t_boot(NULL);
+    static const struct rl_nvn_driver nvn1 = { .generation = 1, .api_major = 55, .api_minor = 15, .sdk = "16.2.0" };
+    rl_nvn_set_driver(&nvn1);
+    uint64_t heap = t_heap(c, 0x200000), texture_pool = heap + 0x100, sampler_pool = heap + 0x200;
+    uint64_t sampler = heap + 0x300, builder = heap + 0x400, tex = heap + 0x500, view = heap + 0x600;
+    c->sp = heap + 0x100000;
+    static rl_fn const fns[] = { sampler_loader, sampler_init };
+    uint64_t addrs[] = { t_code(0), t_code(4) };
+    t_guest_fns(addrs, fns, 2);
+    const rl_switch_hook *h = rl_nvn_switch_hook();
+    uint64_t code_free = 0x9000000ull;
+    CHECK_EQ(h->start(h->user, &code_free), 0);
+    rl_dispatch_view(c);
+    h->defined(h->user, "nvnBootstrapLoaderInternal", t_code(0));
+    CHECK(proc(c, heap, "nvnSamplerInitialize") != 0);
+    uint8_t *mem = t_mem(), expected[128], got[128];
+    memset(expected, 0x73, sizeof expected);
+    memcpy(mem + builder, expected, sizeof expected);
+    uint64_t ok = 0;
+    CHECK_EQ(nvn_proc_call(c, mem, "nvnSamplerInitialize", (uint64_t[]){ sampler, builder }, 2, &ok), RL_OK);
+    CHECK(ok);
+    nvn_tex_desc d = { .target = 1, .format = 37, .width = 64, .height = 64, .depth = 1, .levels = 1 };
+    CHECK(nvn_texture_record(tex, &d, NULL));
+    nvn_texset_select_pools(texture_pool, sampler_pool);
+    uint8_t view_bytes[16] = { 1, 2, 3, 4 };
+    memcpy(mem + view, view_bytes, sizeof view_bytes);
+    pthread_mutex_t gate = PTHREAD_MUTEX_INITIALIZER;
+    nvn_async_drain();
+    nvn_rt_ahead_force(1);
+    pthread_mutex_lock(&gate);
+    bool held = nvn_async_post_at("nvnQueueSubmitCommands", hold_registration_worker, &gate);
+    c->x[0] = sampler_pool;
+    c->x[1] = 701;
+    c->x[2] = sampler;
+    c->x[30] = RET;
+    uint64_t sret = nvnh_nvnSamplerPoolRegisterSampler(c, mem);
+    c->x[0] = texture_pool;
+    c->x[2] = tex;
+    c->x[3] = view;
+    uint64_t tret = nvnh_nvnTexturePoolRegisterImage(c, mem);
+    unsigned pending = nvn_async_pending();
+    bool premature = nvn_sampler_registered(701, got);
+    memset(mem + builder, 0, sizeof expected);
+    memset(mem + view, 0, sizeof view_bytes);
+    /* Remove the object while the consumer is held, to exclude a later lookup by address. */
+    nvn_obj_free(nvn_obj_get(sampler, NVN_SAMPLER));
+    pthread_mutex_unlock(&gate);
+    nvn_async_drain();
+    nvn_rt_ahead_force(-1);
+    pthread_mutex_destroy(&gate);
+    CHECK(held);
+    CHECK_EQ(sret, RET);
+    CHECK_EQ(tret, RET);
+    CHECK_EQ(pending, 3u);
+    CHECK(!premature);
+    CHECK(nvn_sampler_registered(701, got));
+    CHECK(!memcmp(expected, got, sizeof expected));
+    CHECK_EQ(nvn_sampler_address(701), sampler);
+    bool have_view = false, image = false;
+    CHECK_EQ(nvn_tex_registered(701, got, &have_view, &image), tex);
+    CHECK(have_view && image);
+    CHECK(!memcmp(view_bytes, got, sizeof view_bytes));
     h->defined(h->user, "nvnBootstrapLoaderInternal", 0);
     rl_nvn_set_driver(NULL);
 }

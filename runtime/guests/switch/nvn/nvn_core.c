@@ -131,7 +131,7 @@ static const nvn_async_entry async_table[] = {
     AF(nvnQueueResetMemoryUsageCounts), AF(nvnQueueSetDebugLabel), AQ(nvnQueueSubmitCommands), AQ(nvnQueueWaitSync),
     AF(nvnSamplerFinalize), AF(nvnSamplerInitialize), AD(nvnSamplerPoolFinalize), AF(nvnSamplerPoolGetMemoryOffset),
     AF(nvnSamplerPoolGetMemoryPool), AF(nvnSamplerPoolGetSize), AD(nvnSamplerPoolInitialize),
-    AD(nvnSamplerPoolRegisterSampler), AD(nvnSamplerPoolRegisterSamplerBuilder), AF(nvnSamplerPoolSetDebugLabel),
+    AF(nvnSamplerPoolRegisterSampler), AD(nvnSamplerPoolRegisterSamplerBuilder), AF(nvnSamplerPoolSetDebugLabel),
     AF(nvnSamplerSetDebugLabel),
     AD(nvnSyncFinalize), AD(nvnSyncInitialize), AF(nvnSyncSetDebugLabel), AQ(nvnSyncWait),
     AF(nvnTextureBuilderGetStorageAlignment), AF(nvnTextureBuilderGetStorageClass), AF(nvnTextureBuilderGetStorageSize),
