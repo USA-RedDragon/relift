@@ -120,6 +120,79 @@ TEST(nvn_xfb_triangle_strips_capture_odd_triangles_with_their_last_two_vertices_
         CHECK_EQ(v[i], want[i]);
 }
 
+/* Check both the allocation-sensitive tracked path and the ordering of strip expansion. */
+TEST(nvn_xfb_tracked_strip_count_and_order)
+{
+    const uint32_t lengths[] = { 0, 1, 2, 3, 4, 1000 };
+    nvn_probes probes;
+    CHECK(nvn_vk_probes(&probes));
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000);
+    static nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    nvn_gfx_init(&st);
+    replay r = { .c = c, .mem = t_mem(), .st = &st };
+    static nvn_module m;
+    memset(&m, 0, sizeof m);
+    m.xfb_mask = 1;
+    m.xfb_stride[0] = 4;
+    m.xfb_record = 8;
+    uint8_t scratch[1000 * 8] = { 0 }, counters[16] = { 0 };
+    st.xfb.scratch.map = scratch;
+    st.xfb.scratch.size = sizeof scratch;
+    st.xfb.counters.map = counters;
+    st.xfb.addr[0] = heap;
+    st.xfb.size[0] = 3000 * 4;
+    for (uint32_t s = 0; s < 1000; s++) {
+        rl_st32(scratch, s * 8, s);
+        rl_st32(scratch, s * 8 + 4, s + 1);
+    }
+    nvn_lock();
+    for (uint32_t topology = 6; topology <= 7; topology++) {
+        m.xfb_topology = topology;
+        uint32_t corners = topology == 6 ? 2 : 3;
+        for (unsigned j = 0; j < sizeof lengths / sizeof lengths[0]; j++) {
+            uint32_t n = lengths[j], expected = n < corners ? 0 : corners * (n - corners + 1);
+            nvn_xfb_draw x = { .mem = &m, .slots = n };
+            rl_st32(counters, 0, 0);
+            CHECK(nvn_vk_begin(&r));
+            CHECK_EQ(nvn_xfb_draw_finish(&r, &x), RL_OK);
+            CHECK_EQ(rl_ld32(counters, 0), expected * 4);
+            uint32_t out = 0;
+            for (uint32_t p = 0; p + corners <= n; p++) {
+                uint32_t v[3] = { p, p + 1, p + 2 };
+                if (corners == 3 && (p & 1)) {
+                    v[1] = p + 2;
+                    v[2] = p + 1;
+                }
+                for (uint32_t k = 0; k < corners; k++)
+                    CHECK_EQ(rl_ld32(t_mem(), heap + 4 * out++), v[k]);
+            }
+        }
+    }
+    nvn_unlock();
+}
+
+/* Draw-mode fan conversion is a separate input topology from geometry-output strips. */
+TEST(nvn_gs_input_strip_fan_count_and_order)
+{
+    const uint32_t modes[] = { 3, 5, 6 }, lengths[] = { 0, 1, 2, 3, 4, 1000 };
+    for (unsigned t = 0; t < 3; t++)
+        for (unsigned j = 0; j < sizeof lengths / sizeof lengths[0]; j++) {
+            uint32_t n = lengths[j], corners = t ? 3 : 2, prims = 0;
+            uint32_t expected = n < corners ? 0 : corners * (n - corners + 1);
+            CHECK(nvn_xfb_primitives(modes[t], n, &prims));
+            CHECK_EQ(prims * corners, expected);
+            for (uint32_t p = 0; p < prims; p++) {
+                uint32_t v[3] = { p, p + 1, p + 2 };
+                if (t == 1 && (p & 1)) { v[1] = p + 2; v[2] = p + 1; }
+                if (t == 2) { v[0] = p + 1; v[1] = p + 2; v[2] = 0; }
+                for (uint32_t k = 0; k < corners; k++)
+                    CHECK_EQ(nvn_gs_vertex_at(modes[t], p, k, n), v[k]);
+            }
+        }
+}
+
 TEST(nvn_gs_table_orders_the_vertices_of_each_input_primitive)
 {
     CHECK_EQ(nvn_gs_vertex_at(5, 1, 1, 8), 3u);

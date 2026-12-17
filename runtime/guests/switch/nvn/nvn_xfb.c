@@ -575,6 +575,16 @@ static int memory_prepare(replay *r, const nvn_module *last, uint32_t mode, uint
     return RL_OK;
 }
 
+/** @brief Vertices per primitive in the geometry program's output topology. */
+static uint32_t xfb_corners(uint32_t topology) { return topology == 6 ? 2 : topology == 7 ? 3 : 1; }
+
+/** @brief Upper bound on list vertices emitted by slots of a geometry output. */
+static uint64_t xfb_list_vertices(uint32_t topology, uint32_t slots)
+{
+    uint32_t corners = xfb_corners(topology);
+    return slots < corners ? 0 : (uint64_t)corners * (slots - corners + 1);
+}
+
 /** @brief Appends the vertex in record rec to buffer i, as the hardware writes one; not when it does not fit. */
 static void pack_vertex(const nvn_module *m, const uint32_t at[NVN_XFB_BUFFERS], const uint8_t *rec, uint32_t i,
                         uint8_t *dst[NVN_XFB_BUFFERS], const uint64_t size[NVN_XFB_BUFFERS],
@@ -602,7 +612,7 @@ void nvn_xfb_pack(const nvn_module *m, const uint8_t *scratch, uint32_t slots, u
      * strip plus one. A strip's vertices are captured as the primitives they make (the host's own transform feedback
      * does the same): a line from each vertex past the first, a triangle from each past the second, the odd ones with
      * their last two vertices swapped. */
-    uint32_t topo = m->xfb_topology, corners = topo == 6 ? 2 : topo == 7 ? 3 : 1;
+    uint32_t corners = xfb_corners(m->xfb_topology);
     for (uint32_t s = 0; s < slots; s++) {
         for (uint32_t i = 0; i < NVN_XFB_BUFFERS; i++) {
             if (!(m->xfb_mask & 1u << i))
@@ -653,7 +663,8 @@ static bool pack_tracked(replay *r, const nvn_xfb_draw *x, const uint8_t *scratc
             continue;
         uint32_t stride = m->xfb_stride[i], runs = 0;
         room[i] = st->xfb.size[i] > count[i] ? st->xfb.size[i] - count[i] : 0;
-        uint64_t most = (uint64_t)x->slots * stride, bytes = room[i] < most ? room[i] : most;
+        uint64_t most = xfb_list_vertices(m->xfb_topology, x->slots) * stride;
+        uint64_t bytes = room[i] < most ? room[i] : most;
         for (uint32_t w = 0; w < stride / 4; w++)
             runs += selected(m, i, w) && (w == 0 || !selected(m, i, w - 1));
         uint64_t verts = stride ? bytes / stride : 0;
@@ -730,7 +741,7 @@ int nvn_xfb_draw_finish(replay *r, const nvn_xfb_draw *x)
         return nvn_vk_stop(r, "no memory to write a draw's transform feedback records");
     /* settle completed every older reset/report, including the draw's own batch. Count a primitive once,
      * only when all its vertices fit in every active output, not once per buffer or per attempted emission. */
-    uint32_t topology = x->mem->xfb_topology, corners = topology == 6 ? 2 : topology == 7 ? 3 : 1;
+    uint32_t corners = xfb_corners(x->mem->xfb_topology);
     uint32_t written = UINT32_MAX;
     for (uint32_t i = 0; i < NVN_XFB_BUFFERS; i++) {
         rl_st32(st->xfb.counters.map, 4u * i, count[i]);
