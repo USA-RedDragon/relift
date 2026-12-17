@@ -314,7 +314,6 @@ bool nvn_motion_clear_geometry(replay *r, VkImage image)
                              NULL, 1, &barrier);
     VK(vkCmdClearColorImage)(g.cb, image, VK_IMAGE_LAYOUT_GENERAL, &(VkClearColorValue){ 0 }, 1,
                             &barrier.subresourceRange);
-    nvn_vk_call_note();
     nvn_vk_barrier(g.cb);
     return true;
 }
@@ -730,7 +729,7 @@ static bool sceneup_run(replay *r, vimg *v)
     nvn_vk_barrier(g.cb);
     nvn_gpuprof_mark_kinds();
     bool ok = rl_upscaler_record(U.u, (uint64_t)(uintptr_t)g.cb, &in);
-    nvn_vk_call_note();
+    nvn_vk_command_note();
     nvn_gpuprof_mark("scene upscale");
     nvn_vk_barrier(g.cb);
     if (!ok) {
@@ -787,7 +786,7 @@ VkImageView nvn_motion_native_target(replay *r, uint32_t layers, bool partial, u
                 nvn_vk_barrier(g.cb);
                 nvn_rec_external(g.cb);
                 U.diff = rl_sceneup_save_ui(U.u, (uint64_t)(uintptr_t)g.cb, &U.guest, crop);
-                nvn_vk_call_note();
+                nvn_vk_command_note();
                 nvn_vk_barrier(g.cb);
             }
             if (!U.diff) {
@@ -1571,7 +1570,7 @@ static void field(replay *r, const record *now, const record *before)
     nvn_objmotion_field_for(now->om_gen);
     nvn_gpuprof_mark_kinds();
     U.staged_ok = rl_motion_camera(&d, (uint64_t)(uintptr_t)g.cb, &in, &U.staged);
-    nvn_vk_call_note();
+    nvn_vk_command_note();
     nvn_gpuprof_mark("camera motion");
     U.staged_frame = M.frames;
     if (U.staged_ok && rl_fg_wanted()) {
@@ -1604,7 +1603,7 @@ void nvn_motion_present(replay *r, const vimg *target, const uint32_t rect[4], u
             nvn_rec_external(g.cb);
             nvn_gpuprof_mark_kinds();
             U.shown = rl_sceneup_finish(U.u, (uint64_t)(uintptr_t)g.cb, &native, U.diff ? &U.guest : NULL);
-            nvn_vk_call_note();
+            nvn_vk_command_note();
             nvn_gpuprof_mark("scene finish");
             nvn_vk_barrier(g.cb);
         }

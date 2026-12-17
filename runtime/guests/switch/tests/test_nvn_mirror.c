@@ -3828,6 +3828,10 @@ TEST(nvn_upscale_orders_the_output_before_the_next_draw)
      * barriers count toward the NVN barriers that must bracket the call. */
     nvn_upscale_job j = { .what = "upscale test", .choice = RL_UPSCALE_NEAREST, .in = images[0], .out = images[1] };
     CHECK(nvn_vk_begin(&r));
+    /* Image setup may have ended in a full barrier. Put a real command before
+     * the measured pair; creating the upscaler's host views no longer counts. */
+    VkRect2D scissor = { .extent = { 8, 8 } };
+    VK(vkCmdSetScissor)(g.cb, 0, 1, &scissor);
     memset(nvn_vk_calls, 0, sizeof nvn_vk_calls);
     nvn_vk_count_on = 1;
     CHECK_EQ(nvn_upscale_run(&r, &j), RL_OK);
