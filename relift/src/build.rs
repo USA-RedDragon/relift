@@ -1312,7 +1312,7 @@ fn stale_shards_include_hot_groups_and_their_overflow_files() {
         .chain(untouched)
         .chain(kept.iter().map(|f| f.name.as_str()))
     {
-        std::fs::write(dir.join(name), "").unwrap();
+        relift_cache::write_if_changed(&dir.join(name), b"").unwrap();
     }
     remove_stale_shards(&dir, &kept).unwrap();
     let remaining: BTreeSet<_> = std::fs::read_dir(&dir)

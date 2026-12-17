@@ -244,7 +244,7 @@ mod tests {
         let live = "hot0000.c";
         let stale = "hot9999_1.c";
         for name in [live, stale, "hot-not-c.h", "glue.c"] {
-            fs::write(root.join(name), b"contents")?;
+            relift_cache::write_if_changed(&root.join(name), b"contents")?;
         }
         prune_shards(&root, &BTreeSet::from([live.to_owned()]))?;
         let (kept_live, kept_stale, kept_header, kept_glue) = (
