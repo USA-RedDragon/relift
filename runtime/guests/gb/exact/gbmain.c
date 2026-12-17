@@ -9,6 +9,7 @@
 #include "gameid.h"
 #include "gbmain.h"
 #include "exact_int.h"
+#include "frame_pacing.h"
 #include "sm83.h"
 
 #include <relift/audio.h>
@@ -34,7 +35,6 @@ extern const rl_port_decl rl_gbc_ports_touchpad[];
 extern const uint32_t rl_gbc_ports_touchpad_count;
 extern const rl_touchpad_guest *rl_gb_touchpad(void);
 
-#define FRAME_NS 16742706ull
 #define SAVE_EVERY 600u
 #define AUDIO_CHUNK 2048u
 
@@ -87,7 +87,7 @@ typedef struct host {
     uint64_t audio_frames;
     int audio_peak;
     rl_control_ref pad[8];
-    uint64_t next_ns;
+    rl_pacing_frame_clock frame_clock;
     uint64_t checked;
     int diverged;
 } host;
@@ -293,7 +293,7 @@ static void on_frame(host *H)
     if (H->win && H->out) {
         audio_pace(H);
     } else if (H->win) {
-        uint64_t wait_ns = rl_pacing_frame_wait_ns(&H->next_ns, now_ns(), FRAME_NS);
+        uint64_t wait_ns = gb_frame_wait(&H->frame_clock, now_ns());
         if (wait_ns) {
             struct timespec d = {(time_t)(wait_ns / 1000000000ull), (long)(wait_ns % 1000000000ull)};
             nanosleep(&d, NULL);
@@ -715,7 +715,7 @@ int rl_gb_main(const rl_gb_program *p, int argc, char **argv)
         fprintf(stderr, "relift-gb: unknown model %s\n", model ? model : "(none)");
         return 2;
     }
-    static const rl_guest_desc guest = {.name = "gb", .page_size = 0x1000, .address_bits = 16, .tick_hz = 4194304};
+    static const rl_guest_desc guest = {.name = "gb", .page_size = 0x1000, .address_bits = 16, .tick_hz = RLGBD_DOT_HZ};
     if (rl_core_init(&guest, rl_sm83_cpu()) != 0)
         return 1;
     char *spec = NULL;
