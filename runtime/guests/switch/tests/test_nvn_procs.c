@@ -7,7 +7,10 @@
 #include "nvn/nvn_async.h"
 #include "nvn/nvn_priv.h"
 
+#include <errno.h>
 #include <pthread.h>
+#include <time.h>
+#include <unistd.h>
 #include "t.h"
 #include "tc.h"
 
@@ -174,11 +177,48 @@ TEST(nvn_sampler_pool_snapshots_a_builder_like_an_initialized_sampler)
     rl_nvn_set_driver(NULL);
 }
 
+typedef struct registration_gate {
+    pthread_mutex_t lock;
+    pthread_cond_t cv;
+    struct timespec deadline;
+    bool released;
+    int status;
+} registration_gate;
+
+#define REGISTRATION_GATE { .lock = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER }
+
 static void hold_registration_worker(void *arg)
 {
-    pthread_mutex_t *gate = arg;
-    pthread_mutex_lock(gate);
-    pthread_mutex_unlock(gate);
+    registration_gate *gate = arg;
+    pthread_mutex_lock(&gate->lock);
+    while (!gate->released && !gate->status)
+        gate->status = pthread_cond_timedwait(&gate->cv, &gate->lock, &gate->deadline);
+    pthread_mutex_unlock(&gate->lock);
+}
+
+static void release_registration_worker(registration_gate *gate)
+{
+    pthread_mutex_lock(&gate->lock);
+    gate->released = true;
+    pthread_cond_signal(&gate->cv);
+    pthread_mutex_unlock(&gate->lock);
+}
+
+static void registration_gate_start(registration_gate *gate, unsigned ms)
+{
+    clock_gettime(CLOCK_REALTIME, &gate->deadline);
+    gate->deadline.tv_nsec += (long)(ms % 1000) * 1000000;
+    gate->deadline.tv_sec += ms / 1000 + gate->deadline.tv_nsec / 1000000000;
+    gate->deadline.tv_nsec %= 1000000000;
+    alarm(10); /* Also bound synchronous calls that drain the worker. */
+}
+
+static void registration_gate_finish(registration_gate *gate)
+{
+    nvn_async_drain();
+    pthread_cond_destroy(&gate->cv);
+    pthread_mutex_destroy(&gate->lock);
+    alarm(0);
 }
 
 TEST(nvn_queued_registrations_own_the_sampler_bytes_and_texture_view)
@@ -209,10 +249,11 @@ TEST(nvn_queued_registrations_own_the_sampler_bytes_and_texture_view)
     nvn_texset_select_pools(texture_pool, sampler_pool);
     uint8_t view_bytes[16] = { 1, 2, 3, 4 };
     memcpy(mem + view, view_bytes, sizeof view_bytes);
-    pthread_mutex_t gate = PTHREAD_MUTEX_INITIALIZER;
+    registration_gate gate = REGISTRATION_GATE;
+    registration_gate_start(&gate, 2000);
     nvn_async_drain();
     nvn_rt_ahead_force(1);
-    pthread_mutex_lock(&gate);
+    nvn_reg_queued_force(1);
     bool held = nvn_async_post_at("nvnQueueSubmitCommands", hold_registration_worker, &gate);
     c->x[0] = sampler_pool;
     c->x[1] = 701;
@@ -229,11 +270,12 @@ TEST(nvn_queued_registrations_own_the_sampler_bytes_and_texture_view)
     memset(mem + view, 0, sizeof view_bytes);
     /* Remove the object while the consumer is held, to exclude a later lookup by address. */
     nvn_obj_free(nvn_obj_get(sampler, NVN_SAMPLER));
-    pthread_mutex_unlock(&gate);
-    nvn_async_drain();
+    release_registration_worker(&gate);
+    registration_gate_finish(&gate);
+    nvn_reg_queued_force(-1);
     nvn_rt_ahead_force(-1);
-    pthread_mutex_destroy(&gate);
     CHECK(held);
+    CHECK_EQ(gate.status, 0);
     CHECK_EQ(sret, RET);
     CHECK_EQ(tret, RET);
     CHECK_EQ(pending, 3u);
@@ -270,8 +312,6 @@ TEST(nvn_queued_pool_slot_overwrite_is_ordered_between_replay_observers)
     nvn_tex_desc d = { .target = 1, .format = 37, .width = 64, .height = 64, .depth = 1, .levels = 1 };
     CHECK(nvn_texture_record(old, &d, NULL));
     CHECK(nvn_texture_record(next, &d, NULL));
-    nvn_async_drain();
-    nvn_rt_ahead_force(1);
     nvn_texset_select_pools(pool, 0);
     c->x[0] = pool;
     c->x[1] = 702;
@@ -281,26 +321,75 @@ TEST(nvn_queued_pool_slot_overwrite_is_ordered_between_replay_observers)
     CHECK_EQ(nvnh_nvnTexturePoolRegisterTexture(c, mem), RET);
     const uint8_t bytes[16] = { 0xaa, 0x55 };
     memcpy(mem + view, bytes, sizeof bytes);
-    pthread_mutex_t gate = PTHREAD_MUTEX_INITIALIZER;
+    registration_gate gate = REGISTRATION_GATE;
     reg_observation before = { 0 }, after = { 0 };
-    pthread_mutex_lock(&gate);
+    registration_gate_start(&gate, 2000);
+    nvn_async_drain();
+    nvn_rt_ahead_force(1);
+    nvn_reg_queued_force(1);
     bool held = nvn_async_post_at("nvnQueueSubmitCommands", hold_registration_worker, &gate);
     bool b = nvn_async_post_at("nvnQueueSubmitCommands", observe_registered_slot, &before);
     c->x[2] = next;
     c->x[3] = view;
     uint64_t ret = nvnh_nvnTexturePoolRegisterImage(c, mem);
     bool a = nvn_async_post_at("nvnQueueSubmitCommands", observe_registered_slot, &after);
-    pthread_mutex_unlock(&gate);
-    nvn_async_drain();
+    release_registration_worker(&gate);
+    registration_gate_finish(&gate);
+    nvn_reg_queued_force(-1);
     nvn_rt_ahead_force(-1);
-    pthread_mutex_destroy(&gate);
     CHECK(held && b && a);
+    CHECK_EQ(gate.status, 0);
     CHECK_EQ(ret, RET);
     CHECK_EQ(before.address, old);
     CHECK(!before.has_view && !before.image);
     CHECK_EQ(after.address, next);
     CHECK(after.has_view && after.image);
     CHECK(!memcmp(after.view, bytes, sizeof bytes));
+}
+
+TEST(nvn_synchronous_registration_drains_before_publishing_the_slot)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000), pool = heap + 0x100, old = heap + 0x200, next = heap + 0x300;
+    uint8_t *mem = t_mem();
+    nvn_tex_desc d = { .target = 1, .format = 37, .width = 64, .height = 64, .depth = 1, .levels = 1 };
+    CHECK(nvn_texture_record(old, &d, NULL));
+    CHECK(nvn_texture_record(next, &d, NULL));
+    nvn_texset_select_pools(pool, 0);
+    c->x[0] = pool;
+    c->x[1] = 702;
+    c->x[2] = old;
+    c->x[3] = 0;
+    c->x[30] = RET;
+    CHECK_EQ(nvnh_nvnTexturePoolRegisterTexture(c, mem), RET);
+
+    registration_gate gate = REGISTRATION_GATE;
+    reg_observation before = { 0 }, after = { 0 };
+    /* Let the held replay finish without help from the guest thread, which must wait for it. */
+    registration_gate_start(&gate, 250);
+    nvn_async_drain();
+    nvn_rt_ahead_force(1);
+    nvn_reg_queued_force(0);
+    bool held = nvn_async_post_at("nvnQueueSubmitCommands", hold_registration_worker, &gate);
+    bool observed = nvn_async_post_at("nvnQueueSubmitCommands", observe_registered_slot, &before);
+    uint64_t posted = nvn_async_posted();
+    c->x[2] = next;
+    uint64_t ret = nvnh_nvnTexturePoolRegisterImage(c, mem);
+    unsigned pending = nvn_async_pending();
+    observe_registered_slot(&after);
+    registration_gate_finish(&gate);
+    nvn_reg_queued_force(-1);
+    nvn_rt_ahead_force(-1);
+
+    CHECK(held && observed);
+    CHECK_EQ(gate.status, ETIMEDOUT);
+    CHECK_EQ(ret, RET);
+    CHECK_EQ(nvn_async_posted(), posted);
+    CHECK_EQ(pending, 0u);
+    CHECK_EQ(before.address, old);
+    CHECK(!before.image);
+    CHECK_EQ(after.address, next);
+    CHECK(after.image);
 }
 
 /** A test driver with its own opaque builder. Return a token for the exact input bytes, not a guessed ZCull formula. */
