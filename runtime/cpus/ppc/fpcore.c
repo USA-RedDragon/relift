@@ -412,8 +412,6 @@ __attribute__((noinline)) static u128 general_fcore(unsigned op, uint64_t a, uin
         exact x = {neg, neg ? (u128)(0 - b) : (u128)b, 0, false};
         return round_to(&x, m);
     }
-    case OP_VEST:
-        return vmx_lane(a, (uint32_t)b, m.ni);
     case OP_HALF: return a == 0 ? (u128)half_of((uint32_t)b) : (u128)single_of_half((uint16_t)b);
     case OP_RINT: return ((b >> 52) & 0x7FF) == 0x7FF ? 0 : rint_to(b, m.rn);
     case OP_RES:
@@ -457,7 +455,7 @@ __attribute__((noinline)) static u128 general_fcore(unsigned op, uint64_t a, uin
     return round_to(&x, m);
 }
 
-rl_u128 rl_ppc_fcore(unsigned op, uint64_t a, uint64_t b, uint64_t c, unsigned ctl)
+static rl_u128 ppc_other_core(unsigned op, uint64_t a, uint64_t b, uint64_t c, unsigned ctl)
 {
     op &= 0xF;
     /* Quantized paired loads convert small signed integers. If all bits
@@ -507,4 +505,11 @@ rl_u128 rl_ppc_fcore(unsigned op, uint64_t a, uint64_t b, uint64_t c, unsigned c
         }
     }
     return general_fcore(op, a, b, c, ctl);
+}
+
+
+rl_u128 rl_ppc_fcore(unsigned op, uint64_t a, uint64_t b, uint64_t c, unsigned ctl)
+{
+    if (op == OP_VEST) return vmx_lane(a, (uint32_t)b, (ctl & 32) != 0);
+    return ppc_other_core(op, a, b, c, ctl);
 }
