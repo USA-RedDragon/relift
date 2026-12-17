@@ -171,7 +171,8 @@ bool nvn_gpucount_on(void)
 {
     if (!pq.tried) {
         pq.tried = true;
-        pq.on = nvn_gpuprof_on() && setup();
+        /* Called only by the timestamp initializer, before it publishes readiness. */
+        pq.on = setup();
     }
     return pq.on;
 }

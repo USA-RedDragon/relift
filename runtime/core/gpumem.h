@@ -59,15 +59,18 @@ typedef enum {
 /** @brief Receives one line of the report. */
 typedef void (*rl_gpumem_sink)(void *ctx, const char *line);
 
-/** @brief Whether the memory report is on: gpu.profile and gpu.profile_memory are both set. Cheap after the first call. */
+/** @brief Whether both profile settings are set and the timestamp provider has not disabled collection. */
 bool rl_gpumem_on(void);
 /** @brief Forgets all state and re-reads the settings, for tests and a device that restarts. */
 void rl_gpumem_reset(void);
+/** @brief Start a fresh session or disable collection without timestamps. Quiesce old callbacks before either. */
+void rl_gpumem_set_ready(bool ready);
 /** @brief A command (a draw or a dispatch) begins: its bindings count once per pool for the pool's reads and writes. */
 void rl_gpumem_command(void);
 /**
  * @brief The command being recorded binds bytes of the pool identified by key (name for the report, where it lives,
- * size its bytes) with use (RL_GPUMEM_* bits). A pool is known by its key; the first bind names it.
+ * size its bytes) with use (RL_GPUMEM_* bits). The first observation in a report window names a pool. A change of
+ * location or size starts a new generation; pending intervals and report entries keep their original generation.
  */
 void rl_gpumem_bind(uint64_t key, const char *name, rl_gpumem_where where, uint64_t size, uint64_t bytes, uint32_t use);
 /**
@@ -80,6 +83,10 @@ void rl_gpumem_bind_anywhere(uint32_t use);
  * handle, 0 when none were recorded or the report is off. Pass the handle to rl_gpumem_time.
  */
 uint32_t rl_gpumem_mark(const char *label);
+/** @brief Like mark, using live host membership from the layer rather than this report window's observations. */
+uint32_t rl_gpumem_mark_live(const char *label, bool hosts);
+/** @brief Consume a handle instead of timing it when its query failed or was abandoned. */
+void rl_gpumem_discard(uint32_t rec);
 /** @brief The interval of record rec (from rl_gpumem_mark) took ns of GPU time; frees the record. rec 0 is ignored. */
 void rl_gpumem_time(const char *label, uint32_t rec, double ns);
 /**

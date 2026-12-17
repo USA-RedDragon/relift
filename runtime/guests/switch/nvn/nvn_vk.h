@@ -3048,7 +3048,8 @@ void nvn_gpuprof_draw(const char *vs, const char *fs, uint32_t w, uint32_t h, ui
  * @brief Hardware counters per render pass (nvn_gpucount.c, RELIFT_GPU_COUNTERS): whether they are on, the submit
  * info a batch with counting queries is submitted with (chained in front of next), the batch's queries reset at its
  * start, a pass's query begun before and ended after it (named by fmt), the batch's results read once it ran, and
- * the per-pass sums reported with the profile.
+ * the per-pass sums reported with the profile. Only timestamp initialization calls nvn_gpucount_on, after its
+ * pools exist.
  */
 bool nvn_gpucount_on(void);
 const void *nvn_gpucount_submit_next(const void *next);
@@ -3059,6 +3060,8 @@ void nvn_gpucount_done(uint32_t s);
 void nvn_gpucount_report(double frames);
 /** @brief Whether gpu.profile is on (nvn_gpuprof.c); made on first use, with the device up. */
 bool nvn_gpuprof_on(void);
+/** @brief Observe a fully initialized profile without starting one outside the NVN lock. */
+bool nvn_gpuprof_active(void);
 /**
  * @brief The memory report (gpu.profile_memory; nvn_memrep.c): the command being recorded binds bytes at GPU address
  * gpu with use (RL_GPUMEM_* bits of core/gpumem.h). Does nothing unless the report is on.
@@ -3078,6 +3081,10 @@ void nvn_gpuprof_mark(const char *fmt, ...) RL_PRINTF(1, 2);
 void nvn_gpuprof_mark_kinds(void);
 /** @brief Reads slot s's timestamps once its batch finished. */
 void nvn_gpuprof_done(uint32_t s);
+/** @brief Release the slot's memory records without assigning time. */
+void nvn_gpuprof_abandon(uint32_t s);
+/** @brief Whether any live pool span resides in host memory. */
+bool nvn_pool_has_host(void);
 /** @brief Logs the ranking of the parts since the last report, per present over frames presents. */
 void nvn_gpuprof_report(double frames);
 /** @brief Whether RELIFT_NVN_VK_CALLS asks for the host Vulkan call timing (nvn_vkcalls.c). */
@@ -3100,7 +3107,10 @@ void nvn_vk_alias_report(double frames);
 void nvn_gpuprof_sums(double *span_ns, double *parts_ns, double *between_ns);
 /** @brief The GPU time (ns) and intervals counted under label lab since the last report; false when none were. */
 bool nvn_gpuprof_total(const char *lab, double *ns, uint64_t *count);
-/** @brief Forgets the profile and reads gpu.profile again at the next use (a settings change, tests). */
+/**
+ * @brief Forgets the profile and reads gpu.profile again at the next use. Hold the NVN lock and settle all
+ * recording and submitted slots first, or call with the device idle and no other users in tests.
+ */
 void nvn_gpuprof_reset(void);
 /** @brief Logs the per-present report (timings, GPU profile, batch enders, host Vulkan calls) now, for the presents since the last one. */
 void nvn_vk_report_now(uint64_t total);

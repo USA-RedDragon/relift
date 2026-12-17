@@ -4912,6 +4912,7 @@ static bool submit_recorded(replay *r)
     VkResult vr = VK(vkEndCommandBuffer)(g.cb);
     if (vr != VK_SUCCESS) {
         rl_log(RL_LOG_ERROR, "nvn", "vkEndCommandBuffer failed (%d)", (int)vr);
+        nvn_gpuprof_abandon(g.slot);
         if (readback)
             nvn_mirror_readback_sent(NULL);
         return false;
@@ -4953,6 +4954,7 @@ static bool submit_recorded(replay *r)
         nvn_gpuprof_handed(g.slot);
     if (vr != VK_SUCCESS) {
         rl_log(RL_LOG_ERROR, "nvn", "the host device refused a submit (%d)", (int)vr);
+        nvn_gpuprof_abandon(g.slot);
         /* The batch never reached the device: its counter reports and queries will not complete, and nothing later
          * may read them as pending. */
         nvn_counters_abandon();
@@ -5305,6 +5307,8 @@ static bool wait_slot(uint32_t s)
     }
     if (ok)
         nvn_gpuprof_done(s);
+    else
+        nvn_gpuprof_abandon(s);
     if (!ok)
         rl_log(RL_LOG_ERROR, "nvn", "the host device failed while running a submit (%d: -4 is a lost device)", (int)vr);
     if (vr == VK_ERROR_DEVICE_LOST)
@@ -13594,7 +13598,7 @@ void nvn_core_return(void)
     if (!core_left || nvn_async_on_worker())
         return;
     core_left = false;
-    int64_t t0 = nvn_gpuprof_on() ? now_ns() : 0;
+    int64_t t0 = nvn_gpuprof_active() ? now_ns() : 0;
     hos_sched_return();
     if (t0)
         nvn_gpuprof_span(SPAN_CORE, t0, now_ns());
@@ -16209,7 +16213,7 @@ static void present_rate(uint64_t total)
                    (double)fallback / frames, (unsigned long long)fallback);
         last = s1n;
     }
-    if (!nvn_vk_count_on && nvn_gpuprof_on())
+    if (!nvn_vk_count_on && nvn_gpuprof_active())
         nvn_vk_count_on = 1;
     else if (nvn_vk_count_on)
         log_call_counts(frames);

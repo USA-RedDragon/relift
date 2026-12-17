@@ -15,8 +15,8 @@
 
 /** @brief Bindings kept per interval record and per label; more are counted in `more`. */
 #define BINDS 24u
-/** @brief Pools, labels and records the tables hold. */
-#define POOLS 512u
+/** @brief Lookup buckets, not a limit on the number of pools. */
+#define POOL_BUCKETS 509u
 #define LABELS 1024u
 #define LABEL_LEN 64u
 #define TOP 12u
@@ -24,7 +24,7 @@
 #define TOP_POOLS 16u
 
 typedef struct bind {
-    uint32_t pool; /* index into pools */
+    struct pool *pool;
     uint32_t use;
     uint64_t bytes;
 } bind;
@@ -34,6 +34,8 @@ typedef struct rec {
     uint32_t n, more;
     /** @brief The interval may store (STORE/ATOMIC bits) anywhere. */
     uint32_t anywhere;
+    /** @brief Host uses including bindings omitted from the detail list, frozen at mark. */
+    uint32_t host_use;
     uint32_t next_free;
     bool used;
 } rec;
@@ -44,6 +46,9 @@ static const char *const cls_name[CLS_N] = { "host memory with stores or atomics
                                              "device memory only" };
 
 typedef struct pool {
+    struct pool *next, *bucket_next;
+    uint32_t pending; /* references in cur and outstanding records */
+    bool retired, shown;
     uint64_t key, size;
     char name[48];
     rl_gpumem_where where;
@@ -64,12 +69,13 @@ typedef struct label {
 static struct {
     pthread_mutex_t lock;
     _Atomic int on;
-    pool pools[POOLS];
-    uint32_t npools;
+    pool *pools, *buckets[POOL_BUCKETS];
+    size_t hosts;
+    uint64_t dropped, lost;
     label labels[LABELS];
     uint32_t nlabels;
     rec *recs;
-    uint32_t nrecs, caprecs, free_head;
+    uint32_t nrecs, caprecs, free_head, active;
     rec cur;
     uint64_t cmd;
     _Atomic uint64_t counts[RL_GPUMEM_COUNT_N];
@@ -81,19 +87,29 @@ bool rl_gpumem_on(void)
     int on = atomic_load_explicit(&gm.on, memory_order_relaxed);
     if (!on) {
         on = rl_setting_bool("gpu.profile") && rl_setting_bool("gpu.profile_memory") ? 1 : -1;
-        atomic_store_explicit(&gm.on, on, memory_order_relaxed);
+        int initial = 0;
+        if (!atomic_compare_exchange_strong_explicit(&gm.on, &initial, on, memory_order_relaxed, memory_order_relaxed))
+            on = initial;
     }
     return on > 0;
 }
 
-void rl_gpumem_reset(void)
+void rl_gpumem_set_ready(bool ready)
 {
     pthread_mutex_lock(&gm.lock);
     free(gm.recs);
-    atomic_store_explicit(&gm.on, 0, memory_order_relaxed);
-    gm.npools = gm.nlabels = 0;
+    /* Publish a resolved value: a signal-handler counter must not re-enter settings after reset. */
+    bool enabled = ready && rl_setting_bool("gpu.profile") && rl_setting_bool("gpu.profile_memory");
+    atomic_store_explicit(&gm.on, enabled ? 1 : -1, memory_order_relaxed);
+    while (gm.pools) {
+        pool *p = gm.pools;
+        gm.pools = p->next;
+        free(p);
+    }
+    memset(gm.buckets, 0, sizeof gm.buckets);
+    gm.hosts = gm.dropped = gm.lost = gm.nlabels = 0;
     gm.recs = NULL;
-    gm.nrecs = gm.caprecs = gm.free_head = 0;
+    gm.nrecs = gm.caprecs = gm.free_head = gm.active = 0;
     memset(&gm.cur, 0, sizeof gm.cur);
     gm.cmd = 0;
     for (int k = 0; k < RL_GPUMEM_COUNT_N; k++)
@@ -101,6 +117,8 @@ void rl_gpumem_reset(void)
     memset(gm.cls_ns, 0, sizeof gm.cls_ns);
     pthread_mutex_unlock(&gm.lock);
 }
+
+void rl_gpumem_reset(void) { rl_gpumem_set_ready(true); }
 
 const char *rl_gpumem_where_name(rl_gpumem_where where)
 {
@@ -127,27 +145,46 @@ void rl_gpumem_command(void)
     pthread_mutex_unlock(&gm.lock);
 }
 
-/** @brief The index of the pool with key, made when new (the table's last entry takes the overflow). */
-static uint32_t pool_at(uint64_t key, const char *name, rl_gpumem_where where, uint64_t size)
+/** @brief Look up the current generation. A migration or resize must not rewrite earlier bindings or traffic.
+ * The bucket holds only current generations; the report list also owns retired generations until consumed. */
+static pool *pool_at(uint64_t key, const char *name, rl_gpumem_where where, uint64_t size)
 {
-    for (uint32_t i = 0; i < gm.npools; i++)
-        if (gm.pools[i].key == key)
-            return i;
-    uint32_t i = gm.npools < POOLS ? gm.npools++ : POOLS - 1;
-    gm.pools[i] = (pool){ .key = key, .size = size, .where = where };
-    snprintf(gm.pools[i].name, sizeof gm.pools[i].name, "%s", name ? name : "pool");
-    return i;
+    pool **slot = &gm.buckets[key % POOL_BUCKETS];
+    while (*slot && (*slot)->key != key)
+        slot = &(*slot)->bucket_next;
+    pool *old = *slot;
+    if (old && old->where == where && old->size == size)
+        return old;
+    pool *p = calloc(1, sizeof *p);
+    if (!p) {
+        gm.dropped++;
+        return NULL;
+    }
+    if (old) {
+        old->retired = true;
+        gm.hosts -= old->where == RL_GPUMEM_HOST;
+        p->bucket_next = old->bucket_next;
+    }
+    p->key = key;
+    p->size = size;
+    p->where = where;
+    snprintf(p->name, sizeof p->name, "%s", name ? name : "pool");
+    gm.hosts += where == RL_GPUMEM_HOST;
+    *slot = p;
+    p->next = gm.pools;
+    gm.pools = p;
+    return p;
 }
 
 /** @brief Adds a binding of pool p to the list (b, n, more), merging with one of the same pool. */
-static void add_bind(bind *b, uint32_t *n, uint32_t *more, uint32_t p, uint32_t use, uint64_t bytes, bool sum)
+static void add_bind(bind *b, uint32_t *n, uint32_t *more, pool *p, uint32_t use, uint64_t bytes, bool sum)
 {
     for (uint32_t i = 0; i < *n; i++)
         if (b[i].pool == p) {
             b[i].use |= use;
             b[i].bytes = sum ? b[i].bytes + bytes : (bytes > b[i].bytes ? bytes : b[i].bytes);
-            if (b[i].bytes > gm.pools[p].size && gm.pools[p].size)
-                b[i].bytes = gm.pools[p].size;
+            if (b[i].bytes > p->size && p->size)
+                b[i].bytes = p->size;
             return;
         }
     if (*n == BINDS) {
@@ -155,6 +192,8 @@ static void add_bind(bind *b, uint32_t *n, uint32_t *more, uint32_t p, uint32_t 
         return;
     }
     b[(*n)++] = (bind){ p, use, bytes };
+    if (sum) /* Only interval records can outlive a report. */
+        p->pending++;
 }
 
 void rl_gpumem_bind(uint64_t key, const char *name, rl_gpumem_where where, uint64_t size, uint64_t bytes, uint32_t use)
@@ -162,8 +201,14 @@ void rl_gpumem_bind(uint64_t key, const char *name, rl_gpumem_where where, uint6
     if (!rl_gpumem_on())
         return;
     pthread_mutex_lock(&gm.lock);
-    uint32_t p = pool_at(key, name, where, size);
-    pool *pl = &gm.pools[p];
+    if (where == RL_GPUMEM_HOST)
+        gm.cur.host_use |= use;
+    pool *pl = pool_at(key, name, where, size);
+    if (!pl) {
+        gm.cur.more++;
+        pthread_mutex_unlock(&gm.lock);
+        return;
+    }
     if (bytes > pl->size && pl->size)
         bytes = pl->size;
     if (use & RL_GPUMEM_LOAD) {
@@ -176,7 +221,7 @@ void rl_gpumem_bind(uint64_t key, const char *name, rl_gpumem_where where, uint6
         pl->write_cmd = gm.cmd;
         pl->write_bytes += bytes;
     }
-    add_bind(gm.cur.b, &gm.cur.n, &gm.cur.more, p, use, bytes, true);
+    add_bind(gm.cur.b, &gm.cur.n, &gm.cur.more, pl, use, bytes, true);
     pthread_mutex_unlock(&gm.lock);
 }
 
@@ -189,19 +234,22 @@ void rl_gpumem_bind_anywhere(uint32_t use)
     pthread_mutex_unlock(&gm.lock);
 }
 
-uint32_t rl_gpumem_mark(const char *label)
+static uint32_t mark(const char *label, int live_hosts)
 {
     (void)label;
     if (!rl_gpumem_on())
         return 0;
     pthread_mutex_lock(&gm.lock);
     uint32_t id = 0;
-    if (gm.cur.n || gm.cur.anywhere) {
+    if (gm.cur.n || gm.cur.more || gm.cur.anywhere) {
+        if ((live_hosts < 0 ? gm.hosts != 0 : live_hosts != 0) || gm.cur.host_use)
+            gm.cur.host_use |= gm.cur.anywhere;
         if (gm.free_head) {
             id = gm.free_head;
             gm.free_head = gm.recs[id - 1].next_free;
-        } else if (gm.nrecs < gm.caprecs || (gm.caprecs < (1u << 20))) {
-            if (gm.nrecs == gm.caprecs) {
+        } else {
+            size_t capacity = gm.caprecs;
+            if (gm.nrecs == gm.caprecs && capacity <= UINT32_MAX / 2 && capacity <= SIZE_MAX / sizeof(rec) / 2) {
                 uint32_t cap = gm.caprecs ? 2 * gm.caprecs : 256;
                 rec *r = realloc(gm.recs, cap * sizeof *r);
                 if (r) {
@@ -213,8 +261,13 @@ uint32_t rl_gpumem_mark(const char *label)
                 id = ++gm.nrecs;
         }
         if (id) {
+            gm.active++;
             gm.recs[id - 1] = gm.cur;
             gm.recs[id - 1].used = true;
+        } else {
+            gm.lost++;
+            for (uint32_t i = 0; i < gm.cur.n; i++)
+                gm.cur.b[i].pool->pending--;
         }
     }
     memset(&gm.cur, 0, sizeof gm.cur);
@@ -222,28 +275,39 @@ uint32_t rl_gpumem_mark(const char *label)
     return id;
 }
 
+uint32_t rl_gpumem_mark(const char *label) { return mark(label, -1); }
+
+uint32_t rl_gpumem_mark_live(const char *label, bool hosts) { return mark(label, hosts); }
+
+static void release_record(uint32_t id)
+{
+    rec *r = &gm.recs[id - 1];
+    for (uint32_t i = 0; i < r->n; i++)
+        r->b[i].pool->pending--;
+    gm.active--;
+    r->used = false;
+    r->next_free = gm.free_head;
+    gm.free_head = id;
+}
+
+void rl_gpumem_discard(uint32_t id)
+{
+    if (!id)
+        return;
+    pthread_mutex_lock(&gm.lock);
+    if (id <= gm.nrecs && gm.recs[id - 1].used) {
+        release_record(id);
+        gm.lost++;
+    }
+    pthread_mutex_unlock(&gm.lock);
+}
+
 /** @brief The class an interval of record r has, by its worst binding. */
 static int classify(const rec *r)
 {
-    int cls = CLS_DEVICE;
-    bool host_pool = false;
-    for (uint32_t i = 0; i < r->n; i++) {
-        const pool *p = &gm.pools[r->b[i].pool];
-        if (p->where != RL_GPUMEM_HOST)
-            continue;
-        host_pool = true;
-        if (r->b[i].use & (RL_GPUMEM_STORE | RL_GPUMEM_ATOMIC))
-            return CLS_HOST_WRITE;
-        if (r->b[i].use & RL_GPUMEM_LOAD)
-            cls = CLS_HOST_LOAD;
-    }
-    if (r->anywhere) {
-        for (uint32_t i = 0; i < gm.npools && !host_pool; i++)
-            host_pool = gm.pools[i].where == RL_GPUMEM_HOST;
-        if (host_pool)
-            return CLS_HOST_WRITE;
-    }
-    return cls;
+    if (r->host_use & (RL_GPUMEM_STORE | RL_GPUMEM_ATOMIC))
+        return CLS_HOST_WRITE;
+    return r->host_use & RL_GPUMEM_LOAD ? CLS_HOST_LOAD : CLS_DEVICE;
 }
 
 void rl_gpumem_time(const char *name, uint32_t id, double ns)
@@ -270,12 +334,11 @@ void rl_gpumem_time(const char *name, uint32_t id, double ns)
         l->cls_ns[cls] += ns;
         l->count++;
         l->anywhere |= r->anywhere;
+        l->more += r->more;
         for (uint32_t i = 0; i < r->n; i++)
             add_bind(l->b, &l->n, &l->more, r->b[i].pool, r->b[i].use, r->b[i].bytes, false);
         gm.cls_ns[cls] += ns;
-        r->used = false;
-        r->next_free = gm.free_head;
-        gm.free_head = id;
+        release_record(id);
     }
     pthread_mutex_unlock(&gm.lock);
 }
@@ -292,8 +355,9 @@ void rl_gpumem_cpu_pages(uint64_t key, const char *name, rl_gpumem_where where, 
     if (!pages || !rl_gpumem_on())
         return;
     pthread_mutex_lock(&gm.lock);
-    uint32_t p = pool_at(key, name, where, size);
-    gm.pools[p].cpu_pages += pages;
+    pool *p = pool_at(key, name, where, size);
+    if (p)
+        p->cpu_pages += pages;
     pthread_mutex_unlock(&gm.lock);
 }
 
@@ -358,7 +422,7 @@ void rl_gpumem_report(double frames, rl_gpumem_sink sink, void *ctx)
                  (double)l->count / frames, l->name, cls_name[worst]);
         sink(ctx, line);
         for (uint32_t i = 0; i < l->n; i++) {
-            const pool *p = &gm.pools[l->b[i].pool];
+            const pool *p = l->b[i].pool;
             size_text(l->b[i].bytes, a, sizeof a);
             size_text(p->size, b, sizeof b);
             snprintf(line, sizeof line, "GPU memory     %s (%s, %s): %s bound, %s", p->name, rl_gpumem_where_name(p->where), b, a,
@@ -376,19 +440,25 @@ void rl_gpumem_report(double frames, rl_gpumem_sink sink, void *ctx)
         }
         l->ns = -l->ns;
     }
-    bool shown[POOLS] = { false };
+    if (gm.lost) {
+        snprintf(line, sizeof line, "GPU memory: incomplete timing, %llu intervals dropped", (unsigned long long)gm.lost);
+        sink(ctx, line);
+        gm.lost = 0;
+    }
+    if (gm.dropped) {
+        snprintf(line, sizeof line, "GPU memory: %llu pool observations dropped (out of memory)", (unsigned long long)gm.dropped);
+        sink(ctx, line);
+        gm.dropped = 0;
+    }
     for (uint32_t k = 0; k < TOP_POOLS; k++) {
-        uint32_t i = POOLS;
-        for (uint32_t j = 0; j < gm.npools; j++) {
-            const pool *q = &gm.pools[j];
-            if (!shown[j] && (q->reads || q->writes) &&
-                (i == POOLS || q->read_bytes + q->write_bytes > gm.pools[i].read_bytes + gm.pools[i].write_bytes))
-                i = j;
-        }
-        if (i == POOLS)
+        pool *p = NULL;
+        for (pool *q = gm.pools; q; q = q->next)
+            if (!q->shown && (q->reads || q->writes) &&
+                (!p || q->read_bytes + q->write_bytes > p->read_bytes + p->write_bytes))
+                p = q;
+        if (!p)
             break;
-        shown[i] = true;
-        const pool *p = &gm.pools[i];
+        p->shown = true;
         size_text(p->read_bytes, a, sizeof a);
         size_text(p->write_bytes, b, sizeof b);
         snprintf(line, sizeof line,
@@ -399,10 +469,30 @@ void rl_gpumem_report(double frames, rl_gpumem_sink sink, void *ctx)
         sink(ctx, line);
     }
     uint64_t other_pools = 0, other_pages = 0;
-    for (uint32_t j = 0; j < gm.npools; j++) {
-        if (!shown[j] && (gm.pools[j].reads || gm.pools[j].writes || gm.pools[j].cpu_pages)) {
+    /* Label bindings are consumed. Only the current interval and pending timestamps can still refer to retired pools. */
+    gm.nlabels = 0;
+    if (!gm.active) {
+        free(gm.recs);
+        gm.recs = NULL;
+        gm.nrecs = gm.caprecs = gm.free_head = 0;
+    }
+    /* Addresses are observations, not registrations. No address owns a generation past this window. */
+    memset(gm.buckets, 0, sizeof gm.buckets);
+    gm.hosts = 0;
+    for (pool **link = &gm.pools; *link;) {
+        pool *p = *link;
+        if (!p->shown && (p->reads || p->writes || p->cpu_pages)) {
             other_pools++;
-            other_pages += gm.pools[j].cpu_pages;
+            other_pages += p->cpu_pages;
+        }
+        p->retired = true;
+        if (!p->pending) {
+            *link = p->next;
+            free(p);
+        } else {
+            p->shown = false;
+            p->reads = p->writes = p->read_bytes = p->write_bytes = p->cpu_pages = 0;
+            link = &p->next;
         }
     }
     if (other_pools) {
@@ -410,9 +500,6 @@ void rl_gpumem_report(double frames, rl_gpumem_sink sink, void *ctx)
                  (unsigned long long)other_pools, (double)other_pages / frames);
         sink(ctx, line);
     }
-    for (uint32_t j = 0; j < gm.npools; j++)
-        gm.pools[j].reads = gm.pools[j].writes = gm.pools[j].read_bytes = gm.pools[j].write_bytes = gm.pools[j].cpu_pages = 0;
-    gm.nlabels = 0;
     memset(gm.cls_ns, 0, sizeof gm.cls_ns);
     pthread_mutex_unlock(&gm.lock);
 }
