@@ -566,6 +566,12 @@ typedef struct nvn_vkdev {
      * descriptor pool, so what a command put there before it is gone.
      */
     uint64_t flushes;
+    /**
+     * @brief Changes at every submit and at every replay range's start and end (nvn_vk.c, ranges): the memos whose hit
+     * changes what is recorded (bank uploads, c[0] tables, descriptor sets) key on it, so a hit never reaches back
+     * past the range it was made in, and a range's calls depend only on the range.
+     */
+    uint64_t memo_gen;
 } nvn_vkdev;
 
 extern nvn_vkdev g;

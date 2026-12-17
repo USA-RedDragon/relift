@@ -1951,7 +1951,7 @@ static int bank_of_memo(replay *r, const void *src, uint64_t n, VkDescriptorBuff
 {
     if (!src || n > sizeof m->bytes || !bank_fast())
         return bank_of(r, src, n, bi);
-    if (m->flushes == g.flushes && m->n == n && !memcmp(m->bytes, src, n)) {
+    if (m->flushes == g.memo_gen && m->n == n && !memcmp(m->bytes, src, n)) {
         *bi = m->bi;
         return RL_OK;
     }
@@ -1960,7 +1960,7 @@ static int bank_of_memo(replay *r, const void *src, uint64_t n, VkDescriptorBuff
         memcpy(m->bytes, src, n);
         m->n = n;
         m->bi = *bi;
-        m->flushes = g.flushes;
+        m->flushes = g.memo_gen;
     }
     return rc;
 }
@@ -2009,7 +2009,7 @@ static bool c0_inputs_equal(const c0_last *cl, const nvn_gfx *st, uint32_t s, ui
 
 static void c0_keep(c0_last *cl, const nvn_gfx *st, uint32_t s, uint32_t first_task, const VkDescriptorBufferInfo *bi)
 {
-    cl->flushes = g.flushes;
+    cl->flushes = g.memo_gen;
     cl->bi = *bi;
     memcpy(cl->slots, st->gstorage[s], sizeof cl->slots);
     cl->inst_base = st->inst_base;
@@ -2202,7 +2202,7 @@ static int constant_sets(replay *r, const VkDescriptorSetLayout *layouts_in, con
     }
     set_entry *e = &set_cache[(h ^ h >> 29) % SET_CACHE];
     set_stat[0]++;
-    if (e->flushes == g.flushes && e->n == n && e->layout[0] == layouts_in[0] && e->layout[1] == layouts_in[1] &&
+    if (e->flushes == g.memo_gen && e->n == n && e->layout[0] == layouts_in[0] && e->layout[1] == layouts_in[1] &&
         !memcmp(e->key, key, (size_t)n * sizeof key[0])) {
         sets[0] = e->set[0];
         sets[1] = e->set[1];
@@ -2247,7 +2247,7 @@ keep:;
     }
     if (copy) {
         memcpy(copy, key, (size_t)n * sizeof key[0]);
-        *e = (set_entry){ g.flushes, { layouts_in[0], layouts_in[1] }, n, copy, cap, { sets[0], sets[1] } };
+        *e = (set_entry){ g.memo_gen, { layouts_in[0], layouts_in[1] }, n, copy, cap, { sets[0], sets[1] } };
     } else {
         e->flushes = ~0ull;
     }
@@ -2560,7 +2560,7 @@ static int write_constants(replay *r, module *const *mods, uint32_t first_task, 
                                             NVN_MW_SLOT);
                 }
                 c0_last *cl = c0_last_of(s);
-                if (cl && cl->flushes == g.flushes && c0_inputs_equal(cl, r->st, s, first_task)) {
+                if (cl && cl->flushes == g.memo_gen && c0_inputs_equal(cl, r->st, s, first_task)) {
                     writes[n].info = cl->bi;
                     rc = RL_OK;
                 } else {

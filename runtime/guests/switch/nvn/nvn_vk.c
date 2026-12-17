@@ -431,8 +431,10 @@ static void set_key_report(uint64_t n)
 
 int nvn_ab_arm_now(void) { return ab.on > 0 ? __atomic_load_n(&ab.arm, __ATOMIC_RELAXED) : -1; }
 
+static void range_report(uint64_t presents);
 void nvn_ab_present(uint64_t n)
 {
+    range_report(n);
     ab_init();
     set_key_report(n);
     nvn_rec_report(n);
@@ -5258,6 +5260,7 @@ static bool submit_recorded(replay *r)
                   (long long)pending[s].t1);
     g.arena_used = 0;
     g.flushes++;
+    g.memo_gen++;
     nvn_gpuprof_batch_site();
     if (NVN_ATTR_ON())
         nvn_attr_mark("submit: after the queue submit");
@@ -6733,6 +6736,7 @@ static bool flush_once(replay *r)
     if (!g_recording && g.arena_used) {
         g.arena_used = 0;
         g.flushes++;
+    g.memo_gen++;
     }
     return wait_submitted();
 }
@@ -13946,7 +13950,7 @@ bool nvn_vk_upload_bank(replay *r, const void *src, uint64_t n, uint64_t pad, ui
     bank_hash[nvn_bank_kind < 5 ? nvn_bank_kind : 5] += n;
     nvn_bank_kind = 5;
     struct bank_entry *e = &az.banks[h % BANK_CACHE];
-    if (e->flushes == g.flushes && e->hash == h && e->n == n && memcmp(az.shadow + e->off, src, n) == 0) {
+    if (e->flushes == g.memo_gen && e->hash == h && e->n == n && memcmp(az.shadow + e->off, src, n) == 0) {
         *off = e->off;
         up_stat[0]++;
         return true;
@@ -13956,7 +13960,7 @@ bool nvn_vk_upload_bank(replay *r, const void *src, uint64_t n, uint64_t pad, ui
     if (!nvn_vk_upload_bytes(r, src, n, pad, align, off))
         return false;
     memcpy(az.shadow + *off, src, n);
-    *e = (struct bank_entry){ g.flushes, h, n, *off };
+    *e = (struct bank_entry){ g.memo_gen, h, n, *off };
     return true;
 }
 
@@ -14759,7 +14763,135 @@ static bool split_any_on(void)
     return on;
 }
 
+
+/*
+ * Replay ranges (parallel replay preparation, the canonical range policy). A range is a run of commands of one
+ * queue's command set that holds only draws, binds and state stores, uniform buffer updates, barriers, buffer clears
+ * and counter resets and reports; anything else (render targets, image clears and copies, buffer copies, dispatches,
+ * events and syncs, labels, DLSS, an unknown command), a submit inside a command, a stop, or the scheduler moving to
+ * another run or past an event item ends it. At a range's start the replay is put in a state that does not depend on
+ * what came before it inside the batch: the dynamic-state and bind dedupe forget what they hold, the barrier dedupe
+ * starts again, a barrier owed after uniform updates is paid, the open counter query pair is closed, and the memos
+ * whose hit changes the recorded calls (g.memo_gen) start empty. So a range's calls depend only on the range and the
+ * replay state the owner hands it, which is what lets another thread prepare it.
+ */
+static struct {
+    bool in;
+    const void *user;
+    uint32_t pos;
+    /** @brief Ranges started, and the commands and draws inside them, since the last per-present line. */
+    uint64_t ranges, cmds, draws;
+    uint64_t at_line;
+} rng;
+
+/** @brief Whether op ends a replay range (it runs outside any range). */
+static bool range_ender(uint32_t op)
+{
+    /* worked out once per op from its name and kind: 1 inside, 2 ender */
+    static uint8_t memo[NVN_CMD_COUNT];
+    if (op >= NVN_CMD_COUNT)
+        return true;
+    if (!memo[op]) {
+        bool ends;
+        switch (op) {
+        case NVN_CMD_UPDATE_UNIFORM_BUFFER:
+        case NVN_CMD_BARRIER:
+        case NVN_CMD_CLEAR_BUFFER:
+        case NVN_CMD_REPORT_COUNTER:
+        case NVN_CMD_RESET_COUNTER:
+            ends = false;
+            break;
+        case NVN_CMD_SET_RENDER_TARGETS:
+        case NVN_CMD_DEBUG:
+        case NVN_CMD_EVALUATE_DLSS:
+        case NVN_CMD_CUDA_LAUNCH:
+        case NVN_CMD_WAIT_EVENT:
+        case NVN_CMD_SIGNAL_EVENT:
+        case NVN_CMD_WAIT_SYNC:
+        case NVN_CMD_FENCE_SYNC:
+        case NVN_CMD_COPY_BUFFER_TO_BUFFER:
+            ends = true;
+            break;
+        default: {
+            uint32_t k = kind_of(op);
+            const char *nm = nvn_cmd_name(op);
+            ends = k == KIND_COPY || k == KIND_BARRIER || k == KIND_QUERY || (nm && strstr(nm, "Dispatch"));
+            break;
+        }
+        }
+        memo[op] = ends ? 2 : 1;
+    }
+    return memo[op] == 2;
+}
+
+static void range_end(void)
+{
+    if (!rng.in)
+        return;
+    rng.in = false;
+    g.memo_gen++;
+}
+
+static void range_start(void)
+{
+    rng.in = true;
+    rng.ranges++;
+    g.memo_gen++;
+    nvn_dyn_reset();
+    bar_cb = NULL;
+    if (g_recording) {
+        ubo_pay();
+        nvn_counters_close_query();
+    }
+}
+
+/** @brief Before command e of run user at pos: ends the range it cannot belong to, and starts one it begins. */
+static void range_before(const void *user, uint32_t pos, const nvn_cmd *e)
+{
+    if (rng.in && (user != rng.user || pos != rng.pos + 1))
+        range_end();
+    rng.user = user;
+    rng.pos = pos;
+    if (range_ender(e->op)) {
+        range_end();
+        return;
+    }
+    if (!rng.in)
+        range_start();
+    rng.cmds++;
+    if (kind_of(e->op) == KIND_DRAW)
+        rng.draws++;
+}
+
+/** @brief After a command: a submit inside it or a stop ends its range; so does an ender (already out). */
+static void range_after(int rc, uint64_t flushes_before)
+{
+    if (rc != RL_OK || g.flushes != flushes_before)
+        range_end();
+}
+
+/** @brief Every 300 presents: ranges per present and their commands and draws. */
+static void range_report(uint64_t presents)
+{
+    if (presents % 300 || !rng.ranges)
+        return;
+    rl_log(RL_LOG_INFO, "nvn", "replay ranges per present: %.1f, holding %.0f commands and %.0f draws",
+           (double)rng.ranges / 300, (double)rng.cmds / 300, (double)rng.draws / 300);
+    rng.ranges = rng.cmds = rng.draws = 0;
+}
+
+static int sched_exec_ranged(void *user, const nvn_cmd *e, const nvn_cmdset *s);
+
 static int sched_exec(void *user, const nvn_cmd *e, const nvn_cmdset *s)
+{
+    range_before(user, ((vk_run *)user)->r.pos, e);
+    uint64_t f0 = g.flushes;
+    int rc = sched_exec_ranged(user, e, s);
+    range_after(rc, f0);
+    return rc;
+}
+
+static int sched_exec_ranged(void *user, const nvn_cmd *e, const nvn_cmdset *s)
 {
     if (!op_times_on())
         return sched_exec_body(user, e, s);
