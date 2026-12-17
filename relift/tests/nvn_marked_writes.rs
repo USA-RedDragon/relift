@@ -9,12 +9,13 @@
 //! - every `memcpy`, `memmove` or `memset` whose destination is guest memory
 //!   (`mem + ...` and the other names in [`GUEST`]), and every store through
 //!   `mem[...]` or a cast of `mem + ...`, is followed by an `nvn_wrote`
-//!   before its function ends (a loop of stores is marked once after it),
-//!   but the copies listed in [`UNMARKED_COPIES`].
+//!   before its function ends (a loop of stores is marked once after it).
+//!   The copy and fill primitives in `nvn_memory.c` use the lower-level
+//!   `nvn_mark_dirty` as part of their write transaction.
 //!
 //! A writer through a pointer of another name is beyond a scan; the marks
 //! check (`debug.check_marks`) finds those at run time. Every exception must
-//! still match a line, so the lists cannot go stale.
+//! still match a line, so the list cannot go stale.
 
 use std::path::{Path, PathBuf};
 
@@ -22,16 +23,31 @@ use std::path::{Path, PathBuf};
 const GUEST: [&str; 5] = ["mem", "r->mem", "rq.mem", "g_set.mem", "hos.vm.base"];
 
 /// `rl_stNN` stores allowed: (file, first argument, why).
-const HOST_STORES: [(&str, &str, &str); 4] = [
+const HOST_STORES: [(&str, &str, &str); 7] = [
     (
         "nvn_counters.c",
         "b",
         "a host buffer of a report's bytes, written into guest memory through the marking path",
     ),
     (
+        "nvn_counters.c",
+        "record",
+        "a stack buffer staging the value and ticks for a replay report",
+    ),
+    (
         "nvn_draw.c",
         "c0",
         "a host copy of a CUDA kernel's constant bank, given to the GPU",
+    ),
+    (
+        "nvn_memory.c",
+        "bytes",
+        "stack buffers encoding scalars before nvn_copy into guest memory",
+    ),
+    (
+        "nvn_tex.c",
+        "layout",
+        "a stack buffer encoding sparse tile layout words before nvn_copy",
     ),
     (
         "nvn_xfb.c",
@@ -44,13 +60,6 @@ const HOST_STORES: [(&str, &str, &str); 4] = [
         "the transform feedback counters' host-mapped GPU buffer",
     ),
 ];
-
-/// Copies into guest memory allowed with no `nvn_wrote`: (file, line text, why).
-const UNMARKED_COPIES: [(&str, &str, &str); 1] = [(
-    "nvn_watch.c",
-    "memmove(mem + a, segs[k].src + (a - segs[k].addr), b - a);",
-    "nvn_track_write: a replay write puts its bytes into the captures itself and must not dirty the page",
-)];
 
 fn nvn_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime/guests/switch/nvn")
@@ -131,11 +140,39 @@ fn marked_after(lines: &[&str], i: usize) -> bool {
     false
 }
 
+/// These are the implementations of the copy and fill API: invoking nvn_wrote again would duplicate
+/// their logical-write notifications. Require the matching dirty mark in the same primitive, not an
+/// exemption for arbitrary writes in that file. nvn_guest_ranges exercises the real marks at runtime.
+fn primitive_marks_copy(name: &str, lines: &[&str], i: usize, copy: &str) -> bool {
+    if name != "nvn_memory.c" {
+        return false;
+    }
+    let (function, mark) = match copy.trim_end() {
+        "memmove(hos.vm.base + guest, src, size);" => (
+            "void nvn_notify_write(",
+            "nvn_mark_dirty((nvn_guest_view){ 0 }, guest, size);",
+        ),
+        "memset(hos.vm.base + addr, byte, size);" => (
+            "void nvn_fill(",
+            "nvn_mark_dirty((nvn_guest_view){ 0 }, addr, size);",
+        ),
+        _ => return false,
+    };
+    lines[..i]
+        .iter()
+        .rev()
+        .take_while(|l| !l.starts_with('}'))
+        .any(|l| l.starts_with(function))
+        && lines[i + 1..]
+            .iter()
+            .take_while(|l| !l.starts_with('}'))
+            .any(|l| l.trim() == mark)
+}
+
 #[test]
 fn the_nvn_layers_guest_memory_writes_set_write_marks() {
     let mut bad = Vec::new();
     let mut used_host = [false; HOST_STORES.len()];
-    let mut used_copy = [false; UNMARKED_COPIES.len()];
     let srcs = sources();
     assert!(
         srcs.len() > 20,
@@ -164,19 +201,15 @@ fn the_nvn_layers_guest_memory_writes_set_write_marks() {
             }
             for w in ["memcpy(", "memmove(", "memset("] {
                 for at in calls(l, w) {
-                    if !guest_dest(&first_arg(l, at, w)) || marked_after(&lines, i) {
-                        continue;
-                    }
-                    match UNMARKED_COPIES
-                        .iter()
-                        .position(|(f, t, _)| f == name && *t == l.trim())
+                    if guest_dest(&first_arg(l, at, w))
+                        && !marked_after(&lines, i)
+                        && !primitive_marks_copy(name, &lines, i, &l[at..])
                     {
-                        Some(k) => used_copy[k] = true,
-                        None => bad.push(format!(
-                            "{name}:{}: {}: a copy into guest memory with no nvn_wrote after it",
+                        bad.push(format!(
+                            "{name}:{}: {}: a copy into guest memory with no write mark after it",
                             i + 1,
                             l.trim()
-                        )),
+                        ));
                     }
                 }
             }
@@ -197,13 +230,6 @@ fn the_nvn_layers_guest_memory_writes_set_write_marks() {
         if !used_host[k] {
             bad.push(format!(
                 "HOST_STORES lists {f} {a} ({why}), which no line matches any more"
-            ));
-        }
-    }
-    for (k, (f, t, why)) in UNMARKED_COPIES.iter().enumerate() {
-        if !used_copy[k] {
-            bad.push(format!(
-                "UNMARKED_COPIES lists {f} `{t}` ({why}), which no line matches any more"
             ));
         }
     }
@@ -231,6 +257,31 @@ fn store_op(t: &str) -> bool {
         }
     }
     false
+}
+
+#[test]
+fn the_scan_requires_the_matching_mark_within_the_copy_primitive() {
+    let copy = "memset(hos.vm.base + addr, byte, size);";
+    let mut lines = [
+        "void nvn_fill(nvn_guest_view view, uint64_t addr, int byte, size_t size)",
+        "{",
+        copy,
+        "    nvn_mark_dirty((nvn_guest_view){ 0 }, addr, size);",
+        "}",
+    ];
+    assert!(primitive_marks_copy("nvn_memory.c", &lines, 2, copy));
+    assert!(!primitive_marks_copy("nvn_other.c", &lines, 2, copy));
+    assert!(!primitive_marks_copy(
+        "nvn_memory.c",
+        &lines,
+        2,
+        "memset(hos.vm.base + addr, byte, other_size);"
+    ));
+    lines.swap(3, 4);
+    assert!(!primitive_marks_copy("nvn_memory.c", &lines, 2, copy));
+    lines.swap(3, 4);
+    lines[0] = "void other_writer(void)";
+    assert!(!primitive_marks_copy("nvn_memory.c", &lines, 2, copy));
 }
 
 #[test]
