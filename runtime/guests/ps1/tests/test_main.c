@@ -23,11 +23,11 @@
 static struct fixture {
     rl_window win;
     rl_audio_out out;
-    uint32_t presents, closes, audio_frames, audio_rate, audio_channels;
+    uint32_t presents, closes, audio_frames, audio_rate, audio_channels, queued;
     uint64_t time[3];
     uint16_t pad[2][2];
     int16_t first[4];
-    bool red, pause_on_close, bios, bios_zeroed, saving;
+    bool red, pause_on_close, bios, bios_zeroed, saving, pal;
 } f;
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
@@ -92,7 +92,7 @@ static rl_audio_out *audio_open(uint32_t rate, uint32_t channels)
     return &f.out;
 }
 static void audio_close(rl_audio_out *out) { (void)out; }
-static uint32_t audio_queued(rl_audio_out *out) { (void)out; return 0; }
+static uint32_t audio_queued(rl_audio_out *out) { (void)out; return f.queued; }
 static void audio_pause(rl_audio_out *out, bool pause) { (void)out; (void)pause; }
 static void audio_write(rl_audio_out *out, const int16_t *pcm, uint32_t n)
 {
@@ -178,6 +178,8 @@ static uint64_t program(rl_ctx *c, uint8_t *mem)
         c->cp0_status |= RL_R3000A_SR_IEC | (1u << 10);
         rl_r3000a_cp0_sync(c);
     }
+    if (f.pal)
+        rl_ps1_gp1(m, 0x08000008u); /* GP1(08h): PAL */
     rl_ps1_gp1(m, 0x03000000u);
     rl_ps1_gp0(m, 0x020000FFu);
     rl_ps1_gp0(m, 0);
@@ -203,12 +205,14 @@ static uint64_t program(rl_ctx *c, uint8_t *mem)
     return rl_pend_exit_process(c, 82);
 }
 
-static int run_fixture_with_save(bool pause, bool bios, const char *save_dir)
+static int run_fixture_with_options(bool pause, bool bios, const char *save_dir, bool pal, uint32_t queued)
 {
     memset(&f, 0, sizeof f);
     f.pause_on_close = pause;
     f.bios = bios;
     f.saving = save_dir != NULL;
+    f.pal = pal;
+    f.queued = queued;
     static const rl_fn_entry fn = {0x80010000u, 4, 0, program};
     static const rl_unit unit = {.abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 1, .fns = &fn, .name = "ps1-test"};
     const rl_unit *units[] = {&unit};
@@ -238,7 +242,7 @@ static int run_fixture_with_save(bool pause, bool bios, const char *save_dir)
 
 static int run_fixture(bool pause, bool bios)
 {
-    return run_fixture_with_save(pause, bios, NULL);
+    return run_fixture_with_options(pause, bios, NULL, false, 0);
 }
 
 #ifdef RL_PS1_TEST_WRAP_SAVE
@@ -262,7 +266,7 @@ TEST(ps1_main_quit_during_close_commits_both_cards)
     CHECK(len > 0 && (size_t)len < sizeof dir);
     CHECK(mkdtemp(dir) != NULL);
     interrupted_saves = 0;
-    CHECK_EQ(run_fixture_with_save(false, false, dir), 0);
+    CHECK_EQ(run_fixture_with_options(false, false, dir, false, 0), 0);
     CHECK_EQ(f.closes, 1u);
     CHECK_EQ(interrupted_saves, 2u);
     len = snprintf(game, sizeof game, "%s/ps1-test", dir);
@@ -312,6 +316,22 @@ TEST(ps1_main_presents_on_vblank_feeds_audio_maps_both_pads_and_closes)
     CHECK_EQ(f.pad[0][1], 0xDFFFu);
     CHECK_EQ(f.pad[1][0], 0xFFFFu);
     CHECK_EQ(f.pad[1][1], 0xFFFFu);
+}
+
+TEST(ps1_main_paces_pal_at_50_hz)
+{
+    CHECK_EQ(run_fixture_with_options(false, false, NULL, true, 0), 0);
+    CHECK_EQ(f.presents, 4u);
+    CHECK(f.time[2] - f.time[0] >= 36000000u);
+}
+
+TEST(ps1_main_bounds_audio_at_the_shared_backlog_threshold)
+{
+    CHECK_EQ(run_fixture_with_options(false, false, NULL, false, 2205), 0);
+    CHECK(f.audio_frames > 2000u);
+    CHECK_EQ(run_fixture_with_options(false, false, NULL, false, 2206), 0);
+    CHECK_EQ(f.audio_frames, 0u);
+    CHECK_EQ(f.presents, 4u);
 }
 
 TEST(ps1_main_delivers_bios_digital_pad_buffers_on_vblank)
