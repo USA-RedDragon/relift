@@ -961,8 +961,19 @@ test-no-host-tmp: $(CORE_TESTS) $(SWITCH_TESTS)
 	sh core/tests/no-host-tmp.sh $(abspath $(CORE_TESTS))
 	sh core/tests/no-host-tmp.sh $(abspath $(SWITCH_TESTS))
 
+.PHONY: vk-regression-tests vk-device-isolation
+vk-regression-tests:
+	CC="$(CC)" $(PYTHON) core/tests/test_vk_capture_faults.py
+
+# Explicit Linux integration test; requires Vulkan headers, loader and an ICD.
+vk-device-isolation:
+	@mkdir -p $(BUILD)
+	$(CC) -std=gnu11 $(CORE_INC) -ffunction-sections -fdata-sections \
+		-Wl,--gc-sections core/tests/vulkan/test_vk_devices.c -lvulkan -lpthread -o $(BUILD)/vk_device_isolation
+	timeout 30 $(abspath $(BUILD))/vk_device_isolation
+
 # The forwarding layer tests on each host Vulkan device (RELIFT_VK_DEVICE set: that one only).
-vk-tests: $(VK_TESTS) $(SWITCH_TESTS)
+vk-tests: $(VK_TESTS) $(SWITCH_TESTS) vk-regression-tests
 	@if [ -n "$$RELIFT_VK_REQUIRE" ]; then sh core/tests/vk-choice.sh $(abspath $(SWITCH_TESTS)) $(abspath $(VK_TESTS)); fi
 	@if [ -n "$$RELIFT_VK_DEVICE" ]; then echo "$(VK_TESTS) on $$RELIFT_VK_DEVICE"; $(abspath $(VK_TESTS)); \
 	else devs=$$(RELIFT_VK_LIST_DEVICES=1 $(abspath $(VK_TESTS)) 2>/dev/null); \
