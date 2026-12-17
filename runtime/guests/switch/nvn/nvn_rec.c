@@ -190,6 +190,7 @@ struct nvn_rec_seg {
      * segment's calls); grown as needed, so a segment holds any number. */
     uint32_t nsets, map_cap;
     uint64_t encoded;
+    size_t pool_at;
     VkDescriptorSet *map;
     /** @brief Scratch an encoder writes a call that the segment cannot hold into (failed is set; nothing is kept). */
     uint8_t *spill;
@@ -624,9 +625,16 @@ void nvn_rec_seg_reset(nvn_rec_seg *s, VkCommandBuffer cb)
     s->calls = 0;
     s->failed = false;
     s->nsets = 0;
+    s->pool_at = SIZE_MAX;
 }
 
 void nvn_rec_seg_begin(nvn_rec_seg *s) { t_seg = s; }
+
+void nvn_rec_pool_point(void)
+{
+    if (t_seg && t_seg->pool_at == SIZE_MAX)
+        t_seg->pool_at = t_seg->len;
+}
 void nvn_rec_seg_end(void) { t_seg = NULL; }
 bool nvn_rec_seg_active(void) { return t_seg != NULL; }
 bool nvn_rec_seg_ok(const nvn_rec_seg *s) { return !s->failed; }
@@ -707,13 +715,6 @@ bool nvn_rec_seg_prepare(nvn_rec_seg *s)
         __atomic_load_n(&V.failed, __ATOMIC_ACQUIRE) || nvn_rec_pipe_failed() ||
         s->nsets > VSET_CAP - V.next - V.joined)
         return false;
-    s->encoded = R.h_enc;
-    if (R.check)
-        for (size_t at = 0; at < s->len;) {
-            const seg_hdr *h = (const seg_hdr *)(s->buf + at);
-            s->encoded = hash_bytes(s->encoded, h->id, h + 1, h->n);
-            at += SEG_REC(h->n);
-        }
     if (!s->calls)
         return true;
     if (!R.ring_on)
@@ -727,6 +728,17 @@ bool nvn_rec_seg_prepare(nvn_rec_seg *s)
     h->size = (uint32_t)REC_SIZE(sizeof s);
     h->id = 0;
     return true;
+}
+
+void nvn_rec_seg_seal(nvn_rec_seg *s)
+{
+    s->encoded = R.h_enc;
+    if (R.check)
+        for (size_t at = 0; at < s->len;) {
+            const seg_hdr *h = (const seg_hdr *)(s->buf + at);
+            s->encoded = hash_bytes(s->encoded, h->id, h + 1, h->n);
+            at += SEG_REC(h->n);
+        }
 }
 
 void nvn_rec_seg_publish(nvn_rec_seg *s)
@@ -766,6 +778,7 @@ bool nvn_rec_seg_join(nvn_rec_seg *s)
     }
     if (!nvn_rec_seg_prepare(s))
         return false;
+    nvn_rec_seg_seal(s);
     nvn_rec_seg_publish(s);
     publish();
     return true;
@@ -1637,6 +1650,32 @@ static void x_update(const void *p)
         run_hash(VKG_vkUpdateDescriptorSets, R.chk, e_update(R.chk, a->dev, n, wr));
     FN(vkUpdateDescriptorSets)(a->dev, n, wr, 0, NULL);
 }
+/* A virgin pool bind writes descriptors at this exact point in serial replay.
+ * Encode into the private segment, never at its beginning in the main ring.
+ * The pool lock is still held and all references are copied. */
+bool nvn_rec_insert_pool(nvn_rec_seg *s, uint32_t n, const VkWriteDescriptorSet *wr)
+{
+    if (!s->calls || s->pool_at > s->len || !R.ring_on)
+        return false;
+    size_t size = A8(sizeof(A_update)) + A8(n * sizeof *wr);
+    for (uint32_t i = 0; i < n; i++)
+        size += A8(wr[i].descriptorCount * sizeof(VkDescriptorBufferInfo));
+    if (size > RECORD_MAX)
+        return false;
+    (void)seg_take(s, s->cb, size, true);
+    if (s->failed)
+        return false;
+    uint8_t *p = s->buf + s->pool_at;
+    memmove(p + SEG_REC(size), p, s->len - s->pool_at);
+    seg_hdr *h = (void *)p;
+    h->run = x_update;
+    h->id = VKG_vkUpdateDescriptorSets;
+    h->n = (uint32_t)e_update((uint8_t *)(h + 1), g.dev, n, wr);
+    s->len += SEG_REC(size);
+    s->calls++;
+    return true;
+}
+
 static void t_update(VkDevice dev, uint32_t n, const VkWriteDescriptorSet *wr, uint32_t nc, const VkCopyDescriptorSet *cp)
 {
     bool ok = !nc && n <= 64 && no_next(wr, n, sizeof *wr);
