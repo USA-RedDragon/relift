@@ -594,6 +594,45 @@ static void window_setting(void *user, const char *key)
 }
 #endif
 
+/** @brief Use the exact notice location picked by each package producer, never the working directory. */
+static void menu_notices(void)
+{
+#ifdef __ANDROID__
+    size_t n = 0;
+    void *data = SDL_LoadFile("licenses/runtime-NOTICES", &n);
+    if (!data) /* allow an APK produced before the common packager landed */
+        data = SDL_LoadFile("licenses/runtime-NOTICES.txt", &n);
+    rl_menu_set_notices(data, n);
+    SDL_free(data);
+#else
+    char exe[4096], path[4096];
+    if (!rl_exe_path(exe, sizeof exe))
+        return;
+    char *base = strrchr(exe, '/');
+    if (!base)
+        return;
+    const char *slug = base + 1;
+    *base = 0;
+    int n;
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    n = snprintf(path, sizeof path, "%s/Relift.Licenses/runtime-NOTICES", exe);
+#elif defined(__APPLE__)
+    n = snprintf(path, sizeof path, "%s/../Resources/licenses/runtime-NOTICES", exe);
+#elif defined(__linux__)
+    /* AppImage stores the program as usr/bin/<slug> and the notices under usr/share/licenses/<slug>. */
+    n = snprintf(path, sizeof path, "%s/../share/licenses/%s/runtime-NOTICES", exe, slug);
+    if (n >= 0 && (size_t)n < sizeof path && rl_menu_load_notices(path))
+        return;
+    n = snprintf(path, sizeof path, "%s/licenses/runtime-NOTICES", exe);
+#else
+    n = snprintf(path, sizeof path, "%s/licenses/runtime-NOTICES", exe);
+#endif
+    (void)slug;
+    if (n >= 0 && (size_t)n < sizeof path)
+        rl_menu_load_notices(path);
+#endif
+}
+
 static int sdl_init(void)
 {
     SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
@@ -609,6 +648,7 @@ static int sdl_init(void)
 #endif
     rl_touchpad_set_host(&g_touch_host);
     rl_menu_set_host(&g_menu_host);
+    menu_notices();
 #ifdef __ANDROID__
     {
         static char data_line[256];
@@ -1399,7 +1439,10 @@ static void menu_closed(int next)
 #endif
 }
 
+static void menu_open_url(const char *url) { (void)SDL_OpenURL(url); }
+
 static const rl_menu_host g_menu_host = {
+    .open_url = menu_open_url,
     .wake = menu_wake,
     .leave = leave,
     .action = menu_action,
@@ -1578,7 +1621,16 @@ static bool menu_event(const SDL_Event *e)
     case SDL_EVENT_GAMEPAD_AXIS_MOTION: {
         if (!open)
             return false;
-        if (e->gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX || e->gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY) {
+        if (e->gaxis.axis == SDL_GAMEPAD_AXIS_RIGHTY) {
+            uint64_t source = pad_source(e->gaxis.which, UINT32_MAX - 1);
+            if (!rl_menu_reading_notice()) {
+                rl_menu_release(&g_repeat, source);
+            } else {
+                int nav = rl_menu_stick(&g_repeat, source, 0, e->gaxis.value, SDL_GetTicks());
+                if (nav >= 0)
+                    rl_menu_nav(nav);
+            }
+        } else if (e->gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX || e->gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY) {
             SDL_Gamepad *pad = SDL_GetGamepadFromID(e->gaxis.which);
             int x = e->gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX ? e->gaxis.value : SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);
             int y = e->gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY ? e->gaxis.value : SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);

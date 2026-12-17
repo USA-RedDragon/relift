@@ -99,7 +99,34 @@ enum {
 };
 
 /** @brief The controls a presenter reports under a pointer (rl_menu_presenter.hit). */
-enum { H_ROW, H_PAGE, H_TOP, H_PAUSE, H_DLG, H_TAB, H_BACKARROW };
+enum { H_ROW, H_PAGE, H_TOP, H_PAUSE, H_DLG, H_TAB, H_BACKARROW, H_NOTICE, H_NOTICE_LINK };
+
+enum { NOTICE_SHADERS, NOTICE_FONTS, NOTICE_COMPONENTS, NOTICE_OTHER, NOTICE_GROUPS };
+#define RL_NOTICES_LIMIT (16u * 1024u * 1024u)
+#define RL_NOTICE_MISSING "The bundled license notices file is missing."
+extern const char *const rl_notice_groups[NOTICE_GROUPS];
+
+typedef struct rl_notice_link {
+    const char *label, *url;
+} rl_notice_link;
+
+typedef struct rl_notice {
+    const char *title, *license, *body;
+    size_t body_len, first_link, nlinks;
+    int group;
+} rl_notice;
+
+typedef struct rl_notices {
+    char *storage;
+    rl_notice *items;
+    rl_notice_link *links;
+    int count;
+    size_t nlinks;
+    bool invalid;
+} rl_notices;
+
+/** @brief Replaces parsed notices; strings are views into the owned copy of text. */
+bool rl_notices_parse(rl_notices *n, const char *text, size_t len);
 
 /** @brief The dialog over the screen (rl_menu_model.dlg_kind). */
 enum { DLG_RESTART = 1, DLG_CAPTURE = 2 };
@@ -139,6 +166,14 @@ struct rl_menu_model {
     bool capture;
     char capture_key[96];
     float scroll;
+    /* License list and reader have independent scroll and don't use settings row limits. */
+    rl_notices notices;
+    int notice_page;
+    int notice_focus, notice_link;
+    bool notice_reader, notice_follow, notice_drag, notice_dragged;
+    float notice_list_y, notice_y, notice_max, notice_scale; /* layout units and pixels per unit */
+    float notice_top, notice_bottom, notice_left, notice_right; /* pointer coordinates in pixels */
+    float notice_down_y, notice_last_y;
     int pause_focus;
     /** @brief The compact bar shows: the focused row alone over the game (a presenter without one draws the screen). */
     bool compact;
@@ -235,6 +270,10 @@ typedef struct rl_menu_presenter {
 
 /** @brief The approved mockups on the compile screen's canvas (menu_draw.c). */
 extern const rl_menu_presenter rl_menu_default_presenter;
+/** @brief The approved license page, even when a game skins the other settings pages. */
+void rl_menu_draw_notices(rl_menu_model *m);
+/** @brief Forget the reader's cached wrapping before replacing its file or resetting the menu. */
+void rl_menu_notices_clear_layout(void);
 
 /** @brief Draws the menu with p from the next drawing on (NULL: the default presenter). p must outlive the run. */
 void rl_menu_set_presenter(const rl_menu_presenter *p);

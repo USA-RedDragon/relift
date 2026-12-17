@@ -103,6 +103,94 @@ static void cleanup(void)
     rl_settings_reset();
 }
 
+static void license_fixture(void)
+{
+    const char *tmp = getenv("TMPDIR");
+    CHECK(tmp && *tmp);
+    char path[512];
+    snprintf(path, sizeof path, "%s/menu-notices-%d-XXXXXX", tmp, (int)getpid());
+    int fd = mkstemp(path);
+    CHECK(fd >= 0);
+    FILE *f = fdopen(fd, "wb");
+    CHECK(f != NULL);
+    fputs("Runtime notices\n\n"
+          "===== Custom font =====\nGroup: Game fonts\nLicense: OFL\n\nFull font notice.\n\n"
+          "===== Custom shader =====\nGroup: Screen shaders\nLicense: MIT\n\n", f);
+    for (int i = 0; i < 120; i++)
+        fprintf(f, "Notice paragraph %d with the full conditions and copyright.\n\n", i);
+    fputs("===== Newly audited library =====\nSource in relift: example/NOTICE\n\nFull library notice.\n", f);
+    CHECK_EQ(fclose(f), 0);
+    bool loaded = rl_menu_load_notices(path);
+    unlink(path);
+    CHECK(loaded);
+}
+
+TEST(menu_licenses_is_a_settings_page)
+{
+    fresh(false, "licenses_page");
+    const char *names[PAGES_MAX];
+    int n = rl_menu_pages(names, PAGES_MAX);
+    CHECK(n > 0 && !strcmp(names[n - 1], "Licenses"));
+    CHECK(rl_menu_show_page("Licenses"));
+    look();
+    CHECK(!strcmp(g_title, "Licenses"));
+    cleanup();
+}
+
+TEST(menu_licenses_uses_groups_and_components_from_the_file)
+{
+    fresh(false, "licenses_file");
+    CHECK(rl_menu_show_page("Licenses"));
+    license_fixture();
+    CHECK(find("Screen shaders") == 0 && find("Custom shader") == 1);
+    CHECK(find("Game fonts") == 2 && find("Custom font") == 3);
+    CHECK(find("Game components") == 4 && find("Newly audited library") == 5);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    look();
+    CHECK(!strcmp(g_title, "Custom shader"));
+    rl_menu_nav(RL_MENU_BACK);
+    CHECK_EQ(rl_menu_test_focus(), 1);
+    CHECK(find("Custom shader") == 1 && !strcmp(g_title, "Licenses"));
+    cleanup();
+}
+
+TEST(menu_licenses_reader_scrolls_to_both_bounds)
+{
+    fresh(false, "licenses_scroll");
+    license_fixture();
+    CHECK(rl_menu_show_page("Licenses"));
+    rl_menu_view(390, 844, 0);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    uint32_t w, h;
+    int32_t dirty[4];
+    CHECK(rl_menu_pixels(&w, &h, dirty));
+    float max = 0;
+    CHECK_EQ(rl_menu_test_notice_scroll(&max), 0);
+    CHECK(max > 0);
+    rl_menu_nav(RL_MENU_DOWN);
+    CHECK(rl_menu_test_notice_scroll(NULL) > 0);
+    rl_menu_pointer(0, 140, 400);
+    rl_menu_pointer(1, 140, 300);
+    rl_menu_pointer(2, 140, 300);
+    CHECK(rl_menu_test_notice_scroll(NULL) >= 100);
+    rl_menu_wheel(100000);
+    CHECK_EQ(rl_menu_test_notice_scroll(NULL), max);
+    rl_menu_wheel(-100000);
+    CHECK_EQ(rl_menu_test_notice_scroll(NULL), 0);
+    rl_menu_nav(RL_MENU_UP);
+    CHECK_EQ(rl_menu_test_notice_scroll(NULL), 0);
+    cleanup();
+}
+
+TEST(menu_licenses_explains_a_missing_notice_file)
+{
+    fresh(false, "licenses_missing");
+    CHECK(!rl_menu_load_notices(""));
+    CHECK(rl_menu_show_page("Licenses"));
+    CHECK(find("The bundled license notices file is missing.") >= 0);
+    cleanup();
+}
+
 TEST(menu_pause_sheet_and_its_console_mode_switch_only_for_a_game_with_one)
 {
     fresh(false, "pause");

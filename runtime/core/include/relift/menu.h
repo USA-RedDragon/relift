@@ -89,7 +89,18 @@ typedef struct rl_menu_host {
      * opens them through action(key), and shows the words choices gives for the value now.
      */
     bool (*opens)(const char *key);
+    /** @brief Open an HTTPS source link from a bundled license notice. */
+    void (*open_url)(const char *url);
 } rl_menu_host;
+
+/** @brief Load the packaged aggregate from the host's filesystem; clears the menu's data if the file is absent. */
+RL_RUNTIME_API bool rl_menu_load_notices(const char *path);
+/** @brief Copy the packaged aggregate from an asset loader; NULL clears it. */
+RL_RUNTIME_API bool rl_menu_set_notices(const char *text, size_t len);
+/** @brief Whether the menu is reading a notice, so the right stick can scroll only there. */
+RL_RUNTIME_API bool rl_menu_reading_notice(void);
+/** @brief Tests: read the current license scroll and its laid-out maximum, in layout units. */
+RL_RUNTIME_API float rl_menu_test_notice_scroll(float *maximum);
 
 /** @brief Sets the host (the pointer must outlive the run). */
 RL_RUNTIME_API void rl_menu_set_host(const rl_menu_host *h);
