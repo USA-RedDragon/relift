@@ -2400,6 +2400,20 @@ static VkFormat depth24_stencil8_format(void)
 }
 
 /** @brief The host format of an NVNformat, VK_FORMAT_UNDEFINED for one the layer does not map. */
+/* A single-aspect texture may use combined backing when its native format cannot be sampled and rendered. */
+static VkFormat depth_variant(VkFormat native, VkImageAspectFlags *aspect)
+{
+    if (!g.phys || !g.fns.f[VKG_vkGetPhysicalDeviceFormatProperties])
+        return native;
+    const VkFormatFeatureFlags required = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    VkFormatProperties properties;
+    VK(vkGetPhysicalDeviceFormatProperties)(g.phys, native, &properties);
+    if ((properties.optimalTilingFeatures & required) == required)
+        return native;
+    *aspect = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
+    return VK_FORMAT_D32_SFLOAT_S8_UINT;
+}
+
 VkFormat nvn_vk_format(uint32_t f, VkImageAspectFlags *aspect)
 {
     *aspect = VK_IMAGE_ASPECT_COLOR_BIT;
@@ -2440,7 +2454,9 @@ VkFormat nvn_vk_format(uint32_t f, VkImageAspectFlags *aspect)
     case 46: return VK_FORMAT_R32G32B32A32_SFLOAT;
     case 47: return VK_FORMAT_R32G32B32A32_UINT;
     case 48: return VK_FORMAT_R32G32B32A32_SINT;
+    case 0x31: *aspect = VK_IMAGE_ASPECT_STENCIL_BIT; return depth_variant(VK_FORMAT_S8_UINT, aspect);
     case 50: *aspect = VK_IMAGE_ASPECT_DEPTH_BIT; return VK_FORMAT_D16_UNORM;
+    case 0x33: *aspect = VK_IMAGE_ASPECT_DEPTH_BIT; return depth_variant(VK_FORMAT_X8_D24_UNORM_PACK32, aspect);
     case 52: *aspect = VK_IMAGE_ASPECT_DEPTH_BIT; return VK_FORMAT_D32_SFLOAT;
     case 53: *aspect = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT; return depth24_stencil8_format();
     case 54: *aspect = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT; return VK_FORMAT_D32_SFLOAT_S8_UINT;
@@ -8124,6 +8140,15 @@ static VkImageSubresourceRange range_of(const vimg *v)
 
 VkImageSubresourceRange nvn_vk_image_range(const vimg *v) { return range_of(v); }
 
+VkImageAspectFlags nvn_vk_guest_aspect(const vimg *v)
+{
+    if (v->d.format == 0x31)
+        return VK_IMAGE_ASPECT_STENCIL_BIT;
+    if (v->d.format == 0x33)
+        return VK_IMAGE_ASPECT_DEPTH_BIT;
+    return v->aspect;
+}
+
 VkImageSubresourceRange nvn_vk_barrier_range(const vimg *v)
 {
     VkImageSubresourceRange rr = range_of(v);
@@ -8719,6 +8744,9 @@ static _Thread_local uint64_t spec_upload_seq;
 
 static bool upload_body(replay *r, vimg *v)
 {
+    /* The combined fallback has two Vulkan planes, not the guest's single raw depth/stencil plane. */
+    if (v->aspect != nvn_vk_guest_aspect(v))
+        return false;
     dump_upload(r, v);
     const nvn_tex_desc *d = &v->d;
     /* A move on the GPU reads the pool after what the device wrote there (the batches run in order, with a barrier
@@ -9065,7 +9093,8 @@ static bool write_back_body(replay *r, vimg *u)
     uint32_t bpb, bw, bh;
     if (!nvn_tex_format(d->format, &bpb, &bw, &bh) || d->target == NVN_TARGET_BUFFER ||
         (u->aspect != VK_IMAGE_ASPECT_COLOR_BIT && u->aspect != VK_IMAGE_ASPECT_DEPTH_BIT) ||
-        u->format == VK_FORMAT_D32_SFLOAT_S8_UINT || u->format == VK_FORMAT_D24_UNORM_S8_UINT)
+        u->format == VK_FORMAT_D32_SFLOAT_S8_UINT || u->format == VK_FORMAT_D24_UNORM_S8_UINT ||
+        u->format == VK_FORMAT_X8_D24_UNORM_PACK32)
         return false;
     VkImageSubresourceRange rr = range_of(u);
     uint64_t total = 0;
@@ -11065,9 +11094,10 @@ static VkImageView view_of(vimg *v, VkImageViewType t, const nvn_view *nv, bool 
         return v->views[t];
     VkImageSubresourceRange rr = range_of(v);
     bool stencil = nv && nv->has_ds_mode && nv->ds_mode == 1;
-    rr.aspectMask = stencil ? rr.aspectMask & VK_IMAGE_ASPECT_STENCIL_BIT : rr.aspectMask & ~VK_IMAGE_ASPECT_STENCIL_BIT;
+    VkImageAspectFlags logical = nvn_vk_guest_aspect(v);
+    rr.aspectMask = stencil ? logical & VK_IMAGE_ASPECT_STENCIL_BIT : logical & ~VK_IMAGE_ASPECT_STENCIL_BIT;
     if (!rr.aspectMask)
-        rr.aspectMask = range_of(v).aspectMask;
+        rr.aspectMask = logical;
     if (nv && nv->has_levels) {
         rr.baseMipLevel = (uint32_t)nv->base_level;
         rr.levelCount = nv->num_levels ? (uint32_t)nv->num_levels : VK_REMAINING_MIP_LEVELS;
@@ -11231,8 +11261,9 @@ static bool begin_rendering(replay *r, VkRect2D *area, bool layered, const VkRec
         w = (uint32_t)v[2];
         h = (uint32_t)v[3];
     }
-    bool stencil = r->st->depth.v && (r->st->depth.v->aspect & VK_IMAGE_ASPECT_STENCIL_BIT);
-    bool depth = r->st->depth.v && (r->st->depth.v->aspect & VK_IMAGE_ASPECT_DEPTH_BIT);
+    VkImageAspectFlags ds_aspects = r->st->depth.v ? nvn_vk_guest_aspect(r->st->depth.v) : 0;
+    bool stencil = ds_aspects & VK_IMAGE_ASPECT_STENCIL_BIT;
+    bool depth = ds_aspects & VK_IMAGE_ASPECT_DEPTH_BIT;
     *area = (VkRect2D){ { 0, 0 }, { w, h } };
     VkRect2D ra = *area;
     if (part && part->offset.x >= 0 && part->offset.y >= 0 && part->extent.width && part->extent.height &&
@@ -11583,20 +11614,21 @@ static int clear_depth_stencil(replay *r, const nvn_cmd *e)
     uint32_t stencil = (uint32_t)e->x[2], stencil_mask = (uint32_t)e->x[3] & 0xff;
     if (!r->st->depth.v)
         return nvn_vk_stop(r, "nvnCommandBufferClearDepthStencil without a depth target");
-    if (stencil_mask && stencil_mask != 0xff && (r->st->depth.v->aspect & VK_IMAGE_ASPECT_STENCIL_BIT)) {
+    VkImageAspectFlags logical = nvn_vk_guest_aspect(r->st->depth.v);
+    if (stencil_mask && stencil_mask != 0xff && (logical & VK_IMAGE_ASPECT_STENCIL_BIT)) {
         rc = clear_one(r, r->st->depth, clear_part(r), NULL, stencil_mask, stencil, nvn_cmd_name(e->op));
         if (rc != RL_OK)
             return rc;
         stencil_mask = 0; /* The ordinary clear below still handles an enabled depth write. */
     }
     VkImageAspectFlags aspect = 0;
-    if (depth_mask && (r->st->depth.v->aspect & VK_IMAGE_ASPECT_DEPTH_BIT))
+    if (depth_mask && (logical & VK_IMAGE_ASPECT_DEPTH_BIT))
         aspect |= VK_IMAGE_ASPECT_DEPTH_BIT;
-    if (stencil_mask && (r->st->depth.v->aspect & VK_IMAGE_ASPECT_STENCIL_BIT))
+    if (stencil_mask && (logical & VK_IMAGE_ASPECT_STENCIL_BIT))
         aspect |= VK_IMAGE_ASPECT_STENCIL_BIT;
     if (!aspect)
         return RL_OK;
-    if (r->st->depth.v->sync_pending && aspect == r->st->depth.v->aspect && !r->st->cond_buf &&
+    if (r->st->depth.v->sync_pending && aspect == logical && !r->st->cond_buf &&
         nvn_vk_clears_all(r, &r->st->depth))
         r->st->depth.v->sync_pending = false;
     VkRect2D area, part = clear_part(r);
@@ -12490,6 +12522,8 @@ static int copy_buffer_to_texture(replay *r, const nvn_cmd *e)
         return RL_PENDING;
     if (dst->d.samples > 1)
         return nvn_vk_stop(r, "nvnCommandBufferCopyBufferToTexture into a texture of %u samples", dst->d.samples);
+    if (dst->aspect != nvn_vk_guest_aspect(dst))
+        return nvn_vk_stop(r, "nvnCommandBufferCopyBufferToTexture: format %u has combined fallback backing", dst->d.format);
     nvn_copy_pitch p;
     if (!nvn_copy_pitch_of(dst->d.format, rg, (uint32_t)e->x[NVN_COPY_ROW_STRIDE_ARG],
                            (uint32_t)e->x[NVN_COPY_IMAGE_STRIDE_ARG], &p))
@@ -12595,6 +12629,8 @@ static int copy_texture_to_buffer(replay *r, const nvn_cmd *e)
     vimg *src = image_of(r, e->x[1]);
     if (!src)
         return RL_PENDING;
+    if (src->aspect != nvn_vk_guest_aspect(src))
+        return nvn_vk_stop(r, "nvnCommandBufferCopyTextureToBuffer: format %u has combined fallback backing", src->d.format);
     VkImageAspectFlags a;
     bool ds = src->aspect == (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT);
     if (!src->decoded && (src->format != nvn_vk_format(src->d.format, &a) || src->aspect != a))
