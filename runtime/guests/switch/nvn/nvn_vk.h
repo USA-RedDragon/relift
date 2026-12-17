@@ -636,30 +636,13 @@ void nvn_cmd_push(VkPipelineLayout layout, VkShaderStageFlags flags, uint32_t nb
 void nvn_cmd_bind_vertex(uint32_t binding, VkBuffer buf, VkDeviceSize off);
 void nvn_cmd_bind_index(VkBuffer buf, VkDeviceSize off, VkIndexType type);
 
-/** @brief The host function of cmd, counted when nvn_vk_count_on is set. */
-/**
- * @brief Counts host Vulkan calls: a full barrier with no call since the one before it is left out. Calls count in
- * the replay's recording context (any thread), or in the context of a thread that prepares a replay range on its own
- * (nvn_vk_rctx_use), which points nvn_vk_call_seq_tl at that context's count.
- */
-extern uint64_t *const nvn_vk_call_seq_main;
-extern _Thread_local uint64_t *nvn_vk_call_seq_tl;
+/** @brief Producer only: a command was encoded or passed directly to the driver. */
+void nvn_vk_command_note(void);
+/** @brief A reused command buffer starts with no preceding barrier. */
+void nvn_vk_command_begin(void);
 
-static inline uint64_t *nvn_vk_call_seq_at(void)
-{
-    uint64_t *p = nvn_vk_call_seq_tl;
-    return __builtin_expect(p != NULL, 0) ? p : nvn_vk_call_seq_main;
-}
-
-/** @brief Orders an unclassified recording command before its encoder or an external recorder runs. */
+/** @brief Orders an unclassified recording command before its encoder runs. */
 void nvn_vk_before_cmd(unsigned cmd);
-
-/** @brief Counts and orders a host command made through a function pointer of its own (not VK()). */
-static inline void nvn_vk_call_note(void)
-{
-    nvn_vk_before_cmd(VKG_COUNT);
-    __atomic_fetch_add(nvn_vk_call_seq_at(), 1, __ATOMIC_RELAXED);
-}
 
 /**
  * @brief A recording context: what recording a batch's commands keeps between commands (the open render pass and
@@ -770,10 +753,9 @@ void nvn_vk_tline_open(const char *path);
 /** @brief A replay job (J), its caller's wait (A), or a display pacing wait (V) on the host timeline. */
 void nvn_vk_tline_span(char kind, int64_t lo, int64_t hi, const char *name);
 
-/** @brief Count a Vulkan call once on the producer, including calls with a specialized encoder. */
+/** @brief Optional host-call statistics only. Dispatch lookup records no command. */
 static inline void nvn_vk_note_call(unsigned cmd)
 {
-    __atomic_fetch_add(nvn_vk_call_seq_at(), 1, __ATOMIC_RELAXED);
     if (__builtin_expect(nvn_vk_count_on != 0, 0))
         nvn_stat_add(&nvn_vk_calls[cmd], 1);
 }

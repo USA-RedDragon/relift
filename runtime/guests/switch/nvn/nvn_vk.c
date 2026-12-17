@@ -244,9 +244,9 @@ struct nvn_rctx {
         bool open;
         cs_set done, next;
     } open_cs;
-    /** @brief Calls recorded with this context (nvn_vk_note_call); the barrier dedupe compares it. */
-    uint64_t call_seq;
-    /** @brief The command buffer and call count right after the last full barrier recorded (nvn_vk_barrier). */
+    /** @brief Only the producer of this context advances the encoded command sequence. */
+    uint64_t command_seq;
+    /** @brief Command buffer and sequence just after the last full barrier. */
     VkCommandBuffer bar_cb;
     uint64_t bar_seq;
     /**
@@ -333,7 +333,7 @@ struct nvn_rctx {
 /** @brief Every attachment bit of open_pass.wrote and read. */
 #define ALL_ATTACHMENTS ((1u << (MAX_RT + 1)) - 1)
 
-static struct nvn_rctx rc_main = { .next_writes = ALL_ATTACHMENTS };
+static struct nvn_rctx rc_main = { .next_writes = ALL_ATTACHMENTS, .bar_seq = UINT64_MAX };
 static bool arena_tracking(void);
 /** @brief Entries of a bank memo (the batch's, and a range window's). */
 #define BANK_CACHE 512u
@@ -346,8 +346,6 @@ static bool arena_tracking(void);
 #define RANGE_ALIGN 256ull
 /** @brief The context the calling thread records with when it is not the replay's (nvn_vk_rctx_use). */
 static _Thread_local struct nvn_rctx *rc_cur;
-_Thread_local uint64_t *nvn_vk_call_seq_tl;
-uint64_t *const nvn_vk_call_seq_main = &rc_main.call_seq;
 
 static inline __attribute__((always_inline)) struct nvn_rctx *RC(void)
 {
@@ -377,16 +375,12 @@ void nvn_vk_rctx_free(nvn_rctx *c)
 
 void nvn_vk_rctx_copy(nvn_rctx *to, const nvn_rctx *from)
 {
-    /* The call count is counted by other threads too (the reports thread's calls): read it as they write it. The
-     * arena window is to's own: its buffers are kept and emptied. */
+    /* Copy the barrier and its sequence together. The arena and logs remain private. */
     const nvn_rctx *f = from ? from : &rc_main;
     __typeof__(to->effects) journal = to->effects;
     __typeof__(to->arena) keep = to->arena;
     __typeof__(to->marks) keep_marks = to->marks;
-    size_t at = offsetof(nvn_rctx, call_seq), past = at + sizeof f->call_seq;
-    memcpy(to, f, at);
-    memcpy((uint8_t *)to + past, (const uint8_t *)f + past, sizeof *to - past);
-    to->call_seq = __atomic_load_n(&f->call_seq, __ATOMIC_RELAXED);
+    *to = *f;
     to->failed = NULL;
     to->effects = journal;
     to->binds_pool = false;
@@ -407,15 +401,9 @@ static void draw_history_join(const nvn_draw_batch *tail);
 
 static void rctx_publish_state(const nvn_rctx *from)
 {
-    /* The replay's call count goes on from its own value (other threads count calls into it too); the barrier the
-     * range recorded last keeps its distance from the count, so a barrier right after the range is dropped exactly
-     * when it would have been with the range recorded in place. */
-    uint64_t since = from->call_seq - from->bar_seq;
-    size_t at = offsetof(nvn_rctx, call_seq), past = at + sizeof from->call_seq;
-    memcpy(&rc_main, from, at);
-    memcpy((uint8_t *)&rc_main + past, (const uint8_t *)from + past, sizeof rc_main - past);
-    uint64_t seq = __atomic_add_fetch(&rc_main.call_seq, since + 1, __ATOMIC_RELAXED);
-    rc_main.bar_seq = seq - since;
+    /* The owner did not encode during speculation. Adopt the last barrier and
+     * the exact command position together, without inventing a join command. */
+    rc_main = *from;
     rc_main.failed = NULL;
     memset(&rc_main.arena, 0, sizeof rc_main.arena);
     memset(&rc_main.marks, 0, sizeof rc_main.marks);
@@ -520,7 +508,6 @@ void nvn_vk_rctx_use(nvn_rctx *c)
     if (c)
         nvn_draw_range_begin();
     rc_cur = c;
-    nvn_vk_call_seq_tl = c ? &c->call_seq : NULL;
 }
 
 /** @brief Signal and actual wake can be separate when the mutex is still held. */
@@ -4031,18 +4018,24 @@ static void bar_note(void *at);
 static _Thread_local VkCommandBuffer cs_recording_cb, cs_clean_cb;
 static _Thread_local bool cs_guest_debt, cs_guest_next;
 
+void nvn_vk_command_begin(void) { RC()->bar_cb = NULL; }
+void nvn_vk_command_note(void) { RC()->command_seq++; }
+
 void nvn_vk_barrier(VkCommandBuffer cb)
 {
     bool own_batch = cb && cb == cs_recording_cb;
     if (own_batch)
         cs_guest_debt = cs_guest_next = false;
-    /* A full barrier right after another in the same command buffer, with nothing recorded between them, orders
+    /* A full barrier right after another in the same command buffer, with no producer command between them, orders
      * nothing the first did not: it is left out. */
-    if (cb == RC()->bar_cb && __atomic_load_n(&RC()->call_seq, __ATOMIC_RELAXED) == RC()->bar_seq) {
+    if (cb == RC()->bar_cb && RC()->command_seq == RC()->bar_seq) {
         if (own_batch)
             cs_clean_cb = cb;
         return;
-    }
+    /* Direct recordings need not start a recorder batch. The thread issuing
+     * a full barrier is the producer for subsequent direct commands too. */
+    if (!rc_cur && !__atomic_load_n(&nvn_rec_busy, __ATOMIC_RELAXED))
+        nvn_rec_direct_producer(cb);
     bar_note(__builtin_return_address(0));
     VkMemoryBarrier b = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
                           .srcAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
@@ -4052,7 +4045,7 @@ void nvn_vk_barrier(VkCommandBuffer cb)
     if (own_batch)
         cs_clean_cb = cb;
     RC()->bar_cb = cb;
-    RC()->bar_seq = __atomic_load_n(&RC()->call_seq, __ATOMIC_RELAXED);
+    RC()->bar_seq = RC()->command_seq;
 }
 
 /** @brief The size of nvn_vk_fill's pattern buffer, the length of each copy past NVN_VK_FILL_LIMIT. */
@@ -4210,6 +4203,8 @@ static void cs_close(void)
 
 void nvn_vk_before_cmd(unsigned cmd)
 {
+    if (rc_cur)
+        return;
     if (cmd == VKG_vkCmdDispatch && !cs_guest_next)
         return;
     if (cs_guest_debt)
@@ -8046,6 +8041,7 @@ static bool held_begin(replay *r, held_run *h)
         return false;
     }
     nvn_vk_begin(r);
+    nvn_vk_command_note(); /* No recorder thunk for this test-only command. */
     VK(vkCmdWaitEvents)(g.cb, 1, &hb.ev, VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, NULL, 0,
                         NULL, 0, NULL);
     return true;

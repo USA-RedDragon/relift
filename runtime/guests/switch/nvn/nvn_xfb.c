@@ -868,9 +868,7 @@ void nvn_xfb_draw_begin(VkCommandBuffer cb, const nvn_xfb_draw *x)
         cbufs[i] = x->counters;
         coffs[i] = 4u * i;
     }
-    nvn_vk_call_note();
     g.bind_xfb(cb, 0, x->n, x->buf, x->off, x->size);
-    nvn_vk_call_note();
     g.begin_xfb(cb, 0, x->n, cbufs, coffs);
 }
 
@@ -886,6 +884,5 @@ void nvn_xfb_draw_end(VkCommandBuffer cb, const nvn_xfb_draw *x)
         cbufs[i] = x->counters;
         coffs[i] = 4u * i;
     }
-    nvn_vk_call_note();
     g.end_xfb(cb, 0, x->n, cbufs, coffs);
 }

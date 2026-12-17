@@ -26,6 +26,8 @@ extern uint8_t nvn_rec_sync_cmds[VKG_COUNT];
 bool nvn_vk_lock_held(void);
 /** @brief Fills nvn_rec_sync_cmds (once, before the first VK() call). */
 void nvn_rec_init(void);
+/** @brief Identify a direct recording producer without starting a ring. */
+void nvn_rec_direct_producer(VkCommandBuffer cb);
 /** @brief Starts a batch on cb, which was just begun: from now its vkCmd* go to the recorder when the switch is on. */
 void nvn_rec_start(VkCommandBuffer cb);
 /** @brief Waits until the recorder has made every call handed to it; for a recorder the layer does not own. */

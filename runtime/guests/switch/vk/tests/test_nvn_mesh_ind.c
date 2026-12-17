@@ -409,7 +409,7 @@ static void draw_records(mrig *k, bool gpu, bool counted)
                 continue;
             mpush p = { .first = rec[1] };
             VK(vkCmdPushConstants)(cb, k->gpl, VK_SHADER_STAGE_MESH_BIT_EXT, 0, sizeof p, &p);
-            nvn_vk_call_note();
+            nvn_vk_command_note();
             g.draw_mesh_tasks(cb, rec[0], 1, 1);
         }
     }

@@ -17,7 +17,7 @@ ROOT = NVN.parents[2]
 FLAGS = "-std=c11 -D_GNU_SOURCE -D_DARWIN_C_SOURCE -DRL_BUILDING_RUNTIME -DRL_CHECKS -Icore/include -Icore -Icpus/arm64/include -Icpus/arm64 -Iguests/switch -Igpuapi/vk -Iguests/switch/vk -Igpuapi/vk/gen -Iguests/switch/nvn -Ithird_party/zstd -O1 -fno-inline -fno-discard-value-names -gline-tables-only -S -emit-llvm -mcx16".split()
 ID = r'[-.$\w]+'
 VAR = r'[%@]' + ID
-TLS = {'rc_cur', 't_seg', 't_log', 't_cc', 'nvn_vk_call_seq_tl', 'nvn_range_read_guard'}
+TLS = {'rc_cur', 't_seg', 't_log', 't_cc', 'nvn_range_read_guard'}
 
 
 # Non-replay APIs: synchronization, allocation, diagnostics, queries, pure

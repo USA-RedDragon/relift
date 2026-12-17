@@ -470,11 +470,6 @@ static void claim_or_wait(uint32_t s)
 static void *reports_main(void *arg)
 {
     rl_thread_name("relift-reports");
-    /* Timeline waits and query readbacks on this thread never record into
-     * the replay command buffer. They must not break barrier deduplication
-     * on the owner according to when a previous batch happens to finish. */
-    static _Thread_local uint64_t report_calls;
-    nvn_vk_call_seq_tl = &report_calls;
     (void)arg;
     pthread_mutex_lock(&rq.mu);
     for (;;) {

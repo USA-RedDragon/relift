@@ -3924,16 +3924,13 @@ void nvn_cond_begin(const nvn_gfx *st)
         VkDeviceSize offset;
         uint32_t flags;
     } bi = { (VkStructureType)1000081002, NULL, st->cond_buf, st->cond_off, 0 };
-    nvn_vk_call_note();
     g.begin_cond(g.cb, &bi);
 }
 
 void nvn_cond_end(const nvn_gfx *st)
 {
-    if (st->cond_buf && !NVN_OWNER("an unrecordable device predicate")) {
-        nvn_vk_call_note();
+    if (st->cond_buf && !NVN_OWNER("an unrecordable device predicate"))
         g.end_cond(g.cb);
-    }
 }
 
 static int render_enabled(replay *r, bool *run, bool gpu);
@@ -5412,7 +5409,6 @@ void nvn_mesh_ind_draw(VkCommandBuffer cb, const nvn_mesh_ind *ind)
 {
     if (NVN_OWNER("a native indirect mesh command"))
         return;
-    nvn_vk_call_note();
     if (ind->cnt)
         g.draw_mesh_indirect_count(cb, mind.buf, 0, mind.buf, MESH_IND_COUNT_AT, ind->max, 12);
     else
@@ -5517,7 +5513,6 @@ static int draw_mesh_native(replay *r, module *const *mods, pipe_key *k, uint32_
     nvn_cmd_push(d.layout, FIXED_STAGES, sizeof fp, &fp);
     dynamic_state(r, area, k);
     nvn_cond_begin(st);
-    nvn_vk_call_note();
     if (!ind)
         g.draw_mesh_tasks(g.cb, count, 1, 1);
     else
@@ -7722,9 +7717,7 @@ void nvn_shading_rate_bind(const nvn_gfx *st)
         pal[i].count = 16;
         pal[i].entries = entries[i];
     }
-    nvn_vk_call_note();
     g.bind_shading_rate_image(g.cb, st->shading.view, VK_IMAGE_LAYOUT_GENERAL);
-    nvn_vk_call_note();
     g.set_shading_rate_palette(g.cb, 0, count, pal);
 }
 

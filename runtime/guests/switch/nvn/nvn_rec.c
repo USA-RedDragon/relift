@@ -37,8 +37,8 @@
  * batches. RELIFT_NVN_RECORDER=check runs the recorder and hashes every call twice, as encoded and as the recorder
  * decoded it again for the driver; a batch whose two hashes differ is logged as an error.
  *
- * Barrier dedupe (nvn_vk_barrier) follows calls as they are encoded. The recorder counts its own host calls
- * separately, so when it creates a descriptor pool cannot decide where replay drops a barrier.
+ * Barrier dedupe follows commands at the producer's encoder, not VK() lookups or host-side records.
+ * Neither decoding nor the timing of background Vulkan calls can separate two producer barriers.
  */
 #include "nvn_rec.h"
 #include <relift/thread_name.h>
@@ -165,8 +165,18 @@ static inline uint64_t vset_bits(VkDescriptorSet s)
 /** @brief The recorder's: the graphics pipeline its batch has bound (RELIFT_NVN_SPLIT_PIPE dedupe), NULL when unknown. */
 static VkPipeline rec_gfx;
 
-/** @brief The thread started a batch with the recorder (the replay thread); it stays a recording thread. */
-static __thread bool t_owner;
+/* Direct recordings can bypass nvn_rec_start. Remember their buffer on the
+ * producer, without granting that thread ownership of a future recorder ring. */
+static __thread struct {
+    bool ring, direct;
+    VkCommandBuffer cb;
+} t_owner;
+
+void nvn_rec_direct_producer(VkCommandBuffer cb)
+{
+    t_owner.direct = true;
+    t_owner.cb = cb;
+}
 
 /**
  * @brief A segment's buffer holds records of this header then their payload (8-aligned): the run function, the
@@ -207,7 +217,7 @@ static void seg_give(nvn_rec_seg *s, uint32_t id, void (*run)(const void *), voi
  * @brief Whether the calling thread records the batch: the one that started it, or one holding the layer's lock (a
  * present appends its copy so). Another thread's calls name nothing the batch's calls do and never wait for them.
  */
-static inline bool producer(void) { return t_owner || nvn_vk_lock_held(); }
+static inline bool producer(void) { return t_owner.ring || nvn_vk_lock_held(); }
 
 static inline void relax(void)
 {
@@ -261,10 +271,6 @@ static void wake_waiters(void)
 static void *recorder_main(void *arg)
 {
     rl_thread_name("relift-record");
-    /* Descriptor pool creation can go through VK() while decoding. Only
-     * the producer's encoded calls separate barriers, not these host calls. */
-    static _Thread_local uint64_t recorder_calls;
-    nvn_vk_call_seq_tl = &recorder_calls;
     (void)arg;
     for (;;) {
         uint64_t t = R.tail;
@@ -409,7 +415,7 @@ void nvn_rec_external(VkCommandBuffer cb)
         seg_fault("a command buffer recorded outside the layer");
     /* External recorders use their own Vulkan table. Even with the recorder thread off, their writes separate
      * the input and output barriers: the second cannot be elided as a duplicate of the first. */
-    nvn_vk_call_note();
+    nvn_vk_command_note();
 #ifdef RL_CHECKS
     if (nvn_rec_busy && cb == R.cb && producer() && getenv("NVN_DIFF_TRACE"))
         abort();
@@ -467,6 +473,8 @@ void nvn_rec_start(VkCommandBuffer cb)
 {
     if (nvn_rec_busy)
         stop();
+    nvn_rec_direct_producer(cb);
+    nvn_vk_command_begin();
     V.on = false;
     V.next = V.joined = 0;
     /* the ring is drained (stop above): the recorder is idle, and the new command buffer has nothing bound */
@@ -512,7 +520,7 @@ void nvn_rec_start(VkCommandBuffer cb)
         return;
     if (!ring && m != 2)
         return;
-    t_owner = true;
+    t_owner.ring = true;
     R.cb = cb;
     R.ring_on = ring;
     R.check = m == 2;
@@ -532,7 +540,7 @@ void nvn_rec_start(VkCommandBuffer cb)
  * cb is not the recorded command buffer, the record is too big, or encodable is false (the ring is drained first,
  * so the call made at once follows every call before it).
  */
-static void *take(VkCommandBuffer cb, size_t n, bool encodable)
+static void *take_record(VkCommandBuffer cb, size_t n, bool encodable)
 {
     if (__builtin_expect(t_seg != NULL, 0))
         return seg_take(t_seg, cb, n, encodable);
@@ -561,7 +569,24 @@ static void *take(VkCommandBuffer cb, size_t n, bool encodable)
     return R.ring + off + sizeof(rec_hdr);
 }
 
-/** @brief Puts the record take gave (n bytes written at p) in the ring, or in check mode without the ring runs it. */
+/* Only command encoders come through here. Both the ring and direct fallback
+ * issue a command. Standalone test segments without a replay context own no
+ * barrier state; host records and segment reservations use take_record directly. */
+static void *take(VkCommandBuffer cb, size_t n, bool encodable)
+{
+    bool recording;
+    if (t_seg)
+        recording = nvn_vk_range_worker();
+    else if (__atomic_load_n(&nvn_rec_busy, __ATOMIC_RELAXED))
+        recording = producer() && cb == R.cb;
+    else
+        recording = (t_owner.direct && cb == t_owner.cb) || (nvn_vk_lock_held() && cb == g.cb);
+    if (recording)
+        nvn_vk_command_note();
+    return take_record(cb, n, encodable);
+}
+
+/** @brief Puts the reserved record in the ring, or in check mode without the ring runs it. */
 static void give(uint32_t id, void (*run)(const void *), void *p, size_t n)
 {
     if (__builtin_expect(t_seg != NULL, 0)) {
@@ -619,7 +644,7 @@ void nvn_rec_seg_free(nvn_rec_seg *s)
 
 bool nvn_rec_seg_ready(void)
 {
-    return __atomic_load_n(&nvn_rec_busy, __ATOMIC_RELAXED) && t_owner && !t_seg && R.cb;
+    return __atomic_load_n(&nvn_rec_busy, __ATOMIC_RELAXED) && t_owner.ring && !t_seg && R.cb;
 }
 
 void nvn_rec_seg_reset(nvn_rec_seg *s, VkCommandBuffer cb)
@@ -710,7 +735,7 @@ uint64_t nvn_rec_seg_hash(const nvn_rec_seg *s)
     return h;
 }
 
-/* Reserve one ring entry without advancing the producer past it. take may
+/* Reserve one ring entry without advancing the producer past it. take_record may
  * drain an earlier prefix and insert wrap padding, but this segment is never
  * visible until the owner advances R.put. No intervening recorder calls. */
 bool nvn_rec_seg_prepare(nvn_rec_seg *s)
@@ -723,7 +748,7 @@ bool nvn_rec_seg_prepare(nvn_rec_seg *s)
         return true;
     if (!R.ring_on)
         return false;
-    void *w = take(R.cb, sizeof s, true);
+    void *w = take_record(R.cb, sizeof s, true);
     if (!w)
         return false;
     memcpy(w, &s, sizeof s);
@@ -1689,7 +1714,7 @@ static void t_update(VkDevice dev, uint32_t n, const VkWriteDescriptorSet *wr, u
         ok = k != 0;
         size += A8(wr[i].descriptorCount * info_size(k));
     }
-    uint8_t *w = take(R.cb, size, ok);
+    uint8_t *w = take_record(R.cb, size, ok);
     if (!w) {
         FN(vkUpdateDescriptorSets)(dev, n, wr, nc, cp);
         return;
@@ -1715,7 +1740,7 @@ static void x_destroy_view(const void *p)
 static void t_destroy_view(VkDevice dev, VkImageView view, const VkAllocationCallbacks *alloc)
 {
     if (!alloc && nvn_lean_on() && __atomic_load_n(&nvn_rec_busy, __ATOMIC_RELAXED) && producer() && R.ring_on) {
-        A_destroy_view *a = take(R.cb, sizeof *a, true);
+        A_destroy_view *a = take_record(R.cb, sizeof *a, true);
         if (a) {
             a->dev = dev;
             a->view = view;
@@ -1771,7 +1796,7 @@ void nvn_rec_buffers(VkDevice dev, const VkDescriptorSet sets[2], uint32_t n, co
 {
     nvn_vk_note_call(VKG_vkUpdateDescriptorSets);
     size_t size = A8(sizeof(A_buffers)) + A8(n * sizeof *writes);
-    uint8_t *w = take(R.cb, size, true);
+    uint8_t *w = take_record(R.cb, size, true);
     if (!w) {
         update_buffers(dev, sets, n, writes);
         return;
@@ -1848,7 +1873,7 @@ int nvn_rec_sets(uint32_t slot, const VkDescriptorSetLayout layouts[2], uint32_t
             sg->map_cap = cap;
         }
         size_t size = A8(sizeof(A_sets)) + A8(n * sizeof *writes);
-        uint8_t *w = take(sg->cb, size, true);
+        uint8_t *w = take_record(sg->cb, size, true);
         uint32_t id = sg->nsets;
         sg->nsets += 2;
         uint8_t *p = w;
@@ -1866,7 +1891,7 @@ int nvn_rec_sets(uint32_t slot, const VkDescriptorSetLayout layouts[2], uint32_t
     size_t size = A8(sizeof(A_sets)) + A8(n * sizeof *writes);
     if (V.on && V.next + V.joined + 2 > VSET_CAP)
         return NVN_REC_SETS_FULL;
-    uint8_t *w = V.on ? take(R.cb, size, true) : NULL;
+    uint8_t *w = V.on ? take_record(R.cb, size, true) : NULL;
     if (!w) {
         /* The recorder is not recording this batch, or took the record back (take drained the ring first): the sets
          * are made at once, from the same pools and with the same writes as the recorder makes them. */

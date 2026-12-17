@@ -32,7 +32,7 @@ static void note(char c)
         calls.order[calls.n++] = c;
 }
 
-/* The fixture records no dispatch: each nvn_vk_dispatched() is followed by nvn_vk_call_note(), the call the real one made. */
+/* The fixture records no dispatch: each nvn_vk_dispatched() is followed by nvn_vk_command_note(), the call the real one made. */
 static void fake_begin(VkCommandBuffer cb, const VkRenderingInfo *ri)
 {
     (void)cb;
@@ -347,21 +347,21 @@ TEST(nvn_dispatches_without_a_hazard_or_barrier_between_them_overlap)
     nvn_vk_dispatch_image(&img, 0, true, 0, 1, true);
     CHECK(nvn_vk_begin_dispatch(&f.r));
     nvn_vk_dispatched();
-    nvn_vk_call_note();
+    nvn_vk_command_note();
     unsigned before = calls.barriers;
     nvn_vk_dispatch_reset();
     nvn_vk_dispatch_image(&img, 0, true, 1, 1, true);
     nvn_vk_dispatch_buffer(0x200000, 0x100, true);
     CHECK(nvn_vk_begin_dispatch(&f.r));
     nvn_vk_dispatched();
-    nvn_vk_call_note();
+    nvn_vk_command_note();
     CHECK_EQ(calls.barriers, before);
     nvn_vk_dispatch_reset();
     nvn_vk_dispatch_image(&img, 1, true, 0, 1, true);
     nvn_vk_dispatch_buffer(0x300000, 0x100, false);
     CHECK(nvn_vk_begin_dispatch(&f.r));
     nvn_vk_dispatched();
-    nvn_vk_call_note();
+    nvn_vk_command_note();
     CHECK_EQ(calls.barriers, before);
     nvn_vk_game_barrier(&f.r);
     CHECK_EQ(calls.barriers, before + 1);
@@ -378,25 +378,25 @@ TEST(nvn_a_dispatch_touching_what_an_open_one_writes_waits_for_it)
     nvn_vk_dispatch_image(&img, 1, true, 0, 1, true);
     CHECK(nvn_vk_begin_dispatch(&f.r));
     nvn_vk_dispatched();
-    nvn_vk_call_note();
+    nvn_vk_command_note();
     unsigned before = calls.barriers;
     nvn_vk_dispatch_reset();
     nvn_vk_dispatch_image(&img, 0, false, 0, 1, false);
     CHECK(nvn_vk_begin_dispatch(&f.r));
     nvn_vk_dispatched();
-    nvn_vk_call_note();
+    nvn_vk_command_note();
     CHECK_EQ(calls.barriers, before + 1);
     nvn_vk_dispatch_reset();
     nvn_vk_dispatch_buffer(0x200000, 0x100, false);
     CHECK(nvn_vk_begin_dispatch(&f.r));
     nvn_vk_dispatched();
-    nvn_vk_call_note();
+    nvn_vk_command_note();
     CHECK_EQ(calls.barriers, before + 1);
     nvn_vk_dispatch_reset();
     nvn_vk_dispatch_buffer(0x2000f0, 0x10, true);
     CHECK(nvn_vk_begin_dispatch(&f.r));
     nvn_vk_dispatched();
-    nvn_vk_call_note();
+    nvn_vk_command_note();
     CHECK_EQ(calls.barriers, before + 2);
     teardown(&f);
 }
@@ -409,7 +409,7 @@ TEST(nvn_any_other_command_after_open_dispatches_waits_for_them)
     nvn_vk_dispatch_buffer(0x200000, 0x100, true);
     CHECK(nvn_vk_begin_dispatch(&f.r));
     nvn_vk_dispatched();
-    nvn_vk_call_note();
+    nvn_vk_command_note();
     unsigned before = calls.barriers;
     VkRect2D area;
     CHECK(nvn_vk_begin_rendering(&f.r, &area));
@@ -428,19 +428,19 @@ TEST(nvn_a_view_of_every_layer_covers_each_layers_levels)
     nvn_vk_dispatch_image(&img, 0, true, 1, 1, true);
     CHECK(nvn_vk_begin_dispatch(&f.r));
     nvn_vk_dispatched();
-    nvn_vk_call_note();
+    nvn_vk_command_note();
     unsigned before = calls.barriers;
     nvn_vk_dispatch_reset();
     nvn_vk_dispatch_image(&img, 1, true, 0, 0, true);
     CHECK(nvn_vk_begin_dispatch(&f.r));
     nvn_vk_dispatched();
-    nvn_vk_call_note();
+    nvn_vk_command_note();
     CHECK_EQ(calls.barriers, before);
     nvn_vk_dispatch_reset();
     nvn_vk_dispatch_image(&img, 0, false, 0, 0, false);
     CHECK(nvn_vk_begin_dispatch(&f.r));
     nvn_vk_dispatched();
-    nvn_vk_call_note();
+    nvn_vk_command_note();
     CHECK_EQ(calls.barriers, before + 1);
     teardown(&f);
 }
@@ -455,19 +455,19 @@ TEST(nvn_dispatches_writing_other_levels_of_every_face_overlap)
     nvn_vk_dispatch_image(&cube, 0, true, 0, 0, true);
     CHECK(nvn_vk_begin_dispatch(&f.r));
     nvn_vk_dispatched();
-    nvn_vk_call_note();
+    nvn_vk_command_note();
     unsigned before = calls.barriers;
     nvn_vk_dispatch_reset();
     nvn_vk_dispatch_image(&cube, 1, true, 0, 0, true);
     CHECK(nvn_vk_begin_dispatch(&f.r));
     nvn_vk_dispatched();
-    nvn_vk_call_note();
+    nvn_vk_command_note();
     CHECK_EQ(calls.barriers, before);
     nvn_vk_dispatch_reset();
     nvn_vk_dispatch_image(&cube, 0, false, 1, 1, false);
     CHECK(nvn_vk_begin_dispatch(&f.r));
     nvn_vk_dispatched();
-    nvn_vk_call_note();
+    nvn_vk_command_note();
     CHECK_EQ(calls.barriers, before + 1);
     teardown(&f);
 }
@@ -491,7 +491,7 @@ TEST(nvn_dispatches_writing_other_faces_of_a_cube_overlap)
         nvn_vk_dispatch_image(&cube, 0, true, face, 1, true);
         CHECK(nvn_vk_begin_dispatch(&f.r));
         nvn_vk_dispatched();
-        nvn_vk_call_note();
+        nvn_vk_command_note();
         if (face == 0)
             before = calls.barriers;
     }
@@ -500,7 +500,7 @@ TEST(nvn_dispatches_writing_other_faces_of_a_cube_overlap)
     nvn_vk_dispatch_image(&cube, 0, true, 5, 1, false);
     CHECK(nvn_vk_begin_dispatch(&f.r));
     nvn_vk_dispatched();
-    nvn_vk_call_note();
+    nvn_vk_command_note();
     CHECK_EQ(calls.barriers, before + 1);
     teardown(&f);
 }
@@ -513,19 +513,19 @@ TEST(nvn_a_dispatch_storing_through_global_addresses_waits_and_is_waited_for)
     nvn_vk_dispatch_buffer(0x200000, 0x100, true);
     CHECK(nvn_vk_begin_dispatch(&f.r));
     nvn_vk_dispatched();
-    nvn_vk_call_note();
+    nvn_vk_command_note();
     unsigned before = calls.barriers;
     nvn_vk_dispatch_reset();
     nvn_vk_dispatch_anywhere();
     CHECK(nvn_vk_begin_dispatch(&f.r));
     nvn_vk_dispatched();
-    nvn_vk_call_note();
+    nvn_vk_command_note();
     CHECK_EQ(calls.barriers, before + 1);
     nvn_vk_dispatch_reset();
     nvn_vk_dispatch_buffer(0x900000, 0x100, false);
     CHECK(nvn_vk_begin_dispatch(&f.r));
     nvn_vk_dispatched();
-    nvn_vk_call_note();
+    nvn_vk_command_note();
     CHECK_EQ(calls.barriers, before + 2);
     teardown(&f);
 }
@@ -544,13 +544,13 @@ TEST(nvn_a_dispatch_writing_an_image_through_a_register_handle_is_ordered_before
     nvn_vk_dispatch_anywhere();
     CHECK(nvn_vk_begin_dispatch(&f.r));
     nvn_vk_dispatched();
-    nvn_vk_call_note();
+    nvn_vk_command_note();
     unsigned before = calls.barriers;
     nvn_vk_dispatch_reset();
     nvn_vk_dispatch_image(&img, 0, true, 0, 1, false);
     CHECK(nvn_vk_begin_dispatch(&f.r));
     nvn_vk_dispatched();
-    nvn_vk_call_note();
+    nvn_vk_command_note();
     CHECK_EQ(calls.barriers, before + 1);
     teardown(&f);
 }
@@ -564,13 +564,13 @@ TEST(nvn_dispatches_run_one_after_another_unless_the_game_set_the_overlap_mode)
     nvn_vk_dispatch_buffer(0x200000, 0x100, true);
     CHECK(nvn_vk_begin_dispatch(&f.r));
     nvn_vk_dispatched();
-    nvn_vk_call_note();
+    nvn_vk_command_note();
     unsigned before = calls.barriers;
     nvn_vk_dispatch_reset();
     nvn_vk_dispatch_buffer(0x300000, 0x100, true);
     CHECK(nvn_vk_begin_dispatch(&f.r));
     nvn_vk_dispatched();
-    nvn_vk_call_note();
+    nvn_vk_command_note();
     CHECK_EQ(calls.barriers, before + 1);
     nvn_cmd mode = { .op = NVN_CMD_SET_COMPUTE_OVERLAP_MODE, .x = { 0, 1 } };
     CHECK_EQ(nvn_draw_cmd(&f.r, &mode), RL_OK);
@@ -579,7 +579,7 @@ TEST(nvn_dispatches_run_one_after_another_unless_the_game_set_the_overlap_mode)
     nvn_vk_dispatch_buffer(0x400000, 0x100, true);
     CHECK(nvn_vk_begin_dispatch(&f.r));
     nvn_vk_dispatched();
-    nvn_vk_call_note();
+    nvn_vk_command_note();
     CHECK_EQ(calls.barriers, before + 1);
     mode.x[1] = 0;
     CHECK_EQ(nvn_draw_cmd(&f.r, &mode), RL_OK);
@@ -587,7 +587,7 @@ TEST(nvn_dispatches_run_one_after_another_unless_the_game_set_the_overlap_mode)
     nvn_vk_dispatch_buffer(0x500000, 0x100, true);
     CHECK(nvn_vk_begin_dispatch(&f.r));
     nvn_vk_dispatched();
-    nvn_vk_call_note();
+    nvn_vk_command_note();
     CHECK_EQ(calls.barriers, before + 2);
     teardown(&f);
 }
@@ -683,7 +683,7 @@ static void workload_dispatch(fixture *f, bool write)
     nvn_vk_dispatch_buffer(f->a.storage, f->a.d.size, write);
     CHECK(nvn_vk_begin_dispatch(&f->r));
     nvn_vk_dispatched();
-    nvn_vk_call_note();
+    nvn_vk_command_note();
     note('D');
 }
 

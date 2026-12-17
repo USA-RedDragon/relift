@@ -221,6 +221,79 @@ static void install(void)
 
 #define H(x) ((uint64_t)(uintptr_t)(x))
 
+/* Exercise the dispatch boundary used by the real background loops, without
+ * starting an endless queue or requiring a particular driver's extensions. */
+static void *background_lookup(void *arg)
+{
+    (void)nvn_vk_fn(*(const unsigned *)arg);
+    return NULL;
+}
+
+static void *background_dispatch(void *arg)
+{
+    VK(vkCmdDispatch)((VkCommandBuffer)arg, 1, 1, 1);
+    return NULL;
+}
+
+TEST(nvn_only_encoded_commands_separate_producer_barriers)
+{
+    static const struct {
+        const char *thread;
+        unsigned id;
+    } sources[] = {
+        { "submit_main", VKG_vkQueueSubmit },
+        { "retire_main", VKG_vkWaitForFences },
+        { "retire_main", VKG_vkSignalSemaphore },
+        { "land_main", VKG_vkWaitSemaphores },
+        { "reap_main", VKG_vkWaitSemaphores },
+        { "exact_main", VKG_vkCreateGraphicsPipelines },
+        { "saver_main", VKG_vkGetPipelineCacheData },
+        { "reports_main", VKG_vkGetQueryPoolResults },
+        { "recorder_main", VKG_vkCreateDescriptorPool },
+    };
+    vkf_fns saved = g.fns;
+    install();
+    memset(&drv, 0, sizeof drv);
+    drv.main = pthread_self();
+    uint32_t counting = nvn_vk_count_on;
+    nvn_vk_count_on = 1;
+    unsigned failures = 0;
+    for (unsigned i = 0; i < sizeof sources / sizeof *sources; i++) {
+        VkCommandBuffer cb = (VkCommandBuffer)H(0x5100 + i);
+        unsigned id = sources[i].id;
+        uint64_t before = drv.barriers, stats = nvn_vk_calls[id];
+        nvn_vk_barrier(cb);
+        pthread_t t;
+        CHECK_EQ(pthread_create(&t, NULL, background_lookup, &id), 0);
+        CHECK_EQ(pthread_join(t, NULL), 0);
+        nvn_vk_barrier(cb);
+        CHECK_EQ(nvn_vk_calls[id] - stats, 1u);
+        if (drv.barriers - before != 1) {
+            fprintf(stderr, "%s %s: %llu barriers, expected one\n", sources[i].thread, vkg_cmds[id].name,
+                    (unsigned long long)(drv.barriers - before));
+            failures++;
+        }
+    }
+    nvn_vk_count_on = counting;
+    /* Merely obtaining a thunk is not a command; invoking it is, even if cached. */
+    VkCommandBuffer cb = (VkCommandBuffer)H(0x5200);
+    uint64_t before = drv.barriers;
+    nvn_vk_barrier(cb);
+    PFN_vkCmdDispatch dispatch = VK(vkCmdDispatch);
+    pthread_t other;
+    CHECK_EQ(pthread_create(&other, NULL, background_dispatch, (void *)H(0x5201)), 0);
+    CHECK_EQ(pthread_join(other, NULL), 0);
+    dispatch((VkCommandBuffer)H(0x5201), 1, 1, 1); /* another buffer on the producer */
+    nvn_vk_barrier(cb);
+    uint64_t adjacent = drv.barriers - before;
+    dispatch(cb, 1, 1, 1);
+    nvn_vk_barrier(cb);
+    g.fns = saved;
+    CHECK_EQ(failures, 0u);
+    CHECK_EQ(adjacent, 1u);
+    CHECK_EQ(drv.barriers - before, 2u);
+}
+
 /** @brief One batch of the scene: iteration i of passes, draws, barriers, dispatches, clears, copies and updates. */
 static void scene(VkCommandBuffer cb, uint32_t batch, uint32_t iters)
 {
@@ -644,19 +717,20 @@ TEST(nvn_recorder_hands_the_batch_back_before_an_external_capture)
         VK(vkCmdDispatch)(cb, i, 1, 1); /* stands in for the pass's draws */
         VK(vkCmdEndRendering)(cb);
     }
-    made += 60;
-    uint64_t before = __atomic_load_n(nvn_vk_call_seq_at(), __ATOMIC_RELAXED);
+    nvn_vk_barrier(cb);
+    made += 61;
     nvn_rec_external(cb);
-    CHECK(__atomic_load_n(nvn_vk_call_seq_at(), __ATOMIC_RELAXED) != before);
     /* Every encoded call reached the driver before the external one. */
     CHECK_EQ(drv.calls, made);
     uint64_t off = drv.off_thread;
     f_dispatch(cb, 7, 7, 7); /* the capture, straight to the driver */
+    nvn_vk_barrier(cb);
+    CHECK_EQ(drv.barriers, 2u);
     VkRenderingInfo ri = { .sType = VK_STRUCTURE_TYPE_RENDERING_INFO, .layerCount = 1 };
     VK(vkCmdBeginRendering)(cb, &ri);
     VK(vkCmdEndRendering)(cb);
     /* The rest of the batch is made on the calling thread, in order. */
-    CHECK_EQ(drv.calls, made + 3);
+    CHECK_EQ(drv.calls, made + 4);
     CHECK_EQ(drv.off_thread, off);
     VK(vkEndCommandBuffer)(cb);
     nvn_rec_test_mode(-1, true);
@@ -688,7 +762,9 @@ TEST(nvn_recorder_owns_draw_buffer_writes_even_for_wide_sets)
                                              .descriptorType = i % 3 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
                                                                     : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER };
         }
-        uint64_t before = __atomic_load_n(nvn_vk_call_seq_at(), __ATOMIC_RELAXED);
+        uint32_t counting = nvn_vk_count_on;
+        nvn_vk_count_on = 1;
+        uint64_t before = nvn_vk_calls[VKG_vkUpdateDescriptorSets];
         if (!mode)
             VK(vkUpdateDescriptorSets)(NULL, 65, wr, 0, NULL);
         else {
@@ -698,7 +774,8 @@ TEST(nvn_recorder_owns_draw_buffer_writes_even_for_wide_sets)
             nvn_rec_buffers(NULL, sets, 65, writes);
             memset(writes, 0, sizeof writes);
         }
-        CHECK_EQ(__atomic_load_n(nvn_vk_call_seq_at(), __ATOMIC_RELAXED) - before, 1u);
+        CHECK_EQ(nvn_vk_calls[VKG_vkUpdateDescriptorSets] - before, 1u);
+        nvn_vk_count_on = counting;
         memset(info, 0, sizeof info);
         VK(vkEndCommandBuffer)(cb);
         if (!mode)
