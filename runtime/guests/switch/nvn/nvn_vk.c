@@ -1,3 +1,5 @@
+#define NVN_COMMIT_RESTORE
+#include "nvn_memory.h"
 /**
  * @file nvn_vk.c
  * @brief relift's Vulkan device for the NVN2 layer: command sets replayed
@@ -1747,8 +1749,8 @@ static void bring_up(void)
         VkPhysicalDeviceProperties2 p2 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &pp };
         VK(vkGetPhysicalDeviceProperties2)(g.phys, &p2);
         g.placed_align = pp.minPlacedMemoryMapAlignment ? pp.minPlacedMemoryMapAlignment : 4096;
-        if (g.placed_align < hos.vm.host_page)
-            g.placed_align = hos.vm.host_page;
+        if (g.placed_align < NVN_VM_HOST_PAGE)
+            g.placed_align = NVN_VM_HOST_PAGE;
         g.placed = VK(vkMapMemory2KHR) && VK(vkUnmapMemory2KHR);
     }
     if (!nvn_vk_staging_new_gpu(&g.arenas[0], 64ull << 20)) {
@@ -2589,7 +2591,7 @@ static bool import_locked(uint64_t guest, uint64_t size, const nvn_import *again
         return false;
     }
     nvn_watch_release(guest, size);
-    void *host = rl_mem_base() + guest;
+    const void *host = rl_mem_base() + guest;
     VkMemoryHostPointerPropertiesEXT props = { .sType = VK_STRUCTURE_TYPE_MEMORY_HOST_POINTER_PROPERTIES_EXT };
     if (VK(vkGetMemoryHostPointerPropertiesEXT)(g.dev, VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT, host,
                                                 &props) != VK_SUCCESS) {
@@ -2626,7 +2628,7 @@ static bool import_locked(uint64_t guest, uint64_t size, const nvn_import *again
     VkImportMemoryHostPointerInfoEXT imp = { .sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_HOST_POINTER_INFO_EXT,
                                              .pNext = take_back ? &moc : NULL,
                                              .handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT,
-                                             .pHostPointer = host };
+                                             .pHostPointer = (void *)(uintptr_t)host };
     VkMemoryAllocateFlagsInfo fl = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO,
                                      .pNext = &imp,
                                      .flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT |
@@ -2956,10 +2958,10 @@ bool nvn_vk_place(uint64_t guest, uint64_t size, nvn_import *out)
     }
     /* The device takes the range's bytes, then its memory takes the range's place. */
     nvn_watch_release(guest, size);
-    uint8_t *host = rl_mem_base() + guest;
+    const uint8_t *host = rl_mem_base() + guest;
     memcpy(p, host, size);
     VK(vkUnmapMemory)(g.dev, dm);
-    VkMemoryMapPlacedInfoEXT pi = { .sType = VK_STRUCTURE_TYPE_MEMORY_MAP_PLACED_INFO_EXT, .pPlacedAddress = host };
+    VkMemoryMapPlacedInfoEXT pi = { .sType = VK_STRUCTURE_TYPE_MEMORY_MAP_PLACED_INFO_EXT, .pPlacedAddress = (void *)(uintptr_t)host };
     VkMemoryMapInfoKHR mi = { .sType = VK_STRUCTURE_TYPE_MEMORY_MAP_INFO,
                               .pNext = &pi,
                               .flags = VK_MEMORY_MAP_PLACED_BIT_EXT,
@@ -2986,7 +2988,7 @@ bool nvn_vk_place(uint64_t guest, uint64_t size, nvn_import *out)
          * keeps its page through later splits. KGSL commits the pages at allocation, so this costs page tables only. */
         int64_t t0 = now_ns();
 #if defined(MADV_POPULATE_READ)
-        if (madvise(host, size, MADV_POPULATE_READ) != 0)
+        if (madvise((void *)(uintptr_t)host, size, MADV_POPULATE_READ) != 0)
 #endif
         {
             volatile const uint8_t *q = host;
@@ -3027,7 +3029,7 @@ bool nvn_vk_place(uint64_t guest, uint64_t size, nvn_import *out)
 /** @brief Gives a placement's range ordinary guest pages again, with its bytes when keep is set (see nvn_vk_unimport_keep). */
 static void unplace(nvn_import *im, bool keep)
 {
-    uint64_t guest = im->place_guest, size = im->place_size, page = hos.vm.host_page;
+    uint64_t guest = im->place_guest, size = im->place_size, page = NVN_VM_HOST_PAGE;
     if (im->direct)
         placed_remove(guest);
     nvn_watch_release(guest, size);
@@ -3037,7 +3039,7 @@ static void unplace(nvn_import *im, bool keep)
     uint8_t *bytes = NULL, *scratch = keep ? malloc(page) : NULL;
     bool lost = keep && !scratch;
     for (uint64_t at = 0; keep && scratch && at < size; at += page) {
-        rl_vm_kernel_read(&hos.vm, scratch, guest + at, page);
+        nvn_vm_kernel_read(scratch, guest + at, page);
         bool zero = true;
         for (uint64_t i = 0; i < page && zero; i += 8)
             zero = !*(const uint64_t *)(scratch + i);
@@ -3077,15 +3079,15 @@ static void unplace(nvn_import *im, bool keep)
     im->memory = NULL;
     /* The guest's own pages come back with each block's state and permissions. */
     for (uint64_t at = guest; at < guest + size;) {
-        rl_vm_block b = rl_vm_query(&hos.vm, at);
+        rl_vm_block b = nvn_vm_query(at);
         uint64_t end = b.size && b.addr + b.size < guest + size ? b.addr + b.size : guest + size;
         if (end <= at)
             end = guest + size;
-        rl_vm_set(&hos.vm, at, end - at, b.perm, b.tag, RL_VM_DISCARD);
+        nvn_vm_set(at, end - at, b.perm, b.tag, RL_VM_DISCARD);
         at = end;
     }
     for (uint64_t i = 0; i < k; i++)
-        rl_vm_kernel_write(&hos.vm, guest + where[i], bytes + i * page, page);
+        nvn_restore_pages(guest + where[i], bytes + i * page, page);
     free(where);
     free(bytes);
 }
@@ -4353,11 +4355,7 @@ typedef struct write_set {
     uint32_t nv;
     /** @brief The verify entries held once (ws_verified): no batch before can change the words, so only CPU writes are checked again. */
     bool vok;
-    struct {
-        uint64_t addr, stamp;
-        uint32_t size;
-        uint8_t b[16];
-    } v[4];
+    nvn_store_input v[4];
 } write_set;
 
 static struct {
@@ -4433,6 +4431,7 @@ static uint64_t g_writes_gen = 1, ranged_arm;
 
 void nvn_vk_mark_write_at(const char *file, int line)
 {
+    nvn_xfb_stride_forget_all();
     g_writes.all_marks++;
     ranged_arm = g_writes_gen;
     if (!g_writes.all) {
@@ -4505,6 +4504,7 @@ void nvn_vk_mark_store_at(bool marked, const char *file, int line)
         nvn_vk_mark_write_at(file, line);
         return;
     }
+    nvn_xfb_stride_forget_all();
     g_writes.marks = true;
 }
 
@@ -4582,7 +4582,7 @@ static void ws_add(write_set *w, uint64_t lo, uint64_t hi)
     w->hi[i] = hi;
 }
 
-void nvn_vk_mark_write_range(uint64_t guest, uint64_t size)
+void nvn_track_write_range(uint64_t guest, uint64_t size)
 {
     nvn_wwatch_note(guest, size, "a GPU batch (storage buffer, uniform update or copy)");
     if (!size || g_writes.all)
@@ -4592,10 +4592,22 @@ void nvn_vk_mark_write_range(uint64_t guest, uint64_t size)
         ws_add(&g_other, guest, guest + size);
 }
 
+/** Reserve every landing here, including quiet and fault-driven copies. The
+ * signal handler itself must not take locks or re-order earlier writes. */
+static void note_readback(uint64_t guest, uint64_t size)
+{
+    nvn_notify_write(guest, size, NVN_WRITE_READBACK, NULL);
+}
+
+void nvn_vk_mark_write_range(uint64_t guest, uint64_t size)
+{
+    nvn_notify_write(guest, size, NVN_WRITE_BOUND, NULL);
+}
+
 void nvn_vk_mark_uniform_update(uint64_t guest, uint64_t size, const void *data)
 {
     marking_uniform = true;
-    nvn_vk_mark_write_range(guest, size);
+    nvn_notify_write(guest, size, NVN_WRITE_DEVICE, NULL);
     marking_uniform = false;
     if (!g_ub.bytes && !(g_ub.bytes = malloc(UB_ARENA)))
         g_ub.full = true;
@@ -4686,7 +4698,27 @@ static bool ws_verified_d(const write_set *w, uint32_t depth)
     }
     /* a batch in flight is verified for good: every batch before it is older than any that may still be submitted */
     if (w != &g_writes)
-        ((write_set *)w)->vok = true;
+        ((write_set *)(uintptr_t)w)->vok = true;
+    return true;
+}
+
+/** All chained inputs come from mirrors. The landing thread can have delivered
+ * every input before the recorder retires the corresponding slots. Check their
+ * bytes then too, but never trust a partial readback or an outstanding chain. */
+static bool chained_inputs_landed(void)
+{
+    if (nvn_mirror_readback_pending() || nvn_mirror_settled_gen() < nvn_mirror_recorded_gen())
+        return false;
+    for (uint32_t i = 0; i < g_writes.nv; i++) {
+        uint64_t lo = g_writes.v[i].addr, size = g_writes.v[i].size;
+        for (uint32_t s = 0; s < NVN_SLOTS; s++)
+            if (pending[s].on && writes_into_v(&pending[s].w, lo, lo + size, 0) &&
+                (!pending[s].lands || pending[s].gen > nvn_mirror_settled_gen()))
+                return false;
+        nvn_mirror_resolve(lo, size);
+        if (nvn_watch_cpu_after(lo, size, g_writes.v[i].stamp) || memcmp(verify_bytes(lo), g_writes.v[i].b, size))
+            return false;
+    }
     return true;
 }
 
@@ -4714,6 +4746,8 @@ bool nvn_vk_mark_write_verified(const uint64_t *lo, const uint64_t *hi, uint32_t
         if (lo[i] < word + size && hi[i] > word)
             return false;
     uint32_t k = g_writes.nv;
+    /* The predicted range is conditional until verification; a baked draw stride cannot be repaired then. */
+    nvn_xfb_stride_forget_all();
     g_writes.v[k].addr = word;
     g_writes.v[k].size = size;
     g_writes.v[k].stamp = stamp;
@@ -4837,7 +4871,7 @@ static bool make_slot(uint32_t s)
  * @brief The slot after s to record into: the next one in use when its batch finished, else a new slot (up to
  * NVN_SLOTS), else the next one, which the caller waits for. RELIFT_NVN_SLOTS caps the slots for A/B runs.
  */
-static uint32_t next_slot(uint32_t s)
+static uint32_t next_slot(uint32_t s, bool deferred)
 {
     static uint32_t cap;
     if (!cap) {
@@ -4845,7 +4879,15 @@ static uint32_t next_slot(uint32_t s)
         cap = e && atoi(e) >= 2 && (uint32_t)atoi(e) <= NVN_SLOTS ? (uint32_t)atoi(e) : NVN_SLOTS;
     }
     uint32_t next = (s + 1) % g.slots_made;
-    if (next == s || (!slot_done(next) && g.slots_made < cap)) {
+    /* A speculative input still belongs to its landing. Recycling that slot
+     * immediately would synchronously settle the prediction at batch end.
+     * Prefer a free slot, or grow under the same cap as a busy GPU. */
+    bool keep = deferred && pending[next].on && pending[next].lands;
+    if (keep)
+        for (uint32_t i = 0; i < g.slots_made; i++)
+            if (!pending[i].on)
+                return i;
+    if (next == s || ((keep || !slot_done(next)) && g.slots_made < cap)) {
         if (g.slots_made < cap && make_slot(g.slots_made)) {
             next = g.slots_made++;
             if (g.slots_made > g.slots_peak) {
@@ -4932,7 +4974,17 @@ static bool submit_recorded(replay *r)
     bool chunk = g_chunk_submit && nvn_mirror_any();
     if (chunk)
         g_readback_deferred = true;
-    bool copies = !chunk && nvn_mirror_readback_pending();
+    /* No readback for a prediction. If the input is still in flight, let that
+     * landing check its own bytes, without waiting for its fence here. A hit has
+     * already requested a bitmap; a miss that cannot be verified needs one too. */
+    bool deferred = false;
+    if (g_writes.nv && !ws_verified(&g_writes)) {
+        if (!nvn_mirror_spans_pending() && landing_slot() >= 0)
+            deferred = nvn_mirror_defer_inputs(g_writes.v, g_writes.nv, nvn_vk_submitted() + 1);
+        if (!deferred && !chained_inputs_landed())
+            nvn_mirror_written_marked();
+    }
+    bool copies = !chunk && !deferred && nvn_mirror_readback_pending();
     bool appended = copies && landing_slot() >= 0 && nvn_mirror_append_readback(g.cb);
     if (copies && !appended && nvn_vk_land_outstanding())
         nvn_vk_land_note(NVN_LANDRULE_BATCH_END);
@@ -4941,12 +4993,15 @@ static bool submit_recorded(replay *r)
     if (copies && !appended && !nvn_vk_land_mirrors())
         rl_log(RL_LOG_ERROR, "nvn", "the host device failed the batch whose mirror readback was in flight");
     nvn_wait_site = end_site;
-    /* a readback recorded into this batch already (ahead of an upload, nvn_mirror_sync) goes with it */
-    bool readback = nvn_mirror_unsent_readback() || (!chunk && landing_slot() < 0 && nvn_mirror_record_readback(g.cb));
+    /* Never attach a redirect discovered concurrently by the landing thread to
+     * the very batch whose bitmap it needs. The chain consumes it after submit. */
+    bool readback = nvn_mirror_unsent_readback() ||
+                    (!chunk && !deferred && landing_slot() < 0 && nvn_mirror_record_readback(g.cb));
     if (!chunk)
         g_readback_deferred = false;
     bool lands = readback && nvn_mirror_lands();
-    if (readback && nvn_mirror_batch_writes(nvn_vk_mark_write_range))
+    /* Mirror readback covers earlier writes, not another writer after Begin. */
+    if (readback && nvn_mirror_batch_writes(note_readback))
         g_writes.marks = true;
     done_mark(g.slot, __atomic_load_n(&g_submitted, __ATOMIC_ACQUIRE) + 1);
     if (NVN_ATTR_ON())
@@ -5058,7 +5113,7 @@ static bool submit_recorded(replay *r)
     nvn_gpuprof_batch_site();
     if (NVN_ATTR_ON())
         nvn_attr_mark("submit: after the queue submit");
-    uint32_t next = next_slot(s);
+    uint32_t next = next_slot(s, deferred);
     if (NVN_ATTR_ON())
         nvn_attr_mark("submit: pick the next slot");
     const char *site = nvn_wait_site;
@@ -5127,7 +5182,7 @@ static bool lock_poll_on(void)
 static struct {
     bool on, repump, submit;
     rl_ctx *c;
-    uint8_t *mem;
+    const uint8_t *mem;
     pthread_cond_t cv;
     uint64_t drops, drop_ns, deferred;
 } lp = { .cv = PTHREAD_COND_INITIALIZER };
@@ -5135,7 +5190,7 @@ static struct {
 /** @brief This thread's pump (pump_all): its replay context, and how deep. */
 static __thread struct {
     rl_ctx *c;
-    uint8_t *mem;
+    const uint8_t *mem;
     uint32_t depth;
 } t_pump;
 
@@ -5483,7 +5538,7 @@ void nvn_vk_land_force(int on) { land_flag = on; }
 
 /** @brief An event signal the replay reached behind a handed landing: written once landing gate has landed. */
 typedef struct land_signal {
-    uint32_t *word;
+    const uint32_t *word;
     uint32_t value;
     bool add;
     uint64_t gate;
@@ -5520,10 +5575,7 @@ static void land_fire(void)
     uint64_t landed = nvn_mirror_settled_gen();
     while (land.head < land.n && land.q[land.head].gate <= landed) {
         land_signal *e = &land.q[land.head];
-        if (e->add)
-            __atomic_add_fetch(e->word, e->value, __ATOMIC_RELEASE);
-        else
-            __atomic_store_n(e->word, e->value, __ATOMIC_RELEASE);
+        nvn_signal_word(nvn_guest((const uint8_t *)e->word), 0, e->value, e->add, NVN_WRITE_LANDING);
         __atomic_store_n(&land.head, land.head + 1, __ATOMIC_RELEASE);
     }
     if (land.head == land.n) {
@@ -5651,7 +5703,7 @@ void nvn_vk_land_for_change(void)
  * @brief An event signal the replay reached (nvn_sched_ops.defer): queued when a handed landing is outstanding or
  * signals are queued already (their order is kept), else written by the caller now.
  */
-static bool land_defer(uint32_t *word, uint32_t value, bool add)
+static bool land_defer(const uint32_t *word, uint32_t value, bool add)
 {
     if (!land_on() || (__atomic_load_n(&land.head, __ATOMIC_ACQUIRE) == __atomic_load_n(&land.n, __ATOMIC_ACQUIRE) &&
                        !nvn_vk_land_outstanding()))
@@ -5676,11 +5728,35 @@ static bool land_defer(uint32_t *word, uint32_t value, bool add)
     return true;
 }
 
-bool nvn_vk_land_defer(uint32_t *word, uint32_t value, bool add) { return land_defer(word, value, add); }
+bool nvn_vk_event_reserve(uint64_t addr, uint32_t *value, bool *add)
+{
+    /* An ADD consumes the previous word. A deferred report is logically there
+     * already, but the physical atomic would otherwise still see the old bytes. */
+    if (*add && nvn_counters_have_reports()) {
+        uint32_t prior = 0;
+        unsigned mask;
+        /* The scheduler has no draw state, but bytes superseded since the
+         * report must come from the same guest memory as the event word. */
+        replay r = { .mem = rl_mem_base() };
+        if (!nvn_counters_read_words(&r, addr, 1, &prior, &mask))
+            return false;
+        if (mask) {
+            *value += prior;
+            *add = false;
+        }
+    }
+    nvn_notify_write(addr, sizeof *value, NVN_WRITE_TRACKED, NULL);
+    return true;
+}
+
+bool nvn_vk_land_defer(const uint32_t *word, uint32_t value, bool add)
+{
+    return nvn_vk_event_reserve((uintptr_t)word - (uintptr_t)rl_mem_base(), &value, &add) && land_defer(word, value, add);
+}
 
 void nvn_vk_land_fire_now(void) { land_fire(); }
 
-bool nvn_vk_land_word(uint32_t *word)
+bool nvn_vk_land_word(const uint32_t *word)
 {
     if (!land_queued_at(word))
         return true;
@@ -5692,7 +5768,7 @@ bool nvn_vk_land_word(uint32_t *word)
     return !land_queued_at(word) || land_drain();
 }
 
-void nvn_vk_land_event_read(uint32_t *word)
+void nvn_vk_land_event_read(const uint32_t *word)
 {
     if (!land_queued_at(word))
         return;
@@ -6089,7 +6165,7 @@ uint64_t nvn_vk_spec_writer(uint64_t guest, uint64_t size)
  */
 static bool spec_arm(uint64_t lo, uint64_t n, uint64_t *plo, uint64_t *phi, uint64_t *since)
 {
-    uint64_t hp = hos.vm.host_page ? hos.vm.host_page : 4096;
+    uint64_t hp = NVN_VM_HOST_PAGE ? NVN_VM_HOST_PAGE : 4096;
     nvn_watch w;
     *plo = lo / hp * hp;
     *phi = (lo + n + hp - 1) / hp * hp;
@@ -6181,7 +6257,7 @@ static void spec_bytes(uint64_t seq, const uint8_t *src, uint64_t guest, uint64_
  */
 static bool spec_cpu_written(uint32_t i)
 {
-    uint64_t hp = hos.vm.host_page ? hos.vm.host_page : 4096, lo = spec.e[i].lo, hi = lo + spec.e[i].n;
+    uint64_t hp = NVN_VM_HOST_PAGE ? NVN_VM_HOST_PAGE : 4096, lo = spec.e[i].lo, hi = lo + spec.e[i].n;
     bool changed = false;
     for (uint64_t p = spec.e[i].plo; p < spec.e[i].phi; p += hp) {
         uint64_t a = p > lo ? p : lo, b = p + hp < hi ? p + hp : hi;
@@ -6380,7 +6456,10 @@ bool(nvn_vk_reading_guest)(uint64_t guest, uint64_t size)
     /* The batch being recorded writes the range too (a write-back moved on the GPU): it is submitted and waited for
      * with the rest. The flush reads nothing of its replay argument here. */
     if (g_recording && writes_into(&g_writes, lo, hi)) {
-        if (g_writes.all || ranges_into(&g_writes, lo, hi))
+        /* An unresolved address may redirect into this read. Unlike ordinary
+         * marks, its bitmap is not even recorded until the input has landed;
+         * read_past_marks cannot decide that the requested page is clear yet. */
+        if (g_writes.all || g_writes.nv || ranges_into(&g_writes, lo, hi))
             return (nvn_vk_flush)(NULL);
         return read_past_marks(lo, hi);
     }
@@ -6490,7 +6569,7 @@ bool(nvn_vk_flush)(replay *r)
     bool ok = flush_once(r);
     if (ok && g_readback_deferred && !g_recording)
         ok = nvn_vk_begin(r) && flush_once(r);
-    while (ok && recorded && nvn_mirror_readback_pending())
+    while (ok && (recorded || nvn_mirror_owe_seq()) && nvn_mirror_readback_pending())
         ok = nvn_vk_begin(r) && flush_once(r);
     /* Everything recorded before this call has been submitted and waited for. */
     if (ok && !g_recording)
@@ -6628,7 +6707,7 @@ int nvn_vk_keep_check(void)
 /** @brief The byte the writer of nvn_vk_spec_check leaves k bytes into its 0x10000 guest bytes. */
 static uint8_t spec_writer_byte(uint64_t k) { return (uint8_t)(k * 7 + 3); }
 
-int nvn_vk_spec_check(uint8_t *mem, uint64_t pool, uint64_t at, int mode)
+int nvn_vk_spec_check(const uint8_t *mem, uint64_t pool, uint64_t at, int mode)
 {
     pthread_once(&g.once, bring_up);
     if (!g.ok)
@@ -6647,20 +6726,17 @@ int nvn_vk_spec_check(uint8_t *mem, uint64_t pool, uint64_t at, int mode)
     /* Modes 0, 1, 5 and 6 put the texture 2 bytes off its texel size, so its bytes are copied through the upload arena
      * on the CPU; 5 and 6 also 126 bytes before a host page's end, so a CPU write can land on the second page alone.
      * Modes 2 and 4 put it at the pool's start, where the device copies it from the pool. */
-    uint64_t hp = hos.vm.host_page ? hos.vm.host_page : 4096, edge = (at + hp - 1) / hp * hp + hp;
+    uint64_t hp = NVN_VM_HOST_PAGE ? NVN_VM_HOST_PAGE : 4096, edge = (at + hp - 1) / hp * hp + hp;
     bool split = mode == 5 || mode == 6, pooled = mode == 2 || mode == 4;
     uint64_t storage = split ? edge - 126 : at + (pooled ? 0 : 2);
-    memset(mem + at, 0, 0x10000);
+    nvn_fill(nvn_guest(mem), at, 0, 0x10000);
     for (uint32_t i = 0; mode != 3 && i < 256; i++)
-        mem[storage + i] = (uint8_t)i;
+        nvn_st8(nvn_guest(mem), storage + i, (uint8_t)i);
     if (mode == 3) {
         /* a program's end (a branch to itself), so the key covers [at, at + 0x90) */
         static const uint8_t bra_self[12] = { 0x47, 0x79, 0, 0, 0xf0, 0xff, 0xff, 0xff, 0xff, 0xff, 0x83, 0x03 };
-        memcpy(mem + at + 0x80, bra_self, sizeof bra_self);
+        nvn_copy(nvn_guest(mem), at + 0x80, bra_self, sizeof bra_self);
     }
-    nvn_wrote(mem, at, 0x10000);
-    if (mode != 3)
-        nvn_wrote(mem, storage, 256);
     /* What the writer fills, on the device and in the guest bytes it notes: the texture's bytes in modes 1, 2, 4 and 6,
      * its bytes on the first page only in mode 5; nothing in modes 0 and 3, whose writer may write anywhere. */
     uint64_t wlo = 0, whi = 0;
@@ -6753,7 +6829,7 @@ int nvn_vk_spec_check(uint8_t *mem, uint64_t pool, uint64_t at, int mode)
         /* Another guest thread writes the texture's second page after the draw: not the layer's write. */
         if (split) {
             bool was = nvn_watch_internal(false);
-            nvn_st8(mem, edge + 10, 0x77);
+            nvn_st8(nvn_guest(mem), edge + 10, 0x77);
             nvn_watch_internal(was);
         }
         if (held && VK(vkSignalSemaphore)(g.dev, &si) == VK_SUCCESS)
@@ -8007,7 +8083,7 @@ static uint64_t bytes_hash(const uint8_t *p, uint64_t n)
 static uint64_t edge_hash(replay *r, const vimg *v)
 {
     const uint8_t *p = nvn_rd("texture edge hash", r->mem, v->storage, v->d.size);
-    uint64_t hp = hos.vm.host_page ? hos.vm.host_page : 4096, end = v->storage + v->d.size;
+    uint64_t hp = NVN_VM_HOST_PAGE ? NVN_VM_HOST_PAGE : 4096, end = v->storage + v->d.size;
     uint64_t lo = (v->storage + hp - 1) / hp * hp, hi = end / hp * hp;
     if (!v->watch.on || hi <= lo) {
         hash_stat[0] += v->d.size;
@@ -8025,7 +8101,7 @@ static uint64_t edge_hash(replay *r, const vimg *v)
  */
 static void watch_storage(vimg *v)
 {
-    uint64_t hp = hos.vm.host_page ? hos.vm.host_page : 4096;
+    uint64_t hp = NVN_VM_HOST_PAGE ? NVN_VM_HOST_PAGE : 4096;
     uint64_t lo = v->storage / hp * hp, hi = (v->storage + v->d.size + hp - 1) / hp * hp;
     if (!nvn_watch_start(&v->watch, lo, hi - lo))
         nvn_watch_start(&v->watch, v->storage, v->d.size);
@@ -8046,7 +8122,7 @@ uint64_t nvn_vk_supersede_cpu_wbs(void) { return supersede_cpu_wbs; }
 static void watch_storage_exact(vimg *v)
 {
     supersede_prot++;
-    uint64_t hp = hos.vm.host_page ? hos.vm.host_page : 4096;
+    uint64_t hp = NVN_VM_HOST_PAGE ? NVN_VM_HOST_PAGE : 4096;
     uint64_t lo = v->storage / hp * hp, hi = (v->storage + v->d.size + hp - 1) / hp * hp;
     if (!nvn_watch_start_exact(&v->watch, lo, hi - lo))
         nvn_watch_start_exact(&v->watch, v->storage, v->d.size);
@@ -8610,6 +8686,7 @@ static bool upload_body(replay *r, vimg *v)
                                   .imageExtent = { d->width, 1, 1 } };
         if (in_pool && v->written != v->flushed) {
             VK(vkCmdCopyImageToBuffer)(g.cb, v->image, VK_IMAGE_LAYOUT_GENERAL, src, 1, &bic);
+            nvn_notify_write(v->storage, bytes, NVN_WRITE_DEVICE, NULL);
             nvn_mirror_written_guest(v->storage, bytes);
         }
         else
@@ -8941,12 +9018,12 @@ static bool write_back_body(replay *r, vimg *u)
         uint64_t layer_bytes = (uint64_t)((w + bw - 1) / bw) * ((h + bh - 1) / bh) * bpb * dl;
         nvn_region rg = { 0, 0, 0, (int32_t)w, (int32_t)h, (int32_t)dl };
         for (uint32_t k = 0; ok && k < rr.layerCount; k++)
-            ok = nvn_tex_copy(d, r->mem + u->storage, l, k, &rg, copy + at + layer_bytes * k, true);
+            ok = nvn_tex_guest_copy(d, r->mem, u->storage, l, k, &rg, copy + at + layer_bytes * k, true);
         at += layer_bytes * rr.layerCount;
     }
     free(copy);
     if (ok)
-        nvn_wrote(r->mem, u->storage, d->size);
+        nvn_mark_dirty(nvn_guest(r->mem), u->storage, d->size);
     nvn_vk_staging_free(&s);
     return ok;
 }
@@ -9224,13 +9301,12 @@ void nvn_vk_alias_report(double frames)
     {
         /* The guest map changes since the last report, from the vm's changes ring (the newest 4 named). */
         static uint64_t gen_was;
-        rl_vm *vm = &hos.vm;
-        uint64_t now = __atomic_load_n(&vm->map_gen, __ATOMIC_ACQUIRE);
+        uint64_t now = __atomic_load_n(&NVN_VM_MAP_GEN, __ATOMIC_ACQUIRE);
         if (gen_was && now != gen_was) {
             char buf[400];
             int w = 0;
             for (uint64_t gn = now; gn > gen_was && gn + 4 > now && w < (int)sizeof buf - 60; gn--) {
-                const rl_vm_change *ch = &vm->changes[gn % RL_VM_CHANGES];
+                const rl_vm_change *ch = &NVN_VM_CHANGES[gn % RL_VM_CHANGES];
                 if (ch->gen == gn)
                     w += snprintf(buf + w, sizeof buf - (size_t)w, " 0x%llx+0x%llx", (unsigned long long)ch->addr,
                                   (unsigned long long)ch->size);
@@ -10593,7 +10669,7 @@ bool nvn_vk_refresh_quiet(const vimg *v)
         return false;
     if (v->written || v->hash_frame == g.presents + 1)
         return true;
-    uint64_t hp = hos.vm.host_page ? hos.vm.host_page : 4096, end = v->storage + v->d.size;
+    uint64_t hp = NVN_VM_HOST_PAGE ? NVN_VM_HOST_PAGE : 4096, end = v->storage + v->d.size;
     bool covers = v->watch.on && v->watch.addr <= v->storage / hp * hp &&
                   v->watch.addr + v->watch.size >= (end + hp - 1) / hp * hp;
     return covers && !nvn_watch_changed(&v->watch);
@@ -10679,7 +10755,7 @@ bool nvn_vk_refresh(replay *r, vimg *v)
         return upload(r, v, TX_BUFFER);
     v->hash_frame = g.presents + 1;
     hash_stat[3]++;
-    uint64_t hp = hos.vm.host_page ? hos.vm.host_page : 4096, end = v->storage + v->d.size;
+    uint64_t hp = NVN_VM_HOST_PAGE ? NVN_VM_HOST_PAGE : 4096, end = v->storage + v->d.size;
     uint64_t lo = (v->storage + hp - 1) / hp * hp, hi = end / hp * hp;
     bool covers = v->watch.on && v->watch.addr <= v->storage / hp * hp &&
                   v->watch.addr + v->watch.size >= (end + hp - 1) / hp * hp;
@@ -11779,16 +11855,39 @@ static int set_render_targets(replay *r, const nvn_cmd *e)
 static int copy_buffer_to_buffer(replay *r, const nvn_cmd *e)
 {
     uint64_t src = nvn_gpu_guest(e->x[1]), dst = nvn_gpu_guest(e->x[2]), size = e->x[3];
-    if (!nvn_vk_flush(r))
-        return nvn_vk_stop(r, "the host device failed a submit");
+    if (!size)
+        return RL_OK;
+    /* Snapshot an overlapping source before cancelling reports on the destination.
+     * A host copy depends on its source, not on every command recorded before it. */
+    uint8_t *snapshot = NULL;
+    if (nvn_counters_report_due(src, size)) {
+        snapshot = malloc(size);
+        if (!snapshot)
+            return nvn_vk_stop(r, "no memory for a buffer copy source");
+        for (uint64_t i = 0; i < size;) {
+            unsigned n = size - i < 16 ? (unsigned)(size - i) : 16, mask;
+            if (!nvn_counters_forward(r, src + i, n, snapshot + i, &mask))
+                goto failed;
+            for (unsigned j = 0; j < n; j++) {
+                if (mask & (1u << j))
+                    continue;
+                if (!nvn_vk_reading_guest(src + i + j, 1))
+                    goto failed;
+                snapshot[i + j] = *nvn_rd("buffer copy source", r->mem, src + i + j, 1);
+            }
+            i += n;
+        }
+    } else if (!nvn_vk_reading_guest(src, size))
+        goto failed;
+    if (!nvn_vk_reading_guest(dst, size))
+        goto failed;
     nvn_wwatch_note(dst, size, "nvnCommandBufferCopyBufferToBuffer on the CPU");
-    if (nvn_replay_writes_on())
-        nvn_replay_write(NVN_RW_COPY, r->mem, dst, nvn_rd("buffer copy source", r->mem, src, size), size);
-    else {
-        memmove(r->mem + dst, nvn_rd("buffer copy source", r->mem, src, size), size);
-        nvn_wrote(r->mem, dst, size);
-    }
+    nvn_replay_write(NVN_RW_COPY, nvn_guest(r->mem), dst, snapshot ? snapshot : nvn_rd("buffer copy source", r->mem, src, size), size);
+    free(snapshot);
     return RL_OK;
+failed:
+    free(snapshot);
+    return nvn_vk_stop(r, "the host device failed a submit");
 }
 
 /**
@@ -11819,18 +11918,12 @@ static int clear_buffer(replay *r, const nvn_cmd *e)
         nvn_vk_barrier(g.cb);
         if (mirror)
             nvn_mirror_written_by(e->x[1], size, NVN_MW_FILL);
-        nvn_vk_mark_write_range(at, size);
+        nvn_notify_write(at, size, NVN_WRITE_DEVICE, NULL);
         return RL_OK;
     }
-    if (!nvn_vk_flush(r))
+    if (!nvn_vk_reading_guest(at, size))
         return nvn_vk_stop(r, "the host device failed a submit");
-    if (nvn_replay_writes_on()) {
-        nvn_replay_fill32(NVN_RW_FILL, r->mem, at, value, size);
-        return RL_OK;
-    }
-    for (uint64_t i = 0; i < size; i++)
-        r->mem[at + i] = (uint8_t)(value >> (8 * (i % 4)));
-    nvn_wrote(r->mem, at, size);
+    nvn_replay_fill32(NVN_RW_FILL, nvn_guest(r->mem), at, value, size);
     return RL_OK;
 }
 
@@ -11908,12 +12001,7 @@ static int update_uniform_buffer(replay *r, const nvn_cmd *e)
     if (!nvn_vk_reading_guest(at, size))
         return nvn_vk_stop(r, "the host device failed a submit");
     nvn_wwatch_note(at, size, "nvnCommandBufferUpdateUniformBuffer on the CPU");
-    if (nvn_replay_writes_on())
-        nvn_replay_write(NVN_RW_UNIFORM, r->mem, at, data, size);
-    else {
-        memcpy(r->mem + at, data, size);
-        nvn_wrote(r->mem, at, size);
-    }
+    nvn_replay_write(NVN_RW_UNIFORM, nvn_guest(r->mem), at, data, size);
     return RL_OK;
 }
 
@@ -11963,12 +12051,12 @@ static bool copy_blocks(replay *r, vimg *v, uint32_t level, uint32_t first, cons
     one.depth = 1;
     for (uint32_t i = 0; i < (uint32_t)rg->depth; i++) {
         one.z = volume ? (int32_t)(first + i) : 0;
-        if (!nvn_tex_copy(&v->d, r->mem + v->storage, level, volume ? 0 : first + i, &one, data + i * slice, write))
+        if (!nvn_tex_guest_copy(&v->d, r->mem, v->storage, level, volume ? 0 : first + i, &one, data + i * slice, write))
             return false;
     }
     if (!write)
         return true;
-    nvn_wrote(r->mem, v->storage, v->d.size);
+    nvn_mark_dirty(nvn_guest(r->mem), v->storage, v->d.size);
     v->hash_unknown = true;
     return upload(r, v, TX_CONTENT);
 }
@@ -12395,6 +12483,7 @@ static int copy_texture_to_buffer(replay *r, const nvn_cmd *e)
         .imageOffset = { rg->x, rg->y, is3d ? (int32_t)layer : 0 },
         .imageExtent = { (uint32_t)rg->width, (uint32_t)rg->height, is3d ? layers : 1u },
     };
+    uint64_t row = (uint64_t)((rg->width + bw - 1) / bw) * bpb, rows = (uint64_t)(rg->height + bh - 1) / bh;
     uint64_t gpu = e->x[4], at = nvn_gpu_guest(gpu), off;
     void *pool;
     uint32_t align = src->aspect == VK_IMAGE_ASPECT_COLOR_BIT ? bpb : 4;
@@ -12413,12 +12502,19 @@ static int copy_texture_to_buffer(replay *r, const nvn_cmd *e)
         nvn_vk_barrier(g.cb);
         VK(vkCmdCopyImageToBuffer)(g.cb, src->image, VK_IMAGE_LAYOUT_GENERAL, (VkBuffer)pool, 1, &bic);
         nvn_vk_barrier(g.cb);
-        nvn_mirror_written_by(gpu, p.span, NVN_MW_COPY);
-        nvn_vk_mark_write_range(at, p.span);
-        nvn_watch_touch(at, p.span);
+        /* Only texel blocks are written. Collapse contiguous rows/layers, never pitch gaps. */
+        uint64_t run = p.row_bytes == row ? rows * row : row;
+        if (run == p.image_bytes)
+            run *= layers;
+        for (uint64_t z = 0; z < layers; z += run == p.span ? layers : 1)
+            for (uint64_t y = 0; y < rows; y += run == row ? 1 : rows) {
+                uint64_t delta = z * p.image_bytes + y * p.row_bytes;
+                nvn_mirror_written_by(gpu + delta, run, NVN_MW_COPY);
+                nvn_notify_write(at + delta, run, NVN_WRITE_DEVICE, NULL);
+                nvn_watch_touch(at + delta, run);
+            }
         return RL_OK;
     }
-    uint64_t row = (uint64_t)((rg->width + bw - 1) / bw) * bpb, rows = (uint64_t)(rg->height + bh - 1) / bh;
     staging s;
     uint64_t bytes = row * rows * layers, count = bytes / bpb;
     if (!nvn_vk_readback_new(&s, bytes + (ds ? count * 5 : 0)))
@@ -12447,22 +12543,20 @@ static int copy_texture_to_buffer(replay *r, const nvn_cmd *e)
     ok = ok && nvn_vk_reading_guest(at, p.span);
     if (ok && mirror)
         mirror_texels(copy, rg, flags, bpb, row, row * rows);
-    nvn_wwatch_note(at, p.span, "nvnCommandBufferCopyTextureToBuffer by readback");
     nvn_rw_seg *segs = ok && nvn_replay_writes_on() ? malloc(sizeof *segs * rows * layers) : NULL;
     for (uint64_t z = 0; ok && z < layers; z++)
         for (uint64_t y = 0; y < rows; y++) {
             uint64_t to = at + z * p.image_bytes + y * p.row_bytes;
             const uint8_t *from = copy + (z * rows + y) * row;
+            nvn_wwatch_note(to, row, "nvnCommandBufferCopyTextureToBuffer by readback");
             if (segs)
                 segs[z * rows + y] = (nvn_rw_seg){ to, row, from };
             else
-                memcpy(r->mem + to, from, row);
+                nvn_replay_write(NVN_RW_READBACK, nvn_guest(r->mem), to, from, row);
         }
     /* The rows as one write (nvn_track_write takes rows out of address order a row at a time). */
     if (segs)
-        nvn_replay_writev_at(NVN_RW_READBACK, nvn_capture_replay_take(), r->mem, segs, (uint32_t)(rows * layers));
-    else if (ok)
-        nvn_wrote(r->mem, at, p.span);
+        nvn_replay_writev_at(NVN_RW_READBACK, nvn_capture_replay_take(), nvn_guest(r->mem), segs, (uint32_t)(rows * layers));
     free(segs);
     free(copy);
     nvn_vk_staging_free(&s);
@@ -13609,12 +13703,11 @@ int nvn_vk_getter(replay *r, const char *name, const void *blob, size_t n, const
     if (nvn_replay_writes_on()) {
         static const uint8_t zero[64];
         nvn_rw_seg segs[2] = { { b, n, blob }, { o, sizeof zero, zero } };
-        nvn_replay_writev_at(NVN_RW_SCRATCH, nvn_capture_replay_take(), r->mem, segs, 2);
+        nvn_replay_writev_at(NVN_RW_SCRATCH, nvn_capture_replay_take(), nvn_guest(r->mem), segs, 2);
     } else {
-        memcpy(r->mem + b, blob, n);
-        memset(r->mem + o, 0, 64);
-        nvn_wrote(r->mem, b, o + 64 - b);
-    }
+        nvn_copy(nvn_guest(r->mem), b, blob, n);
+        nvn_fill(nvn_guest(r->mem), o, 0, 64);
+        }
     uint64_t a[8] = { b };
     unsigned k = 1;
     for (unsigned i = 0; i < nargs && k < 8; i++)
@@ -14817,7 +14910,7 @@ static void sched_note(void *user, const nvn_cmd *e, uint32_t pos, uint32_t valu
     r->seq = nvn_trace_order("command", nvn_cmd_name(e->op), r->queue, r->submit, pos, &e->x[1], 5, value, met);
 }
 
-static uint32_t *sched_word(void *user, uint64_t addr) { return (uint32_t *)(void *)(((vk_run *)user)->r.mem + addr); }
+static const uint32_t *sched_word(void *user, uint64_t addr) { return (const uint32_t *)(((vk_run *)user)->r.mem + addr); }
 
 static bool sched_signaled(void *user, uint64_t sync)
 {
@@ -14853,7 +14946,7 @@ static bool sched_settled(void *user, uint64_t addr, bool signal)
     return !always && event_settled(addr, signal);
 }
 
-static bool sched_defer(void *user, uint32_t *word, uint32_t value, bool add)
+static bool sched_defer(void *user, const uint32_t *word, uint32_t value, bool add)
 {
     (void)user;
     return land_defer(word, value, add);
@@ -14994,7 +15087,7 @@ static void thread_rusage(thread_faults *f)
  * replay calls driver code and writes scratch bytes below the context's stack pointer (view reads, getters), which
  * must not be another guest thread's, one that may be running guest code meanwhile. Under nvn_lock.
  */
-static void bind_runs(rl_ctx *c, uint8_t *mem)
+static void bind_runs(rl_ctx *c, const uint8_t *mem)
 {
     for (nvn_sched_run *r = sched.head; r; r = r->next) {
         vk_run *u = r->user;
@@ -15007,12 +15100,12 @@ static void bind_runs(rl_ctx *c, uint8_t *mem)
  * @brief Pumps the schedule on this thread until no run another thread queued meanwhile (lp_take) is left unpumped;
  * the finished runs, in order, in *done.
  */
-static int pump_all(rl_ctx *c, uint8_t *mem, nvn_sched_run **done)
+static int pump_all(rl_ctx *c, const uint8_t *mem, nvn_sched_run **done)
 {
     nvn_sched_run *tail = NULL;
     *done = NULL;
     rl_ctx *was_c = t_pump.c;
-    uint8_t *was_mem = t_pump.mem;
+    const uint8_t *was_mem = t_pump.mem;
     t_pump.c = c;
     t_pump.mem = mem;
     t_pump.depth++;
@@ -15048,7 +15141,7 @@ static void run_unlock(bool queued)
         nvn_unlock();
 }
 
-int nvn_vk_run(rl_ctx *c, uint8_t *mem, uint64_t queue, const nvn_cmdset *s)
+int nvn_vk_run(rl_ctx *c, const uint8_t *mem, uint64_t queue, const nvn_cmdset *s)
 {
     if (!up(c))
         return RL_PENDING;
@@ -15151,7 +15244,7 @@ int nvn_vk_run(rl_ctx *c, uint8_t *mem, uint64_t queue, const nvn_cmdset *s)
     return rc;
 }
 
-int nvn_vk_queue_sync(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t sync, bool wait)
+int nvn_vk_queue_sync(rl_ctx *c, const uint8_t *mem, uint64_t queue, uint64_t sync, bool wait)
 {
     if (!up(c))
         return RL_PENDING;
@@ -15207,7 +15300,7 @@ int nvn_vk_queue_sync(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t sync, bo
     return rc;
 }
 
-void nvn_vk_pump(rl_ctx *c, uint8_t *mem)
+void nvn_vk_pump(rl_ctx *c, const uint8_t *mem)
 {
     if (!__atomic_load_n(&sched.pending, __ATOMIC_ACQUIRE))
         return;
@@ -16719,7 +16812,7 @@ void nvn_vk_present_note(uint64_t n, uint32_t idx, int32_t acquired, uint64_t te
                (unsigned long long)n, (unsigned long long)stale, (unsigned long long)mismatch);
 }
 
-int nvn_present(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const int32_t crop[4], uint32_t interval)
+int nvn_present(rl_ctx *c, const uint8_t *mem, uint64_t queue, uint64_t texture, const int32_t crop[4], uint32_t interval)
 {
     (void)queue;
     int64_t pres_t0 = now_ns();

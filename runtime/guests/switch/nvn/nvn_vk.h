@@ -724,7 +724,11 @@ typedef struct nvn_s1_counts {
     uint64_t conservative_fallback; /**< Recorded triangle draws with potentially wider conservative coverage. */
 } nvn_s1_counts;
 extern nvn_s1_counts nvn_s1;
-#define NVN_S1_ADD(f) __atomic_fetch_add(&nvn_s1.f, 1, __ATOMIC_RELAXED)
+static inline uint64_t nvn_s1_add(uint64_t *counter)
+{
+    return __atomic_fetch_add(counter, 1, __ATOMIC_RELAXED);
+}
+#define NVN_S1_ADD(f) nvn_s1_add(&nvn_s1.f)
 
 typedef struct nvn_gfx {
     uint64_t texture_pool, sampler_pool;
@@ -885,7 +889,7 @@ typedef struct nvn_gfx {
      */
     struct {
         uint64_t addr[NVN_XFB_BUFFERS], size[NVN_XFB_BUFFERS];
-        bool on;
+        bool on, at_start; /* Begin reset the write pointers, no intervening capture or Resume. */
         uint32_t stride0;
         /**
          * @brief A DrawTransformFeedback whose vertex count the device computes (vkCmdDrawIndirectByteCountEXT over
@@ -926,7 +930,7 @@ uint32_t nvn_draw_viewports(const nvn_gfx *st, VkRect2D area, uint32_t origin, V
 /** @brief One command set being replayed. */
 typedef struct replay {
     rl_ctx *c;
-    uint8_t *mem;
+    const uint8_t *mem;
     const nvn_cmdset *s;
     nvn_gfx *st;
     struct nvn_groups *groups;
@@ -963,6 +967,8 @@ void nvn_xfb_moves(uint64_t out[2]);
 void nvn_xfb_stride_note(uint64_t control, uint32_t stride);
 bool nvn_xfb_stride_known(uint64_t control, uint32_t *stride);
 void nvn_xfb_stride_forget_all(void);
+
+int nvn_xfb_read_count(replay *r, uint64_t w0, uint64_t w1, uint32_t *count);
 /**
  * @brief Where each DrawTransformFeedback's vertex count was made (nvn_xfb_autos): on the device, or on the CPU after a
  * wait for the control words, by the first gate that refused the device (nvn_xfb_auto_why) or the path that needs the
@@ -1823,6 +1829,7 @@ bool nvn_mirror_queued(uint64_t guest, uint64_t size);
  * name any mirror page until it is read (write_set.marks in nvn_vk.c).
  */
 bool nvn_mirror_batch_writes(void (*note)(uint64_t guest, uint64_t size));
+void nvn_mirror_supersede(uint64_t guest, uint64_t size);
 /**
  * @brief Whether the readback just recorded lands anything when its batch completes: copied segments, or a page
  * bitmap. While such a batch is in flight no other readback can be recorded (one record's state at a time).
@@ -1839,6 +1846,14 @@ bool nvn_vk_land_mirrors(void);
  * nvn_mirror_apply_readback, except over guest CPU writes made since the bytes were last uploaded (nvn_mirror.c).
  */
 bool nvn_mirror_record_readback(VkCommandBuffer cb);
+/** A small speculative store input, copied by value across the landing thread boundary. */
+typedef struct nvn_store_input {
+    uint64_t addr, stamp;
+    uint32_t size;
+    uint8_t b[16];
+} nvn_store_input;
+/** @brief Defer a predicted mirror miss to the already submitted landing that resolves its inputs. */
+bool nvn_mirror_defer_inputs(const nvn_store_input *v, uint32_t n, uint64_t seq);
 /** @brief Record a disjoint readback behind the submitted one if the second slot is free. */
 bool nvn_mirror_append_readback(VkCommandBuffer cb);
 /**
@@ -2801,6 +2816,26 @@ uint32_t nvn_counters_reports_pending(void);
  * bytes [guest, guest + size).
  */
 bool nvn_counters_report_due(uint64_t guest, uint64_t size);
+/** Before staging a storing draw: put only older overlapping report words in GPU order. */
+bool nvn_counters_store_span(replay *r, uint64_t guest, uint64_t size, uint32_t stride, uint32_t extent);
+static inline bool nvn_counters_store_range(replay *r, uint64_t guest, uint64_t size)
+{
+    return nvn_counters_store_span(r, guest, size, 0, 0);
+}
+bool nvn_counters_have_reports(void);
+/** Snapshot a directly bound, GPU-produced store address for this slot's earlier reports. */
+typedef struct nvn_store_probe {
+    VkBuffer buf;
+    uint64_t off, delta, batch;
+    uint64_t definite; /* guest word proven overwritten by this dispatch, or 0 */
+} nvn_store_probe;
+bool nvn_counters_probe_prepare(nvn_store_probe *p, uint64_t addr, uint64_t delta);
+bool nvn_counters_probe_record(replay *r, const nvn_store_probe *p);
+/** @brief Supersede the bytes of older host reports covered by a definite write. */
+void nvn_counters_overwrite(uint64_t guest, uint64_t size);
+/** @brief Forward pending values, waiting only for unknown reports read. Up to 16 bytes or 4 words. */
+bool nvn_counters_forward(replay *r, uint64_t guest, unsigned n, uint8_t *dst, unsigned *mask);
+bool nvn_counters_read_words(replay *r, uint64_t guest, unsigned n, uint32_t *words, unsigned *mask);
 /**
  * @brief Whether work recorded into the open batch or still in flight may write guest bytes [guest, guest + size)
  * (nvn_vk_mark_write and the write ranges of nvn_vk_pending_write), so a read of them on the CPU must wait.

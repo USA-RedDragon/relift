@@ -1,3 +1,5 @@
+#define NVN_COMMIT_LAND
+#include "nvn_memory.h"
 /**
  * @file nvn_mirror.c
  * @brief Memory pools as device buffers the layer keeps equal to guest memory, for hosts that cannot import guest
@@ -308,6 +310,13 @@ static struct {
         uint64_t lo, hi;
     } *owed;
     uint32_t nowed, capowed;
+    /* Unresolved direct-only predictions. These belong to the active landing, not
+     * to the replay slot (which can be retired independently). A redirect becomes
+     * the first, still-unrecorded bitmap step of the normal readback chain. */
+    nvn_store_input inputs[4 * NVN_SLOTS];
+    uint32_t ninputs;
+    uint64_t input_seq;
+    bool owe_bitmap;
     /** @brief The readback numbered live_gen went with a batch (nvn_mirror_readback_sent) and has not landed. */
     bool gen_sent;
 
@@ -471,10 +480,10 @@ static bool any_live(void)
  * changed from the base keeps the guest's value, every other byte takes the device's (land_piece's merge). Signal
  * safe; the counts are atomics.
  */
-static void merge_bytes(uint8_t *dst, const uint8_t *gpu, const uint8_t *base, uint64_t n)
+static void merge_bytes(const uint8_t *dst, const uint8_t *gpu, const uint8_t *base, uint64_t n)
 {
     if (!memcmp(dst, base, n)) {
-        memcpy(dst, gpu, n);
+        nvn_land_bytes(dst, gpu, n);
         return;
     }
     __atomic_add_fetch(&mi.stat_merged, 1, __ATOMIC_RELAXED);
@@ -483,7 +492,7 @@ static void merge_bytes(uint8_t *dst, const uint8_t *gpu, const uint8_t *base, u
         if (dst[i] != base[i])
             both += gpu[i] != base[i];
         else
-            dst[i] = gpu[i];
+            nvn_land_bytes(dst + i, gpu + i, 1);
     }
     if (both)
         __atomic_add_fetch(&mi.stat_both, both, __ATOMIC_RELAXED);
@@ -496,7 +505,7 @@ static void merge_bytes(uint8_t *dst, const uint8_t *gpu, const uint8_t *base, u
  * dropped (counted), and a chained one takes zeros as its base, as the fresh page it meets reads. Runs in the fault
  * hook under the page's claim: signal safe.
  */
-static void land_unit(nvn_track_shadow *s, uint64_t u, uint8_t *dst, int cause)
+static void land_unit(nvn_track_shadow *s, uint64_t u, const uint8_t *dst, int cause)
 {
     mirror *m = (mirror *)((uint8_t *)s - offsetof(mirror, sh));
     pinfo *p = &m->pi[u];
@@ -525,7 +534,7 @@ static void land_unit(nvn_track_shadow *s, uint64_t u, uint8_t *dst, int cause)
     if (k != BASE_WHOLE && (__atomic_load_n(&mi.force, __ATOMIC_ACQUIRE) & NVN_CHECK_FORCE_NO_BASE))
         k = BASE_NONE;
     if (k == BASE_WHOLE) {
-        memcpy(d, gpu, n);
+        nvn_land_bytes(d, gpu, n);
     } else if (k == BASE_NONE) {
         /* counted as the eager landing counts it (land_piece): only when the device's bytes differ */
         if (memcmp(d, gpu, n)) {
@@ -677,8 +686,8 @@ static bool mirror_make(uint64_t guest, uint64_t size, const nvn_import *again, 
     if (ok && !mi.n) {
         /* the first mirror: its pages are all to be copied, so map changes count from now, and past the changes
          * ring the region stamps name the ranges they touched (nvn_mirror_sync) */
-        rl_vm_region_changes_on(&hos.vm);
-        mi.map_gen = __atomic_load_n(&hos.vm.map_gen, __ATOMIC_ACQUIRE);
+        nvn_vm_region_changes_on();
+        mi.map_gen = __atomic_load_n(&NVN_VM_MAP_GEN, __ATOMIC_ACQUIRE);
     }
     if (ok) {
         mi.indexed = false;
@@ -783,7 +792,7 @@ static void mirror_free(nvn_import *im, bool late)
             if (mi.owed[k].hi <= m->guest || mi.owed[k].lo >= m->guest + m->size)
                 mi.owed[kept++] = mi.owed[k];
         __atomic_store_n(&mi.nowed, kept, __ATOMIC_RELEASE);
-        if (mi.owe_from && !mi.owe_gen && !kept && mi.cursor >= mi.npending)
+        if (mi.owe_from && !mi.owe_gen && !mi.owe_bitmap && !kept && mi.cursor >= mi.npending)
             owe_clear();
         bool marks = false;
         for (uint32_t k = 0; k < mi.n; k++)
@@ -1107,17 +1116,17 @@ static void on_run(void *user, uint64_t addr, uint64_t size, bool fresh);
  */
 static void on_readable_run(void *user, uint64_t addr, uint64_t size, bool fresh)
 {
-    uint64_t hp = hos.vm.host_page, end = addr + size;
+    uint64_t hp = NVN_VM_HOST_PAGE, end = addr + size;
     for (uint64_t p = addr; p < end;) {
         uint64_t e = (p / hp + 1) * hp;
         if (e > end)
             e = end;
-        if (!(rl_vm_host_prot(&hos.vm, p) & PROT_READ)) {
+        if (!(nvn_vm_host_prot(p) & PROT_READ)) {
             p = e;
             continue;
         }
         uint64_t s = p;
-        while (e < end && (rl_vm_host_prot(&hos.vm, e) & PROT_READ))
+        while (e < end && (nvn_vm_host_prot(e) & PROT_READ))
             e = e + hp < end ? e + hp : end;
         on_run(user, s, e - s, fresh);
         p = e;
@@ -1179,7 +1188,7 @@ bool nvn_mirror_sync(replay *r, bool may_flush)
         return true;
     pthread_once(&mi_once, mi_init);
     pthread_mutex_lock(&mi.lock);
-    uint64_t gen = __atomic_load_n(&hos.vm.map_gen, __ATOMIC_ACQUIRE);
+    uint64_t gen = __atomic_load_n(&NVN_VM_MAP_GEN, __ATOMIC_ACQUIRE);
     if (gen != mi.map_gen) {
         /* A change of the map sets the host protection of the pages it touched again, which drops their write
          * tracking: those pages are copied whole, the rest of each pool keeps its tracking and moves only its written
@@ -1187,7 +1196,7 @@ bool nvn_mirror_sync(replay *r, bool may_flush)
          * change touched; only when they cannot tell is a pool copied whole. */
         uint64_t at;
         for (uint32_t i = 0; i < mi.n; i++)
-            if (!rl_vm_changes_since(&hos.vm, mi.map_gen, mi.v[i]->guest, mi.v[i]->size, &at, map_dirty, NULL))
+            if (!nvn_vm_changes_since(mi.map_gen, mi.v[i]->guest, mi.v[i]->size, &at, map_dirty, NULL))
                 map_dirty(NULL, mi.v[i]->guest, mi.v[i]->size);
         mi.map_gen = gen;
     }
@@ -1220,7 +1229,7 @@ bool nvn_mirror_sync(replay *r, bool may_flush)
      * before it is staged, or the upload would put the guest's bytes without the device's over them: the chain lands
      * now (a wait, as a read's). Else their copies back are recorded here, ahead of the upload, and land with this
      * batch. The flush is the one a read of guest memory makes, legal wherever a command reads guest memory. */
-    if (epoch != mi.epoch && mi.nowed && owed_dirty()) {
+    if (epoch != mi.epoch && (mi.owe_bitmap || (mi.nowed && owed_dirty()))) {
         nvn_vk_land_note(NVN_LANDRULE_UPLOAD);
         if (!nvn_vk_land_complete_here()) {
             pthread_mutex_unlock(&mi.lock);
@@ -1230,7 +1239,7 @@ bool nvn_mirror_sync(replay *r, bool may_flush)
     if (epoch != mi.epoch && mi.nowed && mi.landed_gen >= mi.live_gen && nvn_vk_begin(r) &&
         nvn_mirror_record_readback(g.cb))
         nvn_vk_land_note(NVN_LANDRULE_RULES + 2);
-    if (epoch != mi.epoch && mi.nowed && owed_dirty()) {
+    if (epoch != mi.epoch && (mi.owe_bitmap || (mi.nowed && owed_dirty()))) {
         nvn_vk_land_note(NVN_LANDRULE_UPLOAD);
         if (!nvn_vk_land_complete_here()) {
             pthread_mutex_unlock(&mi.lock);
@@ -1265,6 +1274,51 @@ bool nvn_mirror_sync(replay *r, bool may_flush)
     }
     pthread_mutex_unlock(&mi.lock);
     return ok;
+}
+
+/** A report replaces earlier device bytes even when it writes the old guest value.
+ * A three-way merge cannot detect that case. Trim only unsent spans: later writes
+ * enqueue their own ranges and supersede the corresponding report bytes. */
+void nvn_mirror_supersede(uint64_t guest, uint64_t size)
+{
+    if (!nvn_mirror_any())
+        return;
+    pthread_mutex_lock(&mi.lock);
+    uint64_t end = guest + size;
+    for (uint32_t i = mi.cursor; i < mi.npending;) {
+        span s = mi.pending[i];
+        uint64_t lo = s.m->guest + s.off, hi = lo + s.len;
+        if (lo >= end || hi <= guest) {
+            i++;
+            continue;
+        }
+        if (i == mi.cursor && mi.cursor_off) {
+            s.off += mi.cursor_off;
+            lo += mi.cursor_off;
+            s.len = hi - lo;
+            mi.cursor_off = 0;
+        }
+        if (lo < guest && end < hi) {
+            if (!grow((void **)&mi.pending, mi.npending, &mi.cappending, sizeof *mi.pending)) {
+                i++;
+                continue;
+            }
+            mi.pending[mi.npending] = s;
+            mi.pending[mi.npending++].len = guest - lo;
+        }
+        if (hi > end) {
+            if (lo < end)
+                s.off += end - lo;
+            s.len = hi - (s.m->guest + s.off);
+        } else if (lo < guest) {
+            s.len = guest - lo;
+        } else {
+            mi.pending[i] = mi.pending[--mi.npending];
+            continue;
+        }
+        mi.pending[i++] = s;
+    }
+    pthread_mutex_unlock(&mi.lock);
 }
 
 void nvn_mirror_written(uint64_t gpu, uint64_t size) { nvn_mirror_written_by(gpu, size, NVN_MW_OTHER); }
@@ -1758,17 +1812,33 @@ static int bank_pick(void)
     return (int)best;
 }
 
+bool nvn_mirror_defer_inputs(const nvn_store_input *v, uint32_t n, uint64_t seq)
+{
+    pthread_once(&mi_once, mi_init);
+    pthread_mutex_lock(&mi.lock);
+    bool ok = mi.gen_sent && mi.landed_gen < mi.live_gen && !mi.marked && !mi.marked_sent &&
+              !mi.owe_from && mi.cursor >= mi.npending && n <= 4 * NVN_SLOTS - mi.ninputs;
+    if (ok) {
+        if (!mi.ninputs)
+            mi.input_seq = seq;
+        memcpy(mi.inputs + mi.ninputs, v, n * sizeof *v);
+        mi.ninputs += n;
+    }
+    pthread_mutex_unlock(&mi.lock);
+    return ok;
+}
+
 /** @brief Append when the second batch needs neither the first batch's base bytes nor its staging space.
  * Bitmap chains use a single host bitmap and must still serialize. Under mi.lock. */
 static bool appendable(void)
 {
-    if (!mi.ondemand || mi.older.gen || !mi.gen_sent || !mi.rec_fence || !mi.nseg || mi.rec_bank < 0 ||
+    if (mi.ninputs || !mi.ondemand || mi.older.gen || !mi.gen_sent || !mi.rec_fence || !mi.nseg || mi.rec_bank < 0 ||
         mi.owe_from || mi.marked_sent || mi.marked || mi.cursor_off || mi.cursor >= mi.npending)
         return false;
     uint64_t room = BANK - mi.banks[mi.rec_bank].used;
     if (room < PAGE)
         return false;
-    uint64_t unit = hos.vm.host_page > PAGE ? hos.vm.host_page : PAGE;
+    uint64_t unit = NVN_VM_HOST_PAGE > PAGE ? NVN_VM_HOST_PAGE : PAGE;
     for (uint32_t i = mi.cursor; i < mi.npending; i++) {
         const span *s = &mi.pending[i];
         uint64_t a = s->m->guest + s->off, n = (s->len + 15) & ~15ull;
@@ -1892,6 +1962,7 @@ bool nvn_mirror_record_readback(VkCommandBuffer cb)
     /* the marked pages a landed bitmap queued are all in this readback: the chain ends when it lands */
     if (numbered && mi.owe_from && !mi.owe_gen && mi.cursor >= mi.npending) {
         mi.owe_gen = mi.rec_gen;
+        __atomic_store_n(&mi.owe_bitmap, false, __ATOMIC_RELEASE);
         __atomic_store_n(&mi.nowed, 0, __ATOMIC_RELEASE);
     }
     __atomic_store_n(&mi.rec_live, mi.nseg != 0, __ATOMIC_RELEASE);
@@ -1970,7 +2041,7 @@ bool nvn_mirror_queued(uint64_t guest, uint64_t size)
  * @brief Lands n readback bytes gpu on guest bytes dst at guest, against the piece's base of kind k (the file
  * comment); a byte the guest changed from the base keeps the guest's value.
  */
-static void land_piece(uint8_t *dst, const uint8_t *gpu, const uint8_t *base, uint8_t k, uint64_t guest, uint64_t n)
+static void land_piece(const uint8_t *dst, const uint8_t *gpu, const uint8_t *base, uint8_t k, uint64_t guest, uint64_t n)
 {
 
     if (!memcmp(dst, gpu, n))
@@ -1997,7 +2068,7 @@ static void land_piece(uint8_t *dst, const uint8_t *gpu, const uint8_t *base, ui
     }
     nvn_wwatch_note(guest, n, "a mirror readback");
     if (k == BASE_CLEAN || !memcmp(dst, base, n)) {
-        memcpy(dst, gpu, n);
+        nvn_land_bytes(dst, gpu, n);
         mi.stat_down += n;
         return;
     }
@@ -2008,7 +2079,7 @@ static void land_piece(uint8_t *dst, const uint8_t *gpu, const uint8_t *base, ui
             continue;
         }
         if (dst[i] != gpu[i]) {
-            dst[i] = gpu[i];
+            nvn_land_bytes(dst + i, gpu + i, 1);
             mi.stat_down++;
         }
     }
@@ -2091,7 +2162,7 @@ static void register_piece(mirror *m, uint64_t off, uint64_t n, uint64_t rb, uin
  */
 static bool can_pend(const mirror *m, uint64_t guest)
 {
-    return mi.ondemand && mi.rec_bank >= 0 && m->shadowed && m->sh.pend && rl_vm_host_writable(&hos.vm, guest);
+    return mi.ondemand && mi.rec_bank >= 0 && m->shadowed && m->sh.pend && nvn_vm_host_writable(guest);
 }
 
 /**
@@ -2106,13 +2177,13 @@ typedef struct land_job {
 } land_job;
 
 /** @brief Lands the piece of job (a land_job) at dst, its place in the guest page (nvn_track_write_quiet). */
-static void land_at(uint8_t *dst, void *job)
+static void land_at(const uint8_t *dst, void *job)
 {
     const land_job *j = job;
     land_piece(dst, j->src, j->base, j->k, j->guest, j->n);
 }
 
-static void land_now(mirror *m, uint64_t off, uint64_t n, uint8_t *dst, const uint8_t *src, const uint8_t *base,
+static void land_now(mirror *m, uint64_t off, uint64_t n, const uint8_t *dst, const uint8_t *src, const uint8_t *base,
                      uint8_t k)
 {
     if (!memcmp(dst, src, n))
@@ -2127,7 +2198,7 @@ static void land_now(mirror *m, uint64_t off, uint64_t n, uint8_t *dst, const ui
     land_job j = { src, base, m->guest + off, n, k };
     if (!nvn_track_write_quiet(m->guest + off, land_at, &j)) {
         land_piece(dst, src, base, k, m->guest + off, n);
-        nvn_wrote(rl_mem_base(), m->guest + off, n);
+        nvn_notify_write(m->guest + off, n, NVN_WRITE_LANDING, NULL);
     }
     if (mi.stat_down != down)
         rl_gpumem_count(RL_GPUMEM_READBACK_BYTES, mi.stat_down - down);
@@ -2158,7 +2229,7 @@ typedef struct window {
 } window;
 
 /** @brief nvn_track_write_quiet_range's fn: lands the window's pieces in [guest, guest + n), now at dst. */
-static void land_run(uint8_t *dst, uint64_t guest, uint64_t n, void *user)
+static void land_run(const uint8_t *dst, uint64_t guest, uint64_t n, void *user)
 {
     const window *w = user;
     const segment *s = w->s;
@@ -2176,7 +2247,7 @@ static void land_run(uint8_t *dst, uint64_t guest, uint64_t n, void *user)
  * over their guest range (an armed run is moved aside once, not a page at a time); returns where the next window
  * starts. A range the quiet write cannot take lands a piece at a time.
  */
-static uint64_t land_window(const segment *s, uint64_t done, uint32_t *piece, uint8_t *dst, const uint8_t *src)
+static uint64_t land_window(const segment *s, uint64_t done, uint32_t *piece, const uint8_t *dst, const uint8_t *src)
 {
     static int gaps_cache;
     static int8_t gaps_ab = -1;
@@ -2218,7 +2289,7 @@ static uint64_t land_window(const segment *s, uint64_t done, uint32_t *piece, ui
                            w.kind[i] };
             if (!nvn_track_write_quiet(m->guest + off, land_at, &j)) {
                 land_piece(dst + w.done[i], j.src, j.base, j.k, j.guest, j.n);
-                nvn_wrote(rl_mem_base(), j.guest, j.n);
+                nvn_notify_write(j.guest, j.n, NVN_WRITE_LANDING, NULL);
             }
         }
     }
@@ -2240,7 +2311,7 @@ static uint64_t land_window(const segment *s, uint64_t done, uint32_t *piece, ui
 static void owe_landed(uint32_t before)
 {
     uint64_t gen = mi.live_gen;
-    if (mi.owe_gen && gen >= mi.owe_gen) {
+    if (mi.owe_gen && gen >= mi.owe_gen && mi.npending == before) {
         mi.owe_from = mi.owe_gen = 0;
         __atomic_store_n(&mi.owe_seq, 0, __ATOMIC_RELEASE);
     }
@@ -2298,6 +2369,8 @@ static bool owed_dirty(void)
 static void owe_clear(void)
 {
     mi.owe_from = mi.owe_gen = 0;
+    mi.ninputs = 0;
+    __atomic_store_n(&mi.owe_bitmap, false, __ATOMIC_RELEASE);
     __atomic_store_n(&mi.owe_seq, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&mi.nowed, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&mi.settled_gen, mi.live_gen, __ATOMIC_RELEASE);
@@ -2309,6 +2382,8 @@ uint64_t nvn_mirror_owe_seq(void) { return __atomic_load_n(&mi.owe_seq, __ATOMIC
 
 bool nvn_mirror_owed_at(uint64_t guest, uint64_t size)
 {
+    if (__atomic_load_n(&mi.owe_bitmap, __ATOMIC_ACQUIRE) && nvn_mirror_guest(guest, size))
+        return true;
     if (!__atomic_load_n(&mi.nowed, __ATOMIC_ACQUIRE))
         return false;
     pthread_once(&mi_once, mi_init);
@@ -2320,7 +2395,10 @@ bool nvn_mirror_owed_at(uint64_t guest, uint64_t size)
     return in;
 }
 
-bool nvn_mirror_owes_unrecorded(void) { return __atomic_load_n(&mi.nowed, __ATOMIC_ACQUIRE) != 0; }
+bool nvn_mirror_owes_unrecorded(void)
+{
+    return __atomic_load_n(&mi.owe_bitmap, __ATOMIC_ACQUIRE) || __atomic_load_n(&mi.nowed, __ATOMIC_ACQUIRE);
+}
 
 void nvn_mirror_readback_seq(uint64_t seq) { mi.rec_seq_next = seq; }
 
@@ -2368,7 +2446,7 @@ static void apply_segments(uint32_t count)
     uint32_t piece = 0;
     for (uint32_t i = 0; i < count; i++) {
         segment *s = &mi.seg[i];
-        uint8_t *dst = rl_mem_base() + s->m->guest + s->off;
+        const uint8_t *dst = rl_mem_base() + s->m->guest + s->off;
         const uint8_t *src = bytes + s->rb;
         if (mi.ondemand) {
             bool pended = false;
@@ -2425,6 +2503,25 @@ static void apply_older(void)
     __atomic_store_n(&mi.landed_gen, gen, __ATOMIC_RELEASE);
 }
 
+/** Check the prediction after applying *all* the landing's pieces. No replay slot
+ * access from this thread. The device bitmap accumulates marks until its copy;
+ * a changed input therefore needs no stall here, just a debt to the next reader. */
+static void verify_inputs(void)
+{
+    for (uint32_t i = 0; i < mi.ninputs; i++) {
+        const nvn_store_input *v = &mi.inputs[i];
+        nvn_mirror_resolve(v->addr, v->size);
+        if (!nvn_watch_cpu_after(v->addr, v->size, v->stamp) && !memcmp(rl_mem_base() + v->addr, v->b, v->size))
+            continue;
+        mi.marked = true;
+        mi.owe_from = mi.live_gen;
+        __atomic_store_n(&mi.owe_seq, mi.input_seq, __ATOMIC_RELEASE);
+        __atomic_store_n(&mi.owe_bitmap, true, __ATOMIC_RELEASE);
+        break;
+    }
+    mi.ninputs = 0;
+}
+
 /** @brief Queue completion covers both generations in order. Under mi.lock. */
 static void apply_locked(void)
 {
@@ -2443,6 +2540,7 @@ static void apply_locked(void)
         mi.marked_sent = false;
         note_marked_pages();
     }
+    verify_inputs();
     owe_landed(before);
     mi.rec_fence = NULL;
     /* whoever landed it (the landing thread, a slot's wait, a map change, a mirror's free), the event signals queued
@@ -2504,7 +2602,7 @@ void nvn_mirror_apply_readback(void)
  */
 static bool drop_or_find(uint64_t addr, uint64_t size, int content)
 {
-    uint64_t hp = hos.vm.host_page, end = addr + size;
+    uint64_t hp = NVN_VM_HOST_PAGE, end = addr + size;
     bool keep = false;
     uint32_t piece = 0;
     for (uint32_t i = 0; i < mi.nseg; i++) {
@@ -2539,7 +2637,7 @@ static void readback_change(uint64_t addr, uint64_t size, int content)
 {
     /* marked pages of a landed bitmap not yet read back (the bitmap chain): a guest change over them waits for the
      * chain; the layer's own changes (internal) are its landings and uploads, which keep the order themselves */
-    if (size && __atomic_load_n(&mi.nowed, __ATOMIC_ACQUIRE)) {
+    if (size && nvn_mirror_owes_unrecorded()) {
         bool was = nvn_watch_internal(true);
         nvn_watch_internal(was);
         if (!was && nvn_mirror_owed_at(addr, size))
