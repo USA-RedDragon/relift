@@ -28,6 +28,29 @@ TEST(gpu_fill_holds_the_busy_bits_for_its_time)
     rl_ps1_destroy(m);
 }
 
+/** The GPU request and the interrupt controller have separate acknowledge registers. */
+TEST(gp0_1f_delivers_gpu_irq_and_can_retrigger)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    const uint32_t gpu_irq = 1u << 24;
+    rl_ps1_gp0(m, 0x1E000000u);
+    CHECK_EQ(rl_ps1_gpustat(m) & gpu_irq, 0u);
+    CHECK_EQ(rl_ps1_irq_stat(m) & RL_PS1_IRQ_GPU, 0u);
+
+    for (int i = 0; i < 2; i++) {
+        rl_ps1_gp0(m, 0x1F000000u);
+        CHECK_EQ(rl_ps1_gpustat(m) & gpu_irq, gpu_irq);
+        CHECK_EQ(rl_ps1_irq_stat(m) & RL_PS1_IRQ_GPU, RL_PS1_IRQ_GPU);
+        rl_ps1_gp1(m, 0x02000000u);
+        CHECK_EQ(rl_ps1_gpustat(m) & gpu_irq, 0u);
+        CHECK_EQ(rl_ps1_irq_stat(m) & RL_PS1_IRQ_GPU, RL_PS1_IRQ_GPU);
+        CHECK(rl_ps1_write(m, RL_PS1_I_STAT, 4, ~RL_PS1_IRQ_GPU));
+        CHECK_EQ(rl_ps1_irq_stat(m) & RL_PS1_IRQ_GPU, 0u);
+    }
+    rl_ps1_destroy(m);
+}
+
 /** dma/chopping, SyncMode 1, 8192 bytes: the console took 22819 cycles with 1-word blocks, 3607 with 16 and 2471 with 128; the model is within 2%. */
 TEST(gpu_slice_dma_time_follows_the_chopping_log)
 {
