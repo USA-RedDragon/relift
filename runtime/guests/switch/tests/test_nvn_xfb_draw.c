@@ -256,6 +256,30 @@ TEST(nvn_xfb_counter14_counts_written_lines_across_instances)
     finish(&f);
 }
 
+TEST(nvn_xfb_restarted_quads_complete_each_instance_before_the_next)
+{
+    capture f = { 0 };
+    setup(&f);
+    if (!f.r.st)
+        return;
+    rl_st32(t_mem(), f.st.code[2] + 12, 3); /* Compute geometry consumes the original indices. */
+    const uint8_t indices[] = { 0, 1, 2, 3, 6, 0x33, 10, 11, 12, 13 };
+    memcpy(t_mem() + f.at + 512, indices, sizeof indices);
+    const nvn_cmd cmds[] = {
+        { .op = NVN_CMD_SET_PRIMITIVE_RESTART, .x = { 0, 1, 0x133 } },
+        { .op = NVN_CMD_BEGIN_TRANSFORM_FEEDBACK },
+        { .op = NVN_CMD_DRAW_ELEMENTS_INSTANCED, .x = { 0, 7, 0, sizeof indices, f.gpu + 512, 0, 2, 2 } },
+        { .op = NVN_CMD_END_TRANSFORM_FEEDBACK, .x = { 0, f.gpu + 544 } },
+    };
+    for (uint32_t i = 0; i < sizeof cmds / sizeof cmds[0]; i++)
+        CHECK_EQ(nvn_draw_cmd(&f.r, &cmds[i]), RL_OK);
+    finish(&f);
+    CHECK_EQ(rl_ld32(t_mem(), f.at + 548), 128u);
+    const uint32_t quad[] = { 0, 1, 1, 2, 0, 2, 2, 3 };
+    for (uint32_t i = 0; i < 32; i++)
+        CHECK_EQ(rl_ld32(t_mem(), f.at + 4 * i), 200 + 100 * (i / 16) + 10 * (i / 8 % 2) + quad[i % 8]);
+}
+
 static PFN_vkCmdDispatch dispatch;
 static uint32_t dispatches;
 
