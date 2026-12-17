@@ -523,6 +523,9 @@ static void enter(rl_ctx *c, uint64_t next)
  * code it interrupted and never switches threads). */
 #define IRQ_DEPTH 32u
 static uint32_t g_irq_depth;
+/* The RFI exit Sync must account time, but its IRQ is taken by the entry
+ * close after the handler has returned, not recursively inside that Sync. */
+static uint32_t g_rfi_close_depth;
 
 static uint32_t interrupt_vector(void)
 {
@@ -541,7 +544,7 @@ static uint32_t interrupt_vector(void)
 
 uint64_t rl_gc_irq(rl_ctx *c, uint8_t *mem, uint64_t next)
 {
-    if (!(c->msr & MSR_EE))
+    if (!(c->msr & MSR_EE) || (g_rfi_close_depth && g_rfi_close_depth == g_irq_depth))
         return RL_NO_IRQ;
     uint32_t vector = interrupt_vector();
     return vector ? exception(c, mem, next, vector, 0) : RL_NO_IRQ;
@@ -582,6 +585,8 @@ retry_exception:
         }
         break;
     }
+    if (g_rfi_close_depth == g_irq_depth)
+        g_rfi_close_depth = 0;
     g_irq_depth--;
     if (to == RL_PENDING)
         return RL_IRQ_REDIRECT;
@@ -609,8 +614,10 @@ retry_exception:
 int64_t rl_gc_rfi_written(rl_ctx *c, int64_t budget, uint64_t msr)
 {
     /* Inside an interrupt entry the entry's close takes what the return lets in (exception, below). */
-    if (g_irq_depth)
+    if (g_irq_depth) {
+        g_rfi_close_depth = g_irq_depth;
         return budget;
+    }
     return rl_gc_msr_written_v2(c, budget, msr);
 }
 
@@ -658,7 +665,7 @@ void rl_gc_run_attach(rl_gc *m)
     g_dec = 0;
     g_dec_at = 0;
     g_dec_pending = false;
-    g_irq_depth = 0;
+    g_irq_depth = g_rfi_close_depth = 0;
     memset(&g_stats, 0, sizeof g_stats);
     rl_ppc_set_trap_hook(trap);
     rl_ppc_set_timebase_hook(timebase);
