@@ -312,7 +312,7 @@ static void texels_read_as_the_guest_integers(uint32_t format, uint64_t pool, ui
 {
     uint32_t got[4][4];
     bool done;
-    fetch_texels(format, pool, tex, texels, bpt, true, kind, got, &done);
+    fetch_texels(format, pool, tex, texels, bpt, bpt != 3 && bpt != 6 && bpt != 12, kind, got, &done);
     if (!done)
         return;
     for (uint32_t t = 0; t < 4; t++)
@@ -489,3 +489,178 @@ TEST(nvn_rgbx_integer_formats_sample_with_alpha_one)
     texels_read_as_the_guest_integers(0x77, 0x310, 0x410, u32, 16, READ_UINT, e[4]);
     texels_read_as_the_guest_integers(0x78, 0x320, 0x420, i32, 16, READ_SINT, e[5]);
 }
+
+/** @brief RGB8 (0x19-0x1C): three bytes a texel, no alpha. A host without 24-bit images holds four channels (alpha one). */
+TEST(nvn_rgb8_texels_sample_as_red_green_blue_with_alpha_one)
+{
+    const uint8_t u[12] = { 10, 100, 200, 255, 0, 7, 0, 255, 33, 128, 64, 1 };
+    const int8_t sn[12] = { 64, -127, -64, 127, 0, -128, 0, 127, 1, -1, 9, -9 };
+    float eu[4][4], es[4][4];
+    int64_t ei[4][4], es_i[4][4];
+    for (int t = 0; t < 4; t++)
+        for (int c = 0; c < 4; c++) {
+            eu[t][c] = c < 3 ? u[t * 3 + c] / 255.f : 1;
+            es[t][c] = c < 3 ? fmaxf(sn[t * 3 + c] / 127.f, -1.f) : 1;
+            ei[t][c] = c < 3 ? u[t * 3 + c] : 1;
+            es_i[t][c] = c < 3 ? sn[t * 3 + c] : 1;
+        }
+    texels_read_as_the_guest_means(0x19, 0x360, 0x460, u, 3, false, eu);
+    texels_read_as_the_guest_means(0x1a, 0x370, 0x470, sn, 3, false, es);
+    texels_read_as_the_guest_integers(0x1b, 0x380, 0x480, u, 3, READ_UINT, ei);
+    texels_read_as_the_guest_integers(0x1c, 0x390, 0x490, sn, 3, READ_SINT, es_i);
+}
+
+/** @brief RGB16 (0x1D-0x21): six bytes a texel. */
+TEST(nvn_rgb16_texels_sample_as_red_green_blue_with_alpha_one)
+{
+    const uint16_t h[12] = { 0x3800, 0xb400, 0x4000, 0x3c00, 0, 0x4400, 0, 0x3555, 0xbc00, 0x2e66, 0x3a00, 0 };
+    const uint16_t un[12] = { 0x4000, 0x8000, 0xffff, 0x1111, 0, 0xffff, 0x2000, 0, 0xc000, 1, 2, 3 };
+    const int16_t sn[12] = { 16384, -32767, -16384, 32767, 0, -32768, 0, 8192, -8192, 1, -1, 0 };
+    const float f[12] = { 0.5f, -0.25f, 2.f, 1.f, 0.f, 4.f, 0.f, 0.333251953f, -1.f, 0.0999755859f, 0.75f, 0.f };
+    float eh[4][4], eu[4][4], es[4][4];
+    int64_t ui[4][4], si[4][4];
+    for (int t = 0; t < 4; t++)
+        for (int c = 0; c < 4; c++) {
+            eh[t][c] = c < 3 ? f[t * 3 + c] : 1;
+            eu[t][c] = c < 3 ? un[t * 3 + c] / 65535.f : 1;
+            es[t][c] = c < 3 ? fmaxf(sn[t * 3 + c] / 32767.f, -1.f) : 1;
+            ui[t][c] = c < 3 ? un[t * 3 + c] : 1;
+            si[t][c] = c < 3 ? sn[t * 3 + c] : 1;
+        }
+    texels_read_as_the_guest_means(0x1d, 0x3a0, 0x4a0, h, 6, false, eh);
+    texels_read_as_the_guest_means(0x1e, 0x3b0, 0x4b0, un, 6, false, eu);
+    texels_read_as_the_guest_means(0x1f, 0x3c0, 0x4c0, sn, 6, false, es);
+    texels_read_as_the_guest_integers(0x20, 0x3d0, 0x4d0, un, 6, READ_UINT, ui);
+    texels_read_as_the_guest_integers(0x21, 0x3e0, 0x4e0, sn, 6, READ_SINT, si);
+}
+
+/** @brief RGB32 (0x22-0x24): twelve bytes a texel. */
+TEST(nvn_rgb32_texels_sample_as_red_green_blue_with_alpha_one)
+{
+    const float v[12] = { 1.5f, -2.f, 1e5f, 0.f, 3.25f, -0.5f, 7.f, 8.f, 9.f, -1.f, 0.125f, 65536.f };
+    const uint32_t u[12] = { 4000000000u, 1, 0, 7, 8, 9, 300, 400, 500, 1, 2, 3 };
+    const int32_t s[12] = { -2000000000, 2000000000, -1, 7, -8, 9, 300, -400, 500, 1, 2, -3 };
+    float ef[4][4];
+    int64_t eu[4][4], es[4][4];
+    for (int t = 0; t < 4; t++)
+        for (int c = 0; c < 4; c++) {
+            ef[t][c] = c < 3 ? v[t * 3 + c] : 1;
+            eu[t][c] = c < 3 ? u[t * 3 + c] : 1;
+            es[t][c] = c < 3 ? s[t * 3 + c] : 1;
+        }
+    texels_read_as_the_guest_means(0x22, 0x3f0, 0x4f0, v, 12, false, ef);
+    texels_read_as_the_guest_integers(0x23, 0x400, 0x500, u, 12, READ_UINT, eu);
+    texels_read_as_the_guest_integers(0x24, 0x410, 0x510, s, 12, READ_SINT, es);
+}
+
+/** @brief GLSL variant of fetchrow.comp: fetch at ivec2(gl_WorkGroupID.x % 3, gl_WorkGroupID.x / 3). */
+static const uint32_t rgb3_grid_spv[] = {
+    0x07230203, 0x00010600, 0x000d000b, 0x00000029, 0x00000000, 0x00020011, 0x00000001, 0x0006000b,
+    0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e, 0x00000000, 0x0003000e, 0x00000000, 0x00000001,
+    0x0008000f, 0x00000005, 0x00000004, 0x6e69616d, 0x00000000, 0x0000000b, 0x00000015, 0x0000001b,
+    0x00060010, 0x00000004, 0x00000011, 0x00000001, 0x00000001, 0x00000001, 0x00040047, 0x0000000b,
+    0x0000000b, 0x0000001a, 0x00040047, 0x00000012, 0x00000006, 0x00000010, 0x00030047, 0x00000013,
+    0x00000002, 0x00050048, 0x00000013, 0x00000000, 0x00000023, 0x00000000, 0x00040047, 0x00000015,
+    0x00000021, 0x00000001, 0x00040047, 0x00000015, 0x00000022, 0x00000000, 0x00040047, 0x0000001b,
+    0x00000021, 0x00000000, 0x00040047, 0x0000001b, 0x00000022, 0x00000000, 0x00020013, 0x00000002,
+    0x00030021, 0x00000003, 0x00000002, 0x00040015, 0x00000006, 0x00000020, 0x00000000, 0x00040017,
+    0x00000009, 0x00000006, 0x00000003, 0x00040020, 0x0000000a, 0x00000001, 0x00000009, 0x0004003b,
+    0x0000000a, 0x0000000b, 0x00000001, 0x0004002b, 0x00000006, 0x0000000c, 0x00000000, 0x00040020,
+    0x0000000d, 0x00000001, 0x00000006, 0x00030016, 0x00000010, 0x00000020, 0x00040017, 0x00000011,
+    0x00000010, 0x00000004, 0x0003001d, 0x00000012, 0x00000011, 0x0003001e, 0x00000013, 0x00000012,
+    0x00040020, 0x00000014, 0x0000000c, 0x00000013, 0x0004003b, 0x00000014, 0x00000015, 0x0000000c,
+    0x00040015, 0x00000016, 0x00000020, 0x00000001, 0x0004002b, 0x00000016, 0x00000017, 0x00000000,
+    0x00090019, 0x00000019, 0x00000010, 0x00000001, 0x00000000, 0x00000000, 0x00000000, 0x00000001,
+    0x00000000, 0x00040020, 0x0000001a, 0x00000000, 0x00000019, 0x0004003b, 0x0000001a, 0x0000001b,
+    0x00000000, 0x0004002b, 0x00000006, 0x0000001e, 0x00000003, 0x00040017, 0x00000024, 0x00000016,
+    0x00000002, 0x00040020, 0x00000027, 0x0000000c, 0x00000011, 0x00050036, 0x00000002, 0x00000004,
+    0x00000000, 0x00000003, 0x000200f8, 0x00000005, 0x00050041, 0x0000000d, 0x0000000e, 0x0000000b,
+    0x0000000c, 0x0004003d, 0x00000006, 0x0000000f, 0x0000000e, 0x0004003d, 0x00000019, 0x0000001c,
+    0x0000001b, 0x00050089, 0x00000006, 0x0000001f, 0x0000000f, 0x0000001e, 0x0004007c, 0x00000016,
+    0x00000020, 0x0000001f, 0x00050086, 0x00000006, 0x00000022, 0x0000000f, 0x0000001e, 0x0004007c,
+    0x00000016, 0x00000023, 0x00000022, 0x00050050, 0x00000024, 0x00000025, 0x00000020, 0x00000023,
+    0x0007005f, 0x00000011, 0x00000026, 0x0000001c, 0x00000025, 0x00000002, 0x00000017, 0x00060041,
+    0x00000027, 0x00000028, 0x00000015, 0x00000017, 0x0000000f, 0x0003003e, 0x00000028, 0x00000026,
+    0x000100fd, 0x00010038,
+};
+
+static void odd_rgb_rows(uint32_t format, uint32_t component_bytes)
+{
+    VkImageAspectFlags aspect;
+    CHECK(nvn_vk_format(format, &aspect) != VK_FORMAT_UNDEFINED);
+    uint32_t texel_bytes = 3 * component_bytes;
+    nvn_probes probes;
+    CHECK(nvn_vk_probes(&probes));
+    if (!hos.vm.host_page) {
+        hos.vm.host_page = 4096;
+        hos.vm.size = 0x10000;
+    }
+    static rl_ctx c;
+    static uint8_t mem[0x10000];
+    static replay r;
+    nvn_gfx st = { 0 };
+    memset(&r, 0, sizeof r);
+    r.c = &c;
+    r.mem = mem;
+    r.st = &st;
+    uint32_t pitch = 64, offset = 0x4000;
+    uint64_t pool = 0x600 + format, tex = pool + 0x100;
+    memset(mem, 0x5a, sizeof mem);
+    float want[6][4];
+    for (uint32_t y = 0; y < 2; y++) {
+        for (uint32_t x = 0; x < 3; x++) {
+            uint32_t i = y * 3 + x;
+            for (uint32_t k = 0; k < 3; k++) {
+                uint32_t u = (i * 37 + k * 29 + 7) & 255;
+                float f = component_bytes == 4 ? ((int32_t)u - 120) * 0.125f : u / 255.f;
+                uint32_t raw = component_bytes == 1 ? u : u * 257;
+                if (component_bytes == 4)
+                    memcpy(&raw, &f, sizeof raw);
+                memcpy(mem + offset + y * pitch + x * texel_bytes + k * component_bytes, &raw, component_bytes);
+                want[i][k] = f;
+            }
+            want[i][3] = 1;
+        }
+    }
+    CHECK(nvn_pool_make(pool, 0, sizeof mem, 0x2a1));
+    nvn_tex_desc d = { .target = 1, .format = format, .width = 3, .height = 2, .depth = 1, .levels = 1, .flags = 1u << 4,
+                       .stride = pitch, .pool = pool, .offset = offset, .swizzle = { 2, 3, 4, 5 } };
+    CHECK(nvn_tex_layout(&d));
+    CHECK(nvn_texture_record(tex, &d, NULL));
+    vimg *v = nvn_vk_image(&r, tex);
+    CHECK(v != NULL);
+    CHECK_EQ(v->usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_STORAGE_BIT), 0);
+    CHECK(nvn_vk_flush(&r));
+    VkImageView view = nvn_vk_view(v, VK_IMAGE_VIEW_TYPE_2D, NULL);
+    float got[6][4];
+    CHECK(view && fetch_row_with(rgb3_grid_spv, sizeof rgb3_grid_spv, view, 6, got));
+    for (uint32_t i = 0; i < 6; i++)
+        for (uint32_t k = 0; k < 4; k++)
+            CHECK(fabsf(got[i][k] - want[i][k]) <= 1e-5f);
+
+    /* A transfer writes a different RGB and non-one host alpha. Guest writeback must discard only alpha. */
+    CHECK(nvn_vk_begin(&r));
+    const VkClearColorValue clear = { .float32 = { 1, 0, 0.2f, 0.75f } };
+    VkImageSubresourceRange range = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+    VK(vkCmdClearColorImage)(g.cb, v->image, VK_IMAGE_LAYOUT_GENERAL, &clear, 1, &range);
+    CHECK(nvn_vk_store_plain(&r, v));
+    uint32_t rgb[3] = { component_bytes == 1 ? 255 : 65535, 0, component_bytes == 1 ? 51 : 13107 };
+    if (component_bytes == 4)
+        memcpy(rgb, clear.float32, sizeof rgb);
+    CHECK_EQ(mem[offset - 1], 0x5a);
+    for (uint32_t y = 0; y < 2; y++) {
+        const uint8_t *row = mem + offset + y * pitch;
+        for (uint32_t x = 0; x < 3; x++)
+            for (uint32_t k = 0; k < 3; k++)
+                CHECK_EQ(memcmp(row + x * texel_bytes + k * component_bytes, &rgb[k], component_bytes), 0);
+        for (uint32_t pad = 3 * texel_bytes; pad < pitch; pad++)
+            CHECK_EQ(row[pad], 0x5a);
+    }
+    CHECK_EQ(mem[offset + 2 * pitch], 0x5a);
+    d.target = NVN_TARGET_BUFFER;
+    CHECK(!nvn_vk_can_image(&d));
+}
+
+TEST(nvn_rgb3_odd_rgb8_rows_have_exact_guest_writeback) { odd_rgb_rows(0x19, 1); }
+TEST(nvn_rgb3_odd_rgb16_rows_have_exact_guest_writeback) { odd_rgb_rows(0x1e, 2); }
+TEST(nvn_rgb3_odd_rgb32_rows_have_exact_guest_writeback) { odd_rgb_rows(0x22, 4); }
