@@ -42,6 +42,25 @@ is the logical DATA partition, starting with `boot.bin`, not a full Wii ISO.
 Files keep their original positions; unextracted gaps read as zeroes.
 The update partition is not imported.
 
+### Wii DSP audio limits
+
+Wii AX support is partial. Known command and parameter-block layouts support
+PCM8, PCM16 and ADPCM with explicit linear SRC or SRC bypass. Active ITD,
+coefficient-table SRC, legacy short HPF and legacy remote-IIR modes are
+unsupported; they are rejected rather than silently approximated. relift
+ships no DSP ROM or resampling coefficient tables.
+
+DSP replies use a bounded FIFO. Both halfword and word reads consume the
+mailbox correctly, and a command list must fit all its replies before it
+starts mixing. New-ucode handoffs can suspend one known Wii AX context and
+restore it later. Unknown replacement programs and DSP-private DRAM transfers
+are unsupported. Interrupt delays are HLE policy, not cycle-accurate DSP
+execution.
+
+Synthetic DSP-LLE checks establish the tested bypass and linear paths, not
+full hardware fidelity: the oracle's replacement DSP ROM and coefficients
+do not establish console polyphase behavior.
+
 ### Native builds
 
 The native build needs the source checkout, Cargo (for Flipper), a C compiler
@@ -50,8 +69,8 @@ boots from the cached disc even when launched outside the project. Keep that
 copy for disc reads; `--disc PATH` overrides the path for a matching image.
 Slot A uses the game's own card under `save/` in the working directory, or
 `RELIFT_SAVE` if set. Pass `--card PATH` for a raw card or `--no-card` for
-an empty slot. The CLI does not yet link REL modules or cross-compile this
-guest.
+an empty slot. Disc REL modules are linked into the native program and
+registered before boot.
 
 ## Source layout
 
