@@ -1501,3 +1501,121 @@ TEST(nvn_counter_queries_of_ranges_on_several_workers_join_in_place)
     /* the queries the ranges opened came before the next draw's: it got the batch's next slot */
     CHECK(q_ser > CQ_RANGES);
 }
+
+/* ---- A range's draws' sets made on a worker: its own set memo, hit and missed as the range in place does. ---- */
+
+/** @brief Range k's draws: 40 draws over 7 distinct write lists (arena offsets from the range's start), so the memo hits. */
+static void msets_range(replay *r, uint32_t k, uint64_t base)
+{
+    static const VkDescriptorSetLayout lay[2] = { (VkDescriptorSetLayout)(uintptr_t)0x51, (VkDescriptorSetLayout)(uintptr_t)0x52 };
+    for (uint32_t i = 0; i < 40; i++) {
+        uint32_t v = (i * 5 + k) % 7;
+        nvn_buffer_write w[2] = { { { nvn_vk_arena_buf(), base + v * 256ull, 256 }, 0, 0, 0, 0 },
+                                  { { (VkBuffer)H(0x1301), v * 64ull, 64 }, 1, 0, 1, 0 } };
+        VkDescriptorSet sets[3] = { NULL, NULL, (VkDescriptorSet)H(0x600) };
+        CHECK_EQ(nvn_draw_test_sets(r, lay, w, 2, sets), RL_OK);
+        VK(vkCmdBindDescriptorSets)(g.cb, VK_PIPELINE_BIND_POINT_GRAPHICS, (VkPipelineLayout)H(0x700), 0, 3, sets, 0, NULL);
+        VK(vkCmdDraw)(g.cb, 3, 1, k * 100 + i, 0);
+    }
+}
+
+typedef struct {
+    replay r;
+    nvn_rctx *rc;
+    nvn_rec_seg *seg;
+    uint32_t k;
+    int ready;
+} mjob;
+
+static void *msets_worker(void *arg)
+{
+    mjob *j = arg;
+    nvn_vk_rctx_use(j->rc);
+    nvn_rec_seg_begin(j->seg);
+    msets_range(&j->r, j->k, 0);
+    nvn_rec_seg_end();
+    nvn_vk_rctx_use(NULL);
+    __atomic_store_n(&j->ready, 1, __ATOMIC_RELEASE);
+    return NULL;
+}
+
+/** @brief 6 ranges in place (each a new memo generation) or on 3 workers, joined in order; the driver's hash. */
+static void msets_run(bool par, uint32_t *allocs, uint64_t *hash)
+{
+    memset(&drv, 0, sizeof drv);
+    memset(&ds, 0, sizeof ds);
+    drv.h = 0xcbf29ce484222325ull;
+    drv.main = pthread_self();
+    nvn_rec_test_mode(1, true);
+    nvn_rec_sets_test_forget();
+    VkCommandBuffer cb = (VkCommandBuffer)H(0x98), saved_cb = g.cb;
+    g.cb = cb;
+    VkCommandBufferBeginInfo bi = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
+    nvn_rec_sets_reset(g.slot);
+    VK(vkBeginCommandBuffer)(cb, &bi);
+    nvn_rec_start(cb);
+    static replay r;
+    memset(&r, 0, sizeof r);
+    if (!par) {
+        for (uint32_t k = 0; k < 6; k++) {
+            g.memo_gen++;
+            msets_range(&r, k, 0);
+        }
+        (void)msets_worker;
+    } else {
+        static mjob j[6];
+        pthread_t th[6];
+        for (uint32_t k = 0; k < 6; k++) {
+            if (!j[k].rc)
+                j[k].rc = nvn_vk_rctx_new(), j[k].seg = nvn_rec_seg_new();
+            j[k].r = r;
+            j[k].k = k;
+            j[k].ready = 0;
+            nvn_vk_rctx_copy(j[k].rc, NULL);
+            nvn_rec_seg_reset(j[k].seg, cb);
+        }
+        for (uint32_t k = 0; k < 6; k++)
+            CHECK_EQ(pthread_create(&th[k], NULL, msets_worker, &j[k]), 0);
+        for (uint32_t k = 0; k < 6; k++) {
+            pthread_join(th[k], NULL);
+            CHECK(!nvn_vk_rctx_failed(j[k].rc, NULL));
+            /* the range's writes name its upload window: joined at the arena's start, as each range in place starts */
+            g.arena_used = 0;
+            CHECK(nvn_vk_rctx_join_arena(j[k].rc, j[k].seg));
+            CHECK(nvn_rec_seg_join(j[k].seg));
+            nvn_vk_rctx_adopt(j[k].rc);
+        }
+        nvn_rec_drain();
+    }
+    VK(vkEndCommandBuffer)(cb);
+    *allocs = ds.allocs;
+    g.cb = saved_cb;
+    nvn_rec_sets_test_forget();
+    nvn_rec_test_mode(-1, true);
+    *hash = drv.h;
+}
+
+TEST(nvn_a_ranges_sets_made_on_workers_hit_and_miss_as_in_place)
+{
+    vkf_fns saved = g.fns;
+    install();
+    SET(vkCreateDescriptorPool, f_create_pool);
+    SET(vkResetDescriptorPool, f_reset_pool);
+    SET(vkAllocateDescriptorSets, f_alloc_sets);
+    SET(vkUpdateDescriptorSets, f_update_sets);
+    SET(vkCmdBindDescriptorSets, f_bind_sets2);
+    SET(vkCmdDraw, f_draw2);
+    uint32_t a_ser = 0, a_par = 0;
+    uint64_t h_ser = 0, h_par = 1;
+    msets_run(false, &a_ser, &h_ser);
+    for (int it = 0; it < 10; it++) {
+        uint32_t a = 0;
+        msets_run(true, &a, &h_par);
+        CHECK_EQ(h_par, h_ser);
+        a_par = a;
+    }
+    g.fns = saved;
+    /* each range made 7 set pairs (its 7 write lists), the other 33 draws hit its own memo */
+    CHECK_EQ(a_ser, 6u * 7u);
+    CHECK_EQ(a_par, a_ser);
+}

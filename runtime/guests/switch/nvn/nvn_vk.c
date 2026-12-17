@@ -282,6 +282,8 @@ struct nvn_rctx {
     uint32_t batch_work;
     /** @brief A range prepared with this context needs what only the replay thread does: why (then replayed there). */
     const char *failed;
+    /** @brief The batch slot the range was handed out in (its sets come from that slot's pools); the join checks it. */
+    uint32_t slot;
     /**
      * @brief The upload arena window of a range prepared with this context (not the replay's): its uploads land in buf
      * at offsets from the range's start (which a serial replay puts at a RANGE_ALIGN boundary), each noted in span, and
@@ -365,6 +367,7 @@ void nvn_vk_rctx_copy(nvn_rctx *to, const nvn_rctx *from)
     if (to->arena.banks)
         memset(to->arena.banks, 0, BANK_CACHE * sizeof *to->arena.banks);
     to->arena.tracking = arena_tracking();
+    to->slot = g.slot;
 }
 
 void nvn_vk_rctx_adopt(const nvn_rctx *from)
@@ -384,6 +387,10 @@ void nvn_vk_rctx_adopt(const nvn_rctx *from)
 
 VkBuffer nvn_vk_arena_buf(void) { return __builtin_expect(rc_cur != NULL, 0) ? NVN_VK_VARENA : g.arena.buf; }
 
+bool nvn_vk_range_worker(void) { return rc_cur != NULL; }
+
+uint32_t nvn_vk_range_slot(void) { return rc_cur ? rc_cur->slot : g.slot; }
+
 bool nvn_vk_rctx_failed(const nvn_rctx *c, const char **why)
 {
     if (why)
@@ -401,6 +408,8 @@ static bool rctx_fail(const char *why)
 
 void nvn_vk_rctx_use(nvn_rctx *c)
 {
+    if (c)
+        nvn_draw_range_begin();
     rc_cur = c;
     nvn_vk_call_seq_tl = c ? &c->call_seq : NULL;
 }
@@ -15045,6 +15054,8 @@ static struct {
     uint64_t hz_ranges[NVN_HZ_KINDS], hz_draws[NVN_HZ_KINDS], clean_ranges, clean_draws;
 } rng;
 
+uint64_t nvn_vk_range_arena_base(void) { return rc_cur ? 0 : rng.in ? rng.arena_at : 0; }
+
 void nvn_vk_range_hazard(uint32_t kind)
 {
     if (rng.in && !rc_cur && kind < NVN_HZ_KINDS)
@@ -15139,6 +15150,9 @@ static void range_align(void)
 bool nvn_vk_rctx_join_arena(nvn_rctx *c, nvn_rec_seg *seg)
 {
     __typeof__(c->arena) *a = &c->arena;
+    /* a batch began since the range was handed out: its sets name another slot's pools */
+    if (c->slot != g.slot)
+        return false;
     uint64_t base = (g.arena_used + RANGE_ALIGN - 1) / RANGE_ALIGN * RANGE_ALIGN;
     /* a serial replay would have submitted inside the range (the arena filled): it is replayed in place instead */
     if (base + a->used > g.arena.size)
