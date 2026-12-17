@@ -26,6 +26,10 @@ scripts/ci/release-workflows-test.sh
 python3 -I scripts/ci/test_release_manifest.py
 python3 -I scripts/ci/test_wasm_runtime_pack.py
 python3 -I scripts/ci/test_script_prerequisites.py
+python3 -I scripts/ci/package_notices.py --check
+python3 -I scripts/ci/test_package_notices.py
+python3 -I scripts/ci/test_launcher_notices.py
+python3 -I scripts/ci/test_launcher_macos_notices.py
 scripts/ci/test_release_extras.sh
 scripts/ci/fetch-test.sh
 scripts/ci/zero-tests-log-test.sh

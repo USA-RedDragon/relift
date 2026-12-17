@@ -110,6 +110,9 @@ jobs:
       - if: runner.os == 'macOS'
         run: |
           mkdir -p relift.app/Contents/MacOS
+          mkdir -p relift.app/Contents/Resources/licenses
+          cp -R licenses/. relift.app/Contents/Resources/licenses/
+          python3 -B -c 'import pathlib, runpy; runpy.run_path("../scripts/ci/test_launcher_notices.py")["check_collection"](pathlib.Path("relift.app/Contents/Resources/licenses"))'
           cp "target/$TARGET/release/relift-launcher" relift.app/Contents/MacOS/
           plutil -create xml1 relift.app/Contents/Info.plist
           for kv in CFBundleIdentifier:dev.relift.Launcher CFBundleName:relift CFBundleExecutable:relift-launcher CFBundlePackageType:APPL CFBundleVersion:"$RELIFT_LAUNCHER_VERSION" CFBundleShortVersionString:"$RELIFT_LAUNCHER_VERSION"; do
