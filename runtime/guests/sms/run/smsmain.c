@@ -12,6 +12,7 @@
 #include "core.h"
 
 #include <relift/audio.h>
+#include <relift/pacing.h>
 #include <relift/ports.h>
 #include <relift/settings.h>
 #include <relift/window.h>
@@ -22,7 +23,6 @@
 
 #define FRAME_NS 16688154ull
 #define AUDIO_CHUNK 1024u
-#define AUDIO_AHEAD (3u * SMS_AUDIO_RATE / 60u)
 
 typedef struct host {
     const rl_sms_program *p;
@@ -301,15 +301,14 @@ static int on_frame(void *user, sms *m, uint64_t frame)
         to_rgb(H, m);
         rl_window_present_rgb(H->win, H->rgb, H->w, H->h);
         if (H->out) {
-            while (!__atomic_load_n(&H->quit, __ATOMIC_ACQUIRE) && rl_audio_queued(H->out) > AUDIO_AHEAD)
-                rl_sleep_ns(1000000ull);
+            uint64_t wait_ns;
+            while ((wait_ns = rl_pacing_audio_wait(__atomic_load_n(&H->quit, __ATOMIC_ACQUIRE), H->out,
+                                                   SMS_AUDIO_RATE)))
+                rl_sleep_ns(wait_ns);
         } else {
-            uint64_t t = rl_clock_ns();
-            if (!H->next_ns || t > H->next_ns + 4 * FRAME_NS)
-                H->next_ns = t;
-            H->next_ns += FRAME_NS;
-            if (H->next_ns > t)
-                rl_sleep_ns(H->next_ns - t);
+            uint64_t wait_ns = rl_pacing_frame_wait_ns(&H->next_ns, rl_clock_ns(), FRAME_NS);
+            if (wait_ns)
+                rl_sleep_ns(wait_ns);
         }
     }
     if (H->stop_frames && H->frames >= H->stop_frames) {

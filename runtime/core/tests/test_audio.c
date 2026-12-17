@@ -7,11 +7,46 @@
 #include <relift/settings.h>
 
 #include <relift/audio.h>
+#include <relift/pacing.h>
 
 #include "../core.h"
 
 #include <stdlib.h>
 #include <time.h>
+
+TEST(pacing_audio_wait_has_a_strict_three_frame_boundary)
+{
+    CHECK_EQ(rl_pacing_audio_wait_ns(false, 2204, 44100), 0);
+    CHECK_EQ(rl_pacing_audio_wait_ns(false, 2205, 44100), 0);
+    CHECK_EQ(rl_pacing_audio_wait_ns(false, 2206, 44100), 1000000);
+    CHECK_EQ(rl_pacing_audio_wait_ns(false, 1636, 32728), 0);
+    CHECK_EQ(rl_pacing_audio_wait_ns(false, 1637, 32728), 1000000);
+    CHECK_EQ(rl_pacing_audio_wait_ns(true, 2206, 44100), 0);
+}
+
+TEST(pacing_deadline_uses_the_current_interval)
+{
+    uint64_t deadline = 0;
+    CHECK_EQ(rl_pacing_frame_wait_ns(&deadline, 100, 10), 10);
+    CHECK_EQ(deadline, 110);
+    CHECK_EQ(rl_pacing_frame_wait_ns(&deadline, 130, 5), 0);
+    CHECK_EQ(deadline, 115);
+    CHECK_EQ(rl_pacing_frame_wait_ns(&deadline, 136, 5), 5);
+    CHECK_EQ(deadline, 141);
+    CHECK_EQ(rl_pacing_frame_wait_ns(&deadline, 133, 3), 11);
+    CHECK_EQ(deadline, 144);
+    CHECK_EQ(rl_pacing_frame_wait_ns(&deadline, 160, 0), 0);
+    CHECK_EQ(deadline, 160);
+}
+
+TEST(pacing_period_boundary_uses_the_epoch_grid)
+{
+    CHECK_EQ(rl_pacing_period_boundary_ns(100, 100, 10, false), 100);
+    CHECK_EQ(rl_pacing_period_boundary_ns(100, 109, 10, false), 100);
+    CHECK_EQ(rl_pacing_period_boundary_ns(100, 110, 10, false), 110);
+    CHECK_EQ(rl_pacing_period_boundary_ns(100, 109, 10, true), 110);
+    CHECK_EQ(rl_pacing_period_boundary_ns(100, 110, 10, true), 120);
+}
 
 static void sleep_ms(long ms)
 {

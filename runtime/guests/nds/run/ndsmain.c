@@ -12,6 +12,7 @@
 #include "play.h"
 
 #include <relift/audio.h>
+#include <relift/pacing.h>
 #include <relift/settings.h>
 #include <relift/touchpad.h>
 #include <relift/window.h>
@@ -29,8 +30,6 @@
 #define H_PX (2u * RL_NDS_SCREEN_H)
 /** @brief A frame's length in nanoseconds (59.8261 Hz), the pace without audio. */
 #define FRAME_NS 16715279ull
-/** @brief Frames of sound queued in the host before a frame waits (three frames' worth). */
-#define AUDIO_AHEAD (3u * RL_NDS_AUDIO_RATE / 60u)
 #define AUDIO_CHUNK 1024u
 
 typedef struct host {
@@ -207,8 +206,9 @@ static void audio_pace(void)
     uint32_t n;
     while ((n = rl_nds_audio_take(H.run.m, pcm, AUDIO_CHUNK)) > 0)
         rl_audio_write(H.out, pcm, n);
-    while (!__atomic_load_n(&H.quit, __ATOMIC_ACQUIRE) && rl_audio_queued(H.out) > AUDIO_AHEAD)
-        rl_sleep_ns(1000000ull);
+    uint64_t wait_ns;
+    while ((wait_ns = rl_pacing_audio_wait(__atomic_load_n(&H.quit, __ATOMIC_ACQUIRE), H.out, RL_NDS_AUDIO_RATE)))
+        rl_sleep_ns(wait_ns);
 }
 
 /** @brief The frame as the window shows it, in H.rgb: both screens, through the LCD's response when the setting is on. */
@@ -228,12 +228,9 @@ static void present(const rl_screens_frame frames[RL_SCREENS])
         audio_pace();
         return;
     }
-    uint64_t t = rl_clock_ns();
-    if (!H.next_ns || t > H.next_ns + 4 * FRAME_NS)
-        H.next_ns = t;
-    H.next_ns += FRAME_NS;
-    if (H.next_ns > t)
-        rl_sleep_ns(H.next_ns - t);
+    uint64_t wait_ns = rl_pacing_frame_wait_ns(&H.next_ns, rl_clock_ns(), FRAME_NS);
+    if (wait_ns)
+        rl_sleep_ns(wait_ns);
 }
 
 /** @brief The frame hook: the window, the input for the next frame, PNG dumps and the --frames stop. */
