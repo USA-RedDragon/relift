@@ -1,0 +1,3 @@
+# These two files are kept byte-for-byte as published upstream.
+GCC-COPYING.RUNTIME.txt whitespace=-blank-at-eof
+Newlib-COPYING.NEWLIB.txt whitespace=-blank-at-eol,-space-before-tab

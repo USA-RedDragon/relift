@@ -8,12 +8,11 @@ sample's own PPU and SPU sources, plus `rl_out.c`, which sends the sample's
 to copy. `tests/ps3.rs` lifts it instruction by instruction (Cell PPE profile,
 SPU model) and runs it on the IR interpreter under a small LV2.
 
-To regenerate the tracked ELF, use the `hello-spu-simd` sources and SPU
-headers from PS3DK v0.32.0 with the installed PS3 toolchain and PSL1GHT
-specified in `tests/ps3/build.sh`. Set `ELF_ONLY=1` and copy
-`$OUT/hello_spu_simd.stripped.elf` to `tests/ps3/hello_spu_simd.elf`.
-This skips console packaging. The embedded SPU ELF's `.note.spu_name`
-records the output basename, not the build directory.
+The PPU and SPU sample sources are external PS3DK code, not authored by or
+vendored in relift. Relift supplies the build recipe and `rl_out.c` adapter.
+See [fixture provenance and notices](tests/ps3/NOTICE.md) for the exact
+source and SDK inputs and the regeneration command. The embedded SPU ELF's
+`.note.spu_name` records the output basename, not the build directory.
 
 - `tests/ps3/imports.txt`: the 120 `sysPrxForUser` imports in stub order (the program
   reaches nine: lwmutex create/lock/unlock/trylock/destroy, `sys_process_exit`,
