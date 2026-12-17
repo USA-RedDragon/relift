@@ -5798,6 +5798,9 @@ static bool submit_recorded(replay *r)
     g_ub.n = g_ub.used = 0;
     g_ub.full = false;
     pending[s].seq = __atomic_add_fetch(&g_submitted, 1, __ATOMIC_ACQ_REL);
+#ifdef RL_CHECKS
+    nvn_diff_submit(pending[s].seq, g_chunk_submit);
+#endif
     g_newest_slot = (int)s;
     __atomic_store_n(&seq_signal[pending[s].seq % SEQ_RING], pending[s].signal, __ATOMIC_RELEASE);
     if (tline_on())
@@ -16216,7 +16219,13 @@ static bool par_on(void)
 #if UINTPTR_MAX != UINT64_MAX
     return false;
 #else
-    /* Until the journal is integrated, only explicit tests may dispatch a worker. */
+#ifdef RL_CHECKS
+    /* An explicit fixture override exercises both choices itself (and tests
+     * refusal counts); otherwise the differential driver selects the policy. */
+    if (par.force < 0 && getenv("NVN_FIXTURE_WORKER"))
+        return *getenv("NVN_FIXTURE_WORKER") == '1';
+#endif
+    /* Keep speculative dispatch opt-in pending real-game validation. */
     return par.force > 0;
 #endif
 }
@@ -17309,6 +17318,13 @@ static void run_unlock(bool queued)
 
 int nvn_vk_run(rl_ctx *c, const uint8_t *mem, uint64_t queue, const nvn_cmdset *s)
 {
+#if defined(RL_CHECKS) && !defined(_WIN32)
+    /* Recorder-unit fixtures also install fake devices. Arm differential
+     * recording only when a fixture enters the real NVN replay path. */
+    if (getenv("NVN_FIXTURE_TRACE") && !getenv("NVN_DIFF_TRACE") &&
+        setenv("NVN_DIFF_TRACE", getenv("NVN_FIXTURE_TRACE"), 1))
+        abort();
+#endif
     if (!up(c))
         return NVN_PENDING();
     nvn_pace_settle();

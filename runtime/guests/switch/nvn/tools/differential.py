@@ -9,7 +9,7 @@ BUILD = Path(sys.argv[1]).resolve()
 ENV = os.environ.copy()
 ENV.pop('RELIFT_NVN_SYNC', None)
 ENV.update(RELIFT_VIDEO='headless', RELIFT_AUDIO='null', RELIFT_VK_REQUIRE='1', LP_NUM_THREADS='1',
-           RELIFT_WARM_THREADS='1', MESA_SHADER_CACHE_DISABLE='true', RELIFT_NVN_CHUNK_NS='0')
+           RELIFT_WARM_THREADS='1', MESA_SHADER_CACHE_DISABLE='true', RELIFT_NVN_CHUNK_MS='0')
 
 
 def run(name, *, vk=False, sync=False, **extra):
@@ -38,5 +38,181 @@ def regressions():
         raise SystemExit('differential regressions: ' + ', '.join(failures))
 
 
+
+import argparse
+import re
+import struct
+from tempfile import TemporaryDirectory
+
+ROW = struct.Struct('<IIII256s512s')
+MAGIC = b'NVN_DIFF_STREAM!'
+
+
+def records(raw):
+    off = 0
+    while off < len(raw):
+        if raw.startswith(MAGIC, off):
+            index, = struct.unpack_from('<I', raw, off + len(MAGIC))
+            yield -1, index
+            off += len(MAGIC) + 4
+        else:
+            op, n = struct.unpack_from('<II', raw, off)
+            off += 8
+            if n > len(raw) - off:
+                raise ValueError('truncated Vulkan record')
+            yield op, raw[off:off+n]
+            off += n
+
+
+def first_difference(a, b):
+    from itertools import zip_longest
+    index = None
+    for pos, (x, y) in enumerate(zip_longest(records(a), records(b))):
+        if x != y:
+            return index, f'Vulkan record {pos}: {str(x)[:140]} != {str(y)[:140]}'
+        if x[0] == -1:
+            index = x[1]
+    raise ValueError('different trace bytes without a different record')
+
+
+def pair(root, seed, first, count, sync, mask, dump=False):
+    traces, outputs = [], []
+    for worker in (0, 1):
+        trace, mem = root / 'calls', root / 'memory'
+        trace.unlink(missing_ok=True)
+        mem.unlink(missing_ok=True)
+        result = run('nvn_random_streams', sync=sync, NVN_RANDOM_WORKER=str(worker),
+                     NVN_RANDOM_FIRST=str(first), NVN_RANDOM_COUNT=str(count), NVN_RANDOM_SEED=str(seed),
+                     NVN_RANDOM_MASK=str(mask), NVN_RANDOM_DUMP=str(int(dump)),
+                     NVN_RANDOM_OUT=str(mem), NVN_DIFF_TRACE=str(trace), RELIFT_NVN_SLOTS='2')
+        if dump or result.returncode:
+            print(result.stdout.decode(errors='replace'), file=sys.stderr)
+        if result.returncode:
+            index = first + (mem.stat().st_size // ROW.size if mem.exists() else 0)
+            return min(index, first + count - 1), f'exit {result.returncode} worker={worker}', None
+        data = mem.read_bytes()
+        if len(data) != count * ROW.size:
+            raise ValueError('missing guest readbacks')
+        outputs.append(list(ROW.iter_unpack(data)))
+        raw = trace.read_bytes()
+        if not raw.startswith(MAGIC):
+            raise ValueError('missing trace')
+        traces.append(raw)
+    attempts = joins = splits = 0
+    for i, (a, b) in enumerate(zip(*outputs), first):
+        if a[0] != i or b[0] != i or a[1] or a[2] or (sync and (b[1] or b[2])):
+            return i, f'policy {a[:4]} {b[:4]}', None
+        attempts += b[1]
+        joins += b[2]
+        splits += b[3]
+        for j, key in enumerate(('chunk splits', 'guest bytes', 'pixels'), 3):
+            if a[j] != b[j]:
+                return i, f'{key} {a[j]!r} != {b[j]!r}', None
+    if traces[0] != traces[1]:
+        i, why = first_difference(*traces)
+        return i, why, None
+    return None, None, (attempts, joins, splits)
+
+
+def random_gate(root, args):
+    # Regression minimized from the default seed: after two warming streams,
+    # an indirect draw first uses a virgin pool slot in the middle of the range.
+    if args.count >= 10000:
+        at, why, _ = pair(root, 0x4e564e31, 9500, 3, False, 0x8000)
+        if why:
+            raise SystemExit(f'pool descriptor insertion at {at}: {why}')
+    total = [0, 0, 0]
+    for start in range(0, args.count, 250):
+        n = min(250, args.count - start)
+        sync = args.sync if args.sync is not None else (start // 250) % 2
+        first = args.first + start
+        index, why, stats = pair(root, args.seed, first, n, sync, args.mask)
+        if why:
+            print(f'seed={args.seed:#x} first={first} index={index} sync={sync}: {why}', flush=True)
+            if index is None:
+                raise SystemExit('mismatch before the stream')
+            # Prefer a standalone reproducer, retaining the warming prefix if needed.
+            kind = why.split()[0]
+            def fails(begin, mask):
+                at, reason, _ = pair(root, args.seed, begin, index - begin + 1, sync, mask)
+                return at == index and reason and reason.split()[0] == kind
+            mask = args.mask
+            if fails(index, mask):
+                first = index
+            if not fails(first, mask):
+                raise SystemExit('unreproducible divergence; original stream failed')
+            while True:
+                for bit in range(16):
+                    cut = mask & ~(1 << bit)
+                    if cut != mask and fails(first, cut):
+                        mask = cut
+                        break
+                else:
+                    break
+            size = index - first + 1
+            repro = (f'--random --seed {args.seed:#x} --first {first} --count {size} '
+                     f'--sync {int(sync)} --mask {mask:#x}')
+            print('minimized regression:', repro, flush=True)
+            pair(root, args.seed, first, size, sync, mask, True)
+            raise SystemExit(1)
+        total = [x + y for x, y in zip(total, stats)]
+        print('matched', first, n, 'sync', sync, 'attempts/joins/splits', stats, flush=True)
+    if args.count >= 10000 and args.sync is None and not all(total):
+        raise SystemExit('vacuous differential run')
+    print('random streams', args.count, 'attempts/joins/splits', total)
+
+
+def fixtures(root):
+    # Enumerate the linked test registry, not a manually maintained subset.
+    failed = []
+    total = traced = 0
+    for vk in (False, True):
+        exe = BUILD / ('switch_vk_tests' if vk else 'switch_tests')
+        names = re.findall(r'^[0-9a-f]+ [tT] (nvn_\w+)_register$',
+                           subprocess.check_output(['nm', str(exe)], text=True), re.M)
+        if not names:
+            raise ValueError('no NVN fixture symbols in ' + str(exe))
+        for name in sorted(set(names) - {'nvn_random_streams'}):
+            total += 1
+            values = []
+            for worker in (0, 1):
+                path = root / 'fixture'
+                path.unlink(missing_ok=True)
+                env = dict(NVN_FIXTURE_WORKER=str(worker), NVN_FIXTURE_TRACE=str(path))
+                if name == 'nvn_an_image_of_a_removed_pool_is_freed_after_its_last_batch':
+                    env['RELIFT_NVN_IMAGE_MEMO'] = '1'
+                result = run(name, vk=vk, **env)
+                if result.returncode:
+                    print(name, worker, result.returncode, result.stdout[-900:].decode(errors='replace'), flush=True)
+                    failed.append(name)
+                values.append(path.read_bytes() if path.exists() else b'')
+            traced += bool(values[0])
+            if values[0] != values[1]:
+                print('mismatch', name, first_difference(*values), flush=True)
+                failed.append(name)
+            if total % 50 == 0:
+                print('fixtures completed', total, 'traces', traced, flush=True)
+    print('NVN fixture pairs', total, 'with recorded Vulkan calls', traced, flush=True)
+    if failed or not traced:
+        raise SystemExit('failed fixtures: ' + ', '.join(sorted(set(failed))))
+
+
 if __name__ == '__main__':
-    regressions()
+    parser = argparse.ArgumentParser()
+    parser.add_argument('build')
+    parser.add_argument('--random', action='store_true')
+    parser.add_argument('--fixtures', action='store_true')
+    parser.add_argument('--sync', type=int, choices=(0, 1))
+    parser.add_argument('--first', type=int, default=0)
+    parser.add_argument('--count', type=int, default=10000)
+    parser.add_argument('--mask', type=lambda s: int(s, 0), default=0xffff)
+    parser.add_argument('--seed', type=lambda s: int(s, 0), default=0x4e564e31)
+    args = parser.parse_args()
+    with TemporaryDirectory(dir=ENV['TMPDIR']) as folder:
+        root = Path(folder).resolve()
+        if not args.random:
+            regressions()
+            fixtures(root)
+        if not args.fixtures:
+            random_gate(root, args)
+
