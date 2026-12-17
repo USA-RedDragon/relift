@@ -120,8 +120,8 @@ uint32_t nvn_rec_busy;
  */
 #define VSET_TAG 0xfff5000000000000ull
 #define VSET_CAP (1u << 15)
-/** @brief The top of the virtual set ids, kept for segments (a range never makes more sets than this). */
-#define VSET_SEG (1u << 12)
+/** @brief Marks a virtual set made in a segment: its id indexes that segment's own map (nvn_rec_seg.map). */
+#define VSET_LOCAL (1ull << 40)
 #define VSET_POOLS 64u
 static struct {
     /** @brief The real set of each virtual set of the batch: the recorder writes it, the replay reads it drained. */
@@ -168,14 +168,18 @@ struct nvn_rec_seg {
     bool failed;
     /** @brief Set by the recorder (release) once it made the segment's calls; cleared when the owner joins it. */
     int done;
-    /** @brief Virtual descriptor sets the segment asked for (their ids are handed out at the join). */
-    uint32_t nsets;
+    /** @brief Virtual descriptor sets the segment made, and their real sets (the recorder fills map as it makes the
+     * segment's calls); grown as needed, so a segment holds any number. */
+    uint32_t nsets, map_cap;
+    VkDescriptorSet *map;
     /** @brief Scratch an encoder writes a call that the segment cannot hold into (failed is set; nothing is kept). */
     uint8_t *spill;
 };
 
 /** @brief The segment the calling thread records into, NULL when none. */
 static __thread nvn_rec_seg *t_seg;
+/** @brief The recorder's: the segment whose calls it is making, NULL outside one. */
+static nvn_rec_seg *rec_seg;
 static void *seg_take(nvn_rec_seg *s, VkCommandBuffer cb, size_t n, bool encodable);
 static void seg_give(nvn_rec_seg *s, uint32_t id, void (*run)(const void *), void *p, size_t n);
 
@@ -552,6 +556,7 @@ void nvn_rec_seg_free(nvn_rec_seg *s)
         return;
     free(s->buf);
     free(s->spill);
+    free(s->map);
     free(s);
 }
 
@@ -613,11 +618,13 @@ static void seg_give(nvn_rec_seg *s, uint32_t id, void (*run)(const void *), voi
 /** @brief Makes a segment's calls in order, then marks it made. */
 static void seg_run(nvn_rec_seg *s)
 {
+    rec_seg = s;
     for (size_t at = 0; at < s->len;) {
         const seg_hdr *h = (const seg_hdr *)(s->buf + at);
         h->run(h + 1);
         at += SEG_REC(h->n);
     }
+    rec_seg = NULL;
     __atomic_store_n(&s->done, 1, __ATOMIC_RELEASE);
 }
 
@@ -989,7 +996,9 @@ static size_t e_vkCmdBindDescriptorSets(uint8_t *w, VkCommandBuffer cb, VkPipeli
 static inline VkDescriptorSet vset_real(VkDescriptorSet s)
 {
     uint64_t v = (uint64_t)(uintptr_t)s;
-    return (v & 0xffff000000000000ull) == VSET_TAG ? V.map[v & (VSET_CAP - 1u)] : s;
+    if ((v & 0xffff000000000000ull) != VSET_TAG)
+        return s;
+    return v & VSET_LOCAL ? rec_seg->map[(uint32_t)v] : V.map[v & (VSET_CAP - 1u)];
 }
 
 /** @brief sets with each virtual set swapped for its real one, in tmp (of 16) when any is; else sets. */
@@ -1552,7 +1561,8 @@ static void t_destroy_view(VkDevice dev, VkImageView view, const VkAllocationCal
 
 typedef struct {
     uint32_t slot, n, id;
-    uint32_t pad;
+    /** @brief id indexes the map of the segment being made (rec_seg), not the batch's. */
+    uint32_t local;
     VkDescriptorSetLayout layouts[2];
 } A_sets;
 
@@ -1632,16 +1642,17 @@ static void x_sets(const void *p)
     const nvn_buffer_write *writes = get(&r, a->n * sizeof *writes);
     run_hash(VKG_vkAllocateDescriptorSets, p, (size_t)(r - (const uint8_t *)p));
     VkDescriptorSet s[2];
+    VkDescriptorSet *map = a->local ? rec_seg->map : V.map;
     uint32_t id = a->id;
     if (!vset_alloc(a->slot, a->layouts, s)) {
         if (!__atomic_exchange_n(&V.failed, 1, __ATOMIC_RELEASE))
             rl_log(RL_LOG_ERROR, "nvn", "the recorder could not allocate a draw's descriptor sets (%u pools)",
                    V.pools[a->slot].n);
-        V.map[id] = V.map[id + 1] = NULL;
+        map[id] = map[id + 1] = NULL;
         return;
     }
-    V.map[id] = s[0];
-    V.map[id + 1] = s[1];
+    map[id] = s[0];
+    map[id + 1] = s[1];
     update_buffers(g.dev, s, a->n, writes);
 }
 
@@ -1669,22 +1680,31 @@ int nvn_rec_sets(uint32_t slot, const VkDescriptorSetLayout layouts[2], uint32_t
                  VkDescriptorSet out[2])
 {
     if (t_seg) {
-        /* A segment's sets: ids from a range of the virtual id space no batch hands out, private to the segment and
-         * reused by each segment, which is exact because the range policy never binds a set outside the range that
-         * made it (the memo that could reuse it is keyed by g.memo_gen, which steps at every range's start). */
+        /* A segment's sets: ids local to the segment, whose real sets go in the segment's own map, so any number of
+         * segments make sets at once and the recorder still allocates them in the order it makes the calls. */
         nvn_rec_seg *sg = t_seg;
-        if (!V.on || n > NVN_DRAW_WRITES || slot >= NVN_SLOTS || sg->nsets + 2 > VSET_SEG)
+        if (!V.on || n > NVN_DRAW_WRITES || slot >= NVN_SLOTS)
             return NVN_REC_SETS_NO;
+        if (sg->nsets + 2 > sg->map_cap) {
+            uint32_t cap = sg->map_cap ? sg->map_cap * 2 : 256;
+            VkDescriptorSet *m = realloc(sg->map, cap * sizeof *m);
+            if (!m) {
+                sg->failed = true;
+                return NVN_REC_SETS_NO;
+            }
+            sg->map = m;
+            sg->map_cap = cap;
+        }
         size_t size = A8(sizeof(A_sets)) + A8(n * sizeof *writes);
         uint8_t *w = take(sg->cb, size, true);
-        uint32_t id = VSET_CAP - VSET_SEG + sg->nsets;
+        uint32_t id = sg->nsets;
         sg->nsets += 2;
         uint8_t *p = w;
-        put(&w, &(A_sets){ slot, n, id, 0, { layouts[0], layouts[1] } }, sizeof(A_sets));
+        put(&w, &(A_sets){ slot, n, id, 1, { layouts[0], layouts[1] } }, sizeof(A_sets));
         put(&w, writes, n * sizeof *writes);
         give(VKG_vkAllocateDescriptorSets, x_sets, p, size);
-        out[0] = (VkDescriptorSet)(uintptr_t)(VSET_TAG | id);
-        out[1] = (VkDescriptorSet)(uintptr_t)(VSET_TAG | (id + 1));
+        out[0] = (VkDescriptorSet)(uintptr_t)(VSET_TAG | VSET_LOCAL | id);
+        out[1] = (VkDescriptorSet)(uintptr_t)(VSET_TAG | VSET_LOCAL | (id + 1));
         return NVN_REC_SETS_OK;
     }
     if (!V.on || !__atomic_load_n(&nvn_rec_busy, __ATOMIC_RELAXED) || !producer() || n > NVN_DRAW_WRITES ||
@@ -1692,7 +1712,7 @@ int nvn_rec_sets(uint32_t slot, const VkDescriptorSetLayout layouts[2], uint32_t
         return NVN_REC_SETS_NO;
     if (__atomic_load_n(&V.failed, __ATOMIC_ACQUIRE))
         return NVN_REC_SETS_FAILED;
-    if (V.next + 2 > VSET_CAP - VSET_SEG)
+    if (V.next + 2 > VSET_CAP)
         return NVN_REC_SETS_FULL;
     size_t size = A8(sizeof(A_sets)) + A8(n * sizeof *writes);
     uint8_t *w = take(R.cb, size, true);
