@@ -1,0 +1,29 @@
+// Validate the private packed EXT commands after GPU producers, never modifying the guest records.
+#version 450
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0, std430) buffer Scratch { uint words[]; };
+layout(push_constant) uniform Limits {
+    uint total, x, y, z;
+    uint records, rawCount, drawCount, deviceMax, errors;
+} pc;
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    uint activeCount = pc.records;
+    if (pc.rawCount != 0) {
+        // VUID 02717 applies to the stored count itself, before the draw clamps to maxDrawCount.
+        // Keep the input immutable: other workgroups may still be reading it.
+        activeCount = min(words[pc.rawCount], min(pc.records, pc.deviceMax));
+        if (i == 0)
+            words[pc.drawCount] = activeCount;
+    }
+    if (i >= activeCount)
+        return;
+    uint at = 3 * i;
+    uint x = words[at], y = words[at + 1], z = words[at + 2];
+    // Divide before multiplying. Zero axes draw nothing but must still satisfy each dimension's limit.
+    if (x > pc.x || y > pc.y || z > pc.z || (x != 0 && y != 0 && z > pc.total / x / y)) {
+        words[at] = words[at + 1] = words[at + 2] = 0;
+        atomicAdd(words[pc.errors], 1);
+    }
+}
