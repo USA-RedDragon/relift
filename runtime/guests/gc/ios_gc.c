@@ -3,6 +3,7 @@
 #include "ios.h"
 #include "gc_int.h"
 #include "hollywood.h"
+#include "wii_settings.h"
 
 static uint8_t *map(void *ctx, uint32_t addr, size_t n)
 {
@@ -30,6 +31,8 @@ bool rl_wii_ios_init(rl_gc *m)
 {
     if (m->model != RL_GC_WII || m->ios)
         return false;
+    /* Declared before IOS reads debug.ios_trace, not at the first NAND access. */
+    rl_wii_declare_settings();
     rl_ios_bus bus = {.ctx = m, .map = map, .reply = reply, .ack = ack, .milliseconds = milliseconds};
     if (m->di.file)
         bus.read_disc = read_disc;
