@@ -7,8 +7,9 @@
 #include "nvn/nvn_async.h"
 #include "nvn/nvn_priv.h"
 
-#include <errno.h>
 #include <pthread.h>
+#include <stdatomic.h>
+#include <sys/mman.h>
 #include <time.h>
 #include <unistd.h>
 #include "t.h"
@@ -238,6 +239,9 @@ TEST(nvn_queued_registrations_own_the_sampler_bytes_and_texture_view)
     rl_dispatch_view(c);
     h->defined(h->user, "nvnBootstrapLoaderInternal", t_code(0));
     CHECK(proc(c, heap, "nvnSamplerInitialize") != 0);
+    uint64_t reg = proc(c, heap, "nvnSamplerPoolRegisterSampler");
+    CHECK_EQ(reg, rl_nvn_proc("nvnSamplerPoolRegisterSampler"));
+    CHECK(reg != 0);
     uint8_t *mem = t_mem(), expected[128], got[128];
     memset(expected, 0x73, sizeof expected);
     memcpy(mem + builder, expected, sizeof expected);
@@ -259,7 +263,8 @@ TEST(nvn_queued_registrations_own_the_sampler_bytes_and_texture_view)
     c->x[1] = 701;
     c->x[2] = sampler;
     c->x[30] = RET;
-    uint64_t sret = nvnh_nvnSamplerPoolRegisterSampler(c, mem);
+    uint64_t sret = rl_lookup(c, reg)(c, mem);
+    unsigned sampler_pending = nvn_async_pending();
     c->x[0] = texture_pool;
     c->x[2] = tex;
     c->x[3] = view;
@@ -275,6 +280,7 @@ TEST(nvn_queued_registrations_own_the_sampler_bytes_and_texture_view)
     nvn_reg_queued_force(-1);
     nvn_rt_ahead_force(-1);
     CHECK(held);
+    CHECK_EQ(sampler_pending, 2u);
     CHECK_EQ(gate.status, 0);
     CHECK_EQ(sret, RET);
     CHECK_EQ(tret, RET);
@@ -347,6 +353,18 @@ TEST(nvn_queued_pool_slot_overwrite_is_ordered_between_replay_observers)
     CHECK(!memcmp(after.view, bytes, sizeof bytes));
 }
 
+typedef struct drain_observation {
+    reg_observation slot;
+    bool saw_drain;
+} drain_observation;
+
+static void observe_slot_when_registration_drains(void *arg)
+{
+    drain_observation *seen = arg;
+    seen->saw_drain = nvn_async_await_drain_for_test(2000);
+    observe_registered_slot(&seen->slot);
+}
+
 TEST(nvn_synchronous_registration_drains_before_publishing_the_slot)
 {
     rl_ctx *c = t_boot(NULL);
@@ -363,33 +381,165 @@ TEST(nvn_synchronous_registration_drains_before_publishing_the_slot)
     c->x[30] = RET;
     CHECK_EQ(nvnh_nvnTexturePoolRegisterTexture(c, mem), RET);
 
-    registration_gate gate = REGISTRATION_GATE;
-    reg_observation before = { 0 }, after = { 0 };
-    /* Let the held replay finish without help from the guest thread, which must wait for it. */
-    registration_gate_start(&gate, 250);
+    drain_observation before = { 0 };
+    reg_observation after = { 0 };
+    alarm(10);
     nvn_async_drain();
     nvn_rt_ahead_force(1);
     nvn_reg_queued_force(0);
-    bool held = nvn_async_post_at("nvnQueueSubmitCommands", hold_registration_worker, &gate);
-    bool observed = nvn_async_post_at("nvnQueueSubmitCommands", observe_registered_slot, &before);
+    bool observed = nvn_async_post_at("nvnQueueSubmitCommands", observe_slot_when_registration_drains, &before);
     uint64_t posted = nvn_async_posted();
     c->x[2] = next;
     uint64_t ret = nvnh_nvnTexturePoolRegisterImage(c, mem);
     unsigned pending = nvn_async_pending();
+    nvn_async_drain();
+    alarm(0);
     observe_registered_slot(&after);
-    registration_gate_finish(&gate);
     nvn_reg_queued_force(-1);
     nvn_rt_ahead_force(-1);
 
-    CHECK(held && observed);
-    CHECK_EQ(gate.status, ETIMEDOUT);
+    CHECK(observed && before.saw_drain);
     CHECK_EQ(ret, RET);
     CHECK_EQ(nvn_async_posted(), posted);
     CHECK_EQ(pending, 0u);
-    CHECK_EQ(before.address, old);
-    CHECK(!before.image);
+    CHECK_EQ(before.slot.address, old);
+    CHECK(!before.slot.image);
     CHECK_EQ(after.address, next);
     CHECK(after.image);
+}
+
+typedef struct sampler_drain_observation {
+    uint64_t address;
+    uint8_t bytes[128];
+    bool saw_drain, registered;
+} sampler_drain_observation;
+
+static void observe_sampler_when_registration_drains(void *arg)
+{
+    sampler_drain_observation *seen = arg;
+    seen->saw_drain = nvn_async_await_drain_for_test(2000);
+    seen->registered = nvn_sampler_registered(703, seen->bytes);
+    seen->address = nvn_sampler_address(703);
+}
+
+TEST(nvn_synchronous_sampler_registration_drains_before_publishing_the_slot)
+{
+    rl_ctx *c = t_boot(NULL);
+    static const struct rl_nvn_driver nvn1 = { .generation = 1, .api_major = 55, .api_minor = 15, .sdk = "16.2.0" };
+    rl_nvn_set_driver(&nvn1);
+    uint64_t heap = t_heap(c, 0x200000), pool = heap + 0x100, builder = heap + 0x200;
+    uint64_t old = heap + 0x300, next = heap + 0x400;
+    c->sp = heap + 0x100000;
+    static rl_fn const fns[] = { sampler_loader, sampler_init };
+    uint64_t addrs[] = { t_code(0), t_code(4) };
+    t_guest_fns(addrs, fns, 2);
+    const rl_switch_hook *h = rl_nvn_switch_hook();
+    uint64_t code_free = 0x9000000ull;
+    CHECK_EQ(h->start(h->user, &code_free), 0);
+    rl_dispatch_view(c);
+    h->defined(h->user, "nvnBootstrapLoaderInternal", t_code(0));
+    nvn_texset_select_pools(0, pool);
+
+    const char *name = "nvnSamplerPoolRegisterSampler";
+    const unsigned id = 703;
+    uint8_t *mem = t_mem(), old_bytes[128], new_bytes[128], got[128];
+    memset(old_bytes, 0x23, sizeof old_bytes);
+    memset(new_bytes, 0x67, sizeof new_bytes);
+    uint64_t ok = 0;
+    memcpy(mem + builder, old_bytes, sizeof old_bytes);
+    CHECK_EQ(nvn_proc_call(c, mem, "nvnSamplerInitialize", (uint64_t[]){ old, builder }, 2, &ok), RL_OK);
+    CHECK(ok);
+    memcpy(mem + builder, new_bytes, sizeof new_bytes);
+    CHECK_EQ(nvn_proc_call(c, mem, "nvnSamplerInitialize", (uint64_t[]){ next, builder }, 2, &ok), RL_OK);
+    CHECK(ok);
+    CHECK_EQ(nvn_proc_call(c, mem, name, (uint64_t[]){ pool, id, old }, 3, NULL), RL_OK);
+
+    sampler_drain_observation before = { 0 };
+    alarm(10);
+    nvn_async_drain();
+    nvn_rt_ahead_force(1);
+    nvn_reg_queued_force(0);
+    bool observed = nvn_async_post_at("nvnQueueSubmitCommands", observe_sampler_when_registration_drains, &before);
+    uint64_t posted = nvn_async_posted();
+    int rc = nvn_proc_call(c, mem, name, (uint64_t[]){ pool, id, next }, 3, NULL);
+    unsigned pending = nvn_async_pending();
+    bool registered = nvn_sampler_registered(id, got);
+    uint64_t address = nvn_sampler_address(id);
+    nvn_async_drain(); /* Join the observer even on a regression before checking its stack result. */
+    alarm(0);
+    nvn_reg_queued_force(-1);
+    nvn_rt_ahead_force(-1);
+    h->defined(h->user, "nvnBootstrapLoaderInternal", 0);
+    rl_nvn_set_driver(NULL);
+
+    CHECK_EQ(rc, RL_OK);
+    CHECK_EQ(pending, 0u);
+    CHECK_EQ(nvn_async_posted(), posted);
+    CHECK(observed && before.saw_drain && before.registered);
+    CHECK_EQ(before.address, old);
+    CHECK(!memcmp(before.bytes, old_bytes, sizeof old_bytes));
+    CHECK(registered);
+    CHECK_EQ(address, next);
+    CHECK(!memcmp(got, new_bytes, sizeof new_bytes));
+}
+
+static _Atomic uint32_t registration_exit_code;
+
+static void note_registration_exit(uint32_t code)
+{
+    atomic_store(&registration_exit_code, code);
+}
+
+TEST(nvn_queued_sampler_allocation_failure_stops_the_guest)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000), pool = heap + 0x100;
+    uint8_t *mem = t_mem();
+    c->x[0] = pool;
+    c->x[1] = 2048;
+    c->x[2] = 0;
+    c->x[30] = RET;
+
+    nvn_sampler_grow_fail_force(true);
+    nvn_reg_queued_force(0);
+    CHECK_EQ(nvnh_nvnSamplerPoolRegisterSampler(c, mem), RL_PENDING);
+    CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
+    uint32_t synchronous_exit_code = c->pend.code;
+    CHECK_EQ(synchronous_exit_code, RL_EXIT_SOFTWARE);
+    struct rl_thread *origin = mmap(NULL, sizeof *origin, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    CHECK(origin != MAP_FAILED);
+    origin->host_tid = 42;
+    rl_ctx caller = { .x = { pool, 2048, [30] = RET }, .thread = origin };
+
+    registration_gate gate = REGISTRATION_GATE;
+    registration_gate_start(&gate, 2000);
+    nvn_rt_ahead_force(1);
+    nvn_reg_queued_force(1);
+    atomic_store(&registration_exit_code, 0);
+    rl_set_exit_hook(note_registration_exit);
+    bool held = nvn_async_post_at("nvnQueueSubmitCommands", hold_registration_worker, &gate);
+    uint64_t ret = nvnh_nvnSamplerPoolRegisterSampler(&caller, mem);
+    unsigned pending = nvn_async_pending();
+    uint32_t early_exit_code = atomic_load(&registration_exit_code);
+    /* The caller's thread record may be destroyed before the queued job runs. */
+    int protected = mprotect(origin, sizeof *origin, PROT_NONE);
+    release_registration_worker(&gate);
+    registration_gate_finish(&gate);
+    int unmapped = munmap(origin, sizeof *origin);
+    rl_set_exit_hook(NULL);
+    nvn_sampler_grow_fail_force(false);
+    nvn_reg_queued_force(-1);
+    nvn_rt_ahead_force(-1);
+
+    CHECK(held);
+    CHECK_EQ(gate.status, 0);
+    CHECK_EQ(ret, RET);
+    CHECK_EQ(pending, 2u);
+    CHECK_EQ(early_exit_code, 0u);
+    CHECK_EQ(protected, 0);
+    CHECK_EQ(unmapped, 0);
+    CHECK_EQ(atomic_load(&registration_exit_code), synchronous_exit_code);
+    CHECK_EQ(caller.pend.kind, 0u);
 }
 
 /** A test driver with its own opaque builder. Return a token for the exact input bytes, not a guessed ZCull formula. */
