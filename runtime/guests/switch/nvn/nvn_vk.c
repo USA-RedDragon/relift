@@ -6530,6 +6530,10 @@ static void event_wait_report(double frames)
 
 bool nvn_vk_recording_writes(uint64_t guest, uint64_t size)
 {
+    /* A worker's marks only reach g_writes at join. Until then assume a possible overlap so an indirect
+     * read needs a flush, which sends the range back to the replay thread. */
+    if (rc_cur && rc_cur->marks.used)
+        return true;
     return g_recording && writes_into(&g_writes, guest, guest + (size ? size : 1));
 }
 
