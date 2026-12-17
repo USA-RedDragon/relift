@@ -350,13 +350,11 @@ int vi_bq_acquire(vi_core *c, vi_item *item);
 /** @brief Consumer side: gives slot back (ReleaseBuffer); frame_number UINT64_MAX accepts the slot's current frame. */
 int vi_bq_release(vi_core *c, int slot, uint64_t frame_number);
 
-/** @brief Notifies the host frame callback. */
-void vi_frame_queued(vi_core *c);
 /**
- * @brief Counts one guest frame, from a buffer queued to vi or a Vulkan
- * present: advances the input script and runs the per-frame cheats.
+ * @brief Counts a guest present: runs per-frame hooks, statistics and cheats. In unpaced mode it also advances
+ * scripted input by the guest swap interval (zero counts as one). Use one when the present has no interval.
  */
-void vi_guest_frame(void);
+void vi_guest_frame(uint32_t interval);
 /** @brief The number of guest frames vi_guest_frame counted. */
 uint64_t vi_guest_frames(void);
 
@@ -381,8 +379,8 @@ int64_t vi_vsync_after(int64_t t);
 void vi_wait_until(int64_t at);
 
 /**
- * @brief The vsync at time t (a time on the grid) has fired: the input script moves to its number, counted from
- * the start of the clock, before any guest event for it is signaled. Returns the number.
+ * @brief The vsync at time t (a time on the grid) has fired. Returns its number since the clock started.
+ * In paced mode the input script moves to that number before any guest event for it is signaled.
  */
 uint64_t vi_vsync_tick(int64_t t);
 /**
@@ -391,6 +389,10 @@ uint64_t vi_vsync_tick(int64_t t);
  * (rl_am_set_operation_mode queues the change messages only once, however long the step holds).
  */
 void vi_script_frame(uint64_t n);
+/** @brief True when RELIFT_UNPACED=1 makes NVN bypass present pacing. */
+bool vi_unpaced(void);
+/** @brief In unpaced mode advance scripted input by one guest present interval (zero counts as one). */
+void vi_present_tick(uint32_t interval);
 /** @brief vi_clock_turn on the vsync timeline: the time a FIFO frame queued at now is shown (*last as there). */
 int64_t vi_vsync_turn(int64_t now, int64_t *last);
 /** @brief The vi vsync grid and its lock to the host display (vi_clock.c). */

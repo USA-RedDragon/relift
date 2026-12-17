@@ -1024,10 +1024,11 @@ uint32_t nvn_device_depth_mode(void);
 uint32_t nvn_device_origin_mode(void);
 /**
  * @brief Counts one guest frame for a texture the game presented through
- * NVN2, as vi counts a queued buffer: the input script, mods and frame
- * statistics step on it (nvn_vk.c).
+ * NVN2 and, when unpaced, advances the input script by the present interval.
  */
-void nvn_frame_presented(void);
+void nvn_frame_presented(uint32_t interval);
+/** @brief True when NVN should bypass present pacing. */
+bool nvn_unpaced(void);
 /** @brief NVNwindowOriginMode: lower left (the default) or upper left. */
 #define NVN_ORIGIN_LOWER_LEFT 0u
 #define NVN_ORIGIN_UPPER_LEFT 1u

@@ -326,6 +326,134 @@ TEST(ports_input_script_holds_controls_at_guest_frames)
     rl_ports_script_reset();
 }
 
+TEST(ports_input_script_present_hold_has_exact_boundaries)
+{
+    rl_ports_reset();
+    rl_ports_script_reset();
+    rl_frame_reset();
+    CHECK(rl_ports_declare(native, 2));
+    CHECK(rl_ports_set_script("p2+p2:p1.a"));
+    rl_input_snapshot s = blank();
+    rl_control_ref a = rl_ports_find("p1", "a");
+    rl_frame_presented();
+    rl_ports_script_frame(10);
+    CHECK(rl_ports_eval(a, &s) == 0.0f); /* present 1 */
+    rl_frame_presented();
+    for (uint64_t frame = 11; frame <= 18; frame++) {
+        rl_ports_script_frame(frame);
+        CHECK(rl_ports_eval(a, &s) == 1.0f); /* present 2, across polls */
+    }
+    rl_frame_presented();
+    rl_ports_script_frame(18); /* present 3, without advancing the script frame */
+    CHECK(rl_ports_eval(a, &s) == 1.0f);
+    rl_ports_script_frame(19);
+    CHECK(rl_ports_eval(a, &s) == 1.0f);
+    rl_frame_presented();
+    rl_ports_script_frame(19); /* present 4, exclusive end */
+    CHECK(rl_ports_eval(a, &s) == 0.0f);
+    rl_ports_script_frame(20);
+    CHECK(rl_ports_eval(a, &s) == 0.0f);
+    rl_ports_script_reset();
+    rl_frame_reset();
+}
+
+TEST(ports_input_script_present_hold_can_end_without_a_new_script_frame)
+{
+    rl_ports_reset();
+    rl_ports_script_reset();
+    rl_frame_reset();
+    CHECK(rl_ports_declare(native, 2));
+    CHECK(rl_ports_set_script("p1+p1:p1.a"));
+    rl_input_snapshot s = blank();
+    rl_control_ref a = rl_ports_find("p1", "a");
+    rl_ports_script_frame(10);
+    CHECK(rl_ports_eval(a, &s) == 0.0f);
+    rl_frame_presented();
+    rl_ports_script_frame(10);
+    CHECK(rl_ports_eval(a, &s) == 1.0f);
+    rl_frame_presented();
+    rl_ports_script_frame(10);
+    CHECK(rl_ports_eval(a, &s) == 0.0f);
+    rl_ports_script_reset();
+    rl_frame_reset();
+}
+
+TEST(ports_input_script_mixes_frame_and_present_start_and_duration)
+{
+    rl_ports_reset();
+    rl_ports_script_reset();
+    rl_frame_reset();
+    CHECK(rl_ports_declare(native, 2));
+    CHECK(rl_ports_set_script("2+p1:p1.a,p2+2:p2.b"));
+    rl_input_snapshot s = blank();
+    rl_control_ref a = rl_ports_find("p1", "a"), b = rl_ports_find("p2", "b");
+    rl_frame_presented();
+    rl_ports_script_frame(1);
+    CHECK(rl_ports_eval(a, &s) == 0.0f);
+    CHECK(rl_ports_eval(b, &s) == 0.0f);
+    rl_ports_script_frame(2);
+    CHECK(rl_ports_eval(a, &s) == 1.0f);
+    rl_ports_script_frame(9);
+    CHECK(rl_ports_eval(a, &s) == 1.0f);
+    CHECK(rl_ports_eval(b, &s) == 0.0f);
+    rl_frame_presented();
+    rl_ports_script_frame(10);
+    CHECK(rl_ports_eval(a, &s) == 0.0f);
+    CHECK(rl_ports_eval(b, &s) == 1.0f);
+    rl_ports_script_frame(11);
+    CHECK(rl_ports_eval(b, &s) == 1.0f);
+    rl_ports_script_frame(12);
+    CHECK(rl_ports_eval(b, &s) == 0.0f);
+    rl_ports_script_reset();
+    rl_frame_reset();
+}
+
+TEST(ports_input_script_follow_reads_past_waiting_present_steps)
+{
+    rl_ports_reset();
+    rl_ports_script_reset();
+    rl_frame_reset();
+    CHECK(rl_ports_declare(native, 2));
+    char path[512];
+    const char *tmp = getenv("TMPDIR");
+    snprintf(path, sizeof path, "%s/rl_present_XXXXXX", tmp && *tmp ? tmp : ".");
+    int fd = mkstemp(path);
+    CHECK(fd >= 0);
+    FILE *f = fdopen(fd, "w");
+    CHECK(f != NULL);
+    CHECK(rl_ports_follow_script(path));
+    rl_input_snapshot s = blank();
+    rl_control_ref a = rl_ports_find("p1", "a"), b = rl_ports_find("p2", "b");
+    rl_control_ref x = rl_ports_find("p1", "stick_x");
+    CHECK(fputs("p10000+p5:p1.a\n1+2:p2.b\np2+p2:p1.stick_x=-0.5\n", f) >= 0);
+    CHECK_EQ(fflush(f), 0);
+    rl_frame_presented();
+    rl_ports_script_frame(1);
+    CHECK(rl_ports_eval(a, &s) == 0.0f);
+    CHECK(rl_ports_eval(b, &s) == 1.0f);
+    CHECK(rl_ports_eval(x, &s) == 0.0f);
+    CHECK(fputs("2+1:p2.b\n", f) >= 0);
+    CHECK_EQ(fclose(f), 0);
+    /* The original frame step is now expired; the late appended step is consumed despite the waiting p10000. */
+    rl_frame_presented();
+    rl_ports_script_frame(3);
+    CHECK(rl_ports_eval(a, &s) == 0.0f);
+    CHECK(rl_ports_eval(b, &s) == 1.0f);
+    CHECK(rl_ports_eval(x, &s) == -0.5f);
+    rl_ports_script_frame(4);
+    CHECK(rl_ports_eval(b, &s) == 0.0f);
+    CHECK(rl_ports_eval(x, &s) == -0.5f);
+    rl_frame_presented();
+    rl_ports_script_frame(5);
+    CHECK(rl_ports_eval(x, &s) == -0.5f);
+    rl_frame_presented();
+    rl_ports_script_frame(6);
+    CHECK(rl_ports_eval(x, &s) == 0.0f);
+    rl_ports_script_reset();
+    rl_frame_reset();
+    unlink(path);
+}
+
 TEST(ports_input_script_points_clicks_and_turns_the_wheel)
 {
     rl_ports_script_reset();

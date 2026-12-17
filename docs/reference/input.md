@@ -338,15 +338,25 @@ setting or bundled mod takes it at the next frame boundary. While a step holds a
 control, its value replaces what the control's bindings read; other controls
 keep reading the host. The guest layer counts frames, and it counts the
 guest's own clock, never host presents, so a run that presents slowly under
-load reaches the same scene at the same frame number. On Switch and Switch 2
-a frame is a vi vsync: frame 0 is when the vsync clock starts at boot, and
-the count rises by one every 1/60 s of the guest's timeline, so 3600 is a
+load reaches the same scene at the same frame number. With pacing on, Switch
+and Switch 2 count VI vsyncs: frame 0 is when the vsync clock starts at boot,
+and the count rises by one every 1/60 s of the guest's timeline, so 3600 is a
 minute in. A step is applied before the game can see its vsync, so a press
-that starts at frame N is visible from vsync N on. The GBA, DS and N64
+that starts at frame N is visible from vsync N on. In unpaced mode, each guest
+present advances the script by its guest swap interval (at least one tick),
+not by host wall time. The GBA, DS and N64
 guests count the console's own video frames; the GB and Master System runners
 have their own `--input` that counts the same. Frames that pass while the
 blocking shader warm-up screen holds the game back are not counted, so a
 long warm-up does not spend a script's presses. The runtime logs each step as it starts.
+
+A step can count presents instead: `p<N>` starts on the first input update
+at or after present count `N`, and `+p<M>` holds it until `M` more presents
+have occurred. For example, `p300+p120:p1.plus` holds Plus from present
+300 through 419 and releases it at 420, even if the script frame has not
+advanced. Without a `p` prefix, the start and duration still count script
+frames. You can mix the forms (`9000+p60:p1.a`). A followed file can keep
+streaming later steps while a present-based step waits to start.
 
 ```sh
 RELIFT_INPUT_SCRIPT='3600:p1.a,3900:p1.a,4200+60:p1.lstick_y=1' ./my-program

@@ -179,10 +179,11 @@ static float width_n(const char *s, size_t n, float px, bool bold)
         while (p < end && *p) {
             uint32_t cp = next_cp(&p), g;
             const rl_ttf *f = glyph_for(cp, &g);
+            if (!g)
+                missing(s, n);
+            /* Glyph zero is .notdef: report it, but keep its advance for the renderer. */
             if (f)
                 w += t_mono ? px * MONO_ADVANCE : rl_ttf_advance(f, g, px) * (bold ? BOLD_ADVANCE : 1.0f);
-            else
-                missing(s, n);
         }
         pthread_mutex_unlock(&g_font_lock);
         return w;
@@ -219,7 +220,7 @@ static void blend(uint8_t *p, uint32_t rgb, float a)
 static float text_n(ui *u, float x, float top, float lh, const char *s, size_t n, float px, bool bold, uint32_t rgb)
 {
     float w = width_n(s, n, px, bold);
-    if (u->dry || !n)
+    if (u->dry || !n || !u->c->w || !u->c->h)
         return w;
     pthread_mutex_lock(&g_font_lock);
     if (g_nfonts) {

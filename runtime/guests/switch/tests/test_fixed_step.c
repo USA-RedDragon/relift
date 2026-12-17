@@ -278,7 +278,7 @@ TEST(nvn_fixed_step_pacing_moves_the_input_script)
     rl_ports_script_reset();
     boot_fixed(&heap);
     CHECK(rl_ports_set_script("2+1:p1.a,4+1:p1.b"));
-    vi_guest_frame();
+    vi_guest_frame(1);
     nvn_pace_test_frames(4, 1, false);
     float a = 0, b = 0;
     CHECK_EQ(rl_script_frame(), 4);

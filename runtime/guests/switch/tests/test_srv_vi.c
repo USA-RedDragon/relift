@@ -3,10 +3,13 @@
  * @brief Tests of the vi services, the binder driver and the buffer queue,
  * driven through IPC the way libnx drives them.
  */
+#include "nvn/nvn_priv.h"
 #include "tc.h"
 #include "vi.h"
 #include "srv_link.h"
 
+#include <relift/frame.h>
+#include <relift/input.h>
 #include <relift/ports.h>
 #include <relift/settings.h>
 
@@ -259,16 +262,16 @@ static int32_t t_request(fx *f, int mode, int slot, rep *out)
     return out->rc ? (int32_t)out->rc : rep_status(out);
 }
 
-static int32_t t_queue(fx *f, int mode, int slot, const int32_t crop[4], uint32_t async, uint32_t *pending)
+static int32_t t_queue_interval(fx *f, int mode, int slot, const int32_t crop[4], uint32_t async, int32_t interval,
+                                uint32_t *pending)
 {
     uint8_t in[0x54];
     memset(in, 0, sizeof in);
-    int32_t one = 1;
     uint64_t ts = 77;
     memcpy(in, &ts, 8);
     memcpy(in + 12, crop, 16);
     memcpy(in + 40, &async, 4);
-    memcpy(in + 44, &one, 4);
+    memcpy(in + 44, &interval, 4);
     pb b = pb_new();
     pb_u32(&b, (uint32_t)slot);
     pb_flat(&b, in, sizeof in);
@@ -280,6 +283,11 @@ static int32_t t_queue(fx *f, int mode, int slot, const int32_t crop[4], uint32_
     if (pending)
         *pending = p;
     return rep_status(&r);
+}
+
+static int32_t t_queue(fx *f, int mode, int slot, const int32_t crop[4], uint32_t async, uint32_t *pending)
+{
+    return t_queue_interval(f, mode, slot, crop, async, 1, pending);
 }
 
 static bool ev_signaled(uint32_t h)
@@ -1103,7 +1111,7 @@ static uint64_t press_seen_at(uint32_t vsyncs_per_present)
         if (n != n0 + i)
             return 0;
         if (i % vsyncs_per_present == 0)
-            vi_guest_frame();
+            vi_guest_frame(1);
         float v;
         if (!seen && rl_ports_script_value("p1", "a", &v))
             seen = n - n0;
@@ -1121,6 +1129,151 @@ TEST(vi_input_script_follows_vsyncs_not_presents)
     uint64_t slow = press_seen_at(3);
     CHECK_EQ(fast, 10);
     CHECK_EQ(slow, 10);
+}
+
+static uint32_t scripted_buttons(void)
+{
+    float v;
+    uint32_t buttons = rl_ports_script_value("p1", "a", &v) && v > 0.5f ? 1u : 0;
+    if (rl_ports_script_value("p1", "b", &v) && v > 0.5f)
+        buttons |= 2u;
+    return buttons;
+}
+
+TEST(vi_unpaced_input_script_follows_guest_present_intervals)
+{
+    CHECK_EQ(setenv("RELIFT_UNPACED", "1", 1), 0);
+    fx f;
+    CHECK(fx_setup(&f, false));
+    CHECK_EQ(rl_settings_set("vi.follow_display", "false"), RL_SETTING_OK);
+    const char *const refresh[] = { "60", "120" };
+    const uint32_t intervals[] = { 1, 2, 2, 0, 1 };
+    const uint32_t want[] = { 0, 1, 2, 2, 0 }; /* Guest ticks 1, 3, 5, 6, 7. */
+    uint32_t seen[2][5] = { 0 };
+    bool wall_changed = false;
+    for (size_t rate = 0; rate < 2; rate++) {
+        CHECK_EQ(rl_settings_set("video.frame_cap", refresh[rate]), RL_SETTING_OK);
+        rl_srv_install_vi();
+        rl_vi_stop(); /* Advance the wall grid explicitly instead of starting its thread. */
+        rl_ports_script_reset();
+        CHECK(rl_ports_set_script("3+2:p1.a,5+2:p1.b"));
+        struct timespec now;
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        int64_t tick = vi_vsync_after((int64_t)now.tv_sec * 1000000000ll + now.tv_nsec);
+        const int64_t period = vi_vsync_period();
+        for (size_t i = 0; i < 5; i++) {
+            uint32_t before = scripted_buttons();
+            /* Same presented frames, but 2 or 4 wall-vsync ticks between presents. */
+            for (size_t j = 0; j < 2u << rate; j++, tick += period) {
+                vi_vsync_tick(tick);
+                if (scripted_buttons() != before)
+                    wall_changed = true;
+            }
+            nvn_frame_presented(intervals[i]);
+            seen[rate][i] = scripted_buttons();
+        }
+    }
+    for (size_t i = 0; i < 5; i++) {
+        CHECK_EQ(seen[0][i], seen[1][i]);
+        CHECK_EQ(seen[0][i], want[i]);
+    }
+    CHECK(!wall_changed);
+}
+
+TEST(vi_unpaced_input_script_advances_on_buffer_queue_presents)
+{
+    CHECK_EQ(setenv("RELIFT_UNPACED", "1", 1), 0);
+    fx f;
+    CHECK(fx_setup(&f, true));
+    rep rp;
+    CHECK_EQ(t_connect(&f, 1, 2, &rp), 0);
+    CHECK_EQ(t_prealloc(&f, 1, 0, 1280, 720, 0x10), 0);
+    rl_ports_script_reset();
+    CHECK(rl_ports_set_script("10:p1.a"));
+    const int32_t crop[4] = { 0, 0, 1280, 720 };
+    const int32_t intervals[] = { 1, 2, 3, 0, 3 }; /* Five presents, ten guest ticks. */
+    for (size_t i = 0; i < sizeof intervals / sizeof intervals[0]; i++) {
+        CHECK_EQ(scripted_buttons(), 0u);
+        int slot;
+        CHECK_EQ(t_dequeue(&f, 1, false, &slot), 0);
+        CHECK_EQ(t_request(&f, 1, slot, &rp), 0);
+        CHECK_EQ(t_queue_interval(&f, 1, slot, crop, 0, intervals[i], NULL), 0);
+        rl_vi_frame fr;
+        CHECK_EQ(rl_vi_acquire_frame(f.layer, &fr), 0);
+        CHECK_EQ(rl_vi_release_frame(f.layer, fr.slot), 0);
+    }
+    CHECK_EQ(rl_frame_count(), 5u);
+    CHECK_EQ(rl_script_frame(), 10u);
+    CHECK_EQ(scripted_buttons(), 1u);
+    rl_vi_stop();
+}
+
+static void host_steps_crossed_once(bool follow)
+{
+    CHECK_EQ(setenv("RELIFT_UNPACED", "1", 1), 0);
+    fx f;
+    CHECK(fx_setup(&f, false));
+    rl_vi_stop();
+    rl_ports_script_reset();
+    rl_input_use_reset();
+    /* Both one-tick steps have expired by the time the next frame comes. */
+    const char *script = "1+1:host.use_xbox,3+1:host.use_playstation5";
+    if (follow) {
+        char path[512];
+        const char *tmp = getenv("TMPDIR");
+        snprintf(path, sizeof path, "%s/rl_host_steps_XXXXXX", tmp && *tmp ? tmp : "/tmp");
+        int fd = mkstemp(path);
+        CHECK(fd >= 0);
+        FILE *file = fdopen(fd, "w");
+        CHECK(file != NULL);
+        fprintf(file, "%s\n", script);
+        CHECK_EQ(fclose(file), 0);
+        CHECK(rl_ports_follow_script(path));
+        CHECK_EQ(remove(path), 0);
+    } else {
+        CHECK(rl_ports_set_script(script));
+    }
+    CHECK_EQ(rl_input_family(), RL_FAMILY_KEYBOARD);
+    nvn_frame_presented(2);
+    unsigned after_two = rl_input_family();
+    nvn_frame_presented(3);
+    unsigned after_three = rl_input_family();
+    rl_input_use_reset();
+    nvn_frame_presented(3);
+    CHECK_EQ(rl_input_family(), RL_FAMILY_KEYBOARD);
+    CHECK_EQ(after_two, RL_FAMILY_XBOX);
+    CHECK_EQ(after_three, RL_FAMILY_PLAYSTATION5);
+    rl_ports_script_reset();
+    rl_vi_stop();
+}
+
+TEST(vi_unpaced_host_steps_run_once_when_intervals_skip_their_frame)
+{
+    host_steps_crossed_once(false);
+}
+
+TEST(vi_unpaced_followed_host_steps_survive_a_skipped_frame)
+{
+    host_steps_crossed_once(true);
+}
+
+TEST(vi_unpaced_host_step_does_not_refire_inside_its_window)
+{
+    CHECK_EQ(setenv("RELIFT_UNPACED", "1", 1), 0);
+    fx f;
+    CHECK(fx_setup(&f, false));
+    rl_vi_stop();
+    rl_ports_script_reset();
+    rl_input_use_reset();
+    CHECK(rl_ports_set_script("1+6:host.use_xbox"));
+    CHECK_EQ(rl_input_family(), RL_FAMILY_KEYBOARD);
+    nvn_frame_presented(2); /* Start crossed; the window is [1, 7). */
+    CHECK_EQ(rl_input_family(), RL_FAMILY_XBOX);
+    rl_input_use_reset();
+    nvn_frame_presented(2); /* Tick 4 is still inside the window. */
+    CHECK_EQ(rl_input_family(), RL_FAMILY_KEYBOARD);
+    rl_ports_script_reset();
+    rl_vi_stop();
 }
 
 TEST(vi_vsync_index_numbers_the_grid)

@@ -20,6 +20,7 @@
 #include "png.h"
 #include "zip.h"
 #include "present.h"
+#include "ttf.h"
 #include "vkdev.h"
 #include "warmup_int.h"
 
@@ -639,9 +640,35 @@ static void shot_every(uint32_t w, uint32_t h)
     shot(name);
 }
 
-/** @brief Draws every page, every choice page and the pause sheet; returns the text the font could not draw. */
+/** @brief Run the regular presenter and font lookup with all raster writes clipped away. */
+static void glyphs_draw_pause(rl_menu_model *m)
+{
+    rl_tp_canvas saved = m->cv;
+    m->cv.w = m->cv.h = 0;
+    rl_menu_default_presenter.draw_pause(m);
+    m->cv = saved;
+}
+
+static void glyphs_draw_settings(rl_menu_model *m, rl_menu_row *rows, int n, const char *title, bool two_ok)
+{
+    rl_tp_canvas saved = m->cv;
+    m->cv.w = m->cv.h = 0;
+    rl_menu_default_presenter.draw_settings(m, rows, n, title, two_ok);
+    m->cv = saved;
+}
+
+/** @brief Visits every page, every choice page and the pause sheet; returns the text the font could not draw. */
 static uint32_t draw_everything(uint32_t w, uint32_t h, float scale, char *bad, size_t bad_size)
 {
+    /* Keep the real viewport, navigation and text layout. Only capture pixels for review PNGs. */
+    const char *shots = getenv("RELIFT_MENU_SHOTS");
+    bool capture = shots && *shots;
+    rl_menu_presenter glyphs = rl_menu_default_presenter;
+    if (!capture) {
+        glyphs.draw_pause = glyphs_draw_pause;
+        glyphs.draw_settings = glyphs_draw_settings;
+        rl_menu_set_presenter(&glyphs);
+    }
     rl_wu_missing_glyphs(NULL, 0);
     uint32_t pw, ph;
     int32_t d[4];
@@ -685,7 +712,47 @@ static uint32_t draw_everything(uint32_t w, uint32_t h, float scale, char *bad, 
         if (!strcmp(g_title, first))
             break;
     }
+    if (!capture)
+        rl_menu_set_presenter(NULL);
     return rl_wu_missing_glyphs(bad, bad_size);
+}
+
+static const char k_switch_version[] = "Nintendo Switch \u00b7 version 1.2.0";
+static const char k_japanese_title[] = "\u30c6\u30b9\u30c8 \u30b2\u30fc\u30e0 \u6f22\u5b57";
+
+static void assert_missing_with_ascii_ttf(const char *title, const char *version, const char *missing)
+{
+    static const uint8_t ascii_ttf[] = {
+#include "font_ascii.inc"
+    };
+    fresh(true, "ascii_ttf");
+    CHECK(!rl_wu_has_font()); /* No packaged fonts beside the core test binary. */
+    rl_ttf font;
+    CHECK(rl_ttf_init(&font, ascii_ttf, sizeof ascii_ttf));
+    CHECK(rl_ttf_glyph(&font, 'A') != 0);
+    CHECK_EQ(rl_ttf_glyph(&font, 0x00b7), 0u);
+    CHECK_EQ(rl_ttf_glyph(&font, 0x30c6), 0u);
+    rl_wu_add_font(ascii_ttf, sizeof ascii_ttf);
+    CHECK(rl_wu_has_font());
+    char bad[128];
+    rl_menu_set_game(title, version, NULL, 0, 0);
+    uint32_t n = draw_everything(1920, 1080, 0, bad, sizeof bad);
+    rl_wu_reset_fonts();
+    cleanup();
+    CHECK(n > 0);
+    if (!strstr(bad, missing))
+        fprintf(stderr, "    last text not drawable: \"%s\"\n", bad);
+    CHECK(strstr(bad, missing) != NULL);
+}
+
+TEST(menu_ascii_ttf_reports_missing_middle_dot)
+{
+    assert_missing_with_ascii_ttf("Pocket Hero Adventure", k_switch_version, k_switch_version);
+}
+
+TEST(menu_ascii_ttf_reports_missing_japanese_title)
+{
+    assert_missing_with_ascii_ttf(k_japanese_title, "Nintendo Switch, version 1.2.0", k_japanese_title);
 }
 
 TEST(menu_every_word_it_shows_is_drawable_by_the_font)

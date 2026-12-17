@@ -15,6 +15,13 @@
  * rl_ports_script_frame; while a step holds a control, the step's value
  * replaces what the bindings read.
  *
+ * A step may be keyed on presents instead: `p<present>` starts it at the guest frame in which present `present` (the
+ * count rl_frame_count gives, frames handed to the screen) has been reached, and `+p<presents>` holds it until that
+ * many more presents have come, however many guest frames that takes. So a run whose host shows the game at a few
+ * presents a second (a capture tool, a slow device) still sees each step for the same game frames: `p300+p120:p1.plus`
+ * holds Plus from present 300 for 120 presents, as a long press that skips a cutscene needs. The two forms mix:
+ * `9000+p60:p1.a` starts at guest frame 9000 and holds for 60 presents.
+ *
  * A step `<frame>:set:<key>=<value>` sets a setting at guest frame `frame`, as a settings screen would while the
  * game runs (a live setting or bundled mod takes it at the next frame boundary).
  *
@@ -78,6 +85,16 @@
 typedef struct step {
     uint64_t start;
     uint64_t frames;
+    /**
+     * @brief A step keyed on presents (`p<present>` start, `+p<presents>` hold): the present it starts at and the
+     * presents it holds for. Until the present comes the step waits (start PRESENT_WAIT); then its start is the guest
+     * frame that present came in, and a hold counted in presents ends at the guest frame its last present passed.
+     */
+    bool at_present, for_presents;
+    uint64_t present, presents;
+    /** @brief The step began (its start frame or present came), at present `from`. */
+    bool begun;
+    uint64_t from;
     float value;
     char port[SCRIPT_ID_MAX];
     char control[SCRIPT_ID_MAX];
@@ -152,6 +169,9 @@ static bool parse_id(const char *s, size_t n, char *out)
     return true;
 }
 
+/** @brief The start and hold of a present-keyed step before its present comes: never reached, never dropped. */
+#define PRESENT_WAIT (UINT64_MAX / 4)
+
 static bool parse_step(const char *s, size_t len, step *out)
 {
     char buf[SCRIPT_STEP_TEXT_MAX];
@@ -169,12 +189,26 @@ static bool parse_step(const char *s, size_t len, step *out)
     memset(out, 0, sizeof *out);
     out->frames = SCRIPT_HOLD_DEFAULT;
     out->value = 1.0f;
-    if (!parse_u64(&p, &out->start))
+    if (*p == 'p') {
+        p++;
+        out->at_present = true;
+        if (!parse_u64(&p, &out->present))
+            return false;
+        out->start = PRESENT_WAIT;
+    } else if (!parse_u64(&p, &out->start)) {
         return false;
+    }
     if (*p == '+') {
         p++;
-        if (!parse_u64(&p, &out->frames) || out->frames == 0)
+        if (*p == 'p') {
+            p++;
+            out->for_presents = true;
+            if (!parse_u64(&p, &out->presents) || out->presents == 0)
+                return false;
+            out->frames = PRESENT_WAIT;
+        } else if (!parse_u64(&p, &out->frames) || out->frames == 0) {
             return false;
+        }
     }
     if (*p++ != ':')
         return false;
@@ -330,7 +364,7 @@ static void add_pending_locked(void)
     step *grown = realloc(g_steps, (g_nsteps + 1) * sizeof *g_steps);
     if (!grown)
         return;
-    if (st.start < g_frame)
+    if (!st.at_present && st.start < g_frame)
         st.start = g_frame;
     g_steps = grown;
     g_steps[g_nsteps++] = st;
@@ -371,7 +405,11 @@ static void read_follow_locked(void)
                 add_pending_locked();
                 g_npending = 0;
                 g_pending_bad = false;
-                if (g_nsteps > before && far_enough_locked(g_steps[g_nsteps - 1].start)) {
+                if (g_nsteps > before) {
+                    const step *last = &g_steps[g_nsteps - 1];
+                    /* A pending present counts toward the buffer limit, but not the frame look-ahead limit. */
+                    if (!far_enough_locked(last->at_present ? g_frame : last->start))
+                        continue;
                     fseek(g_follow, (long)(i + 1) - (long)got, SEEK_CUR);
                     stop = true;
                     break;
@@ -393,12 +431,31 @@ static void read_follow_locked(void)
     }
 }
 
+/** @brief Resolve the present clock at this script frame; true if the step starts on this tick. Lock held. */
+static bool resolve_step_locked(step *st, uint64_t present)
+{
+    bool starting = !st->begun && (st->at_present ? present >= st->present : g_frame >= st->start);
+    if (starting) {
+        if (st->at_present)
+            st->start = g_frame;
+        st->begun = true;
+        st->from = present;
+    }
+    if (st->for_presents && st->begun && st->frames == PRESENT_WAIT && present >= st->from &&
+        present - st->from >= st->presents)
+        st->frames = g_frame > st->start ? g_frame - st->start : 0;
+    return starting;
+}
+
 static void drop_done_locked(void)
 {
     uint32_t kept = 0;
-    for (uint32_t i = 0; i < g_nsteps; i++)
-        if (g_steps[i].start + g_steps[i].frames > g_frame)
-            g_steps[kept++] = g_steps[i];
+    for (uint32_t i = 0; i < g_nsteps; i++) {
+        const step *st = &g_steps[i];
+        /* A host event still fires once when a tick crosses its entire window. */
+        if ((!st->begun && !strcmp(st->port, "host")) || st->start + st->frames > g_frame)
+            g_steps[kept++] = *st;
+    }
     g_nsteps = kept;
 }
 
@@ -625,12 +682,16 @@ void rl_ports_script_frame(uint64_t guest)
         drop_done_locked();
         read_follow_locked();
     }
+    uint64_t present = rl_frame_count();
     step sets[16];
     uint32_t nsets = 0;
     char menus[16][32];
     uint32_t nmenus = 0;
     for (uint32_t i = 0; i < g_nsteps; i++) {
         step *st = &g_steps[i];
+        bool starting = resolve_step_locked(st, present);
+        if (st->at_present && !st->begun)
+            continue;
         if (!st->key[0] && !st->done && !strcmp(st->port, "menu") && st->start <= frame &&
             nmenus < sizeof menus / sizeof menus[0]) {
             st->done = true;
@@ -644,11 +705,13 @@ void rl_ports_script_frame(uint64_t guest)
             }
             continue;
         }
-        if (moved && st->start == frame) {
-            rl_log(RL_LOG_INFO, "input", "input script: frame %llu: %s.%s = %g for %llu frames",
+        bool host = !strcmp(st->port, "host");
+        if ((st->at_present || host) ? starting : (moved && st->start == frame)) {
+            rl_log(RL_LOG_INFO, "input", "input script: frame %llu: %s.%s = %g for %llu %s (present %llu)",
                    (unsigned long long)frame, st->port, st->control, (double)st->value,
-                   (unsigned long long)st->frames);
-            if (!strcmp(st->port, "host"))
+                   (unsigned long long)(st->for_presents ? st->presents : st->frames),
+                   st->for_presents ? "presents" : "frames", (unsigned long long)st->from);
+            if (host)
                 host_step_locked(st->control);
         }
     }
