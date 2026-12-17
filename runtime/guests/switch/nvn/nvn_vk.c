@@ -2445,6 +2445,9 @@ VkFormat nvn_vk_format(uint32_t f, VkImageAspectFlags *aspect)
     case 53: *aspect = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT; return depth24_stencil8_format();
     case 54: *aspect = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT; return VK_FORMAT_D32_SFLOAT_S8_UINT;
     case 56: return VK_FORMAT_R8G8B8A8_SRGB;
+    /* Guest red is in bits 0–4, so sampling swaps host red and blue. */
+    case 58:
+    case 59: return VK_FORMAT_A1R5G5B5_UNORM_PACK16;
     case 60: return VK_FORMAT_B5G6R5_UNORM_PACK16;
     case 61: return VK_FORMAT_A2B10G10R10_UNORM_PACK32;
     case 62: return VK_FORMAT_A2B10G10R10_UINT_PACK32;
@@ -10443,6 +10446,12 @@ static VkResult image_alloc(const VkMemoryRequirements *req, bool prefer_sysmem,
     return result;
 }
 
+/* Attachment views cannot swap the channels to match the guest. */
+static bool nvn_vk_format_renders_as_guest(uint32_t format)
+{
+    return format != 58 && format != 59;
+}
+
 /**
  * @brief The host image of the texture d describes over its storage, made and filled from the storage the first
  * time; tex names the texture it came from in reports; target as for image_of_use.
@@ -10516,7 +10525,9 @@ static vimg *image_of_desc(replay *r, const nvn_tex_desc *d, uint64_t tex, bool 
     VkImageUsageFlags attach = depth ? (ff & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT
                                             ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
                                             : 0)
-                                     : (ff & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT ? VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT : 0);
+                                     : (ff & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT && nvn_vk_format_renders_as_guest(d->format)
+                                            ? VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
+                                            : 0);
     uint32_t sbpb, sbw, sbh;
     VkSampleCountFlagBits samples = nvn_vk_sample_bits(d);
     bool can_store = !depth && !buffer && samples == VK_SAMPLE_COUNT_1_BIT &&
@@ -10992,6 +11003,24 @@ VkFormat nvn_vk_view_format(const vimg *v, uint32_t format, VkImageAspectFlags *
     return f;
 }
 
+/* Compose the guest view's component selection with the packed host format's channel order. */
+static void nvn_vk_view_swizzle(uint32_t format, const uint32_t swz[4], VkComponentSwizzle out[4])
+{
+    bool swap_rb = format == 58 || format == 59;
+    for (uint32_t i = 0; i < 4; i++) {
+        if (!swap_rb && swz[i] > 5) {
+            out[i] = VK_COMPONENT_SWIZZLE_IDENTITY;
+            continue;
+        }
+        uint32_t s = swz[i] <= 5 ? swz[i] : i + 2;
+        if (format == 58 && s == 5)
+            s = 1;
+        if (swap_rb && (s == 2 || s == 4))
+            s = 6 - s;
+        out[i] = (VkComponentSwizzle)(s + 1);
+    }
+}
+
 static VkImageView view_of(vimg *v, VkImageViewType t, const nvn_view *nv, bool *own);
 
 VkImageView nvn_vk_view(vimg *v, VkImageViewType t, const nvn_view *nv) { return view_of(v, t, nv, NULL); }
@@ -11028,12 +11057,12 @@ static VkImageView view_of(vimg *v, VkImageViewType t, const nvn_view *nv, bool 
         rr.layerCount = 6;
     const uint32_t *swz = nv && nv->has_swizzle ? nv->swizzle : v->d.swizzle;
     VkComponentSwizzle sw[4];
-    for (int i = 0; i < 4; i++)
-        sw[i] = swz[i] <= 5 ? (VkComponentSwizzle)(swz[i] + 1) : VK_COMPONENT_SWIZZLE_IDENTITY;
+    uint32_t guest_format = nv && nv->has_format ? nv->format : v->d.format;
+    nvn_vk_view_swizzle(guest_format, swz, sw);
     VkFormat f = v->format;
-    if (nv && nv->has_format && nv->format != v->d.format) {
+    if (guest_format != v->d.format) {
         VkImageAspectFlags a;
-        f = nvn_vk_view_format(v, nv->format, &a);
+        f = nvn_vk_view_format(v, guest_format, &a);
         if (f == VK_FORMAT_UNDEFINED)
             return NULL;
     }
@@ -11659,6 +11688,8 @@ static int target_of(replay *r, uint64_t tex, const uint8_t *view, rt *t)
         return RL_OK;
     if (!(t->v = image_of_use(r, tex, true)))
         return RL_PENDING;
+    if (!nvn_vk_format_renders_as_guest(t->v->d.format))
+        return nvn_vk_stop(r, "render target 0x%llx: format %u is sampled only", (unsigned long long)tex, t->v->d.format);
     t->format = VK_FORMAT_UNDEFINED;
     nvn_vk_written(t->v);
     uint32_t view_layers = 0;
