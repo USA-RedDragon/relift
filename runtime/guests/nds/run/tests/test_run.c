@@ -215,6 +215,110 @@ static int run_mode(rl_nds_run *r, uint8_t first9, bool count)
 
 static int run_once(rl_nds_run *r, uint8_t first9) { return run_mode(r, first9, false); }
 
+#if !defined(_WIN32)
+#include "nds_int.h"
+#include <relift/window.h>
+#include <sched.h>
+#include <stdatomic.h>
+#include <stdlib.h>
+#include <unistd.h>
+
+static atomic_bool backup_live, background_returned;
+static char battery_path[256];
+static bool saved_in_event, saved_before_halt;
+
+static void write_backup(nds_backup *b, uint8_t byte)
+{
+    nds_bk_byte(b, 0x06, false, 0);
+    nds_bk_byte(b, 0x02, true, 0);
+    nds_bk_byte(b, 0x00, true, 0);
+    nds_bk_byte(b, byte, false, 0);
+}
+
+static uint64_t arm9_battery(rl_ctx *c, uint8_t *mem)
+{
+    rl_nds_arm *arm = c->machine;
+    nds_backup *b = &arm->run->m->cart.bk;
+    write_backup(b, 0x51);
+    atomic_store_explicit(&backup_live, true, memory_order_relaxed);
+    uint64_t deadline = rl_clock_ns() + 3000000000ull;
+    while (!atomic_load_explicit(&background_returned, memory_order_relaxed) && rl_clock_ns() < deadline) {
+        write_backup(b, 0x51);
+        sched_yield();
+    }
+    /* Change the image again before the emulation thread can service the request. */
+    write_backup(b, 0x52);
+    while (rl_sched_now(arm->k) < 2 * RL_NDS_FRAME_TICKS && access(battery_path, F_OK) != 0) {
+        c->time.budget = 0;
+        if (rl_sync(c, mem, ENTRY9) != RL_OK)
+            return RL_PENDING;
+    }
+    FILE *f = fopen(battery_path, "rb");
+    saved_before_halt = f && fgetc(f) == 0x52;
+    if (f)
+        fclose(f);
+    return RL_OK;
+}
+
+static uint64_t arm7_battery(rl_ctx *c, uint8_t *mem)
+{
+    (void)c;
+    (void)mem;
+    return RL_OK;
+}
+
+static int test_window_init(void) { return 0; }
+static void test_window_wake(void) {}
+
+static void test_window_run(bool (*done)(void *), void *user)
+{
+    while (!atomic_load_explicit(&backup_live, memory_order_relaxed) && !done(user))
+        sched_yield();
+    if (!done(user)) {
+        rl_window_emit(NULL, RL_WINDOW_BACKGROUND);
+        saved_in_event = access(battery_path, F_OK) == 0;
+    }
+    atomic_store_explicit(&background_returned, true, memory_order_relaxed);
+}
+
+TEST(nds_background_save_runs_on_the_emulation_thread_at_a_safe_point)
+{
+    static const rl_window_backend backend = {
+        .name = "test-nds-background", .init = test_window_init, .run = test_window_run, .wake = test_window_wake,
+    };
+    char dir[] = "nds-battery.XXXXXX";
+    CHECK(mkdtemp(dir));
+    snprintf(battery_path, sizeof battery_path, "%s/backup.sav", dir);
+    make_rom(0x90);
+    make_program();
+    g_fns[0].fn = arm9_battery;
+    g_fns[1].fn = arm7_battery;
+    g_prog.save = battery_path;
+    atomic_store(&backup_live, false);
+    atomic_store(&background_returned, false);
+    saved_in_event = saved_before_halt = false;
+    char *argv[] = {"nds", "--relift-set", "save.type=eeprom512"};
+    const char *env = getenv(RL_WINDOW_ENV);
+    char *old_video = env ? strdup(env) : NULL;
+    CHECK_EQ(setenv(RL_WINDOW_ENV, "sdl3", 1), 0);
+    rl_window_set_backend(&backend);
+    int rc = rl_nds_main(&g_prog, sizeof argv / sizeof *argv, argv);
+    if (old_video) {
+        setenv(RL_WINDOW_ENV, old_video, 1);
+        free(old_video);
+    } else {
+        unsetenv(RL_WINDOW_ENV);
+    }
+    rl_window_set_backend(NULL);
+    remove(battery_path);
+    CHECK_EQ(rmdir(dir), 0);
+    CHECK_EQ(rc, 1); /* Both lifted functions return without entering HALT. */
+    CHECK(atomic_load(&backup_live));
+    CHECK(!saved_in_event);
+    CHECK(saved_before_halt);
+}
+#endif
+
 TEST(nds_run_boots_both_cpus_and_trades_words_over_the_fifo)
 {
     static rl_nds_run r;

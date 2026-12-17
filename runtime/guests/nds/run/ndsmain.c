@@ -72,6 +72,7 @@ typedef struct host {
     rl_nds_controls controls;
     /** @brief The window was closed. */
     bool quit;
+    bool save_requested;
     bool headless;
 } host;
 
@@ -344,12 +345,14 @@ static void power_off(void *user, uint64_t when)
     rl_process_exit(0);
 }
 
-/** @brief Once per emulated second: writes a save that has been quiet for a second. */
+/** @brief Service background requests at a scheduler safe point; otherwise wait for quiet media. */
 static void save_tick(rl_sched *s, rl_event *e, uint64_t when)
 {
-    if (H.save[0] && rl_nds_save_poll(H.run.m, H.save, RL_NDS_TICK_HZ) < 0)
+    if (__atomic_exchange_n(&H.save_requested, false, __ATOMIC_ACQUIRE))
+        save_now();
+    else if (rl_nds_save_poll(H.run.m, H.save, RL_NDS_TICK_HZ) < 0)
         rl_log(RL_LOG_WARN, "nds", "could not write the save %s", H.save);
-    rl_sched_post(s, e, when + RL_NDS_TICK_HZ);
+    rl_sched_post(s, e, when + RL_NDS_FRAME_TICKS);
 }
 
 /** @brief The clock's start: the rtc.time setting ("YYYY-MM-DD HH:MM:SS") or the host's local time. */
@@ -454,7 +457,7 @@ static void on_window(void *user, rl_window *w, int event)
     if (event == RL_WINDOW_CLOSE)
         __atomic_store_n(&H.quit, true, __ATOMIC_RELEASE);
     else if (event == RL_WINDOW_BACKGROUND)
-        save_now();
+        __atomic_store_n(&H.save_requested, true, __ATOMIC_RELEASE);
 }
 
 /** @brief The run, on its own thread when a window backend runs the event loop on the caller's. */
@@ -475,6 +478,7 @@ static int run_body(void *arg)
     if (H.win || H.png_every || H.png_frame_count || H.stop_frames || H.frame_log || getenv("RELIFT_INPUT_SCRIPT"))
         rl_nds_set_frame_hook(H.run.m, on_frame, NULL);
     int r = rl_nds_run_start(&H.run);
+    save_now();
     rl_audio_close(H.out);
     H.out = NULL;
     rl_screens_reset();
@@ -529,8 +533,10 @@ int rl_nds_main(const rl_nds_program *p, int argc, char **argv)
     } else {
         H.save[0] = 0;
     }
-    H.save_ev = (rl_event){.fire = save_tick};
-    rl_sched_post(H.run.s, &H.save_ev, RL_NDS_TICK_HZ);
+    if (H.save[0]) {
+        H.save_ev = (rl_event){.fire = save_tick};
+        rl_sched_post(H.run.s, &H.save_ev, RL_NDS_FRAME_TICKS);
+    }
     if (max_ticks) {
         H.max_ev = (rl_event){.fire = max_tick};
         rl_sched_post(H.run.s, &H.max_ev, max_ticks + 1);
@@ -543,7 +549,6 @@ int rl_nds_main(const rl_nds_program *p, int argc, char **argv)
     int r = rl_window_main(run_body, (void *)p);
     rl_window_set_events(NULL, NULL);
     rl_set_exit_hook(NULL);
-    save_now();
     report();
     rl_nds_run_free(&H.run);
     return r;
