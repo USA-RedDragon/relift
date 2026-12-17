@@ -637,8 +637,19 @@ void nvn_cmd_bind_vertex(uint32_t binding, VkBuffer buf, VkDeviceSize off);
 void nvn_cmd_bind_index(VkBuffer buf, VkDeviceSize off, VkIndexType type);
 
 /** @brief The host function of cmd, counted when nvn_vk_count_on is set. */
-/** @brief Counts host Vulkan calls (any thread): a full barrier with no call since the one before it is left out. */
-extern uint64_t nvn_vk_call_seq;
+/**
+ * @brief Counts host Vulkan calls: a full barrier with no call since the one before it is left out. Calls count in
+ * the replay's recording context (any thread), or in the context of a thread that prepares a replay range on its own
+ * (nvn_vk_rctx_use), which points nvn_vk_call_seq_tl at that context's count.
+ */
+extern uint64_t *const nvn_vk_call_seq_main;
+extern _Thread_local uint64_t *nvn_vk_call_seq_tl;
+
+static inline uint64_t *nvn_vk_call_seq_at(void)
+{
+    uint64_t *p = nvn_vk_call_seq_tl;
+    return __builtin_expect(p != NULL, 0) ? p : nvn_vk_call_seq_main;
+}
 
 /** @brief Orders an unclassified recording command before its encoder or an external recorder runs. */
 void nvn_vk_before_cmd(unsigned cmd);
@@ -647,8 +658,25 @@ void nvn_vk_before_cmd(unsigned cmd);
 static inline void nvn_vk_call_note(void)
 {
     nvn_vk_before_cmd(VKG_COUNT);
-    __atomic_fetch_add(&nvn_vk_call_seq, 1, __ATOMIC_RELAXED);
+    __atomic_fetch_add(nvn_vk_call_seq_at(), 1, __ATOMIC_RELAXED);
 }
+
+/**
+ * @brief A recording context: what recording a batch's commands keeps between commands (the open render pass and
+ * compute span, the barrier, bind and dynamic-state dedupe, the barrier owed after uniform updates, the count of
+ * recorded calls, the batch's work count). The replay records with its own; a thread that prepares a replay range off
+ * the replay thread records with one of these (nvn_vk_rctx_use), started as a copy of the replay's at the range's
+ * start (nvn_vk_rctx_copy), and the replay adopts its end state when it joins the range (nvn_vk_rctx_adopt).
+ */
+typedef struct nvn_rctx nvn_rctx;
+nvn_rctx *nvn_vk_rctx_new(void);
+void nvn_vk_rctx_free(nvn_rctx *c);
+/** @brief Copies context from (NULL: the replay's) into to. */
+void nvn_vk_rctx_copy(nvn_rctx *to, const nvn_rctx *from);
+/** @brief The calling thread records with c from now (NULL: the replay's context again). */
+void nvn_vk_rctx_use(nvn_rctx *c);
+/** @brief The replay's context becomes from's (after joining the range from recorded), its call count moved on. */
+void nvn_vk_rctx_adopt(const nvn_rctx *from);
 
 /**
  * @brief RELIFT_NVN_TIMELINE's K line for a guest thread's kernel block (hos_block_span's arguments), with the calling
@@ -671,7 +699,7 @@ void nvn_vk_tline_span(char kind, int64_t lo, int64_t hi, const char *name);
 /** @brief Count a Vulkan call once on the producer, including calls with a specialized encoder. */
 static inline void nvn_vk_note_call(unsigned cmd)
 {
-    __atomic_fetch_add(&nvn_vk_call_seq, 1, __ATOMIC_RELAXED);
+    __atomic_fetch_add(nvn_vk_call_seq_at(), 1, __ATOMIC_RELAXED);
     if (__builtin_expect(nvn_vk_count_on != 0, 0))
         __atomic_fetch_add(&nvn_vk_calls[cmd], 1, __ATOMIC_RELAXED);
 }

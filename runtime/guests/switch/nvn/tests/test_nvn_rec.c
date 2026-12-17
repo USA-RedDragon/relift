@@ -643,9 +643,9 @@ TEST(nvn_recorder_hands_the_batch_back_before_an_external_capture)
         VK(vkCmdEndRendering)(cb);
     }
     made += 60;
-    uint64_t before = __atomic_load_n(&nvn_vk_call_seq, __ATOMIC_RELAXED);
+    uint64_t before = __atomic_load_n(nvn_vk_call_seq_at(), __ATOMIC_RELAXED);
     nvn_rec_external(cb);
-    CHECK(__atomic_load_n(&nvn_vk_call_seq, __ATOMIC_RELAXED) != before);
+    CHECK(__atomic_load_n(nvn_vk_call_seq_at(), __ATOMIC_RELAXED) != before);
     /* Every encoded call reached the driver before the external one. */
     CHECK_EQ(drv.calls, made);
     uint64_t off = drv.off_thread;
@@ -686,7 +686,7 @@ TEST(nvn_recorder_owns_draw_buffer_writes_even_for_wide_sets)
                                              .descriptorType = i % 3 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
                                                                     : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER };
         }
-        uint64_t before = __atomic_load_n(&nvn_vk_call_seq, __ATOMIC_RELAXED);
+        uint64_t before = __atomic_load_n(nvn_vk_call_seq_at(), __ATOMIC_RELAXED);
         if (!mode)
             VK(vkUpdateDescriptorSets)(NULL, 65, wr, 0, NULL);
         else {
@@ -696,7 +696,7 @@ TEST(nvn_recorder_owns_draw_buffer_writes_even_for_wide_sets)
             nvn_rec_buffers(NULL, sets, 65, writes);
             memset(writes, 0, sizeof writes);
         }
-        CHECK_EQ(__atomic_load_n(&nvn_vk_call_seq, __ATOMIC_RELAXED) - before, 1u);
+        CHECK_EQ(__atomic_load_n(nvn_vk_call_seq_at(), __ATOMIC_RELAXED) - before, 1u);
         memset(info, 0, sizeof info);
         VK(vkEndCommandBuffer)(cb);
         if (!mode)
@@ -1272,4 +1272,100 @@ TEST(nvn_recorder_segment_sets_reach_each_draw_as_made_in_place)
         uint32_t own = i % 3 == 2 ? k - 2 : k;
         CHECK_EQ(s_ser[i], own * 256ull);
     }
+}
+
+/* ---- Recording contexts: a thread that prepares a range records with a context of its own. ---- */
+
+/** @brief A worker's range on its own context: the barrier and bind dedupe start from the copy it was handed. */
+static void *rctx_worker(void *arg)
+{
+    void **a = arg;
+    nvn_rctx *c = a[0];
+    nvn_rec_seg *s = a[1];
+    VkCommandBuffer cb = (VkCommandBuffer)a[2];
+    nvn_vk_rctx_use(c);
+    nvn_rec_seg_begin(s);
+    /* the replay's context just recorded a barrier: in the copy, a second one with nothing between is dropped */
+    nvn_vk_barrier(cb);
+    nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, (VkPipeline)H(0x301));
+    nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, (VkPipeline)H(0x301));
+    VK(vkCmdDraw)(cb, 3, 1, 0, 0);
+    nvn_vk_barrier(cb);
+    nvn_rec_seg_end();
+    nvn_vk_rctx_use(NULL);
+    return NULL;
+}
+
+/** @brief The same range recorded in place on the replay's context: barrier, two binds of one pipeline, draw, barrier. */
+static void rctx_inline(VkCommandBuffer cb)
+{
+    nvn_vk_barrier(cb);
+    nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, (VkPipeline)H(0x301));
+    nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, (VkPipeline)H(0x301));
+    VK(vkCmdDraw)(cb, 3, 1, 0, 0);
+    nvn_vk_barrier(cb);
+}
+
+static void rctx_run(bool par, uint64_t *h, uint64_t *barriers, VkPipeline *held_after)
+{
+    memset(&drv, 0, sizeof drv);
+    drv.h = 0xcbf29ce484222325ull;
+    drv.main = pthread_self();
+    nvn_rec_test_mode(1, true);
+    VkCommandBuffer cb = (VkCommandBuffer)H(0x95), saved_cb = g.cb;
+    /* the bind dedupe records on g.cb, the batch's command buffer, as the replay does */
+    g.cb = cb;
+    VkCommandBufferBeginInfo bi = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
+    VK(vkBeginCommandBuffer)(cb, &bi);
+    nvn_rec_start(cb);
+    nvn_dyn_reset();
+    nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, (VkPipeline)H(0x300));
+    nvn_vk_barrier(cb);
+    if (!par) {
+        rctx_inline(cb);
+    } else {
+        nvn_rctx *c = nvn_vk_rctx_new();
+        nvn_rec_seg *s = nvn_rec_seg_new();
+        CHECK(c && s);
+        nvn_vk_rctx_copy(c, NULL);
+        nvn_rec_seg_reset(s, cb);
+        void *a[3] = { c, s, cb };
+        pthread_t th;
+        CHECK_EQ(pthread_create(&th, NULL, rctx_worker, a), 0);
+        pthread_join(th, NULL);
+        /* the replay's context did not move while the worker recorded */
+        CHECK_EQ(nvn_cmd_held_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS), (VkPipeline)H(0x300));
+        CHECK(nvn_rec_seg_join(s));
+        nvn_vk_rctx_adopt(c);
+        nvn_rec_drain();
+        nvn_rec_seg_free(s);
+        nvn_vk_rctx_free(c);
+    }
+    *held_after = nvn_cmd_held_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS);
+    /* after the range: a barrier right after the range's last one is dropped in both (the context moved with it) */
+    nvn_vk_barrier(cb);
+    VK(vkCmdDraw)(cb, 4, 1, 0, 0);
+    VK(vkEndCommandBuffer)(cb);
+    *barriers = drv.barriers;
+    *h = drv.h;
+    g.cb = saved_cb;
+    nvn_rec_test_mode(-1, true);
+}
+
+TEST(nvn_a_range_recorded_on_its_own_context_makes_the_calls_of_the_replays)
+{
+    vkf_fns saved = g.fns;
+    install();
+    uint64_t b_ser, b_par;
+    VkPipeline p_ser, p_par;
+    uint64_t h_ser = 0, h_par = 1;
+    rctx_run(false, &h_ser, &b_ser, &p_ser);
+    rctx_run(true, &h_par, &b_par, &p_par);
+    g.fns = saved;
+    CHECK_EQ(h_par, h_ser);
+    CHECK_EQ(b_par, b_ser);
+    /* the leading barrier after a barrier and the second bind are dropped; the trailing one is not */
+    CHECK_EQ(b_ser, 2u);
+    CHECK_EQ(p_ser, (VkPipeline)H(0x301));
+    CHECK_EQ(p_par, p_ser);
 }
