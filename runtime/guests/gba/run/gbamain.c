@@ -9,6 +9,7 @@
 #include "gba.h"
 #include "gbamain.h"
 #include "cpu.h"
+#include "frame_pacing.h"
 
 #include <relift/audio.h>
 #include <relift/pacing.h>
@@ -27,7 +28,6 @@ extern const uint32_t rl_gba_ports_count;
 extern const rl_port_decl rl_gba_ports_touchpad[];
 extern const uint32_t rl_gba_ports_touchpad_count;
 
-#define FRAME_NS 16742706ull
 #define W 240u
 #define H_PX 160u
 
@@ -46,7 +46,7 @@ typedef struct host {
     const char *png_dir;
     uint32_t png_every;
     const char *dump;
-    uint64_t next_ns;
+    rl_pacing_frame_clock frame_clock;
     char save[RL_FILE_SAVE_PATH_CAP];
     rl_audio_out *out;
     const char *wav;
@@ -290,7 +290,7 @@ static void on_frame(void *user, const uint16_t *pixels, uint64_t when)
                                                    RL_GBA_AUDIO_RATE)))
                 rl_sleep_ns(wait_ns);
         } else {
-            uint64_t wait_ns = rl_pacing_frame_wait_ns(&H->next_ns, now_ns(), FRAME_NS);
+            uint64_t wait_ns = gba_frame_wait(&H->frame_clock, now_ns());
             if (wait_ns)
                 rl_sleep_ns(wait_ns);
         }
