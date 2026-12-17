@@ -23,11 +23,132 @@
 #include <process.h>
 #include <windows.h>
 #else
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
 
 static _Atomic unsigned g_count;
+
+#if defined(_WIN32)
+static wchar_t *wide_path(const char *path)
+{
+    int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, NULL, 0);
+    if (!n) {
+        errno = EINVAL;
+        return NULL;
+    }
+    wchar_t *wide = malloc((size_t)n * sizeof *wide);
+    if (wide && !MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, n)) {
+        free(wide);
+        errno = EINVAL;
+        return NULL;
+    }
+    return wide;
+}
+
+static FILE *save_open(const char *path, bool write)
+{
+    wchar_t *wide = wide_path(path);
+    if (!wide)
+        return NULL;
+    FILE *f = _wfopen(wide, write ? L"wb" : L"rb");
+    free(wide);
+    return f;
+}
+
+static int save_remove(const char *path)
+{
+    wchar_t *wide = wide_path(path);
+    if (!wide)
+        return -1;
+    int r = _wremove(wide);
+    free(wide);
+    return r;
+}
+
+static bool replace(const char *tmp, const char *path)
+{
+    wchar_t *src = wide_path(tmp);
+    if (!src)
+        return false;
+    wchar_t *dst = wide_path(path);
+    bool ok = dst && MoveFileExW(src, dst, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    if (dst && !ok)
+        errno = EIO;
+    free(dst);
+    free(src);
+    return ok;
+}
+
+static bool sync_file(FILE *f)
+{
+    intptr_t handle = _get_osfhandle(_fileno(f));
+    if (handle == -1)
+        return false;
+    if (!FlushFileBuffers((HANDLE)handle)) {
+        errno = EIO;
+        return false;
+    }
+    return true;
+}
+#else
+static FILE *save_open(const char *path, bool write) { return fopen(path, write ? "wb" : "rb"); }
+static int save_remove(const char *path) { return remove(path); }
+static bool replace(const char *tmp, const char *path) { return rename(tmp, path) == 0; }
+
+static bool sync_fd(int fd)
+{
+    int r;
+    do {
+        r = fsync(fd);
+    } while (r < 0 && errno == EINTR);
+    return r == 0;
+}
+
+static bool sync_file(FILE *f)
+{
+    int fd = fileno(f);
+#ifdef F_FULLFSYNC
+    int r;
+    do {
+        r = fcntl(fd, F_FULLFSYNC);
+    } while (r < 0 && errno == EINTR);
+    if (r == 0)
+        return true;
+    /* Not every macOS filesystem/device supports the stronger flush. */
+    if (errno != EINVAL && errno != ENOTSUP && errno != ENOTTY && errno != ENOSYS)
+        return false;
+#endif
+    return sync_fd(fd);
+}
+
+#if !defined(__wasi__)
+static bool sync_parent(const char *path)
+{
+    const char *slash = strrchr(path, '/');
+    char *parent = NULL;
+    if (slash && slash != path) {
+        size_t len = (size_t)(slash - path);
+        parent = malloc(len + 1);
+        if (!parent)
+            return false;
+        memcpy(parent, path, len);
+        parent[len] = '\0';
+    }
+    int fd = open(parent ? parent : slash ? "/" : ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    free(parent);
+    if (fd < 0)
+        return false;
+    bool ok = sync_fd(fd);
+    int e = errno;
+    if (close(fd) != 0 && ok)
+        return false;
+    errno = e;
+    return ok;
+}
+#endif
+#endif
 
 FILE *rl_file_save_begin(const char *path, char *tmp, size_t n)
 {
@@ -39,15 +160,15 @@ FILE *rl_file_save_begin(const char *path, char *tmp, size_t n)
     unsigned k = atomic_fetch_add(&g_count, 1);
     if (snprintf(tmp, n, "%s.%ld-%u.tmp", path, pid, k) >= (int)n)
         return NULL;
-    return fopen(tmp, "wb");
+    return save_open(tmp, true);
 }
 
 static bool same_contents(const char *tmp, const char *path)
 {
-    FILE *a = fopen(path, "rb");
+    FILE *a = save_open(path, false);
     if (!a)
         return false;
-    FILE *b = fopen(tmp, "rb");
+    FILE *b = save_open(tmp, false);
     bool same = false;
     if (b) {
         unsigned char ab[4096], bb[4096];
@@ -72,26 +193,24 @@ static bool save_end(FILE *f, const char *tmp, const char *path, bool ok, bool s
     ok = ok && !ferror(f) && fflush(f) == 0;
     if (ok && skip_equal && same_contents(tmp, path)) {
         ok = fclose(f) == 0;
-        return remove(tmp) == 0 && ok;
+        return save_remove(tmp) == 0 && ok;
     }
-#if defined(_WIN32)
-    ok = ok && _commit(_fileno(f)) == 0;
-#else
-    ok = ok && fsync(fileno(f)) == 0;
-#endif
+    ok = ok && sync_file(f);
     if (fclose(f) != 0)
         ok = false;
-#if defined(_WIN32)
-    ok = ok && MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING) != 0;
-#else
-    ok = ok && rename(tmp, path) == 0;
-#endif
-    if (!ok) {
+    if (!ok || !replace(tmp, path)) {
         int e = errno;
-        remove(tmp);
+        save_remove(tmp);
         errno = e;
+        return false;
     }
-    return ok;
+#if defined(_WIN32) || defined(__wasi__)
+    /* Win32 replacement requested write-through. WASI hosts need not support syncing directories. */
+    return true;
+#else
+    /* The new file is already visible; report if its name could not be synced. */
+    return sync_parent(path);
+#endif
 }
 
 bool rl_file_save_end(FILE *f, const char *tmp, const char *path, bool ok)
@@ -125,9 +244,21 @@ bool rl_file_save_write(const char *path, const void *data, size_t len)
         char sep = *p;
         *p = 0;
 #if defined(_WIN32)
-        _mkdir(tmp);
+        wchar_t *wide = wide_path(tmp);
+        if (wide) {
+            _wmkdir(wide);
+            free(wide);
+        }
 #else
-        mkdir(tmp, 0777);
+        if (mkdir(tmp, 0777) == 0) {
+#if !defined(__wasi__)
+            /* The next sync covers the contents of this directory, not its own name. */
+            if (!sync_parent(tmp)) {
+                free(tmp);
+                return false;
+            }
+#endif
+        }
 #endif
         *p = sep;
     }
