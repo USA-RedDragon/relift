@@ -1241,7 +1241,7 @@ static void sseg_run(bool par, uint64_t *h, uint64_t *seen, uint32_t *draws)
 }
 
 /** Sets a worker's segment makes on the recorder get the same real sets, in the same order, as made in place. */
-TEST(nvn_recorder_segment_sets_take_the_batch_ids_of_their_place)
+TEST(nvn_recorder_segment_sets_reach_each_draw_as_made_in_place)
 {
     vkf_fns saved = g.fns;
     install();

@@ -113,8 +113,8 @@ void nvn_rec_seg_free(nvn_rec_seg *s);
 /**
  * @brief On the thread that records the batch: whether segments can be joined into the batch now (it is recorded with
  * the recorder); when false, ranges are replayed in place, serially. With RELIFT_NVN_SPLIT a segment's descriptor sets
- * get segment-local ids, and the join gives them the next block of the batch's ids, so the recorder allocates the real
- * sets in the order a serial replay would.
+ * take virtual ids from a range kept for segments; the recorder allocates the real sets when it makes the segment's
+ * calls, in the order a serial replay would.
  */
 bool nvn_rec_seg_ready(void);
 /**
