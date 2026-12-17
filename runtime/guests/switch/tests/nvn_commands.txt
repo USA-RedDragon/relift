@@ -22,7 +22,7 @@ nvn_draw.c:draw_record vkCmdDrawIndexed 5
 nvn_draw.c:mesh_ind_plan draw_mesh_indirect 1
 nvn_draw.c:mesh_ind_plan draw_mesh_indirect_count 1
 nvn_draw.c:nvn_cuda_dispatch vkCmdDispatch 1
-nvn_draw.c:nvn_draw_cmd draw_mesh_indirect 3
+nvn_draw.c:nvn_draw_range_cmd draw_mesh_indirect 3
 nvn_draw.c:nvn_mesh_ind_draw draw_mesh_indirect 1
 nvn_draw.c:nvn_mesh_ind_draw draw_mesh_indirect_count 1
 nvn_msaa.c:draw_into vkCmdDraw 1
@@ -35,6 +35,9 @@ nvn_rec.c:<file> vkCmdDraw 2
 nvn_rec.c:<file> vkCmdDrawIndexed 2
 nvn_rec.c:<file> vkCmdDrawIndexedIndirect 2
 nvn_rec.c:<file> vkCmdDrawIndirect 2
+nvn_rec.c:nvn_rec_seg_rebase_buffer vkCmdDispatchIndirect 2
+nvn_rec.c:nvn_rec_seg_rebase_buffer vkCmdDrawIndexedIndirect 3
+nvn_rec.c:nvn_rec_seg_rebase_buffer vkCmdDrawIndirect 3
 nvn_rec.c:t_draw_indirect_byte_count draw_indirect_byte_count 1
 nvn_rec.c:t_draw_mesh_indirect draw_mesh_indirect 1
 nvn_rec.c:t_draw_mesh_indirect_count draw_mesh_indirect_count 1
@@ -53,6 +56,7 @@ nvn_vk.c:bring_up vkCmdDrawIndirectByteCountEXT 1
 nvn_vk.c:bring_up vkCmdDrawMeshTasksEXT 1
 nvn_vk.c:bring_up vkCmdDrawMeshTasksIndirectCountEXT 1
 nvn_vk.c:bring_up vkCmdDrawMeshTasksIndirectEXT 1
+nvn_vk.c:nvn_buffer_pass_run vkCmdDispatch 1
 nvn_vk.c:nvn_vk_before_cmd vkCmdDispatch 1
 nvn_vk.c:nvn_vk_dispatch_indirect vkCmdDispatchIndirect 1
 nvn_vk.c:nvn_vk_rate_convert vkCmdDispatch 1
