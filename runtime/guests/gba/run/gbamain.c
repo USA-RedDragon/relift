@@ -68,7 +68,7 @@ static uint64_t now_ns(void)
 
 static void save_now(host *H)
 {
-    if (H->save[0] && rl_gba_save_write(H->run.g, H->save) < 0)
+    if (H->save[0] && rl_gba_save_dirty(H->run.g) && rl_gba_save_write(H->run.g, H->save) < 0)
         rl_log(RL_LOG_WARN, "gba", "could not write the save %s", H->save);
 }
 
@@ -499,8 +499,10 @@ int rl_gba_main(const rl_gba_program *p, int argc, char **argv)
         else if (p->rom_path && *p->rom_path && !rl_gba_save_path(H.save, sizeof H.save, p->rom_path))
             H.save[0] = 0;
     }
-    if (H.save[0] && rl_gba_save_read(g, H.save) < 0)
-        rl_log(RL_LOG_WARN, "gba", "the save %s does not fit this cartridge; starting without it", H.save);
+    if (H.save[0] && rl_gba_save_read(g, H.save) < 0) {
+        rl_log(RL_LOG_WARN, "gba", "could not load the save %s; leaving it untouched", H.save);
+        H.save[0] = 0;
+    }
     rl_gba_set_frame_hook(g, on_frame, &H);
     H.run.check = on_check;
     H.run.check_user = &H;

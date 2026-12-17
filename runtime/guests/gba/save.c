@@ -11,6 +11,7 @@
 
 #include <relift/settings.h>
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -180,15 +181,12 @@ int rl_gba_save_read(rl_gba *g, const char *path)
         return 1;
     FILE *f = fopen(path, "rb");
     if (!f)
-        return 1;
+        return errno == ENOENT ? 1 : -1;
     uint8_t *buf = malloc(s->cap + 1);
-    int rc = -1;
-    if (buf) {
-        size_t n = fread(buf, 1, s->cap + 1, f);
-        if (!ferror(f))
-            rc = rl_gba_save_load(g, buf, n);
-    }
-    fclose(f);
+    size_t n = buf ? fread(buf, 1, s->cap + 1, f) : 0;
+    bool ok = buf && !ferror(f);
+    ok = fclose(f) == 0 && ok;
+    int rc = ok ? rl_gba_save_load(g, buf, n) : -1;
     free(buf);
     return rc;
 }
