@@ -712,6 +712,156 @@ TEST(nvn_texset_overwriting_a_builder_slot_changes_the_sampled_pixel)
     }
 }
 
+static struct {
+    PFN_vkGetImageMemoryRequirements requirements;
+    PFN_vkAllocateMemory allocate;
+    PFN_vkFreeMemory free;
+    uint32_t type[3], calls, real_type;
+    VkPhysicalDeviceMemoryProperties real;
+    VkDeviceSize size, live;
+    VkDeviceMemory image, idle, pending;
+    bool inject, fail_both, freed_idle, freed_pending, bad_attempt;
+} image_oom;
+
+static void image_oom_requirements(VkDevice dev, VkImage image, VkMemoryRequirements *req)
+{
+    image_oom.requirements(dev, image, req);
+    VkPhysicalDeviceMemoryProperties fake = g.memprops;
+    g.memprops = image_oom.real;
+    image_oom.real_type = nvn_vk_mem_type(req->memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    g.memprops = fake;
+    image_oom.size = req->size;
+    image_oom.inject = true;
+    req->memoryTypeBits = 3;
+}
+
+static VkResult image_oom_allocate(VkDevice dev, const VkMemoryAllocateInfo *ai,
+                                                        const VkAllocationCallbacks *cb, VkDeviceMemory *out)
+{
+    if (!image_oom.inject)
+        return image_oom.allocate(dev, ai, cb, out);
+    if (image_oom.calls == 3 || ai->allocationSize != image_oom.size) {
+        image_oom.bad_attempt = true;
+        return VK_ERROR_UNKNOWN;
+    }
+    image_oom.type[image_oom.calls++] = ai->memoryTypeIndex;
+    if (ai->memoryTypeIndex == 0 || image_oom.fail_both)
+        return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    VkMemoryAllocateInfo real = *ai;
+    real.memoryTypeIndex = image_oom.real_type;
+    VkResult result = image_oom.allocate(dev, &real, cb, out);
+    if (result == VK_SUCCESS) {
+        image_oom.image = *out;
+        image_oom.live += ai->allocationSize;
+    }
+    image_oom.inject = false;
+    g.memprops = image_oom.real;
+    return result;
+}
+
+static void image_oom_free(VkDevice dev, VkDeviceMemory memory, const VkAllocationCallbacks *cb)
+{
+    image_oom.freed_idle |= memory == image_oom.idle;
+    image_oom.freed_pending |= memory == image_oom.pending;
+    if (memory == image_oom.image) {
+        image_oom.live -= image_oom.size;
+        image_oom.image = NULL;
+    }
+    image_oom.free(dev, memory, cb);
+}
+
+TEST(nvn_image_oom_reclaims_idle_staging_before_retrying_a_compatible_heap)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes))
+        return;
+    if (!hos.vm.host_page) {
+        hos.vm.host_page = 4096;
+        hos.vm.size = 0x10000;
+    }
+    static const rl_guest_desc guest = { .name = "nvn-oom", .page_size = 4096, .address_bits = 36, .tick_hz = 19200000 };
+    CHECK_EQ(rl_core_init(&guest, rl_arm64_cpu()), 0);
+    static rl_ctx c;
+    static uint8_t mem[0x10000];
+    static nvn_gfx st;
+    static replay r;
+    r = (replay){ .c = &c, .mem = mem, .st = &st };
+    const uint64_t pool = 0x100, tex = 0x200;
+    CHECK(nvn_pool_make(pool, 0, sizeof mem, 0x2a1));
+    nvn_tex_desc d = { .target = 1, .format = 37, .width = 4, .height = 4, .depth = 1, .levels = 1,
+                       .flags = 1u << 4, .stride = 32, .swizzle = { 2, 3, 4, 5 }, .pool = pool, .offset = 0x4000 };
+    CHECK(nvn_tex_layout(&d));
+    staging held, idle;
+    CHECK(nvn_vk_staging_new(&held, 8192));
+    CHECK(nvn_vk_staging_new(&idle, 4096));
+    image_oom.idle = idle.memory;
+    image_oom.pending = held.memory;
+    nvn_vk_staging_free(&idle);
+    VkSemaphoreTypeCreateInfo ti = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
+                                     .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE };
+    VkSemaphoreCreateInfo si = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, .pNext = &ti };
+    VkSemaphore sem;
+    CHECK_EQ(VK(vkCreateSemaphore)(g.dev, &si, NULL, &sem), VK_SUCCESS);
+    CHECK(nvn_vk_begin(&r));
+    VK(vkCmdFillBuffer)(g.cb, held.buf, 0, 4, 0x12345678);
+    CHECK(nvn_untile_keep_buffer(held.buf, held.memory));
+    nvn_vk_hold_next_submit(sem, 1);
+    CHECK(nvn_vk_submit(&r));
+
+    image_oom.real = g.memprops;
+    g.memprops.memoryHeapCount = 2;
+    g.memprops.memoryHeaps[0].flags = VK_MEMORY_HEAP_DEVICE_LOCAL_BIT;
+    g.memprops.memoryHeaps[1].flags = 0;
+    g.memprops.memoryTypeCount = 2;
+    g.memprops.memoryTypes[0] = (VkMemoryType){ VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0 };
+    g.memprops.memoryTypes[1] = (VkMemoryType){ VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, 1 };
+    image_oom.requirements = VK(vkGetImageMemoryRequirements);
+    image_oom.allocate = VK(vkAllocateMemory);
+    image_oom.free = VK(vkFreeMemory);
+    g.fns.f[VKG_vkGetImageMemoryRequirements] = (void (*)(void))image_oom_requirements;
+    g.fns.f[VKG_vkAllocateMemory] = (void (*)(void))image_oom_allocate;
+    g.fns.f[VKG_vkFreeMemory] = (void (*)(void))image_oom_free;
+    image_oom.fail_both = true;
+    CHECK(nvn_vk_image_desc(&r, &d, tex) == NULL);
+    bool kept_pending = !image_oom.freed_pending;
+    bool trimmed_idle = image_oom.freed_idle;
+    VkPhysicalDeviceMemoryProperties fake = g.memprops;
+    g.memprops = image_oom.real;
+    VkSemaphoreSignalInfo sg = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO, .semaphore = sem, .value = 1 };
+    CHECK_EQ(VK(vkSignalSemaphore)(g.dev, &sg), VK_SUCCESS);
+    CHECK(nvn_vk_settle());
+    VK(vkDestroySemaphore)(g.dev, sem, NULL);
+    CHECK(trimmed_idle);
+    CHECK(kept_pending);
+    CHECK_EQ(image_oom.calls, 3u);
+    CHECK_EQ(image_oom.type[0], 0u);
+    CHECK_EQ(image_oom.type[1], 0u);
+    CHECK_EQ(image_oom.type[2], 1u);
+    CHECK_EQ(image_oom.live, 0u);
+    CHECK_EQ(rl_common(&c)->pend.kind, RL_PEND_EXIT_PROCESS);
+    CHECK_EQ(rl_common(&c)->pend.code, RL_EXIT_SOFTWARE);
+    CHECK(!image_oom.bad_attempt);
+
+    image_oom.calls = 0;
+    image_oom.fail_both = false;
+    g.memprops = fake;
+    vimg *v = nvn_vk_image_desc(&r, &d, tex);
+    CHECK(v != NULL);
+    CHECK(v->sysmem);
+    CHECK_EQ(image_oom.calls, 3u);
+    CHECK_EQ(image_oom.type[2], 1u);
+    CHECK_EQ(image_oom.live, v->memory_size);
+    CHECK(image_oom.live != 0);
+    nvn_obj_free(nvn_obj_get(pool, NVN_POOL));
+    nvn_vk_retire_images();
+    CHECK(nvn_vk_flush(&r));
+    nvn_vk_retire_images();
+    CHECK_EQ(image_oom.live, 0u);
+    g.fns.f[VKG_vkGetImageMemoryRequirements] = (void (*)(void))image_oom.requirements;
+    g.fns.f[VKG_vkAllocateMemory] = (void (*)(void))image_oom.allocate;
+    g.fns.f[VKG_vkFreeMemory] = (void (*)(void))image_oom.free;
+}
+
 TEST(nvn_sync_sysmem_takes_a_memory_type_outside_the_device)
 {
     VkPhysicalDeviceMemoryProperties keep = g.memprops;

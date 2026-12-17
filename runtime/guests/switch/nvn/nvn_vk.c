@@ -3442,8 +3442,8 @@ static void pool_add(const staging *s, uint64_t c, bool read)
     pthread_mutex_unlock(&spool.lock);
 }
 
-/** @brief Gives a pooled buffer back (idle), then frees the longest idle ones past the budget; false when not pooled. */
-static bool pool_release(VkDeviceMemory memory)
+/** @brief Returns a pooled buffer and trims to budget. Without a buffer, reports whether it freed any idle entries. */
+static bool pool_release_to(VkDeviceMemory memory, uint64_t budget)
 {
     pooled drop[8];
     uint32_t ndrop = 0;
@@ -3457,7 +3457,7 @@ static bool pool_release(VkDeviceMemory memory)
             found = true;
             break;
         }
-    while (found && spool.idle_bytes > POOL_IDLE_BUDGET && ndrop < sizeof drop / sizeof *drop) {
+    while ((found || !memory) && spool.idle_bytes > budget && ndrop < sizeof drop / sizeof *drop) {
         uint32_t old = UINT32_MAX;
         for (uint32_t i = 0; i < spool.n; i++)
             if (!spool.v[i].busy && (old == UINT32_MAX || spool.v[i].idle_since < spool.v[old].idle_since))
@@ -3474,8 +3474,10 @@ static bool pool_release(VkDeviceMemory memory)
         VK(vkFreeMemory)(g.dev, drop[i].memory, NULL);
         VK(vkDestroyBuffer)(g.dev, drop[i].buf, NULL);
     }
-    return found;
+    return memory ? found : ndrop != 0;
 }
+
+static bool pool_release(VkDeviceMemory memory) { return pool_release_to(memory, POOL_IDLE_BUDGET); }
 
 bool nvn_vk_staging_release(VkBuffer buf, VkDeviceMemory memory)
 {
@@ -10353,6 +10355,39 @@ static VkResult main_view(vimg *v)
     return VK(vkCreateImageView)(g.dev, &vci, NULL, &v->view);
 }
 
+static bool image_memory_exhausted(VkResult result)
+{
+    return result == VK_ERROR_OUT_OF_DEVICE_MEMORY || result == VK_ERROR_OUT_OF_HOST_MEMORY;
+}
+
+/** @brief Allocates image memory, reporting its actual placement rather than the requested preference. */
+static VkResult image_alloc(const VkMemoryRequirements *req, bool prefer_sysmem, bool *sysmem, VkDeviceMemory *memory)
+{
+    int32_t local = nvn_vk_mem_type(req->memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    int32_t host = nvn_vk_mem_type_outside(req->memoryTypeBits);
+    int32_t first = (prefer_sysmem || local < 0) && host >= 0 ? host : local;
+    if (first < 0)
+        return VK_ERROR_FEATURE_NOT_PRESENT;
+    VkMemoryAllocateInfo ai = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+                                .allocationSize = req->size, .memoryTypeIndex = (uint32_t)first };
+    VkResult result = VK(vkAllocateMemory)(g.dev, &ai, NULL, memory);
+    if (image_memory_exhausted(result)) {
+        /* Do not wait for or release in-flight staging while recording a draw. */
+        reap_retired();
+        while (pool_release_to(NULL, 0)) {
+        }
+        result = VK(vkAllocateMemory)(g.dev, &ai, NULL, memory);
+        int32_t other = first == host ? local : host;
+        if (other >= 0 && other != first && image_memory_exhausted(result)) {
+            ai.memoryTypeIndex = (uint32_t)other;
+            result = VK(vkAllocateMemory)(g.dev, &ai, NULL, memory);
+        }
+    }
+    if (result == VK_SUCCESS)
+        *sysmem = ai.memoryTypeIndex == (uint32_t)host;
+    return result;
+}
+
 /**
  * @brief The host image of the texture d describes over its storage, made and filled from the storage the first
  * time; tex names the texture it came from in reports; target as for image_of_use.
@@ -10467,18 +10502,13 @@ static vimg *image_of_desc(replay *r, const nvn_tex_desc *d, uint64_t tex, bool 
     if ((vr = VK(vkCreateImage)(g.dev, &ci, NULL, &v->image)) != VK_SUCCESS)
         goto fail;
     VK(vkGetImageMemoryRequirements)(g.dev, v->image, &req);
-    VkMemoryAllocateInfo mai = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = req.size };
-    int32_t t = -1;
-    if (!target && !depth && !buffer && samples == VK_SAMPLE_COUNT_1_BIT && nvn_texset_syncing() &&
-        (v->decoded || nvn_vk_sync_sysmem_on()))
-        t = nvn_vk_mem_type_outside(req.memoryTypeBits);
-    v->sysmem = t >= 0;
-    if (t < 0)
-        t = nvn_vk_mem_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    mai.memoryTypeIndex = (uint32_t)t;
-    why = t < 0 ? "no device-local memory type" : "vkAllocateMemory failed";
-    if (t < 0 || (vr = VK(vkAllocateMemory)(g.dev, &mai, NULL, &v->memory)) != VK_SUCCESS)
+    bool prefer_sysmem = !target && !depth && !buffer && samples == VK_SAMPLE_COUNT_1_BIT && nvn_texset_syncing() &&
+                         (v->decoded || nvn_vk_sync_sysmem_on());
+    vr = image_alloc(&req, prefer_sysmem, &v->sysmem, &v->memory);
+    if (vr != VK_SUCCESS) {
+        why = vr == VK_ERROR_FEATURE_NOT_PRESENT ? "no compatible image memory type" : "vkAllocateMemory failed";
         goto fail;
+    }
     why = "vkBindImageMemory failed";
     if ((vr = VK(vkBindImageMemory)(g.dev, v->image, v->memory, 0)) != VK_SUCCESS)
         goto fail;
