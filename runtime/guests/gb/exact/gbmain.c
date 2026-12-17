@@ -169,6 +169,9 @@ static void load_save(host *H)
         read_ok = false;
     /* MBC3 also accepts a complete RAM image without a clock footer. */
     if (read_ok && n && (n == size || n == rlgbd_save_ram_size(H->h)) && rlgbd_load_save(H->h, b, n) == 0) {
+        /* --check uses an identical cartridge; give it the same validated image. */
+        if (H->ref)
+            (void)rlgbd_load_save(H->ref, b, n);
         rl_log(RL_LOG_INFO, "gb", "loaded the save %s (%zu bytes)", H->save, n);
         H->saved = b;
         H->saved_len = n;

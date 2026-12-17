@@ -14,4 +14,4 @@ wchar_t *_wgetenv(const wchar_t *);
 #define _fileno fileno
 #define _fdopen fdopen
 #define _close close
-#define _get_osfhandle(fd) ((intptr_t)(fd))
+intptr_t _get_osfhandle(int fd);

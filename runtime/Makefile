@@ -988,11 +988,11 @@ FILESAVE_PROBE_FLAGS := -std=c11 -D_POSIX_C_SOURCE=200809L -ffunction-sections -
 $(BUILD)/filesave-fault-posix: tests/filesave/posix.c core/filesave.c $(CORE_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(FILESAVE_PROBE_FLAGS) $(CORE_INC) $(CFLAGS) \
-		$(addprefix -Xlinker --wrap=,fopen fwrite fflush fclose malloc open fsync close rename) $(filter %.c,$^) -o $@
+		$(addprefix -Xlinker --wrap=,fopen fwrite fflush fclose malloc open fsync close rename syscall link unlink) $(filter %.c,$^) -o $@
 $(BUILD)/filesave-fault-win32: tests/filesave/win32.c core/filesave.c $(CORE_HDRS) $(wildcard $(FILESAVE_SHIM)/*.h)
 	@mkdir -p $(dir $@)
 	$(CC) $(FILESAVE_PROBE_FLAGS) $(CORE_INC) $(CFLAGS) -D_WIN32 -DRL_STATIC_RUNTIME -I$(FILESAVE_SHIM) \
-		-Wl,--wrap=malloc,--wrap=fwrite $(filter %.c,$^) -o $@
+		-Wl,--wrap=malloc,--wrap=fdopen,--wrap=fwrite,--wrap=fflush,--wrap=fclose $(filter %.c,$^) -o $@
 filesave-fault-test: $(BUILD)/filesave-fault-posix $(BUILD)/filesave-fault-win32
 	@set -eu; work=$$(mktemp -d "$(abspath $(BUILD))/filesave-fault.XXXXXX"); \
 		trap 'rmdir "$$work"' EXIT; cd "$$work"; \

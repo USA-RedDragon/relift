@@ -102,6 +102,78 @@ fn battery_save_rejections_preserve_the_original_file() {
     }
 }
 
+#[test]
+fn check_starts_both_devices_with_the_battery_image() {
+    use std::fs;
+
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let root = tiny::scratch("e2e-gb-check-battery");
+    let project = root.join("sample");
+    fs::create_dir(&project).unwrap();
+    let image = root.join("battery.gb");
+    let cache = root.join("cache");
+    let save = root.join("battery.sav");
+    let mut rom = synth::rom(&synth::Spec {
+        cart_type: 0x03, // MBC1 + RAM + battery
+        ram_size: 0x02,  // 8 KiB
+        ..synth::Spec::default()
+    });
+    // Enable cartridge RAM, copy the saved byte at $a000 to $a001, then loop.
+    let code = [
+        0x3e, 0x0a, 0xea, 0, 0, 0xfa, 0, 0xa0, 0xea, 1, 0xa0, 0x18, 0xfe,
+    ];
+    rom[0x150..0x150 + code.len()].copy_from_slice(&code);
+    synth::fix_checksums(&mut rom);
+    fs::write(&image, rom).unwrap();
+    let mut battery = vec![0; 0x2000];
+    battery[0] = 0x5a;
+    fs::write(&save, &battery).unwrap();
+    let cache_arg = cache.to_str().unwrap();
+    for args in [
+        vec!["--cache-dir", cache_arg, "import", image.to_str().unwrap()],
+        vec!["--cache-dir", cache_arg, "-j", "1", "build", "--dev"],
+    ] {
+        let out = tiny::relift(&project, &args);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let out = relift_proc::command(
+        cache
+            .join("projects/sample/build/host")
+            .join(format!("sample{}", std::env::consts::EXE_SUFFIX)),
+    )
+    .current_dir(&root)
+    .args([
+        "--headless",
+        "--no-audio",
+        "--no-learn",
+        "--frames",
+        "2",
+        "--check",
+        "--save",
+        save.to_str().unwrap(),
+    ])
+    .output()
+    .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.success() && !err.contains("check: diverged"),
+        "{err}"
+    );
+    assert!(err.contains("steps matched"), "{err}");
+    battery[1] = 0x5a;
+    assert!(
+        fs::read(&save).unwrap() == battery,
+        "lifted CPU did not copy the saved byte"
+    );
+}
+
 /// `ld a, $30; ldh ($00), a; ldh a, ($00); and $0F; ld h, $C0; ld l, a;
 /// jp hl` at `0x150`: with no button down the joypad reads `$0F`, so the
 /// jump at `0x15B` goes to `0xC00F` in work RAM, which holds no lifted code.
