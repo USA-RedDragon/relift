@@ -284,6 +284,8 @@ struct nvn_rctx {
     const char *failed;
     /** @brief The batch slot the range was handed out in (its sets come from that slot's pools); the join checks it. */
     uint32_t slot;
+    /** @brief The thread preparing the range has no guest stack of its own: a getter miss fails the range. */
+    bool no_guest;
     /**
      * @brief The upload arena window of a range prepared with this context (not the replay's): its uploads land in buf
      * at offsets from the range's start (which a serial replay puts at a RANGE_ALIGN boundary), each noted in span, and
@@ -692,9 +694,11 @@ static void set_key_report(uint64_t n)
 int nvn_ab_arm_now(void) { return ab.on > 0 ? __atomic_load_n(&ab.arm, __ATOMIC_RELAXED) : -1; }
 
 static void range_report(uint64_t presents);
+static void par_report(uint64_t presents);
 void nvn_ab_present(uint64_t n)
 {
     range_report(n);
+    par_report(n);
     ab_init();
     set_key_report(n);
     nvn_rec_report(n);
@@ -6773,6 +6777,8 @@ bool(nvn_vk_reading_guest)(uint64_t guest, uint64_t size)
 {
     uint64_t lo = guest, hi = guest + (size ? size : 1);
     bool held = (g_recording && writes_into(&g_writes, lo, hi)) || nvn_vk_pending_write(guest, size);
+    if (__builtin_expect(rc_cur != NULL, 0) && (held || nvn_mirror_owed_at(lo, hi - lo)))
+        return rctx_fail("a guest read of bytes the device writes");
     if (held) {
         __atomic_add_fetch(&ab.read_waits, 1, __ATOMIC_RELAXED);
         nvn_vk_range_hazard(NVN_HZ_READ);
@@ -6851,6 +6857,8 @@ static bool submit_idle_ok(void)
 
 bool(nvn_vk_submit)(replay *r)
 {
+    if (__builtin_expect(rc_cur != NULL, 0))
+        return rctx_fail("a submit inside the range");
     /* An earlier batch end may have submitted the last command already. As for a nonempty submit, leave
      * outstanding batches to their readers and sync waits unless staging or mirror work needs settling. */
     if (!g_recording)
@@ -6895,6 +6903,8 @@ uint64_t nvn_vk_flush_epoch(void) { return __atomic_load_n(&g_flush_epoch, __ATO
 
 bool(nvn_vk_flush)(replay *r)
 {
+    if (__builtin_expect(rc_cur != NULL, 0))
+        return rctx_fail("a flush inside the range");
     bool recorded = g_recording || g_readback_deferred;
     bool ok = flush_once(r);
     if (ok && g_readback_deferred && !g_recording)
@@ -11701,6 +11711,8 @@ static int lost_stop(rl_ctx *c, const char *msg)
 /** @brief Stops the game with a report; with capture on, the 8-bit RGBA host images go to the capture folder first. */
 int nvn_vk_fatal(rl_ctx *c, const char *fmt, ...)
 {
+    if (__builtin_expect(rc_cur != NULL, 0))
+        return nvn_vk_range_fail("a fatal error inside the range");
     char msg[512];
     va_list ap;
     va_start(ap, fmt);
@@ -11713,6 +11725,10 @@ int nvn_vk_fatal(rl_ctx *c, const char *fmt, ...)
 
 int nvn_vk_stop(replay *r, const char *fmt, ...)
 {
+    /* a thread preparing a range never stops the game: the range is replayed on the replay thread, which stops if the
+     * same thing happens there */
+    if (__builtin_expect(rc_cur != NULL, 0))
+        return nvn_vk_range_fail("a stop inside the range");
     char msg[512];
     va_list ap;
     va_start(ap, fmt);
@@ -14360,6 +14376,8 @@ int nvn_vk_getter(replay *r, const char *name, const void *blob, size_t n, const
          * which no capture, mirror or watch tracks: the scratch bytes are its own, and nothing needs them later. A
          * getter whose address the driver's loader must give first, or scratch on a tracked page, is the replay
          * thread's: the range is replayed there. */
+        if (rc_cur->no_guest)
+            return nvn_vk_range_fail("a getter miss without a guest stack of the range's own");
         if (!nvn_driver_call_ready(name))
             return nvn_vk_range_fail("a getter's driver address is not known yet");
         if (nvn_track_any(b, o + 64 - b))
@@ -15004,6 +15022,9 @@ typedef struct vk_run {
     const nvn_cmdset *held;
     /** @brief The one command of a run nvn_vk_queue_sync makes (a queue's fence or wait sync). */
     nvn_cmd own;
+    /** @brief The run's items (the scheduler's), for a replay range's look-ahead (par_try). */
+    const nvn_sched_item *items;
+    uint32_t nitems;
 } vk_run;
 
 static nvn_sched sched;
@@ -15206,6 +15227,12 @@ static void range_align(void)
     g.arena_used = at < g.arena.size ? at : g.arena.size;
 }
 
+bool nvn_vk_rctx_arena_fits(const nvn_rctx *c)
+{
+    uint64_t base = (g.arena_used + RANGE_ALIGN - 1) / RANGE_ALIGN * RANGE_ALIGN;
+    return c->slot == g.slot && base + c->arena.used <= g.arena.size && arena_tracking() == c->arena.tracking;
+}
+
 bool nvn_vk_rctx_join_arena(nvn_rctx *c, nvn_rec_seg *seg)
 {
     __typeof__(c->arena) *a = &c->arena;
@@ -15366,12 +15393,243 @@ static bool chunk_owed_before(void *user, uint32_t pos, const nvn_cmd *e)
     return nvn_vk_chunk_split(&((vk_run *)user)->r);
 }
 
+
+/*
+ * Replay ranges prepared on another thread (S6, first stage: the replay thread hands a whole range to the worker and
+ * waits for it, so nothing overlaps yet and the plumbing is exercised as it will be in the overlapped stage). At a
+ * range's start the replay looks ahead in its run to the range's end; a range with at least par.min_draws draws is
+ * prepared by the worker on copies of the queue state and recording context, into a segment, with its own counters,
+ * upload window, set memo and texture log, then joined in order: counters, upload window, texture log, segment,
+ * recording context, queue state. The commands of a joined range are skipped when the scheduler reaches them. A range
+ * the worker could not prepare (it needed the replay thread, or its join was refused) is replayed in place as before.
+ */
+static bool op_is_work(uint32_t op);
+
+static struct {
+    /** @brief The worker thread, its job and the handshake. */
+    pthread_t th;
+    bool started, failed_start;
+    pthread_mutex_t mu;
+    pthread_cond_t go, done;
+    bool posted, finished;
+    /** @brief The job: the range [pos, end) of run u, prepared with these. */
+    vk_run *u;
+    uint32_t pos, end;
+    replay wr;
+    rl_ctx wctx;
+    nvn_gfx wst;
+    nvn_rctx *rc;
+    nvn_counters_ctx *cc;
+    nvn_texset_log *log;
+    nvn_rec_seg *seg;
+    int rc_job;
+    /** @brief The replay thread's: a joined range's commands are skipped up to skip_to of skip_user. */
+    const void *skip_user;
+    uint32_t skip_to;
+    /** @brief Draws a range needs to go to the worker; force: test hook (-1 the default, 0 off, 1 on). */
+    uint32_t min_draws;
+    int force;
+    /** @brief Ranges handed out, joined, and refused by why (since the last report and since the start). */
+    uint64_t tried, joined, draws_joined, all_tried, all_joined;
+    const char *why[8];
+    uint64_t why_n[8];
+} par = { .mu = PTHREAD_MUTEX_INITIALIZER, .go = PTHREAD_COND_INITIALIZER, .done = PTHREAD_COND_INITIALIZER,
+          .min_draws = 4, .force = -1 };
+
+static void par_why(const char *why)
+{
+    for (uint32_t i = 0; i < 8; i++)
+        if (par.why[i] == why || !par.why[i]) {
+            par.why[i] = why;
+            par.why_n[i]++;
+            return;
+        }
+}
+
+/** @brief The worker prepares the range: each command as the replay runs it, into the segment. */
+static void par_job(void)
+{
+    nvn_vk_rctx_use(par.rc);
+    nvn_counters_ctx_use(par.cc);
+    nvn_texset_log_use(par.log);
+    nvn_rec_seg_begin(par.seg);
+    int rc = RL_OK;
+    for (uint32_t k = par.pos; k < par.end && rc == RL_OK; k++) {
+        const nvn_cmd *e = par.u->items[k].e;
+        par.wr.s = par.u->items[k].s;
+        par.wr.pos = k;
+        rc = run_cmd(&par.wr, e);
+        RC()->batch_work += op_is_work(e->op);
+        if (rc == RL_OK && RC()->failed)
+            rc = RL_PENDING;
+    }
+    nvn_rec_seg_end();
+    nvn_texset_log_use(NULL);
+    nvn_counters_ctx_use(NULL);
+    nvn_vk_rctx_use(NULL);
+    par.rc_job = rc;
+}
+
+static void *par_main(void *arg)
+{
+    (void)arg;
+    rl_thread_name("relift-range");
+    pthread_mutex_lock(&par.mu);
+    for (;;) {
+        while (!par.posted)
+            pthread_cond_wait(&par.go, &par.mu);
+        par.posted = false;
+        pthread_mutex_unlock(&par.mu);
+        par_job();
+        pthread_mutex_lock(&par.mu);
+        par.finished = true;
+        pthread_cond_signal(&par.done);
+    }
+    return NULL;
+}
+
+void nvn_vk_par_force(int on, uint32_t min_draws)
+{
+    par.force = on;
+    par.min_draws = min_draws;
+}
+
+void nvn_vk_par_counts(uint64_t *tried, uint64_t *joined)
+{
+    *tried = par.all_tried;
+    *joined = par.all_joined;
+}
+
+static bool par_on(void)
+{
+#if UINTPTR_MAX != UINT64_MAX
+    return false;
+#else
+    /* Until the journal is integrated, only explicit tests may dispatch a worker. */
+    return par.force > 0;
+#endif
+}
+
+/**
+ * @brief At the start of a range at command pos of run u: hands the range to the worker and joins it; true when it
+ * was joined (its commands are then skipped), false to replay it in place.
+ */
+static bool par_try(vk_run *u, uint32_t pos)
+{
+    if (!par_on() || !u->items || pos >= u->nitems || nvn_trace_active || nvn_trace_watching || nvn_texset_syncing() ||
+        NVN_ATTR_ON())
+        return false;
+    uint32_t end = pos, draws = 0;
+    while (end < u->nitems && !range_ender(u->items[end].e->op)) {
+        draws += kind_of(u->items[end].e->op) == KIND_DRAW;
+        end++;
+    }
+    if (draws < par.min_draws || end == pos)
+        return false;
+    /* the batch the range records into is begun now, as the range's first recording command would begin it */
+    if (!g_recording && !nvn_vk_begin(&u->r))
+        return false;
+    if (!nvn_rec_seg_ready())
+        return false;
+    if (!par.started && !par.failed_start) {
+        par.rc = nvn_vk_rctx_new();
+        par.cc = nvn_counters_ctx_new();
+        par.log = nvn_texset_log_new();
+        par.seg = nvn_rec_seg_new();
+        par.started = par.rc && par.cc && par.log && par.seg && !pthread_create(&par.th, NULL, par_main, NULL);
+        if (par.started)
+            pthread_detach(par.th);
+        par.failed_start = !par.started;
+    }
+    if (!par.started || !nvn_counters_ctx_start(par.cc) || !nvn_gfx_range_copy(&par.wst, u->r.st))
+        return false;
+    /* the worker's guest context, on a stack of its own; without one (no NVN hook started) it runs no guest code */
+    bool stack = nvn_par_ctx_init(&par.wctx, u->r.c, 0);
+    if (!stack)
+        par.wctx = *u->r.c;
+    par.tried++;
+    par.all_tried++;
+    nvn_vk_rctx_copy(par.rc, NULL);
+    par.rc->no_guest = !stack;
+    nvn_rec_seg_reset(par.seg, g.cb);
+    par.wr = u->r;
+    par.wr.c = &par.wctx;
+    par.wr.st = &par.wst;
+    par.u = u;
+    par.pos = pos;
+    par.end = end;
+    nvn_texset_group_begin();
+    pthread_mutex_lock(&par.mu);
+    par.finished = false;
+    par.posted = true;
+    pthread_cond_signal(&par.go);
+    while (!par.finished)
+        pthread_cond_wait(&par.done, &par.mu);
+    pthread_mutex_unlock(&par.mu);
+    nvn_texset_group_end();
+    const char *why = NULL;
+    if (par.rc_job != RL_OK || nvn_vk_rctx_failed(par.rc, &why) || nvn_counters_ctx_failed(par.cc) ||
+        nvn_texset_log_failed(par.log, &why) || !nvn_rec_seg_ok(par.seg)) {
+        par_why(why ? why : nvn_counters_ctx_failed(par.cc) ? "counters" : "the range's commands");
+        return false;
+    }
+    if (!nvn_vk_rctx_arena_fits(par.rc)) {
+        par_why("the upload window does not fit the arena");
+        return false;
+    }
+    if (!nvn_counters_ctx_join(par.cc, par.seg, &par.wst, u->r.st)) {
+        par_why("the counters' join");
+        return false;
+    }
+    /* from here the range's effects are in the batch: a refusal would leave it half joined */
+    if (!nvn_vk_rctx_join_arena(par.rc, par.seg) || !nvn_texset_log_join(&u->r, par.log) || !nvn_rec_seg_join(par.seg) ||
+        !nvn_gfx_range_adopt(u->r.st, &par.wst)) {
+        nvn_vk_stop(&u->r, "a replay range prepared on another thread could not be joined after its counters were");
+        return false;
+    }
+    nvn_vk_rctx_adopt(par.rc);
+    par.joined++;
+    par.all_joined++;
+    par.draws_joined += draws;
+    par.skip_user = u;
+    par.skip_to = end;
+    return true;
+}
+
+/** @brief Every 300 presents: ranges handed to the worker, joined, and why the others were not. */
+static void par_report(uint64_t presents)
+{
+    if (presents % 300 || !par.tried)
+        return;
+    char why[400];
+    int n = 0;
+    for (uint32_t i = 0; i < 8 && par.why[i] && n < (int)sizeof why - 80; i++) {
+        n += snprintf(why + n, sizeof why - (size_t)n, "; %s %.1f", par.why[i], (double)par.why_n[i] / 300);
+        par.why_n[i] = 0;
+    }
+    why[n] = 0;
+    rl_log(RL_LOG_INFO, "nvn", "replay ranges per present prepared on another thread: %.1f handed out, %.1f joined with %.0f draws%s",
+           (double)par.tried / 300, (double)par.joined / 300, (double)par.draws_joined / 300, why);
+    par.tried = par.joined = par.draws_joined = 0;
+}
+
 static int sched_exec(void *user, const nvn_cmd *e, const nvn_cmdset *s)
 {
     if (!chunk_owed_before(user, ((vk_run *)user)->r.pos, e))
         return nvn_vk_stop(&((vk_run *)user)->r, "the host device failed a chunk submit at a replay range's end");
-    if (!range_before(user, ((vk_run *)user)->r.pos, e))
-        return nvn_vk_stop(&((vk_run *)user)->r, "the host device failed a submit at a replay range's start");
+    vk_run *u = user;
+    uint32_t pos = u->r.pos;
+    bool starting = !rng.in || user != rng.user || pos != rng.pos + 1;
+    if (!range_before(user, pos, e))
+        return nvn_vk_stop(&u->r, "the host device failed a submit at a replay range's start");
+    /* the commands of a range a worker prepared and the replay joined: already in the batch */
+    if (par.skip_user) {
+        if (user == par.skip_user && pos < par.skip_to && rng.in)
+            return RL_OK;
+        par.skip_user = NULL;
+    }
+    if (starting && rng.in && u->items && pos < u->nitems && u->items[pos].e == e && par_try(u, pos))
+        return RL_OK;
     uint64_t f0 = g.flushes;
     int rc = sched_exec_ranged(user, e, s);
     range_after(rc, f0);
@@ -15975,6 +16233,9 @@ bool nvn_vk_packet_observed(void) { return packet_observed(); }
  * Batch the rest until the existing yield boundary. A full command still pays the owed chunk check. */
 static int sched_packet(nvn_sched_run *run)
 {
+    /* Joined commands must traverse the scheduler skip, never the owner store packet. */
+    if (par.skip_user == run->user && run->pos < par.skip_to)
+        return RL_OK;
     if (!pump_gate.run || pump_gate.run >= NVN_STORE_FAST_RUN_MAX || !op_store_only(run->items[run->pos + 1].e->op))
         return RL_OK;
     if (packet_observed() || nvn_pool_migrations_due())
@@ -16171,6 +16432,8 @@ int nvn_vk_run(rl_ctx *c, const uint8_t *mem, uint64_t queue, const nvn_cmdset *
     }
     static uint64_t submits;
     u->r = (replay){ .c = c, .mem = mem, .s = s, .st = st, .queue = queue, .submit = ++submits };
+    u->items = items;
+    u->nitems = n;
     u->held = s;
     nvn_cmdset_hold(s);
     uint64_t what[1] = { n };
