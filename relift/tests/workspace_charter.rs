@@ -1160,7 +1160,7 @@ const CHARTERS: &[Charter] = &[
             "relift-testguest",
             "sha1",
         ],
-        build: &["relift-cache", "sha2", "zstd"],
+        build: &["relift-cache", "sha2", "toml", "zstd"],
     },
     Charter {
         member: "relift-override-macros",
