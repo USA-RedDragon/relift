@@ -40,8 +40,8 @@ static unsigned offset(const uint8_t *p)
 }
 TEST(wii_nand_console_settings)
 {
-    char root[] = "wii-options-XXXXXX";
-    CHECK(mkdtemp(root));
+    char root[PATH_MAX];
+    CHECK(t_mkdtemp(root, sizeof root, "wii-options-XXXXXX"));
     rl_wii_declare_settings();
     CHECK_EQ(rl_settings_set("save.dir", root), RL_SETTING_OK);
     CHECK_EQ(rl_settings_set("system.language", "fr"), RL_SETTING_OK);
@@ -77,8 +77,8 @@ TEST(wii_nand_console_settings)
 }
 TEST(wii_nand_save)
 {
-    char root[] = "wii-test-XXXXXX";
-    CHECK(mkdtemp(root));
+    char root[PATH_MAX];
+    CHECK(t_mkdtemp(root, sizeof root, "wii-test-XXXXXX"));
     rl_wii_nand *n = rl_wii_nand_mount(root, 0x41424345);
     CHECK(n);
     int fd = rl_wii_nand_open(n, "/shared2/sys/SYSCONF", 1);

@@ -509,8 +509,7 @@ TEST(gxvk_reuses_the_last_draws_registers_and_uploads_changed_ones)
 TEST(gxvk_copies_to_the_xfb_clears_the_rectangle_and_dumps_the_frame)
 {
     char dir[512];
-    const char *tmp = getenv("TMPDIR");
-    snprintf(dir, sizeof dir, "%s/rl_gxvk_XXXXXX", tmp && *tmp ? tmp : ".");
+    snprintf(dir, sizeof dir, "%s/rl_gxvk_XXXXXX", t_tmpdir());
     CHECK(mkdtemp(dir) != NULL);
     char env[600];
     snprintf(env, sizeof env, "%s:1,3", dir);

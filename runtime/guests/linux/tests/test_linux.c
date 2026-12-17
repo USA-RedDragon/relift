@@ -995,10 +995,10 @@ TEST(fchmodat2_chown_xattrs_sendfile_and_pselect6)
     rl_ctx *c = boot();
     CHECK(c != NULL);
     const uint64_t m = 0x401000;
-    char cwd[1024], file[1100], link[1100];
-    CHECK(getcwd(cwd, sizeof cwd) != NULL);
-    snprintf(file, sizeof file, "%s/fsx.%d", cwd, (int)getpid());
-    snprintf(link, sizeof link, "%s.link", file);
+    char dir[PATH_MAX], file[PATH_MAX + 16], link[PATH_MAX + 16];
+    CHECK(t_mkdtemp(dir, sizeof dir, "relift-fsx-XXXXXX"));
+    snprintf(file, sizeof file, "%s/fsx", dir);
+    snprintf(link, sizeof link, "%s/link", dir);
     write_text(file, "sendfile body");
     CHECK_EQ(symlink(file, link), 0);
     put_str(m, link);
@@ -1045,6 +1045,7 @@ TEST(fchmodat2_chown_xattrs_sendfile_and_pselect6)
     CHECK_EQ(sys(c, NR_pselect6, (uint64_t)pp[0] + 1, m + 0x600, 0, 0, m + 0x620, 0), 0);
     unlink(link);
     unlink(file);
+    rmdir(dir);
 }
 
 TEST(a_child_a_fatal_signal_ends_dies_by_it_quickly_and_without_a_core_dump)
@@ -1067,9 +1068,9 @@ TEST(record_locks_conflict_between_processes_and_flock_too)
     rl_ctx *c = boot();
     CHECK(c != NULL);
     const uint64_t m = 0x401000;
-    char cwd[1024], file[1100];
-    CHECK(getcwd(cwd, sizeof cwd) != NULL);
-    snprintf(file, sizeof file, "%s/lock.%d", cwd, (int)getpid());
+    char dir[PATH_MAX], file[PATH_MAX + 16];
+    CHECK(t_mkdtemp(dir, sizeof dir, "relift-lock-XXXXXX"));
+    snprintf(file, sizeof file, "%s/lock", dir);
     write_text(file, "x");
     put_str(m, file);
     int64_t fd = sys(c, NR_openat, (uint64_t)(int64_t)L_AT_FDCWD, m, 2, 0, 0, 0);
@@ -1103,6 +1104,7 @@ TEST(record_locks_conflict_between_processes_and_flock_too)
     CHECK_EQ(wait_status(c, pid), 0);
     sys(c, NR_close, (uint64_t)fd, 0, 0, 0, 0, 0);
     unlink(file);
+    rmdir(dir);
 }
 
 /** @brief Opens a guest path read-only and reads it whole into out; the length or -1. */
@@ -1266,10 +1268,8 @@ TEST(a_signal_interrupts_a_blocking_pipe_read_and_a_sleep)
 #if defined(__linux__)
 TEST(inotify_reports_a_file_made_in_a_watched_directory)
 {
-    char cwd[1024], dir[1200], p[1400];
-    CHECK(getcwd(cwd, sizeof cwd) != NULL);
-    snprintf(dir, sizeof dir, "%s/lxino.XXXXXX", cwd);
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[PATH_MAX], p[PATH_MAX + 16];
+    CHECK(t_mkdtemp(dir, sizeof dir, "relift-lxino-XXXXXX"));
     rl_ctx *c = boot();
     CHECK(c != NULL);
     const uint64_t at = 0x401000, buf = 0x401800;
@@ -1299,10 +1299,9 @@ TEST(inotify_reports_a_file_made_in_a_watched_directory)
 #ifndef _WIN32
 TEST(a_guest_root_holds_the_programs_paths_and_the_kernel_views_stay_the_hosts)
 {
-    char cwd[1024], root[1200], p[1400];
+    char cwd[PATH_MAX], root[PATH_MAX], p[PATH_MAX + 32];
     CHECK(getcwd(cwd, sizeof cwd) != NULL);
-    snprintf(root, sizeof root, "%s/lxroot.XXXXXX", cwd);
-    CHECK(mkdtemp(root) != NULL);
+    CHECK(t_mkdtemp(root, sizeof root, "relift-lxroot-XXXXXX"));
     snprintf(p, sizeof p, "%s/usr", root);
     mkdir(p, 0755);
     snprintf(p, sizeof p, "%s/usr/lib", root);

@@ -1427,8 +1427,7 @@ TEST(menu_shot_keeps_the_menus_alpha_and_a_headless_window_shot_composes_it_over
 {
     fresh(true, "shot");
     char dir[512], path[600];
-    const char *tmp = getenv("TMPDIR");
-    snprintf(dir, sizeof dir, "%s/rl_menu_shot_XXXXXX", tmp && *tmp ? tmp : ".");
+    snprintf(dir, sizeof dir, "%s/rl_menu_shot_XXXXXX", t_tmpdir());
     CHECK(mkdtemp(dir) != NULL);
     const uint8_t pm[8] = { 128, 64, 0, 128, 0, 0, 0, 0 };
     snprintf(path, sizeof path, "%s/a.png", dir);
@@ -1555,8 +1554,7 @@ TEST(menu_weak_laptop_row_shows_on_integrated_graphics_and_its_press_sets_the_li
 
 static bool fake_list(char *out, size_t n)
 {
-    const char *tmp = getenv("TMPDIR");
-    return snprintf(out, n, "%s/rl_fake_keys_%d.bin", tmp && *tmp ? tmp : ".", (int)getpid()) < (int)n;
+    return snprintf(out, n, "%s/rl_fake_keys_%d.bin", t_tmpdir(), (int)getpid()) < (int)n;
 }
 
 TEST(menu_save_my_pipeline_list_shows_with_a_guests_list_and_zips_it_into_downloads)
@@ -1575,8 +1573,7 @@ TEST(menu_save_my_pipeline_list_shows_with_a_guests_list_and_zips_it_into_downlo
     }
     rl_pipeline_list_register(fake_list);
     CHECK(find("Save my pipeline list") >= 0);
-    const char *tmp = getenv("TMPDIR");
-    snprintf(dir, sizeof dir, "%s/rl_dl_XXXXXX", tmp && *tmp ? tmp : ".");
+    snprintf(dir, sizeof dir, "%s/rl_dl_XXXXXX", t_tmpdir());
     CHECK(mkdtemp(dir) != NULL);
     setenv("XDG_DOWNLOAD_DIR", dir, 1);
     CHECK(rl_pipeline_list_save(zip, sizeof zip));

@@ -709,8 +709,7 @@ TEST(a_still_taken_away_before_the_first_frame_lets_the_frame_through)
 static const char *pc_folder(void)
 {
     static char dir[512];
-    const char *tmp = getenv("TMPDIR");
-    snprintf(dir, sizeof dir, "%s/relift-present-capture-%d/sub", tmp && *tmp ? tmp : ".", (int)getpid());
+    snprintf(dir, sizeof dir, "%s/relift-present-capture-%d/sub", t_tmpdir(), (int)getpid());
     return dir;
 }
 
@@ -1640,10 +1639,9 @@ TEST(vkdev_chain_links_a_whole_chain_in_front_of_what_was_there)
 
 TEST(present_headless_swapchain_frames_pass_validation)
 {
-    const char *dir = getenv("RELIFT_REPORT_DIR");
-    char log[1024];
-    snprintf(log, sizeof log, "%s/present_validation.txt", dir && *dir ? dir : ".");
-    remove(log);
+    char dir[PATH_MAX], log[PATH_MAX + 32];
+    CHECK(t_mkdtemp(dir, sizeof dir, "relift-present-validation-XXXXXX"));
+    snprintf(log, sizeof log, "%s/validation.txt", dir);
     setenv("VK_LOADER_DRIVERS_SELECT", "*lvp*", 0);
     setenv("VK_INSTANCE_LAYERS", "VK_LAYER_KHRONOS_validation", 1);
     setenv("VK_KHRONOS_VALIDATION_VALIDATE_SYNC", "true", 1);
@@ -1662,12 +1660,15 @@ TEST(present_headless_swapchain_frames_pass_validation)
     rl_settings_reset();
     FILE *f = fopen(log, "r");
     if (!f) {
+        CHECK_EQ(rmdir(dir), 0);
         printf("    (no validation layer: not checked)\n");
         return;
     }
     static char text[1 << 16];
     size_t n = fread(text, 1, sizeof text - 1, f);
     fclose(f);
+    CHECK_EQ(remove(log), 0);
+    CHECK_EQ(rmdir(dir), 0);
     text[n] = 0;
     if (strstr(text, "Validation Error"))
         printf("%s\n", text);

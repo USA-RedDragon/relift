@@ -276,8 +276,7 @@ TEST(n64_eeprom_status_read_and_write_over_joybus_channel_4)
 
 static void path_of(char *out, size_t n, const char *name)
 {
-    const char *d = getenv("TMPDIR");
-    snprintf(out, n, "%s/relift-n64-save-%ld-%s", d && *d ? d : ".", (long)getpid(), name);
+    snprintf(out, n, "%s/relift-n64-save-%ld-%s", t_tmpdir(), (long)getpid(), name);
 }
 
 static void remove_saves(const char *base)

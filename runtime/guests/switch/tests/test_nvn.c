@@ -3078,10 +3078,7 @@ TEST(nvn_probes_reach_device_json)
     char path[PATH_MAX];
     snprintf(path, sizeof path, "%s/device.json", nvn_shader_dir());
     FILE *f = fopen(path, "r");
-    if (!f) {
-        fprintf(stderr, "nvn_probes_reach_device_json: %s was written elsewhere, skipped\n", path);
-        return;
-    }
+    CHECK(f != NULL);
     static char text[1 << 16];
     size_t len = fread(text, 1, sizeof text - 1, f);
     fclose(f);

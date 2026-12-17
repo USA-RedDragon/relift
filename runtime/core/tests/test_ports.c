@@ -415,8 +415,7 @@ TEST(ports_input_script_follow_reads_past_waiting_present_steps)
     rl_frame_reset();
     CHECK(rl_ports_declare(native, 2));
     char path[512];
-    const char *tmp = getenv("TMPDIR");
-    snprintf(path, sizeof path, "%s/rl_present_XXXXXX", tmp && *tmp ? tmp : ".");
+    snprintf(path, sizeof path, "%s/rl_present_XXXXXX", t_tmpdir());
     int fd = mkstemp(path);
     CHECK(fd >= 0);
     FILE *f = fdopen(fd, "w");

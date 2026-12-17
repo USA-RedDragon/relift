@@ -3,6 +3,7 @@
  * @brief The disc interface, as seen by the guest.
  */
 #include "runner.h"
+#include <unistd.h>
 #include "gc.h"
 
 #define DI 0xcc006000u
@@ -44,7 +45,9 @@ static uint64_t command(rl_gc *m, uint32_t op, uint32_t offset, uint32_t n)
 
 TEST(wii_partition_offsets_do_not_wrap_at_four_gib)
 {
-    const char *path = "wii-sparse-disc.iso";
+    char dir[PATH_MAX], path[PATH_MAX + 32];
+    CHECK(t_mkdtemp(dir, sizeof dir, "wii-sparse-disc-XXXXXX"));
+    snprintf(path, sizeof path, "%s/image.iso", dir);
     FILE *out = fopen(path, "wbx");
     CHECK(out);
     uint64_t offset = UINT64_C(0x100000004);
@@ -54,6 +57,7 @@ TEST(wii_partition_offsets_do_not_wrap_at_four_gib)
     rl_gc *m = rl_gc_create();
     bool mounted = m && rl_gc_mount_disc(m, path);
     CHECK_EQ(remove(path), 0);
+    CHECK_EQ(rmdir(dir), 0);
     CHECK(mounted);
     uint8_t byte = 0;
     CHECK(rl_gc_disc_read(m, offset, &byte, 1));
@@ -65,7 +69,9 @@ TEST(wii_partition_offsets_do_not_wrap_at_four_gib)
 
 TEST(gc_di_reads_charge_cold_blocks_but_prefetch_during_idle)
 {
-    const char *path = "gc-di-timing.gcm";
+    char dir[PATH_MAX], path[PATH_MAX + 32];
+    CHECK(t_mkdtemp(dir, sizeof dir, "gc-di-timing-XXXXXX"));
+    snprintf(path, sizeof path, "%s/image.gcm", dir);
     FILE *out = fopen(path, "wbx");
     CHECK(out != NULL);
     CHECK_EQ(fseek(out, 0x400000, SEEK_SET), 0);
@@ -80,6 +86,7 @@ TEST(gc_di_reads_charge_cold_blocks_but_prefetch_during_idle)
     uint64_t seek = command(m, 0xa8000000, 0x300000, 32);
     rl_gc_destroy(m);
     CHECK_EQ(remove(path), 0);
+    CHECK_EQ(rmdir(dir), 0);
     /* 600 us command + two full 32 KiB ECC blocks at ~2.1 MiB/s. */
     CHECK(cold >= 1229600 && cold <= 1229700);
     CHECK_EQ(warm - cold, 24338);
@@ -93,7 +100,9 @@ TEST(gc_di_transfers_at_word_offsets_and_reports_errors)
     CHECK(m != NULL);
     uint8_t data[96] = "GCM0";
     memcpy(data + 36, "payload", 7);
-    const char *path = "gc-disc-test.gcm";
+    char dir[PATH_MAX], path[PATH_MAX + 32];
+    CHECK(t_mkdtemp(dir, sizeof dir, "gc-disc-test-XXXXXX"));
+    snprintf(path, sizeof path, "%s/image.gcm", dir);
     FILE *out = fopen(path, "wbx");
     CHECK(out != NULL);
     CHECK_EQ(fwrite(data, 1, sizeof data, out), sizeof data);
@@ -122,4 +131,5 @@ TEST(gc_di_transfers_at_word_offsets_and_reports_errors)
     CHECK_EQ(rl_gc_read(m, DI + 32, 4), 0);
     rl_gc_destroy(m);
     CHECK_EQ(remove(path), 0);
+    CHECK_EQ(rmdir(dir), 0);
 }

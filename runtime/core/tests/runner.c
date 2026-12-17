@@ -14,17 +14,43 @@
 #include "spirvval.h"
 #include "vkdev.h"
 
+#include <errno.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
+const char *t_tmpdir(void)
+{
+    const char *dir = getenv("TMPDIR");
+    return dir && dir[0] == '/' ? dir : "/tmp";
+}
+
+static bool temp_path(char *path, size_t size, const char *tmpl)
+{
+    int n = snprintf(path, size, "%s/%s", t_tmpdir(), tmpl);
+    if (n >= 0 && (size_t)n < size)
+        return true;
+    errno = ENAMETOOLONG;
+    return false;
+}
+
+bool t_mkdtemp(char *path, size_t size, const char *tmpl)
+{
+    return temp_path(path, size, tmpl) && mkdtemp(path) != NULL;
+}
+
+int t_mkstemp(char *path, size_t size, const char *tmpl)
+{
+    return temp_path(path, size, tmpl) ? mkstemp(path) : -1;
+}
+
 #if defined(__linux__) && !defined(__ANDROID__)
 #include <ftw.h>
-#include <limits.h>
 
 static char g_test_data[PATH_MAX];
 static pid_t g_test_data_owner;
@@ -46,9 +72,8 @@ static void remove_test_data(void)
 
 static bool isolate_test_data(void)
 {
-    const char *tmp = getenv("TMPDIR");
     char parent[PATH_MAX];
-    if (!realpath(tmp && *tmp ? tmp : ".", parent))
+    if (!realpath(t_tmpdir(), parent))
         return false;
     int n = snprintf(g_test_data, sizeof g_test_data, "%s/relift-test-data.XXXXXX", parent);
     if (n < 0 || (size_t)n >= sizeof g_test_data || !mkdtemp(g_test_data))
@@ -71,6 +96,62 @@ extern char **environ;
 #endif
 
 #define ONE_ENV "RELIFT_TEST_ONE"
+#define STAGED_ENV "RELIFT_TEST_STAGED_EXE"
+
+bool t_staged_exe(const char *test)
+{
+    const char *staged = getenv(STAGED_ENV);
+    return staged && !strcmp(staged, test);
+}
+
+static bool copy_exe(const char *from, const char *to)
+{
+    FILE *in = fopen(from, "rb");
+    if (!in)
+        return false;
+    FILE *out = fopen(to, "wb");
+    bool ok = out != NULL;
+    char buf[64 * 1024];
+    for (size_t n; ok && (n = fread(buf, 1, sizeof buf, in)) != 0;)
+        ok = fwrite(buf, 1, n, out) == n;
+    ok = ok && !ferror(in);
+    fclose(in);
+    if (out && fclose(out) != 0)
+        ok = false;
+    return ok && chmod(to, 0700) == 0;
+}
+
+int t_run_staged_exe(const char *test)
+{
+    char self[PATH_MAX], dir[PATH_MAX], exe[PATH_MAX + 16];
+    if (!rl_exe_self(self, sizeof self) || !t_mkdtemp(dir, sizeof dir, "relift-test-exe-XXXXXX"))
+        return -1;
+    snprintf(exe, sizeof exe, "%s/test", dir);
+    int result = -1;
+    if (copy_exe(self, exe)) {
+        fflush(NULL);
+        pid_t pid = fork();
+        if (pid == 0) {
+            if (setenv(ONE_ENV, test, 1) == 0 && setenv(STAGED_ENV, test, 1) == 0)
+                execl(exe, exe, (char *)NULL);
+            _exit(126);
+        }
+        if (pid > 0) {
+            int status;
+            pid_t got;
+            do {
+                got = waitpid(pid, &status, 0);
+            } while (got < 0 && errno == EINTR);
+            if (got == pid && WIFEXITED(status))
+                result = WEXITSTATUS(status);
+        }
+    }
+    unlink(exe);
+    if (rmdir(dir) != 0 && result == 0)
+        result = -1;
+    return result;
+}
+
 
 /** @brief Sets RELIFT_SPIRV_VAL to spirv-val when it is unset and spirv-val is on the path, so tests check every module. */
 static void find_spirv_val(void)
@@ -396,7 +477,7 @@ int main(int argc, char **argv)
 {
 #if defined(__linux__) && !defined(__ANDROID__)
     if (!isolate_test_data()) {
-        fprintf(stderr, "relift runtime tests: cannot create a private XDG_DATA_HOME under TMPDIR or the working directory\n");
+        fprintf(stderr, "relift runtime tests: cannot create a private XDG_DATA_HOME in the test temporary directory\n");
         return 1;
     }
 #endif

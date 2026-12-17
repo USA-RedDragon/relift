@@ -162,9 +162,8 @@ static void sysfs_checks(const char *root)
 
 TEST(place_reads_sysfs_smt_and_capacity)
 {
-    const char *tmp = getenv("TMPDIR");
     char root[256];
-    snprintf(root, sizeof root, "%s/rl-place-XXXXXX", tmp && *tmp ? tmp : ".");
+    snprintf(root, sizeof root, "%s/rl-place-XXXXXX", t_tmpdir());
     CHECK(mkdtemp(root) != NULL);
     sysfs_checks(root);
     nftw(root, remove_entry, 16, FTW_DEPTH | FTW_PHYS);

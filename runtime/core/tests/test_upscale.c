@@ -9,6 +9,8 @@
  */
 #include "runner.h"
 
+#include <unistd.h>
+
 #include "dlss.h"
 #include "hostlib.h"
 #include "fsr1_ref.h"
@@ -363,11 +365,8 @@ TEST(upscale_sgsr_keeps_flat_pictures_and_stays_with_the_picture)
 
 TEST(upscale_dlss_looks_beside_the_program_and_names_the_folder)
 {
-    const char *base = getenv("RELIFT_REPORT_DIR");
-    char root[512], lib[700];
-    snprintf(root, sizeof root, "%s/dlss-find", base && *base ? base : ".");
-    mkdir(base && *base ? base : ".", 0755);
-    mkdir(root, 0755);
+    char root[PATH_MAX], lib[PATH_MAX + 64];
+    CHECK(t_mkdtemp(root, sizeof root, "relift-dlss-find-XXXXXX"));
     snprintf(lib, sizeof lib, "%s/libnvidia-ngx-dlss.so.310.9.16", root);
     remove(lib);
     char found[1200] = "", why[1600] = "";
@@ -380,7 +379,8 @@ TEST(upscale_dlss_looks_beside_the_program_and_names_the_folder)
         fclose(f);
     CHECK(rl_dlss_find(root, found, sizeof found, why, sizeof why));
     CHECK(!strcmp(found, lib));
-    remove(lib);
+    CHECK_EQ(remove(lib), 0);
+    CHECK_EQ(rmdir(root), 0);
 }
 
 TEST(upscale_auto_picks_by_gpu_class)

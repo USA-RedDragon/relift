@@ -163,7 +163,7 @@ static void rm_cache_dir(const char *dir)
     while (d && (e = readdir(d))) {
         if (e->d_name[0] == '.')
             continue;
-        char sub[400];
+        char sub[PATH_MAX + 256];
         snprintf(sub, sizeof sub, "%s/%s", dir, e->d_name);
         DIR *d2 = opendir(sub);
         struct dirent *e2;
@@ -1387,11 +1387,15 @@ TEST(nvn_shading_rate_hardware_grid)
         }
         CHECK_EQ(unique, 256u / pixels[tile]);
     }
-    FILE *o = fopen(khr ? "khr.bin" : "nv.bin", "wb");
+    char path[PATH_MAX];
+    int fd = t_mkstemp(path, sizeof path, khr ? "vrs-khr-XXXXXX" : "vrs-nv-XXXXXX");
+    CHECK(fd >= 0);
+    FILE *o = fdopen(fd, "wb");
     CHECK(o);
     CHECK_EQ(fwrite(s.map, 1, 16384, o), 16384);
     CHECK_EQ(fwrite(&n, sizeof n, 1, o), 1);
     CHECK_EQ(fclose(o), 0);
+    CHECK_EQ(remove(path), 0);
     fprintf(stderr, "VRS %s invocations=%llu\n", khr ? "KHR" : "NV", (unsigned long long)n);
     VK(vkDestroyQueryPool)(g.dev, qp, NULL);
     VK(vkDestroyShaderModule)(g.dev, vs, NULL);
@@ -1620,9 +1624,9 @@ TEST(nvn_pipe_cache_is_read_back_and_discarded_on_a_changed_header_or_body)
     nvn_probes probes;
     if (!nvn_vk_probes(&probes))
         return;
-    char dir[] = "nvn_pipe_cache_test_XXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
-    char path[300];
+    char dir[PATH_MAX];
+    CHECK(t_mkdtemp(dir, sizeof dir, "nvn_pipe_cache_test_XXXXXX"));
+    char path[PATH_MAX + 128];
     snprintf(path, sizeof path, "%s/" ZU "/pipeline-cache.bin", dir);
     setenv("RELIFT_PIPELINE_CACHE", dir, 1);
     nvn_pipe_cache_uuid_for_test(zero_uuid);
@@ -1698,8 +1702,8 @@ TEST(nvn_pipe_cache_is_kept_per_driver_and_a_switch_back_reuses_it)
     nvn_probes probes;
     if (!nvn_vk_probes(&probes))
         return;
-    char dir[] = "nvn_pipe_drivers_XXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[PATH_MAX];
+    CHECK(t_mkdtemp(dir, sizeof dir, "nvn_pipe_drivers_XXXXXX"));
     setenv("RELIFT_PIPELINE_CACHE", dir, 1);
     uint8_t a[16] = { 0xa1 }, b[16] = { 0xb2 };
     CHECK(nvn_draw_layouts());
@@ -1731,7 +1735,7 @@ TEST(nvn_pipe_cache_is_kept_per_driver_and_a_switch_back_reuses_it)
         nvn_pipe_init();
         CHECK(nvn_pipe_graphics(&k) != NULL);
         nvn_pipe_save();
-        char pa[300], pb[300];
+        char pa[PATH_MAX + 128], pb[PATH_MAX + 128];
         snprintf(pa, sizeof pa, "%s/a1000000000000000000000000000000/pipeline-cache.bin", dir);
         snprintf(pb, sizeof pb, "%s/b2000000000000000000000000000000/pipeline-cache.bin", dir);
         CHECK_EQ(access(pb, F_OK) == 0, i < 2); /* four folders: b, used least lately, goes */
@@ -1749,8 +1753,8 @@ TEST(nvn_pipe_without_libraries_makes_whole_pipelines_and_warms_no_stage)
     nvn_probes probes;
     if (!nvn_vk_probes(&probes))
         return;
-    char dir[] = "nvn_pipe_mono_XXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[PATH_MAX];
+    CHECK(t_mkdtemp(dir, sizeof dir, "nvn_pipe_mono_XXXXXX"));
     setenv("RELIFT_PIPELINE_MODE", "monolithic", 1);
     setenv("RELIFT_PIPELINE_CACHE", dir, 1);
     nvn_pipe_cache_uuid_for_test(zero_uuid);
@@ -1772,7 +1776,7 @@ TEST(nvn_pipe_without_libraries_makes_whole_pipelines_and_warms_no_stage)
     unsetenv("RELIFT_PIPELINE_CACHE");
     nvn_pipe_cache_uuid_for_test(NULL);
     nvn_pipe_init();
-    char path[300];
+    char path[PATH_MAX + 128];
     snprintf(path, sizeof path, "%s/" ZU "/pipeline-cache.bin", dir);
     remove(path);
     rm_cache_dir(dir);
@@ -1892,9 +1896,9 @@ TEST(nvn_pipe_legacy_keys_preserve_fields_across_inserted_and_appended_state)
         want[1].k.spec_map[0][i] = (VkSpecializationMapEntry){ id, offset, 4 };
         want[1].k.spec[0][i] = value;
     }
-    char dir[] = "nvn_pipe_v1_keys_XXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
-    char path[300];
+    char dir[PATH_MAX];
+    CHECK(t_mkdtemp(dir, sizeof dir, "nvn_pipe_v1_keys_XXXXXX"));
+    char path[PATH_MAX + 128];
     snprintf(path, sizeof path, "%s/pipeline-keys.bin", dir);
     FILE *f = fopen(path, "wb");
     bool written = f && fwrite(file, 1, sizeof file, f) == sizeof file;
@@ -1925,8 +1929,8 @@ TEST(nvn_pipe_records_the_exact_texture_kinds_queued_behind_a_ready_library)
     nvn_probes probes;
     if (!nvn_vk_probes(&probes) || !nvn_pipe_uses_libraries())
         return;
-    char dir[] = "nvn_pipe_spec_XXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[PATH_MAX];
+    CHECK(t_mkdtemp(dir, sizeof dir, "nvn_pipe_spec_XXXXXX"));
     setenv("RELIFT_PIPELINE_CACHE", dir, 1);
     nvn_pipe_cache_uuid_for_test(zero_uuid);
     nvn_pipe_init();
@@ -1995,7 +1999,7 @@ TEST(nvn_pipe_records_the_exact_texture_kinds_queued_behind_a_ready_library)
     unsetenv("RELIFT_PIPELINE_CACHE");
     nvn_pipe_cache_uuid_for_test(NULL);
     nvn_pipe_init();
-    char path[300];
+    char path[PATH_MAX + 128];
     snprintf(path, sizeof path, "%s/" ZU "/pipeline-keys.bin", dir);
     remove(path);
     snprintf(path, sizeof path, "%s/" ZU "/pipeline-cache.bin", dir);
@@ -2012,8 +2016,8 @@ TEST(nvn_pipe_records_what_the_game_made_and_reads_it_back_on_the_same_device)
     nvn_probes probes;
     if (!nvn_vk_probes(&probes))
         return;
-    char dir[] = "nvn_pipe_keys_XXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[PATH_MAX];
+    CHECK(t_mkdtemp(dir, sizeof dir, "nvn_pipe_keys_XXXXXX"));
     setenv("RELIFT_PIPELINE_MODE", "monolithic", 1);
     setenv("RELIFT_PIPELINE_CACHE", dir, 1);
     nvn_pipe_cache_uuid_for_test(zero_uuid);
@@ -2049,7 +2053,7 @@ TEST(nvn_pipe_records_what_the_game_made_and_reads_it_back_on_the_same_device)
         CHECK(!strcmp(b->keys[5], "compute-program"));
         CHECK_EQ(b->k.spec[0][0], 7u);
     }
-    char path[300];
+    char path[PATH_MAX + 128];
     snprintf(path, sizeof path, "%s/" ZU "/pipeline-keys.bin", dir);
     keys_older_formats(path);
     flip_byte(path, 8 + 3);
@@ -2360,8 +2364,8 @@ static int libraries_in_a_process(const char *dir, bool save, uint32_t salt)
 
 TEST(nvn_pipe_a_second_process_finds_its_libraries_in_the_cache_file_alone)
 {
-    char dir[] = "nvn_pipe_procs_XXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[PATH_MAX];
+    CHECK(t_mkdtemp(dir, sizeof dir, "nvn_pipe_procs_XXXXXX"));
     uint32_t salt = (uint32_t)getpid() * 2654435761u | 1u;
     int first = libraries_in_a_process(dir, true, salt);
     if (first == 254) {

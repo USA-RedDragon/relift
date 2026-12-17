@@ -9,6 +9,7 @@
 #include "nvn/nvn_vk.h"
 
 #include <stdlib.h>
+#include <unistd.h>
 
 #define HAS_LISTENERS 0x40000000u
 
@@ -227,7 +228,10 @@ TEST(timeline_distinguishes_condition_sleep_from_mutex_reacquisition)
     uint64_t heap;
     rl_ctx *c = setup(&heap);
     uint32_t me = self_handle();
-    const char *path = "tline_mutex_test.txt";
+    char path[PATH_MAX];
+    int fd = t_mkstemp(path, sizeof path, "tline-mutex-XXXXXX");
+    CHECK(fd >= 0);
+    CHECK_EQ(close(fd), 0);
     nvn_vk_tline_open(path);
     uint32_t h = spawn(c, 0x8000300, 0, heap);
     CHECK_EQ(start(c, h), 0);
@@ -289,7 +293,10 @@ TEST(a_timeline_identifies_the_condvar_signaler_before_mutex_handoff)
 {
     uint64_t heap;
     rl_ctx *c = setup(&heap);
-    const char *path = "tline_signal_test.txt";
+    char path[PATH_MAX];
+    int fd = t_mkstemp(path, sizeof path, "tline-signal-XXXXXX");
+    CHECK(fd >= 0);
+    CHECK_EQ(close(fd), 0);
     setenv("RELIFT_NVN_WAKE_STACKS", "1", 1);
     nvn_vk_tline_open(path);
     unsetenv("RELIFT_NVN_WAKE_STACKS");
@@ -566,7 +573,10 @@ TEST(a_timeline_records_each_guest_kernel_block_with_its_kind_and_address)
 {
     uint64_t heap;
     rl_ctx *c = setup(&heap);
-    const char *path = "tline_block_test.txt";
+    char path[PATH_MAX];
+    int fd = t_mkstemp(path, sizeof path, "tline-block-XXXXXX");
+    CHECK(fd >= 0);
+    CHECK_EQ(close(fd), 0);
     nvn_vk_tline_open(path);
     *word(S.arb) = 7;
     CHECK_EQ(t_svc(c, SVC_WAIT_FOR_ADDRESS, S.arb, 2, 7, 10000000, 0, 0), KR_TIMED_OUT);

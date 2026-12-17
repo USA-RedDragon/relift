@@ -125,8 +125,7 @@ static void run_child(char *out, size_t n)
     char dir[PATH_MAX];
     int fds[2];
     size_t used = 0;
-    const char *tmp = getenv("TMPDIR");
-    snprintf(dir, sizeof dir, "%s/relift-vk-auto-%d", tmp && *tmp ? tmp : ".", (int)getpid());
+    snprintf(dir, sizeof dir, "%s/relift-vk-auto-%d", t_tmpdir(), (int)getpid());
     setenv("RELIFT_SDMC", dir, 1);
     setenv(RL_WINDOW_ENV, "headless", 1);
     CHECK_EQ(pipe(fds), 0);

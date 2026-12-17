@@ -36,7 +36,7 @@ TEST(sha256_matches_the_fips_vectors)
 TEST(sha256_of_a_file_read_in_pieces_matches_the_whole)
 {
     char path[256], h[65], g[65];
-    snprintf(path, sizeof path, "%s/relift-sha-%d", getenv("TMPDIR") ? getenv("TMPDIR") : ".", (int)getpid());
+    snprintf(path, sizeof path, "%s/relift-sha-%d", t_tmpdir(), (int)getpid());
     static uint8_t data[200003];
     for (size_t i = 0; i < sizeof data; i++)
         data[i] = (uint8_t)(i * 2654435761u >> 13);
@@ -64,7 +64,7 @@ static void put(const char *path, const char *text)
 TEST(data_check_names_the_first_bad_file)
 {
     char root[256];
-    snprintf(root, sizeof root, "%s/relift-datacheck-%d", getenv("TMPDIR") ? getenv("TMPDIR") : ".", (int)getpid());
+    snprintf(root, sizeof root, "%s/relift-datacheck-%d", t_tmpdir(), (int)getpid());
     char romfs[300], p[400];
     snprintf(romfs, sizeof romfs, "%s/romfs", root);
     mkdir(root, 0700);
@@ -100,7 +100,7 @@ TEST(data_check_names_the_first_bad_file)
 TEST(data_check_reads_romfs_img_as_the_romfs_path_itself)
 {
     char root[256], img[300], dlc[300], p[400];
-    snprintf(root, sizeof root, "%s/relift-datacheck-img-%d", getenv("TMPDIR") ? getenv("TMPDIR") : ".",
+    snprintf(root, sizeof root, "%s/relift-datacheck-img-%d", t_tmpdir(),
              (int)getpid());
     snprintf(img, sizeof img, "%s/romfs.img", root);
     snprintf(dlc, sizeof dlc, "%s/dlc", root);

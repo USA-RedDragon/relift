@@ -77,8 +77,7 @@ TEST(nvn_trace_instance_filter_keeps_the_original_draw_number)
 {
     rl_ctx *c = t_boot(NULL);
     char dir[PATH_MAX];
-    const char *base = getenv("TMPDIR");
-    snprintf(dir, sizeof dir, "%s/relift-trace-XXXXXX", base && *base ? base : ".");
+    snprintf(dir, sizeof dir, "%s/relift-trace-XXXXXX", t_tmpdir());
     CHECK(mkdtemp(dir) != NULL);
     char spec[PATH_MAX + 16];
     snprintf(spec, sizeof spec, "%s:0", dir);

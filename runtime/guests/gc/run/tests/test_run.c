@@ -9,6 +9,7 @@
 #include "gxvk.h"
 #include "ppc.h"
 #include "runner.h"
+#include <unistd.h>
 #include "vkdev.h"
 
 #include <stdio.h>
@@ -319,7 +320,9 @@ TEST(gc_lifted_access_and_bus_aliases_observe_unwritten_copy_bytes)
     }
     /* A card DMA large enough for stdio to pass the caller's memory to
      * the kernel directly must not return EFAULT on protected MEM1. */
-    const char *path = "gc-efb-dma.raw";
+    char dir[PATH_MAX], path[PATH_MAX + 32];
+    CHECK(t_mkdtemp(dir, sizeof dir, "gc-efb-dma-XXXXXX"));
+    snprintf(path, sizeof path, "%s/image.raw", dir);
     CHECK(rl_gc_mount_card(m, path));
     const uint32_t exi = 0xcc006800u, len = 128 * 1024;
     uint8_t *data = vm.base + RL_GC_MEM1_CACHED + len;
@@ -342,6 +345,7 @@ TEST(gc_lifted_access_and_bus_aliases_observe_unwritten_copy_bytes)
     CHECK_EQ(data[len - 1], 0);
     rl_gc_destroy(m);
     CHECK_EQ(remove(path), 0);
+    CHECK_EQ(rmdir(dir), 0);
     rl_wstamp_free(w);
     rl_vm_destroy(&vm);
 }

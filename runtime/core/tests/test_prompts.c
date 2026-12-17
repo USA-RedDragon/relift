@@ -85,11 +85,11 @@ TEST(the_bound_inputs_variant_is_written_and_follows_rebinding)
     rl_settings_declare_runtime();
     rl_ports_reset();
     CHECK(rl_ports_declare(ports, 1));
-    char made[] = "./rl_prompts_made_XXXXXX";
-    char out[] = "./rl_prompts_out_XXXXXX";
-    CHECK(mkdtemp(made) != NULL);
-    CHECK(mkdtemp(out) != NULL);
-    char path[256];
+    char made[PATH_MAX];
+    char out[PATH_MAX];
+    CHECK(t_mkdtemp(made, sizeof made, "rl_prompts_made_XXXXXX"));
+    CHECK(t_mkdtemp(out, sizeof out, "rl_prompts_out_XXXXXX"));
+    char path[PATH_MAX + 128];
     snprintf(path, sizeof path, "%s/0.bin", made);
     FILE *f = fopen(path, "wb");
     CHECK(f != NULL);
@@ -126,7 +126,7 @@ TEST(the_bound_inputs_variant_is_written_and_follows_rebinding)
 
     CHECK_EQ(rl_settings_set("input.prompts", "xbox"), RL_SETTING_OK);
     CHECK_EQ(rl_prompts_install(out), 1);
-    char served[256];
+    char served[PATH_MAX + 128];
     snprintf(served, sizeof served, "%s/Font/Icons.otf", out);
     CHECK_EQ(read_byte(served, 0), 'A');
     CHECK_EQ(read_byte(served, 2), 'e');
@@ -271,11 +271,11 @@ TEST(a_read_holding_the_read_lock_never_sees_a_change_half_written)
     rl_ports_reset();
     CHECK(rl_ports_declare(ports, 1));
     CHECK_EQ(rl_settings_set("input.prompts", "xbox"), RL_SETTING_OK);
-    char made[] = "./rl_prompts_made_XXXXXX";
-    char out[] = "./rl_prompts_out_XXXXXX";
-    CHECK(mkdtemp(made) != NULL);
-    CHECK(mkdtemp(out) != NULL);
-    char path[256];
+    char made[PATH_MAX];
+    char out[PATH_MAX];
+    CHECK(t_mkdtemp(made, sizeof made, "rl_prompts_made_XXXXXX"));
+    CHECK(t_mkdtemp(out, sizeof out, "rl_prompts_out_XXXXXX"));
+    char path[PATH_MAX + 128];
     snprintf(path, sizeof path, "%s/0.bin", made);
     uint8_t *zero = calloc(1, BIG);
     FILE *f = fopen(path, "wb");
@@ -327,7 +327,7 @@ TEST(a_read_holding_the_read_lock_never_sees_a_change_half_written)
     CHECK(rl_prompts_load(ov, (size_t)(o - ov), made));
     free(ov);
     CHECK_EQ(rl_prompts_install(out), 1);
-    char served[256];
+    char served[PATH_MAX + 128];
     snprintf(served, sizeof served, "%s/Font/Big.otf", out);
     CHECK_EQ(read_byte(served, BIG - 1), 'e');
 
@@ -390,11 +390,11 @@ TEST(a_loaded_copy_found_by_its_samples_follows_the_family)
     rl_ports_reset();
     CHECK(rl_ports_declare(ports, 1));
     CHECK_EQ(rl_settings_set("input.prompts", "keyboard"), RL_SETTING_OK);
-    char made[] = "./rl_prompts_made_XXXXXX";
-    char out[] = "./rl_prompts_out_XXXXXX";
-    CHECK(mkdtemp(made) != NULL);
-    CHECK(mkdtemp(out) != NULL);
-    char path[256];
+    char made[PATH_MAX];
+    char out[PATH_MAX];
+    CHECK(t_mkdtemp(made, sizeof made, "rl_prompts_made_XXXXXX"));
+    CHECK(t_mkdtemp(out, sizeof out, "rl_prompts_out_XXXXXX"));
+    char path[PATH_MAX + 128];
     snprintf(path, sizeof path, "%s/0.bin", made);
     FILE *f = fopen(path, "wb");
     CHECK(f != NULL);
@@ -479,9 +479,9 @@ TEST(a_variant_with_any_input_serves_when_no_exact_one_matches)
     rl_ports_reset();
     CHECK(rl_ports_declare(ports, 1));
     CHECK_EQ(rl_settings_set("input.prompts", "xbox"), RL_SETTING_OK);
-    char made[] = "./rl_prompts_made_XXXXXX";
-    CHECK(mkdtemp(made) != NULL);
-    char path[256];
+    char made[PATH_MAX];
+    CHECK(t_mkdtemp(made, sizeof made, "rl_prompts_made_XXXXXX"));
+    char path[PATH_MAX + 128];
     snprintf(path, sizeof path, "%s/0.bin", made);
     FILE *f = fopen(path, "wb");
     CHECK(f != NULL);
@@ -533,9 +533,9 @@ TEST(an_add_slots_deltas_sum_onto_the_files_floats)
     rl_ports_reset();
     CHECK(rl_ports_declare(ports, 1));
     CHECK_EQ(rl_settings_set("input.prompts", "xbox"), RL_SETTING_OK);
-    char made[] = "./rl_prompts_made_XXXXXX";
-    CHECK(mkdtemp(made) != NULL);
-    char path[256];
+    char made[PATH_MAX];
+    CHECK(t_mkdtemp(made, sizeof made, "rl_prompts_made_XXXXXX"));
+    char path[PATH_MAX + 128];
     snprintf(path, sizeof path, "%s/0.bin", made);
     const float xs[2] = { 100.0f, 5.0f };
     FILE *f = fopen(path, "wb");
@@ -659,11 +659,11 @@ TEST(two_members_of_one_archive_switch_live_apart_and_an_ordinary_file_stays_out
     rl_ports_reset();
     CHECK(rl_ports_declare(ports, 1));
     CHECK_EQ(rl_settings_set("input.prompts", "keyboard"), RL_SETTING_OK);
-    char made[] = "./rl_prompts_made_XXXXXX";
-    char out[] = "./rl_prompts_out_XXXXXX";
-    CHECK(mkdtemp(made) != NULL);
-    CHECK(mkdtemp(out) != NULL);
-    char path[256];
+    char made[PATH_MAX];
+    char out[PATH_MAX];
+    CHECK(t_mkdtemp(made, sizeof made, "rl_prompts_made_XXXXXX"));
+    CHECK(t_mkdtemp(out, sizeof out, "rl_prompts_out_XXXXXX"));
+    char path[PATH_MAX + 128];
     snprintf(path, sizeof path, "%s/0.bin", made);
     FILE *f = fopen(path, "wb");
     CHECK(f != NULL);
@@ -688,7 +688,7 @@ TEST(two_members_of_one_archive_switch_live_apart_and_an_ordinary_file_stays_out
     CHECK_EQ(rl_prompts_install(out), 2);   /* two served files, three entries */
 
     /* One archive file carries both members' served bytes. */
-    char served[256];
+    char served[PATH_MAX + 128];
     snprintf(served, sizeof served, "%s/UI/Pack.arc", out);
     CHECK_EQ(read_byte(served, 2), 'k');
     CHECK_EQ(read_byte(served, 9), 'm');
@@ -755,9 +755,9 @@ TEST(two_members_of_one_archive_switch_live_apart_and_an_ordinary_file_stays_out
 
 TEST(an_overlay_whose_members_disagree_with_their_archive_is_refused)
 {
-    char made[] = "./rl_prompts_made_XXXXXX";
-    CHECK(mkdtemp(made) != NULL);
-    char path[256];
+    char made[PATH_MAX];
+    CHECK(t_mkdtemp(made, sizeof made, "rl_prompts_made_XXXXXX"));
+    char path[PATH_MAX + 128];
     snprintf(path, sizeof path, "%s/0.bin", made);
     FILE *f = fopen(path, "wb");
     CHECK(f != NULL);

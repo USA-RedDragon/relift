@@ -125,6 +125,7 @@ TEST(pl_takes_the_fallback_only_for_fonts_the_player_lacks)
 
 TEST(pl_finds_the_fallback_fonts_beside_the_program_from_any_directory)
 {
+    T_WRITABLE_EXE_DIR();
     char exe[1024], dir[1100], path[1200], cwd[1024];
     CHECK(rl_exe_dir(exe, sizeof exe));
     snprintf(dir, sizeof dir, "%s/fonts", exe);

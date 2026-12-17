@@ -1534,8 +1534,8 @@ TEST(nvn_counter_statistics_queries_run_only_while_a_statistics_counter_is_reset
 TEST(nvn_headless_present_saves_the_requested_flash_and_its_neighbours)
 {
     setenv("RELIFT_VIDEO", "headless", 1);
-    char dir[] = "nvn-flash-XXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[PATH_MAX];
+    CHECK(t_mkdtemp(dir, sizeof dir, "nvn-flash-XXXXXX"));
     CHECK(!setenv("RELIFT_NVN_FLASH", dir, 1));
     CHECK(!setenv("RELIFT_NVN_FLASH_AT", "1", 1));
     rl_ctx *c = t_boot(NULL);
@@ -1556,7 +1556,7 @@ TEST(nvn_headless_present_saves_the_requested_flash_and_its_neighbours)
     const int32_t crop[4] = { 0, 0, 64, 64 };
     for (int i = 0; i < 3; ++i)
         CHECK_EQ(nvn_present(c, t_mem(), 0, tex, crop, 0), RL_OK);
-    char path[128];
+    char path[PATH_MAX + 64];
     for (int i = 0; i < 3; ++i) {
         snprintf(path, sizeof path, "%s/flash-000001/present-%06d.png", dir, i);
         CHECK_EQ(remove(path), 0);
@@ -1577,12 +1577,17 @@ TEST(nvn_headless_present_saves_the_requested_flash_and_its_neighbours)
 TEST(nvn_headless_present_polls_the_diff_trigger)
 {
     setenv("RELIFT_VIDEO", "headless", 1);
-    setenv("RELIFT_NVN_DIFF", ".:none", 1);
+    char dir[PATH_MAX], diff[PATH_MAX + 32], path[PATH_MAX + 32];
+    CHECK(t_mkdtemp(dir, sizeof dir, "nvn-diff-XXXXXX"));
+    snprintf(diff, sizeof diff, "%s:none", dir);
+    CHECK_EQ(setenv("RELIFT_NVN_DIFF", diff, 1), 0);
     rl_ctx *c = t_boot(NULL);
     bool up = have_device();
     CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
-    if (!up || !nvn_texset_layout())
+    if (!up || !nvn_texset_layout()) {
+        rmdir(dir);
         return;
+    }
     CHECK(nvn_diff_on());
     uint64_t heap = t_heap(c, 0x400000), hp = hos.vm.host_page;
     uint64_t at = (heap + 0x80000 + hp - 1) / hp * hp, pool = heap + 0x300, tex = heap + 0x400;
@@ -1592,8 +1597,7 @@ TEST(nvn_headless_present_polls_the_diff_trigger)
     CHECK(nvn_tex_layout(&d));
     CHECK(nvn_texture_record(tex, &d, NULL));
     /* Polling consumes the touch file even when the frame had no compute dispatches to save. */
-    char path[64];
-    snprintf(path, sizeof path, "nvn-trigger-%ld", (long)getpid());
+    snprintf(path, sizeof path, "%s/trigger", dir);
     CHECK(!setenv("RELIFT_TRIGGER_FILE", path, 1));
     const int32_t crop[4] = { 0, 0, 64, 64 };
     for (int i = 0; i < 2; ++i) {
@@ -1603,6 +1607,7 @@ TEST(nvn_headless_present_polls_the_diff_trigger)
         CHECK_EQ(nvn_present(c, t_mem(), 0, tex, crop, 0), RL_OK);
         CHECK(remove(path) != 0);
     }
+    CHECK_EQ(rmdir(dir), 0);
 }
 
 TEST(nvn_the_dirty_sweep_revisits_only_a_texture_the_cpu_wrote)
@@ -4469,7 +4474,10 @@ TEST(nvn_acquire_waits_for_its_own_copy_not_the_present_deadline)
     c->x[0] = sync;
     nvnh_nvnSyncInitialize(c, t_mem());
     CHECK_EQ(c->x[0], 1u);
-    const char *path = "tline_acquire_test.txt";
+    char path[PATH_MAX];
+    int fd = t_mkstemp(path, sizeof path, "tline-acquire-XXXXXX");
+    CHECK(fd >= 0);
+    CHECK_EQ(close(fd), 0);
     nvn_vk_tline_open(path);
     CHECK_EQ(nvn_pace_copy_check(c, sync), 0);
     nvn_vk_tline_open(NULL);
