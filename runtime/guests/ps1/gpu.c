@@ -234,10 +234,15 @@ void rl_ps1_gp1(rl_ps1 *m, uint32_t word)
     /* coverage: ps1/modes gp1.40-FF */
     uint32_t op = (word >> 24) & 0x3Fu;
     switch (op) {
-    case 0x00:
+    case 0x00: {
         /* coverage: ps1/modes gp1.00 */
+        ps1_timers_sync(m);
+        uint32_t old = g->stat;
         ps1_gpu_reset(m);
+        ps1_vblank_rephase(m, old);
+        ps1_timers_sync(m);
         break;
+    }
     /* coverage: ps1/modes gp1.01 */
     case 0x01:
         g->fifo_n = 0;
