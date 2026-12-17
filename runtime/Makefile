@@ -833,7 +833,14 @@ $(ARM32_TESTS): $(ARM32_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS)
 $(MIPS_TESTS): $(MIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MIPS_OBJS)
 $(PPC_TESTS): $(PPC_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(PPC_OBJS)
 $(RSP_TESTS): $(RSP_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(RSP_OBJS)
-$(SWITCH_TESTS): $(SWITCH_TEST_OBJS) $(RUNNER_OBJS) $(RT_OBJS) | check-hid-snapshot
+# Inject thread creation failures only in the Switch tests' copy of VI.
+# Overriding pthread_create in the executable bypasses ASan's interceptor.
+VI_TEST_OBJ := $(BUILD)/obj/guests/switch/tests/srv_vi.o
+$(VI_TEST_OBJ): guests/switch/srv_vi.c $(SWITCH_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(SWITCH_INC) $(CFLAGS) -Dpthread_create=vi_test_thread_create -c $< -o $@
+
+$(SWITCH_TESTS): $(SWITCH_TEST_OBJS) $(RUNNER_OBJS) $(filter-out $(call obj,guests/switch/srv_vi.c),$(RT_OBJS)) $(VI_TEST_OBJ) | check-hid-snapshot
 $(VK_TESTS): $(VK_TEST_OBJS) $(RUNNER_OBJS) $(RT_OBJS)
 $(GB_TESTS): $(GB_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(GB_OBJS)
 $(GBA_TESTS): $(GBA_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(GBA_OBJS)

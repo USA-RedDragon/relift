@@ -13,7 +13,6 @@
 #include <relift/ports.h>
 #include <relift/settings.h>
 
-#include <dlfcn.h>
 #include <errno.h>
 #include <math.h>
 #include <pthread.h>
@@ -1031,15 +1030,34 @@ TEST(vi_frame_cap_sets_the_vsync_rate)
 
 static int g_fail_threads;
 
-/** @brief Makes pthread_create fail while g_fail_threads is set, as a host at its task limit does. */
-int pthread_create(pthread_t *t, const pthread_attr_t *a, void *(*fn)(void *), void *arg)
+/** @brief Only the test build of srv_vi.c calls this in place of pthread_create. */
+int vi_test_thread_create(pthread_t *t, const pthread_attr_t *a, void *(*fn)(void *), void *arg);
+int vi_test_thread_create(pthread_t *t, const pthread_attr_t *a, void *(*fn)(void *), void *arg)
 {
-    static int (*real)(pthread_t *, const pthread_attr_t *, void *(*)(void *), void *);
     if (g_fail_threads)
         return EAGAIN;
-    if (!real)
-        *(void **)&real = dlsym(RTLD_NEXT, "pthread_create");
-    return real(t, a, fn, arg);
+    return pthread_create(t, a, fn, arg);
+}
+
+static void *return_arg(void *arg)
+{
+    return arg;
+}
+
+TEST(vi_thread_fault_leaves_other_workers_joinable)
+{
+    /* A process-wide pthread_create override can bypass ASan's bookkeeping
+     * even when fault injection is off. Exercise both paths. */
+    for (int fail = 0; fail <= 1; fail++) {
+        pthread_t worker;
+        g_fail_threads = fail;
+        int rc = pthread_create(&worker, NULL, return_arg, &fail);
+        g_fail_threads = 0;
+        CHECK_EQ(rc, 0);
+        void *result = NULL;
+        CHECK_EQ(pthread_join(worker, &result), 0);
+        CHECK(result == &fail);
+    }
 }
 
 TEST(vi_vsync_event_errors_when_its_thread_cannot_start)
