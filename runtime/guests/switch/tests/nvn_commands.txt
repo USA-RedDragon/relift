@@ -53,6 +53,7 @@ nvn_vk.c:bring_up vkCmdDrawIndirectByteCountEXT 1
 nvn_vk.c:bring_up vkCmdDrawMeshTasksEXT 1
 nvn_vk.c:bring_up vkCmdDrawMeshTasksIndirectCountEXT 1
 nvn_vk.c:bring_up vkCmdDrawMeshTasksIndirectEXT 1
+nvn_vk.c:nvn_vk_before_cmd vkCmdDispatch 1
 nvn_vk.c:nvn_vk_dispatch_indirect vkCmdDispatchIndirect 1
 nvn_vk.c:nvn_vk_rate_convert vkCmdDispatch 1
 nvn_vk.c:run_probe vkCmdDispatch 1
