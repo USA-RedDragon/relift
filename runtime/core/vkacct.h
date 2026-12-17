@@ -92,3 +92,6 @@ static inline void rl_vkacct_from(uintptr_t at) { (void)at; }
 #endif
 
 #endif
+#if defined(RL_VKACCT_TESTING) && !defined(RL_NO_DEBUG_STUB)
+void rl_vkacct_test_clock(uint64_t (*clock)(void));
+#endif

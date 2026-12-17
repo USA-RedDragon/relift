@@ -828,7 +828,12 @@ test: switch-prefetch-test
 endif
 
 # Each layer's tests link that layer and the ones below it, nothing above.
-$(CORE_TESTS): $(CORE_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS)
+# Keep the injectable clock out of runtime objects used by non-test binaries.
+$(call obj,core/tests/test_vkacct.c): CFLAGS_BASE += -DRL_VKACCT_TESTING
+$(BUILD)/obj/core/vkacct_test.o: core/vkacct.c $(CORE_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(CORE_INC) $(CFLAGS) -DRL_VKACCT_TESTING -c $< -o $@
+$(CORE_TESTS): $(CORE_TEST_OBJS) $(RUNNER_OBJS) $(filter-out $(call obj,core/vkacct.c),$(CORE_OBJS)) $(BUILD)/obj/core/vkacct_test.o
 $(ARM64_TESTS): $(ARM64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM64_OBJS)
 $(SM83_TESTS): $(SM83_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SM83_OBJS)
 $(Z80_TESTS): $(Z80_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(Z80_OBJS)

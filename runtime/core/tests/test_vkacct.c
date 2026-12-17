@@ -33,12 +33,11 @@ static rlvk_result RLVK_CALL f_create2(rlvk_handle d, const void *ci, const void
     return f_create(d, ci, cb, o);
 }
 /** @brief ns the fake vkAllocateMemory spends (a driver's allocation cost). */
-static uint64_t alloc_ns;
+static uint64_t alloc_ns, fake_ns;
+static uint64_t fake_clock(void) { return fake_ns++; }
 static rlvk_result RLVK_CALL f_alloc(rlvk_handle d, const void *ci, const void *cb, rlvk_handle *o)
 {
-    uint64_t until = rl_clock_ns() + alloc_ns;
-    while (rl_clock_ns() < until) {
-    }
+    fake_ns += alloc_ns;
     return f_create(d, ci, cb, o);
 }
 static void RLVK_CALL f_destroy(rlvk_handle d, rlvk_handle h, const void *cb) { (void)d, (void)h, (void)cb; }
@@ -95,6 +94,8 @@ static uint32_t count(const char *needle)
 /** @brief Hooks a fresh accounting to the fake driver for device dev. */
 static void setup(uint32_t window, rlvk_handle dev)
 {
+    fake_ns = 0;
+    rl_vkacct_test_clock(fake_clock);
     rl_vkacct_test_reset(window);
     alloc_ns = 0;
     loglen = 0;
@@ -112,7 +113,7 @@ static void setup(uint32_t window, rlvk_handle dev)
     V.dbuf = (destroy_fn)gdpa(dev, "vkDestroyBuffer");
 }
 
-static void done(void) { rl_vkacct_test_sink(NULL); }
+static void done(void) { rl_vkacct_test_sink(NULL); rl_vkacct_test_clock(NULL); }
 
 /** @brief The churning code the alarm must name: an image and its memory made and dropped. */
 __attribute__((noinline)) static void churn_site(rlvk_handle dev)
@@ -144,9 +145,10 @@ TEST(vkacct_alarm_names_the_churning_function_and_its_ms_every_window)
         rl_vkacct_present();
     }
     done();
+    CHECK(fake_ns >= 70 * alloc_ns);
     CHECK(count("vk churn: vkAllocateMemory (device memory) at churn_site+0x") == 3);
     CHECK(strstr(logbuf, "vk churn: vkAllocateMemory (device memory) at churn_site+0x") &&
-          strstr(logbuf, ": 1.00/present over presents 0-19, in 100% of presents, destroyed 1.00/present, 8192 bytes/present, 0.1"));
+          strstr(logbuf, ": 1.00/present over presents 0-19, in 100% of presents, destroyed 1.00/present, 8192 bytes/present, 0.150 ms/present"));
     /* The image costs nothing: listed under the alarm, ranked after it. */
     CHECK(count("vk churn site: vkCreateImage (image) at churn_site+0x") == 3);
     const char *a = strstr(logbuf, "vk churn: vkAllocateMemory"), *b = strstr(logbuf, "vk churn site: vkCreateImage");

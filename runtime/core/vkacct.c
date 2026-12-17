@@ -107,6 +107,14 @@ static struct {
     uintptr_t base;
 } A = { .mu = PTHREAD_MUTEX_INITIALIZER };
 
+#if defined(RL_VKACCT_TESTING)
+static uint64_t (*test_clock)(void);
+void rl_vkacct_test_clock(uint64_t (*clock)(void)) { test_clock = clock; }
+static uint64_t acct_clock(void) { return test_clock ? test_clock() : rl_clock_ns(); }
+#else
+#define acct_clock rl_clock_ns
+#endif
+
 static uint32_t env_u32(const char *name, uint32_t def)
 {
     const char *e = getenv(name);
@@ -124,9 +132,9 @@ static void read_env(void)
     A.verbose = v && *v && strcmp(v, "0");
     if (!A.window)
         A.window = env_u32("RELIFT_VK_CHURN_WINDOW", DEFAULT_WINDOW);
-    uint64_t t0 = rl_clock_ns(), t1 = t0;
+    uint64_t t0 = acct_clock(), t1 = t0;
     for (int i = 0; i < 256; i++)
-        t1 = rl_clock_ns();
+        t1 = acct_clock();
     A.clock_ns = (double)(t1 - t0) / 256.0;
 #if defined(_WIN32)
     HMODULE m;
@@ -311,7 +319,7 @@ static void note_gone(uint64_t device, int kind, uint64_t handle, uint64_t ns)
 
 static void cost(uint64_t t1)
 {
-    uint64_t t2 = rl_clock_ns();
+    uint64_t t2 = acct_clock();
     atomic_fetch_add_explicit(&A.cost_ns, (t2 - t1) + (uint64_t)(3.0 * A.clock_ns), memory_order_relaxed);
     atomic_fetch_add_explicit(&A.calls, 1, memory_order_relaxed);
 }
@@ -338,9 +346,9 @@ static rlvk_result create_common(int c, int kind, uintptr_t at, rlvk_handle d, c
                                  rlvk_handle *out, uint64_t bytes)
 {
     create_fn f = (create_fn)real_of(d, c);
-    uint64_t t0 = rl_clock_ns();
+    uint64_t t0 = acct_clock();
     rlvk_result r = f(d, ci, cb, out);
-    uint64_t t1 = rl_clock_ns();
+    uint64_t t1 = acct_clock();
     if (r == RLVK_SUCCESS && out)
         note_made(d, kind, at, out, 1, bytes, t1 - t0);
     cost(t1);
@@ -350,9 +358,9 @@ static rlvk_result create_common(int c, int kind, uintptr_t at, rlvk_handle d, c
 static void destroy_common(int c, int kind, rlvk_handle d, rlvk_handle h, const void *cb)
 {
     destroy_fn f = (destroy_fn)real_of(d, c);
-    uint64_t t0 = rl_clock_ns();
+    uint64_t t0 = acct_clock();
     f(d, h, cb);
-    uint64_t t1 = rl_clock_ns();
+    uint64_t t1 = acct_clock();
     note_gone(d, kind, h, t1 - t0);
     cost(t1);
 }
@@ -411,9 +419,9 @@ static rlvk_result RLVK_CALL w_adset(rlvk_handle d, const rlvk_descriptor_set_al
 {
     uintptr_t at = RA();
     adset_fn f = (adset_fn)real_of(d, C_ADSET);
-    uint64_t t0 = rl_clock_ns();
+    uint64_t t0 = acct_clock();
     rlvk_result r = f(d, ai, sets);
-    uint64_t t1 = rl_clock_ns();
+    uint64_t t1 = acct_clock();
     if (r == RLVK_SUCCESS && ai && sets)
         note_made(d, RL_VKACCT_DESCRIPTOR_SET, at, sets, ai->descriptorSetCount, 0, t1 - t0);
     cost(t1);
@@ -433,9 +441,9 @@ static rlvk_result pipes(int c, uintptr_t at, rlvk_handle d, rlvk_handle cache, 
                          const void *cb, rlvk_handle *out)
 {
     cpipe_fn f = (cpipe_fn)real_of(d, c);
-    uint64_t t0 = rl_clock_ns();
+    uint64_t t0 = acct_clock();
     rlvk_result r = f(d, cache, n, ci, cb, out);
-    uint64_t t1 = rl_clock_ns();
+    uint64_t t1 = acct_clock();
     if (r >= 0 && out)
         note_made(d, RL_VKACCT_PIPELINE, at, out, n, 0, t1 - t0);
     cost(t1);
@@ -723,14 +731,14 @@ void rl_vkacct_tick(int source)
         __atomic_store_n(&guest_ticks, 1, __ATOMIC_RELAXED);
     else if (__atomic_load_n(&guest_ticks, __ATOMIC_RELAXED))
         return;
-    uint64_t t0 = rl_clock_ns();
+    uint64_t t0 = acct_clock();
     uint64_t p = atomic_fetch_add_explicit(&A.presents, 1, memory_order_relaxed) + 1;
     uint64_t from = A.window_start;
     if (p - from >= A.window) {
         A.window_start = p;
         close_window(from, p);
     }
-    atomic_fetch_add_explicit(&A.cost_ns, rl_clock_ns() - t0 + (uint64_t)A.clock_ns, memory_order_relaxed);
+    atomic_fetch_add_explicit(&A.cost_ns, acct_clock() - t0 + (uint64_t)A.clock_ns, memory_order_relaxed);
 }
 
 uint32_t rl_vkacct_sites(void)

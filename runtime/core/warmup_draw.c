@@ -896,19 +896,33 @@ static void draw_corner(ui *u, const rl_wu_scene *s, rl_wu_hits *hits)
         pw = need;
     if (pw > W - 2 * r)
         pw = W - 2 * r;
+    bool dry = u->dry;
     u->dry = true;
     float h = corner(u, s, 0, 0, pw);
-    u->dry = false;
+    u->dry = dry;
     float x0 = floorf(portrait ? (W - pw) / 2 : W - 3 * r - pw), y0 = floorf(3 * r);
-    for (int i = 8; i >= 1; i--) {
-        float e = 2.4f * r * (float)i / 8.0f;
-        rl_tp_rrect(c, x0 - e / 2, y0 + 0.6f * r - e / 2, x0 + pw + e / 2, y0 + 0.6f * r + h + e / 2, 2.6f * r + e / 2,
-                    col(0x000000, 0.35f / 8.0f * 0.8f), col(0, 0), 0, 1.0f);
+    if (!dry) {
+        for (int i = 8; i >= 1; i--) {
+            float e = 2.4f * r * (float)i / 8.0f;
+            rl_tp_rrect(c, x0 - e / 2, y0 + 0.6f * r - e / 2, x0 + pw + e / 2, y0 + 0.6f * r + h + e / 2, 2.6f * r + e / 2,
+                        col(0x000000, 0.35f / 8.0f * 0.8f), col(0, 0), 0, 1.0f);
+        }
+        box(u, x0, y0, x0 + pw, y0 + h, 2.6f * r, u->t->pill, u->t->pill_alpha, u->t->pill_border, 0.3f * r);
+        corner(u, s, x0, y0, pw);
     }
-    box(u, x0, y0, x0 + pw, y0 + h, 2.6f * r, u->t->pill, u->t->pill_alpha, u->t->pill_border, 0.3f * r);
-    corner(u, s, x0, y0, pw);
     if (hits)
         set4(hits->card, x0, y0, pw, h);
+}
+
+void rl_wu_test_corner_layout(const rl_wu_scene *s, uint32_t w, uint32_t h, rl_wu_hits *hits)
+{
+    rl_wu_canvas c = { .w = w, .h = h };
+    float r = fminf((float)h / 90.0f, (float)w / 54.0f);
+    if (r < 7.0f)
+        r = 7.0f;
+    ui u = { .c = &c, .r = r, .t = s->dark ? &k_dark : &k_light, .dry = true };
+    memset(hits, 0, sizeof *hits);
+    draw_corner(&u, s, hits);
 }
 
 void rl_wu_draw(rl_wu_canvas *c, const rl_wu_scene *s, rl_wu_hits *hits)

@@ -118,3 +118,5 @@ float rl_wu_para(rl_wu_canvas *c, float x, float top, float width, float lh, flo
 bool rl_wu_has_font(void);
 
 #endif
+/** @brief Measure the corner card without rasterizing it (tests). */
+void rl_wu_test_corner_layout(const rl_wu_scene *s, uint32_t w, uint32_t h, rl_wu_hits *hits);
