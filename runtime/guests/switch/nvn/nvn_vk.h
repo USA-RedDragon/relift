@@ -724,6 +724,8 @@ bool nvn_vk_rctx_arena_fits(const nvn_rctx *c);
 void nvn_vk_par_force(int on, uint32_t min_draws);
 /** @brief Replay ranges handed to the worker thread, and joined, since the start. */
 void nvn_vk_par_counts(uint64_t *tried, uint64_t *joined);
+/** @brief Test hook: the newest reason a range handed to the worker thread was refused for (NULL: none yet). */
+const char *nvn_vk_par_last_why(void);
 /** @brief Whether a range prepared with c needs the replay thread instead, and why. */
 bool nvn_vk_rctx_failed(const nvn_rctx *c, const char **why);
 /** @brief The replay's context becomes from's (after joining the range from recorded), its call count moved on. */

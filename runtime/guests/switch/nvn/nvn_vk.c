@@ -15580,6 +15580,14 @@ void nvn_vk_par_force(int on, uint32_t min_draws)
     par.min_draws = min_draws;
 }
 
+const char *nvn_vk_par_last_why(void)
+{
+    for (int i = 7; i >= 0; i--)
+        if (par.why[i])
+            return par.why[i];
+    return NULL;
+}
+
 void nvn_vk_par_counts(uint64_t *tried, uint64_t *joined)
 {
     *tried = par.all_tried;
@@ -15654,9 +15662,13 @@ static bool par_try(vk_run *u, uint32_t pos)
         pthread_cond_wait(&par.done, &par.mu);
     pthread_mutex_unlock(&par.mu);
     nvn_texset_group_end();
-    const char *why = NULL;
-    if (par.rc_job != RL_OK || nvn_vk_rctx_failed(par.rc, &why) || nvn_counters_ctx_failed(par.cc) ||
-        nvn_texset_log_failed(par.log, &why) || !nvn_rec_seg_ok(par.seg)) {
+    /* every reason is read before any is tested: the first a range recorded names it (a test that stops at the
+     * command's return code would leave the recorded reason unread) */
+    const char *why = NULL, *why_log = NULL;
+    bool rctx_bad = nvn_vk_rctx_failed(par.rc, &why), log_bad = nvn_texset_log_failed(par.log, &why_log);
+    if (!why)
+        why = why_log;
+    if (par.rc_job != RL_OK || rctx_bad || nvn_counters_ctx_failed(par.cc) || log_bad || !nvn_rec_seg_ok(par.seg)) {
         if (!why && !nvn_counters_ctx_failed(par.cc) && par.rc_job != RL_OK) {
             /* nothing named a reason: the command that returned, by name and code (the names are static) */
             static char unnamed[64][96];

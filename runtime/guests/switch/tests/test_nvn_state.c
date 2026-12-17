@@ -1745,3 +1745,37 @@ TEST(nvn_a_range_worker_never_makes_the_objects_the_first_draw_makes)
     CHECK(j.why != NULL);
     nvn_vk_rctx_free(j.rc);
 }
+
+/**
+ * A range the worker thread refuses is counted under the reason it recorded, never as unexplained: a range of draws
+ * with no program bound fails on the worker (the stop it would make is the replay thread's) and the refusal names it.
+ */
+TEST(nvn_a_range_refused_on_the_worker_thread_names_its_reason)
+{
+    RECORDING(c, heap, cb);
+    if (!nvn_vk_ready()) {
+        CHECK(!getenv("RELIFT_VK_REQUIRE"));
+        printf("  skipped: no host Vulkan device\n");
+        return;
+    }
+    for (int i = 0; i < 3; i++)
+        CHECK_EQ(call(c, nvnh_nvnCommandBufferDrawArrays, cb, 4, 0, 3), RET);
+    IMPORTED_POOL(c, heap, gpu, mem, nvn_a_range_refused_on_the_worker_thread_names_its_reason);
+    (void)mem;
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferCopyBufferToBuffer, cb, gpu, gpu + 0x100, 16), RET);
+    FINISHED(s, c, cb);
+    uint64_t t0, j0, t1, j1;
+    nvn_vk_par_counts(&t0, &j0);
+    nvn_vk_par_force(1, 0);
+    (void)nvn_vk_run(c, t_mem(), heap + 0x800, s);
+    nvn_vk_par_force(-1, 1);
+    (void)nvn_vk_settle();
+    nvn_vk_par_counts(&t1, &j1);
+    CHECK(t1 - t0 >= 1u);
+    CHECK_EQ(j1 - j0, 0u);
+    const char *why = nvn_vk_par_last_why();
+    CHECK(why != NULL);
+    if (why)
+        printf("  refused: %s\n", why);
+    CHECK(why && !strstr(why, "no reason"));
+}
