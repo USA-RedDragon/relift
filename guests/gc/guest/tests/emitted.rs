@@ -30,6 +30,9 @@ const PINGPONG_DOLPHIN: &str = include_str!("../../formats/tests/prog/pingpong-d
 const LESSON08: &[u8] = include_bytes!("../../formats/tests/prog/lesson08.dol");
 /// A Wii homebrew with libogc's full start-up; `build-wii-boot.sh` builds it from `wiiboot.c`.
 const WIIBOOT: &[u8] = include_bytes!("../../formats/tests/prog/wiiboot.dol");
+/// A Wii GX homebrew drawing a quad whose vertex colour is an indexed array in
+/// MEM2; `build-wii-gx.sh` builds it from `gxmem2.c`.
+const GXMEM2: &[u8] = include_bytes!("../../formats/tests/prog/gxmem2.dol");
 /// A Wii WPAD probe with libogc's full start-up; `build-wpad.sh` builds it from `wpad.c`.
 const WPAD: &[u8] = include_bytes!("../../formats/tests/prog/wpad.dol");
 /// Held A, the pointer, the Nunchuk stick right with C, then HOME (frames are the guest's vsyncs).
@@ -291,6 +294,60 @@ fn wii_libogc_boots_through_ios_and_draws_a_frame() {
             );
         }
     }
+}
+
+/// A Wii game keeps vertex arrays, display lists and textures in MEM2: the GX
+/// front end must read them there (`gxmem2.c` draws a red quad whose colour
+/// is an indexed attribute in the MEM2 arena; read from MEM1 alone it is
+/// black). Skipped with a note when there is no clang, make or Vulkan device.
+#[test]
+fn wii_gx_reads_a_vertex_array_in_mem2() {
+    let Some(cc) = relift_build::find_tool("clang") else {
+        eprintln!("skipped: no clang on PATH");
+        return;
+    };
+    if relift_build::find_tool("make").is_none() || relift_build::find_tool("vulkaninfo").is_none()
+    {
+        eprintln!("skipped: no make or no vulkaninfo (no Vulkan device to render on)");
+        return;
+    }
+    let base = scratch("wii-gxmem2");
+    let rt = runtime(&base.join("rt"));
+    let lib = flipperc(&base);
+    let dir = base.join("prog");
+    std::fs::create_dir_all(&dir).expect("the program folder is creatable");
+    let main = MAIN_C.replace("RL_GC_GAMECUBE", "RL_GC_WII");
+    let exe = build_with_main(&cc, GXMEM2, &dir, &rt, &gpu_link(&lib), &main, &[]);
+    let out = dir.join("frames");
+    std::fs::create_dir_all(&out).expect("the frame folder is creatable");
+    let uart = dir.join("uart.txt");
+    let mut cmd = relift_proc::command(&exe);
+    cmd.env("RELIFT_GC_DUMP", format!("{}:30", out.display()))
+        .env("RELIFT_SAVE", dir.join("save"))
+        .env("RELIFT_GC_FRAMES", "30")
+        .arg("--uart")
+        .arg(&uart);
+    run_gpu(&mut cmd, "Wii GX MEM2 homebrew");
+    let text = String::from_utf8_lossy(&std::fs::read(&uart).expect("UART")).replace('\r', "\n");
+    assert!(
+        text.contains("gxmem2: colours at 1"),
+        "the array is in MEM2:\n{text}"
+    );
+    assert!(text.contains("gxmem2: drawn"), "{text}");
+    let png = std::fs::read(out.join("gc-frame-30.png"))
+        .unwrap_or_else(|_| panic!("no frame 30 in {}", out.display()));
+    let (w, _, rgb) = read_png(&png);
+    let at = (240 * w + 320) * 3;
+    let centre = &rgb[at..at + 3];
+    assert!(
+        centre[0] > 200 && centre[1] < 40 && centre[2] < 40,
+        "the quad's centre is red, got {centre:?}"
+    );
+    let corner = &rgb[(20 * w + 20) * 3..(20 * w + 20) * 3 + 3];
+    assert!(
+        corner.iter().all(|&c| c < 40),
+        "outside the quad is the black clear, got {corner:?}"
+    );
 }
 
 /// libogc's WPAD stack (wiiuse over libbte on the IOS Bluetooth device) reading
