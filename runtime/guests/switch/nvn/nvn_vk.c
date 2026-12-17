@@ -14647,7 +14647,9 @@ static __thread int64_t lock_since;
 
 void nvn_core_leave(void)
 {
-    if (core_left || nvn_async_on_worker())
+    /* a thread preparing a replay range holds no guest core to give up (hos_sched_leave would release the core of
+     * whatever guest thread the scheduler thinks it is) */
+    if (core_left || nvn_async_on_worker() || rc_cur)
         return;
     core_left = true;
     hos_sched_leave();
@@ -14657,7 +14659,7 @@ bool nvn_core_left(void) { return core_left; }
 
 void nvn_core_return(void)
 {
-    if (!core_left || nvn_async_on_worker())
+    if (!core_left || nvn_async_on_worker() || rc_cur)
         return;
     core_left = false;
     int64_t t0 = nvn_gpuprof_active() ? now_ns() : 0;
