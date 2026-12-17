@@ -882,6 +882,34 @@ TEST(the_save_path_follows_save_dir_the_app_folder_or_the_rom)
     CHECK(!rl_gba_save_path(out, 10, "/roms/Game.gba"));
 }
 
+TEST(save_path_legacy_names_and_boundaries)
+{
+    static const struct { const char *rom, *path; } cases[] = {
+        {"game.gba", "./game.sav"},
+        {"/roms/game.v1.gba", "/roms/game.v1.sav"},
+        {"roms\\game.gba", "roms/game.sav"},
+        {"/roms/.hidden", "/roms/.hidden.sav"},
+        {"/roms/.hidden.gba", "/roms/.hidden.sav"},
+        {"/roms/game.", "/roms/game.sav"},
+        {"/game", "/game.sav"},
+    };
+    char out[128];
+    rl_gba_declare_settings();
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        CHECK(rl_gba_save_path(out, sizeof out, cases[i].rom));
+        CHECK(!strcmp(out, cases[i].path));
+        size_t n = strlen(cases[i].path);
+        CHECK(rl_gba_save_path(out, n + 1, cases[i].rom));
+        CHECK(!strcmp(out, cases[i].path));
+        CHECK(!rl_gba_save_path(out, n, cases[i].rom));
+    }
+    CHECK(!rl_gba_save_path(out, sizeof out, ""));
+    CHECK(!rl_gba_save_path(out, sizeof out, "/roms/"));
+    CHECK_EQ(rl_settings_set("save.dir", "/chosen\\"), RL_SETTING_OK);
+    CHECK(rl_gba_save_path(out, sizeof out, "/roms/game.gba"));
+    CHECK(!strcmp(out, "/chosen/game.sav"));
+}
+
 TEST(the_save_path_falls_back_to_the_user_folder_of_the_app)
 {
     char out[600], want[600];
