@@ -4109,6 +4109,7 @@ void nvn_vk_barrier(VkCommandBuffer cb)
         if (own_batch)
             cs_clean_cb = cb;
         return;
+    }
     /* Direct recordings need not start a recorder batch. The thread issuing
      * a full barrier is the producer for subsequent direct commands too. */
     if (!rc_cur && !__atomic_load_n(&nvn_rec_busy, __ATOMIC_RELAXED))
