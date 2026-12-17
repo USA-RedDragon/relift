@@ -7,7 +7,8 @@ here = Path(__file__).resolve().parent
 source = here.parent / 'nvn/nvn_draw.c'
 text = source.read_text()
 for old, new in [
-    ('VK(vkCmdDraw)(g.cb, count, 1, first, 0);', 'VK(vkCmdDraw)(g.cb, count, 1, first, 0); VK(vkCmdDrawIndirectCount)(g.cb, b, 0, b, 0, 1, 16);'),
+    ('VK(vkCmdDraw)(g.cb, count, 1, first, instance);',
+     'VK(vkCmdDraw)(g.cb, count, 1, first, instance); VK(vkCmdDrawIndirectCount)(g.cb, b, 0, b, 0, 1, 16);'),
     ('VK(vkCmdDispatch)(g.cb, x, y, z);', 'VK(vkCmdDispatch)(g.cb, x, y, z); VK(vkCmdDispatch)(g.cb, x, y, z);'),
     ('if (!graphics_reports(r, mods, !gsc))', 'if (gsc && !graphics_reports(r, mods, !gsc))'),
     ('if (!graphics_reports(r, mods, mi.native))', 'if (false)'),
