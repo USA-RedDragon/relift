@@ -12,8 +12,40 @@
 #include <string.h>
 
 #if !defined(_WIN32)
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+TEST(an_unchanged_save_keeps_the_inode_but_changed_bytes_replace_it)
+{
+    char dir[] = "filesave_unchanged_XXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    char path[256], tmp[512];
+    snprintf(path, sizeof path, "%s/device.json", dir);
+    static const char *const contents[] = { "{}\n", "{}\n", "[]\n", "[]\n\n" };
+    ino_t prev = 0;
+    for (size_t i = 0; i < sizeof contents / sizeof *contents; ++i) {
+        FILE *f = rl_file_save_begin(path, tmp, sizeof tmp);
+        CHECK(f != NULL);
+        CHECK(fputs(contents[i], f) >= 0);
+        CHECK(rl_file_save_end_if_changed(f, tmp, path, true));
+        CHECK(access(tmp, F_OK) != 0);
+        struct stat st;
+        CHECK_EQ(stat(path, &st), 0);
+        CHECK_EQ(st.st_size, strlen(contents[i]));
+        if (i != 0)
+            CHECK_EQ(st.st_ino == prev, i == 1);
+        prev = st.st_ino;
+        f = fopen(path, "rb");
+        CHECK(f != NULL);
+        char got[8] = {0};
+        CHECK_EQ(fread(got, 1, sizeof got - 1, f), strlen(contents[i]));
+        CHECK_EQ(fclose(f), 0);
+        CHECK(!strcmp(got, contents[i]));
+    }
+    CHECK_EQ(remove(path), 0);
+    CHECK_EQ(rmdir(dir), 0);
+}
 
 enum { SAVE_SIZE = 256 * 1024, SAVES = 200 };
 
