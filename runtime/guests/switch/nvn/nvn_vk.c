@@ -15435,6 +15435,9 @@ static struct {
     nvn_texset_log *log;
     nvn_rec_seg *seg;
     int rc_job;
+    /** @brief The command a refused range stopped at, and its return code, when nothing named a reason. */
+    uint32_t stop_op;
+    int stop_rc;
     /** @brief The replay thread's: a joined range's commands are skipped up to skip_to of skip_user. */
     const void *skip_user;
     uint32_t skip_to;
@@ -15483,6 +15486,10 @@ static void par_job(void)
         RC()->batch_work += op_is_work(e->op);
         if (rc == RL_OK && RC()->failed)
             rc = RL_PENDING;
+        if (rc != RL_OK) {
+            par.stop_op = e->op;
+            par.stop_rc = rc;
+        }
     }
     par.job_t1 = now_ns();
     nvn_rec_seg_end();
@@ -15593,6 +15600,20 @@ static bool par_try(vk_run *u, uint32_t pos)
     const char *why = NULL;
     if (par.rc_job != RL_OK || nvn_vk_rctx_failed(par.rc, &why) || nvn_counters_ctx_failed(par.cc) ||
         nvn_texset_log_failed(par.log, &why) || !nvn_rec_seg_ok(par.seg)) {
+        if (!why && !nvn_counters_ctx_failed(par.cc) && par.rc_job != RL_OK) {
+            /* nothing named a reason: the command that returned, by name and code (the names are static) */
+            static char unnamed[64][96];
+            static uint32_t nunnamed;
+            char buf[96];
+            snprintf(buf, sizeof buf, "%s returned %d with no reason", nvn_cmd_name(par.stop_op), par.stop_rc);
+            for (uint32_t i = 0; i < nunnamed && !why; i++)
+                if (!strcmp(unnamed[i], buf))
+                    why = unnamed[i];
+            if (!why && nunnamed < 64) {
+                memcpy(unnamed[nunnamed], buf, sizeof buf);
+                why = unnamed[nunnamed++];
+            }
+        }
         par_why(why ? why : nvn_counters_ctx_failed(par.cc) ? "counters" : "the range's commands");
         return false;
     }
