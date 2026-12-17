@@ -36,7 +36,10 @@ def replay(name, scratch, source):
                 "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter",
                 "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections", "-pthread", "-lm",
                 f"-DPROBE_{name.upper()}", f'-DPACING_SOURCE="{source or production}"']
-    command += [f"-I{p}" for p in includes] + [str(HERE / "probe.c"), "-o", str(exe)]
+    command += [f"-I{p}" for p in includes] + [str(HERE / "probe.c")]
+    if name == "wiiu":
+        command.append(str(production.with_name("surface.c")))
+    command += ["-o", str(exe)]
     subprocess.run(command, env=env, check=True)
     trace = subprocess.run([str(exe)], env=env, check=True, stdout=subprocess.PIPE,
                            timeout=10, text=True).stdout

@@ -21,6 +21,11 @@ int fake_nanosleep(const struct timespec *ts, struct timespec *remaining);
 #undef clock_gettime
 
 static uint64_t fake_now;
+#ifdef PROBE_WIIU
+static bool measure_waits;
+static unsigned sleep_calls;
+static uint64_t slept_ns;
+#endif
 
 static void event(const char *tag, uint64_t value) { printf(" %s=%" PRIu64, tag, value); }
 
@@ -29,7 +34,10 @@ int fake_clock_gettime(clockid_t clock, struct timespec *ts);
 int fake_clock_gettime(clockid_t clock, struct timespec *ts)
 {
     assert(clock == CLOCK_MONOTONIC);
-    event("clock", fake_now);
+#ifdef PROBE_WIIU
+    if (!measure_waits)
+#endif
+        event("clock", fake_now);
     ts->tv_sec = (time_t)(fake_now / 1000000000ull);
     ts->tv_nsec = (long)(fake_now % 1000000000ull);
     return 0;
@@ -41,7 +49,16 @@ int fake_nanosleep(const struct timespec *ts, struct timespec *remaining);
 int fake_nanosleep(const struct timespec *ts, struct timespec *remaining)
 {
     assert(!remaining);
-    event("nanosleep", (uint64_t)ts->tv_sec * 1000000000ull + (uint64_t)ts->tv_nsec);
+    uint64_t ns = (uint64_t)ts->tv_sec * 1000000000ull + (uint64_t)ts->tv_nsec;
+#ifdef PROBE_WIIU
+    if (measure_waits) {
+        sleep_calls++;
+        slept_ns += ns;
+        fake_now += ns;
+        return 0;
+    }
+#endif
+    event("nanosleep", ns);
     return 0;
 }
 #endif
@@ -338,6 +355,73 @@ int main(void)
 }
 #else
 static uint8_t memory[64];
+static const uint64_t tick_ns = 16666666;
+
+/* A scan-buffer swap with no draw or dump must not in fact call these. */
+_Noreturn void rl_finish_exit(uint32_t code) { abort(); }
+int rl_guest_fatal(rl_ctx *c, const char *tag, const char *fmt, ...) { abort(); }
+int rl_wiiu_gpu_draw(const rl_wiiu_draw *d, uint8_t *mem, char *why, size_t n) { abort(); }
+bool rl_png_write_rgb(const char *path, uint32_t w, uint32_t h, const uint8_t *px, size_t stride, bool alpha)
+{
+    abort();
+}
+
+static void interval(rl_ctx *ctx, unsigned n)
+{
+    ctx->r[3] = n;
+    assert(gx2_set_swap_interval(ctx, memory) == ctx->lr);
+}
+
+static void reset_swaps(void)
+{
+    g_last_flip_ns = 0;
+    g_swaps = g_flips = 0;
+    fake_now = g_t0;
+}
+
+static bool check_wait(rl_ctx *ctx, bool swap, uint64_t expected_ns)
+{
+    sleep_calls = 0;
+    slept_ns = 0;
+    unsigned flips = g_flips;
+    uint64_t start = fake_now;
+    assert((swap ? gx2_swap(ctx, memory) : gx2_wait_vsync(ctx, memory)) == ctx->lr);
+    return sleep_calls == (expected_ns != 0) && slept_ns == expected_ns &&
+           g_flips == flips + swap && (!swap || g_last_flip_ns == start + expected_ns);
+}
+
+static void vsync_sequences(rl_ctx *ctx)
+{
+    measure_waits = true;
+    for (unsigned swap = 0; swap <= 1; swap++) {
+        for (unsigned n = 0; n <= 2; n++) {
+            interval(ctx, n);
+            reset_swaps();
+            unsigned correct = 0, attempts = 0;
+            for (unsigned tick = 0; tick < 120; tick += n ? n : 1) {
+                fake_now = g_t0 + tick * tick_ns;
+                correct += check_wait(ctx, swap, n * tick_ns);
+                attempts++;
+            }
+            printf("%s interval %u: %u/%u waits match\n", swap ? "swap" : "vsync", n, correct, attempts);
+        }
+    }
+    reset_swaps();
+    const unsigned intervals[] = {1, 2, 0, 1};
+    unsigned correct = 0;
+    for (unsigned i = 0; i < sizeof intervals / sizeof intervals[0]; i++) {
+        interval(ctx, intervals[i]);
+        correct += check_wait(ctx, true, intervals[i] * tick_ns);
+    }
+    printf("switch interval on next swap: %u/4 waits match\n", correct);
+
+    reset_swaps();
+    interval(ctx, 2);
+    correct = check_wait(ctx, true, 2 * tick_ns);
+    correct += check_wait(ctx, false, 2 * tick_ns);
+    correct += check_wait(ctx, true, 0); /* Explicit wait already reached the swap deadline. */
+    printf("swap with explicit vsync: %u/3 waits match\n", correct);
+}
 
 static void vsync_case(const char *name, uint64_t now)
 {
@@ -371,6 +455,9 @@ int main(void)
     vsync_case("interval-zero", g_t0 + period);
     assert(setenv("RELIFT_WIIU_VSYNC", "free", 1) == 0);
     vsync_case("free", g_t0 + period);
+    assert(unsetenv("RELIFT_WIIU_VSYNC") == 0);
+    assert(unsetenv("RELIFT_WIIU_DUMP") == 0);
+    vsync_sequences(&ctx);
     return 0;
 }
 #endif

@@ -706,8 +706,39 @@ static void flip(scan *d)
     d->back = (d->back + 1) % d->nbuf;
 }
 
+/* GX2's pacing grid is guest time; neither host presentation nor the 60 Hz
+ * last-vsync status should change when the game selects a different interval.
+ * Call with g_lock held to sample the interval and previous flip together. */
+static uint64_t gx2_vsync_wait_ns(bool swap)
+{
+    const char *v = getenv("RELIFT_WIIU_VSYNC");
+    if (!g_swap_interval || (v && strcmp(v, "free") == 0))
+        return 0;
+    uint64_t period = vsync_period_ns * (g_swap_interval == 2 ? 2 : 1);
+    uint64_t now = now_ns();
+    uint64_t anchor = g_t0;
+    if (g_last_flip_ns > g_t0)
+        anchor = rl_pacing_period_boundary_ns(g_t0, g_last_flip_ns, vsync_period_ns, false);
+    if (!swap)
+        return rl_pacing_period_boundary_ns(anchor, now, period, true) - now;
+
+    /* A swap can use its already reached deadline, including when the guest
+     * called GX2WaitForVsync first. Don't force another full tick. */
+    uint64_t deadline = anchor + period;
+    return deadline > now ? deadline - now : 0;
+}
+
+static void gx2_sleep_ns(uint64_t ns)
+{
+    if (!ns)
+        return;
+    struct timespec ts = {(time_t)(ns / 1000000000ull), (long)(ns % 1000000000ull)};
+    nanosleep(&ts, NULL);
+}
+
 static void exec_swap(void)
 {
+    gx2_sleep_ns(gx2_vsync_wait_ns(true));
     flip(&g_tv);
     flip(&g_drc);
     uint32_t n = __atomic_add_fetch(&g_flips, 1, __ATOMIC_ACQ_REL);
@@ -951,7 +982,9 @@ static uint64_t gx2_set_drc_scale(rl_ctx *c, uint8_t *mem)
 static uint64_t gx2_set_swap_interval(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
+    pthread_mutex_lock(&g_lock);
     g_swap_interval = arg(c, 0);
+    pthread_mutex_unlock(&g_lock);
     return c->lr;
 }
 
@@ -1021,17 +1054,14 @@ static uint64_t gx2_swap_status(rl_ctx *c, uint8_t *mem)
     return c->lr;
 }
 
-/** @brief GX2WaitForVsync: until the next 60 Hz vsync of the timeline started at GX2Init. */
+/** @brief GX2WaitForVsync: wait for the next boundary at the selected swap interval. */
 static uint64_t gx2_wait_vsync(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
-    const char *v = getenv("RELIFT_WIIU_VSYNC");
-    if (v && strcmp(v, "free") == 0)
-        return c->lr;
-    uint64_t now = now_ns();
-    uint64_t wait_ns = rl_pacing_period_boundary_ns(g_t0, now, vsync_period_ns, true) - now;
-    struct timespec ts = {(time_t)(wait_ns / 1000000000ull), (long)(wait_ns % 1000000000ull)};
-    nanosleep(&ts, NULL);
+    pthread_mutex_lock(&g_lock);
+    uint64_t wait_ns = gx2_vsync_wait_ns(false);
+    pthread_mutex_unlock(&g_lock);
+    gx2_sleep_ns(wait_ns);
     return c->lr;
 }
 
