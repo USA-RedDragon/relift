@@ -3577,17 +3577,23 @@ static int stage_draw(replay *r, void *arg)
         dd->vbuf[dd->nb] = pb ? pb : g.arena.buf;
         dd->offs[dd->nb++] = off;
     }
-    static const uint32_t isize[] = { 1, 2, 4 };
+    /* draw_record checked the full mapped range; compute geometry only takes subruns of it. */
+    uint64_t index_guest = 0, index_bytes = 0;
+    uint32_t index_width = 0;
+    if (indexed) {
+        if (itype > 2)
+            return nvn_vk_stop(r, "index type %u", itype);
+        index_width = 1u << itype;
+        index_bytes = (uint64_t)count * index_width;
+        index_guest = nvn_gpu_guest(dd->iaddr);
+    }
     dd->ibuf = g.arena.buf;
     if (dd->xmode) {
         const void *src = NULL;
         if (indexed) {
-            if (itype > 2)
-                return nvn_vk_stop(r, "index type %u", itype);
-            uint64_t bytes = (uint64_t)count * isize[itype];
-            if (!nvn_vk_reading_guest(nvn_gpu_guest(dd->iaddr), bytes))
+            if (!nvn_vk_reading_guest(index_guest, index_bytes))
                 return nvn_vk_stop(r, "the host device failed a submit");
-            src = nvn_rd("indices of a draw made a list", r->mem, nvn_gpu_guest(dd->iaddr), bytes);
+            src = nvn_rd("indices of a draw made a list", r->mem, index_guest, index_bytes);
         }
         uint64_t most = nvn_prim_expand_max(count);
         uint32_t *list = malloc(most ? (size_t)most * 4 : 4);
@@ -3602,15 +3608,13 @@ static int stage_draw(replay *r, void *arg)
             return nvn_vk_stop(r, "the upload arena is full");
         dd->ivk = VK_INDEX_TYPE_UINT32;
     } else if (indexed) {
-        if (itype > 2)
-            return nvn_vk_stop(r, "index type %u", itype);
         if (itype == 0) {
             uint16_t *wide = malloc(count ? (size_t)count * 2 : 2);
             if (!wide)
                 return nvn_vk_stop(r, "out of memory widening %u 8-bit indices", count);
-            if (!nvn_vk_reading_guest(nvn_gpu_guest(dd->iaddr), count))
+            if (!nvn_vk_reading_guest(index_guest, index_bytes))
                 return nvn_vk_stop(r, "the host device failed a submit");
-            const uint8_t *narrow = nvn_rd("8-bit indices to widen", r->mem, nvn_gpu_guest(dd->iaddr), count);
+            const uint8_t *narrow = nvn_rd("8-bit indices to widen", r->mem, index_guest, index_bytes);
             nvn_widen_indices(narrow, count, kp->primitive_restart, st->restart_index, wide);
             bool ok = nvn_vk_upload_bytes(r, wide, (uint64_t)count * 2, 0, 16, &dd->ioff);
             free(wide);
@@ -3620,10 +3624,9 @@ static int stage_draw(replay *r, void *arg)
         } else if (kp->primitive_restart && (st->restart_index & nvn_index_mask(itype)) != nvn_index_mask(itype)) {
             /* the host restarts only at all ones: rewrite the game's marker to it, as 32-bit indices so that a real
              * 0xffff half-word index stays a vertex */
-            uint64_t bytes = (uint64_t)count * isize[itype];
-            if (!nvn_vk_reading_guest(nvn_gpu_guest(dd->iaddr), bytes))
+            if (!nvn_vk_reading_guest(index_guest, index_bytes))
                 return nvn_vk_stop(r, "the host device failed a submit");
-            const void *raw = nvn_rd("indices with a restart index to rewrite", r->mem, nvn_gpu_guest(dd->iaddr), bytes);
+            const void *raw = nvn_rd("indices with a restart index to rewrite", r->mem, index_guest, index_bytes);
             uint32_t *wide = nvn_vk_reserve_upload(r, (uint64_t)count * 4, 16, &dd->ioff);
             if (!wide)
                 return nvn_vk_stop(r, "the upload arena is full");
@@ -3632,12 +3635,12 @@ static int stage_draw(replay *r, void *arg)
             dd->ivk = VK_INDEX_TYPE_UINT32;
         } else {
             VkDeviceSize po;
-            VkBuffer pb = nvn_draw_pool_span(dd->iaddr, (uint64_t)count * isize[itype], isize[itype], &po);
+            VkBuffer pb = nvn_draw_pool_span(dd->iaddr, index_bytes, index_width, &po);
             if (pb) {
                 dd->ibuf = pb;
                 dd->ioff = po;
-                nvn_memrep_bind(dd->iaddr, (uint64_t)count * isize[itype], RL_GPUMEM_LOAD);
-            } else if (!nvn_vk_upload(r, dd->iaddr, (uint64_t)count * isize[itype], 0, 16, &dd->ioff)) {
+                nvn_memrep_bind(dd->iaddr, index_bytes, RL_GPUMEM_LOAD);
+            } else if (!nvn_vk_upload(r, dd->iaddr, index_bytes, 0, 16, &dd->ioff)) {
                 return nvn_vk_stop(r, "the upload arena is full");
             }
             dd->ivk = itype == 1 ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32;
@@ -3646,16 +3649,13 @@ static int stage_draw(replay *r, void *arg)
     if (kp->nint) {
         uint64_t nv = (uint64_t)first + count;
         if (indexed) {
-            uint64_t bytes = (uint64_t)count * isize[itype];
-            if (!nvn_vk_reading_guest(nvn_gpu_guest(dd->iaddr), bytes))
+            if (!nvn_vk_reading_guest(index_guest, index_bytes))
                 return nvn_vk_stop(r, "the host device failed a submit");
-            const uint8_t *ip = nvn_rd("indices scanned", r->mem, nvn_gpu_guest(dd->iaddr), bytes);
+            const uint8_t *ip = nvn_rd("indices scanned", r->mem, index_guest, index_bytes);
             int64_t hi = -1;
+            uint32_t last = st->restart_index & nvn_index_mask(itype);
             for (uint32_t i = 0; i < count; i++) {
-                uint32_t x;
-                if (!nvn_index_read(ip, bytes, itype, i, &x))
-                    return nvn_vk_stop(r, "vertex input index %u exceeds the index buffer", i);
-                uint32_t last = st->restart_index & nvn_index_mask(itype);
+                uint32_t x = nvn_index_load(ip, itype, i);
                 /* The host list may already be split, but ip still holds guest indices. */
                 bool restart = st->primitive_restart && x == last;
                 if (!restart && (int64_t)x + base > hi)
@@ -4423,13 +4423,8 @@ static int draw_gs_compute(replay *r, pipe_key *k, module **mods, uint32_t mode,
 #ifdef NVN_INDEX_TEST
             nvn_test_restart_step(&i, &count, &at);
 #endif
-            if (i < count) {
-                uint32_t v;
-                if (!nvn_index_read(indices, index_bytes, itype, at, &v))
-                    return nvn_vk_stop(r, "restart index %u exceeds the index buffer", at);
-                if (v != m)
-                    continue;
-            }
+            if (i < count && nvn_index_load(indices, itype, at) != m)
+                continue;
             if (at > from) {
                 rc = draw_gs_compute(r, &plain, mods, mode, true, itype, iaddr + (uint64_t)from * sz, base, first, at - from, fp, instance);
                 if (rc != RL_OK)
@@ -4508,9 +4503,7 @@ static int draw_gs_compute(replay *r, pipe_key *k, module **mods, uint32_t mode,
     const uint8_t *ip = indexed ? r->mem + nvn_gpu_guest(iaddr) : NULL;
     int64_t lo = INT64_MAX, hi = -1;
     for (uint32_t i = 0; i < count; i++) {
-        int64_t v;
-        if ((rc = gs_index(r, ip, index_bytes, itype, base, first, i, &v)) != RL_OK)
-            return rc;
+        int64_t v = ip ? (int64_t)nvn_index_load(ip, itype, i) + base : (int64_t)first + i;
         lo = v < lo ? v : lo;
         hi = v > hi ? v : hi;
     }
