@@ -238,6 +238,7 @@ fn plan(
         compiles,
         output: exe.to_path_buf(),
         link_flags: link.to_vec(),
+        link_inputs: vec![],
         pools: Vec::new(),
         root: None,
     }

@@ -50,6 +50,9 @@ pub struct Plan {
     pub output: PathBuf,
     /// Link flags after the objects (libraries).
     pub link_flags: Vec<String>,
+    /// External files read by the link flags. Track them as dependencies
+    /// without passing them twice or changing their order on the command line.
+    pub link_inputs: Vec<PathBuf>,
     /// Ninja pools by name, with their depth.
     pub pools: Vec<(String, u32)>,
     /// The directory the build may move with: paths under it are written
@@ -447,9 +450,15 @@ pub fn ninja_file(plan: &Plan, dir: &Path) -> String {
     }
     let objs: Vec<String> = plan.compiles.iter().map(|c| nj(&p(&c.obj))).collect();
     let libs: Vec<String> = plan.link_flags.iter().map(|s| nv(&sh(&f(s)))).collect();
+    let implicit = if plan.link_inputs.is_empty() {
+        String::new()
+    } else {
+        let paths: Vec<_> = plan.link_inputs.iter().map(|input| nj(&p(input))).collect();
+        format!(" | {}", paths.join(" "))
+    };
     let _ = writeln!(
         t,
-        "\nbuild {}: link {}\n  libs = {}\n\ndefault {}",
+        "\nbuild {}: link {}{implicit}\n  libs = {}\n\ndefault {}",
         nj(&p(&plan.output)),
         objs.join(" "),
         libs.join(" "),
@@ -1174,6 +1183,10 @@ pub fn build_with(
         .args(debug_map_flag(plan, &dir.display().to_string()));
     let relink = !stale.is_empty()
         || plan.compiles.iter().any(|c| newer(&c.obj, &plan.output))
+        || plan
+            .link_inputs
+            .iter()
+            .any(|input| newer(input, &plan.output))
         || !driver.made_by(&plan.output, &cmd, response.as_bytes());
     if relink {
         forget_command(&plan.output)?;
@@ -1267,6 +1280,7 @@ mod tests {
             }],
             output: "program".into(),
             link_flags: vec!["-lm".into()],
+            link_inputs: vec![],
             pools: Vec::new(),
             root: None,
         }
@@ -1361,6 +1375,7 @@ mod tests {
                 stage: 0,
             }],
             output: dir.join("program"),
+            link_inputs: vec![],
             link_flags: vec![
                 dir.join("rt/librelift_rt.so").display().to_string(),
                 "-Wl,-rpath,$ORIGIN/rt".into(),

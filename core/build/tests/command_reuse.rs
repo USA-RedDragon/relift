@@ -46,6 +46,7 @@ fn check_direct_reuse(use_graph: bool, switch_builder: bool) {
             .0
             .join(format!("program{}", std::env::consts::EXE_SUFFIX)),
         link_flags: vec![],
+        link_inputs: vec![],
         pools: vec![],
         root: None,
     };
@@ -165,6 +166,97 @@ fn direct_graph_tracks_compile_and_link_commands() {
 fn switching_builders_keeps_commands_correct() {
     check_direct_reuse(false, true);
     check_direct_reuse(true, true);
+}
+
+#[cfg(not(windows))]
+#[test]
+fn replacing_a_linked_archive_relinks_without_recompiling() {
+    let (Some(cc), Some(ar), Some(ninja)) = (
+        relift_build::find_tool("clang"),
+        relift_build::find_tool("ar"),
+        relift_build::find_tool("ninja"),
+    ) else {
+        relift_build::skip_test("need clang, ar and ninja");
+        return;
+    };
+    for ninja in [None, Some(ninja.as_path())] {
+        let dir = BuildDir(Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
+            "archive-relink-{}-{}",
+            std::process::id(),
+            ninja.is_some()
+        )));
+        std::fs::create_dir_all(&dir.0).unwrap();
+        let archive = dir.0.join("libengine.a");
+        let leaf = dir.0.join("leaf.c");
+        let obj = dir.0.join("leaf.o");
+        let replace_archive = |value| {
+            relift_cache::write_if_changed(
+                &leaf,
+                format!("int engine(void) {{ return {value}; }}\n").as_bytes(),
+            )
+            .unwrap();
+            assert!(
+                relift_proc::command(&cc)
+                    .arg("-c")
+                    .arg(&leaf)
+                    .arg("-o")
+                    .arg(&obj)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            assert!(
+                relift_proc::command(&ar)
+                    .arg("rcs")
+                    .arg(&archive)
+                    .arg(&obj)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        };
+        let main = dir.0.join("main.c");
+        relift_cache::write_if_changed(
+            &main,
+            b"int engine(void); int main(void) { return engine(); }\n",
+        )
+        .unwrap();
+        let plan = Plan {
+            cc: vec![cc.to_str().unwrap().into()],
+            asm: None,
+            compiles: vec![Compile {
+                src: main,
+                obj: dir.0.join("main.o"),
+                flags: vec![],
+                stage: 0,
+                pool: None,
+            }],
+            output: dir.0.join("program"),
+            link_flags: vec![archive.display().to_string()],
+            link_inputs: vec![archive.clone()],
+            pools: vec![],
+            root: None,
+        };
+        let run = || {
+            relift_build::build(&plan, &dir.0, ninja, 1).unwrap();
+            relift_proc::command(&plan.output).status().unwrap().code()
+        };
+        replace_archive(7);
+        assert_eq!(run(), Some(7));
+        let main_time = std::fs::metadata(&plan.compiles[0].obj)
+            .unwrap()
+            .modified()
+            .unwrap();
+        replace_archive(9);
+        assert_eq!(run(), Some(9), "stale link with ninja={}", ninja.is_some());
+        assert_eq!(
+            std::fs::metadata(&plan.compiles[0].obj)
+                .unwrap()
+                .modified()
+                .unwrap(),
+            main_time
+        );
+    }
 }
 
 // COFF linkers do not support the relocatable link used for the intermediate.

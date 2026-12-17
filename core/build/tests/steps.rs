@@ -32,6 +32,7 @@ fn plan(dir: &Path, clang: &Path, bodies: &[&str]) -> Plan {
         compiles,
         output: dir.join("program"),
         link_flags: Vec::new(),
+        link_inputs: Vec::new(),
         pools: Vec::new(),
         root: None,
     }

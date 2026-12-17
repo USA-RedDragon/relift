@@ -422,6 +422,7 @@ pub(crate) fn compile_layers(
             compiles: rt_plan_compiles,
             output: rt_o.clone(),
             link_flags: ["-r", "-nostdlib"].map(String::from).into(),
+            link_inputs: vec![],
             pools,
             root: root.clone(),
         };
@@ -512,6 +513,7 @@ pub(crate) fn compile_layers(
         asm: extras.assembler(),
         compiles,
         output: exe,
+        link_inputs: extra_libs.to_vec(),
         link_flags: link
             .into_iter()
             .chain(extra_libs.iter().map(|l| l.display().to_string()))

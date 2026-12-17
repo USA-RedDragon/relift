@@ -542,6 +542,7 @@ fn build(
         compiles,
         output: work.join("joined.o"),
         link_flags: vec!["-nostdlib".into(), "-r".into()],
+        link_inputs: vec![],
         pools: vec![],
         root: None,
     };

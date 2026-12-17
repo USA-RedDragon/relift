@@ -401,6 +401,7 @@ int main(void) { return !driver || !expected || puts(expected) < 0; }
                 .into(),
             output: dir.join("check"),
             link_flags: vec![],
+            link_inputs: vec![],
             pools: vec![],
         };
         relift_cache::write_if_changed(

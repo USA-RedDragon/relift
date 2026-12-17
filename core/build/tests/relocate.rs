@@ -47,6 +47,7 @@ fn plan(root: &Path, clang: &Path) -> (Plan, PathBuf) {
         compiles,
         output: dir.join("program"),
         link_flags: Vec::new(),
+        link_inputs: Vec::new(),
         pools: Vec::new(),
         root: Some(root.to_path_buf()),
     };
