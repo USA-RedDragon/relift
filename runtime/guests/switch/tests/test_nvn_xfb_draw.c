@@ -405,6 +405,32 @@ static void restart_stop(bool conflict)
 TEST(nvn_restart_stop_reports_arena_exhaustion) { restart_stop(false); }
 TEST(nvn_restart_stop_reports_conflicting_vertex) { restart_stop(true); }
 
+static void restart_strip(uint32_t type)
+{
+    capture f = { 0 };
+    setup(&f);
+    if (!f.r.st)
+        return;
+    const uint32_t indices[] = { 0, 1, 2, 0x1234002a, 3, 4, 5 };
+    for (uint32_t i = 0; i < 7; i++)
+        memcpy(t_mem() + f.at + 512 + (i << type), &indices[i], 1u << type);
+    const nvn_cmd cmds[] = {
+        { .op = NVN_CMD_SET_PRIMITIVE_RESTART, .x = { 0, 1, indices[3] } },
+        { .op = NVN_CMD_BEGIN_TRANSFORM_FEEDBACK },
+        { .op = NVN_CMD_DRAW_ELEMENTS, .x = { 0, 5, type, 7, f.gpu + 512 } },
+        { .op = NVN_CMD_END_TRANSFORM_FEEDBACK, .x = { 0, f.gpu + 544 } },
+    };
+    for (uint32_t i = 0; i < sizeof cmds / sizeof cmds[0]; i++)
+        CHECK_EQ(nvn_draw_cmd(&f.r, &cmds[i]), RL_OK);
+    finish(&f);
+    CHECK_EQ(rl_ld32(t_mem(), f.at + 548), 32u);
+    const uint32_t words[] = { 0, 1, 1, 2, 3, 4, 4, 5, 0xeeeeeeee };
+    CHECK_EQ(memcmp(t_mem() + f.at, words, sizeof words), 0);
+}
+
+TEST(nvn_restart_strip_rewrites_halfwords_in_the_upload_arena) { restart_strip(1); }
+TEST(nvn_restart_strip_rewrites_words_in_the_upload_arena) { restart_strip(2); }
+
 static void recapture(bool mirror)
 {
     capture f = { 0 };

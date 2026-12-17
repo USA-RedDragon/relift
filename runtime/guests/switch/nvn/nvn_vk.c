@@ -13884,16 +13884,15 @@ void nvn_arena_zero(uint64_t *dirty, uint8_t *map, uint64_t p0, uint64_t p1)
     }
 }
 
-bool nvn_vk_upload_bytes(replay *r, const void *src, uint64_t n, uint64_t pad, uint64_t align, uint64_t *off)
+static bool reserve_upload(replay *r, uint64_t n, uint64_t pad, uint64_t align, uint64_t *off, void *site)
 {
     uint64_t total = n > pad ? n : pad;
     up_stat[3]++;
     up_stat[4] += total;
     if (kind_on()) {
-        void *at = __builtin_return_address(0);
         for (uint32_t i = 0; i < 64; i++)
-            if (up_sites.at[i] == at || !up_sites.at[i]) {
-                up_sites.at[i] = at;
+            if (up_sites.at[i] == site || !up_sites.at[i]) {
+                up_sites.at[i] = site;
                 up_sites.n[i]++;
                 up_sites.bytes[i] += total;
                 break;
@@ -13907,7 +13906,6 @@ bool nvn_vk_upload_bytes(replay *r, const void *src, uint64_t n, uint64_t pad, u
     }
     if (total > g.arena.size)
         return false;
-    memcpy(g.arena.map + at, src, n);
     rl_gpumem_count(RL_GPUMEM_UPLOAD_BYTES, n);
     if (total > n) {
         if (arena_tracking()) {
@@ -13921,6 +13919,21 @@ bool nvn_vk_upload_bytes(replay *r, const void *src, uint64_t n, uint64_t pad, u
     }
     g.arena_used = at + total;
     *off = at;
+    return true;
+}
+
+void *nvn_vk_reserve_upload(replay *r, uint64_t n, uint64_t align, uint64_t *off)
+{
+    if (!reserve_upload(r, n, 0, align, off, __builtin_return_address(0)))
+        return NULL;
+    return g.arena.map + *off;
+}
+
+bool nvn_vk_upload_bytes(replay *r, const void *src, uint64_t n, uint64_t pad, uint64_t align, uint64_t *off)
+{
+    if (!reserve_upload(r, n, pad, align, off, __builtin_return_address(0)))
+        return false;
+    memcpy(g.arena.map + *off, src, n);
     return true;
 }
 

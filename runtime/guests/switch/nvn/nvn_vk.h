@@ -2329,6 +2329,8 @@ VkImageView nvn_vk_storage_view(const vimg *v, VkImageViewType t, VkFormat f, ui
  * VK_FORMAT_UNDEFINED.
  */
 VkFormat nvn_vk_view_format(const vimg *v, uint32_t format, VkImageAspectFlags *aspect);
+/** @brief Reserve n mapped bytes at *off, or NULL on failure. Fill before any operation that can flush the batch. */
+void *nvn_vk_reserve_upload(replay *r, uint64_t n, uint64_t align, uint64_t *off);
 /** @brief Copies n host bytes into the arena (zero-filled to pad bytes); offset of the copy in *off. */
 bool nvn_vk_upload_bytes(replay *r, const void *src, uint64_t n, uint64_t pad, uint64_t align, uint64_t *off);
 /** @brief Mark chunks touched by the upload [at, at+n) in the arena's dirty bitmap. */
