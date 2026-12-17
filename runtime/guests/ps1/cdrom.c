@@ -387,6 +387,11 @@ static void command(rl_ps1 *m)
         if (cmd != 0x03)
             NEED(0);
         DISC();
+        /* psx-spx "ReadN and ReadS cause errors if you're trying to read an unlicensed CD or CD-R without a mod chip" (and Secret Unlock lifts it); the error code is not documented: inferred ERR_NOT_READY */
+        if (cmd != 0x03 && !c->unlocked && !rl_ps1_disc_region(c->disc)) {
+            error(m, ERR_NOT_READY);
+            return;
+        }
         respond_stat(m, 3);
         if (cmd == 0x03 && n == 1 && p[0]) {
             rl_ps1_track tr;
@@ -916,6 +921,8 @@ void rl_ps1_cd_open_shell(rl_ps1 *m)
     c->shell_open = true;
     c->disc = NULL;
     c->scex = 0;
+    c->unlock_stage = 0;
+    c->unlocked = false;
     c->due[CD_SPUN_UP] = UINT64_MAX;
     c->due[CD_SECOND] = UINT64_MAX;
     c->second = 0;
