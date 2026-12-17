@@ -36,7 +36,7 @@ fn battery_save_rejections_preserve_the_original_file() {
     ];
     rom[0x150..0x150 + code.len()].copy_from_slice(&code);
     synth::fix_checksums(&mut rom);
-    fs::write(&image, rom).unwrap();
+    relift_cache::write_if_changed(&image, &rom).unwrap();
     let cache_arg = cache.to_str().unwrap();
     for args in [
         vec!["--cache-dir", cache_arg, "import", image.to_str().unwrap()],
@@ -73,7 +73,7 @@ fn battery_save_rejections_preserve_the_original_file() {
     assert_eq!((original.len(), original[0]), (0x2000, 0x5a));
 
     let unreadable = vec![0xa5; original.len()];
-    fs::write(&save, &unreadable).unwrap();
+    relift_cache::write_if_changed(&save, &unreadable).unwrap();
     fs::set_permissions(&save, fs::Permissions::from_mode(0o000)).unwrap();
     // Root can read mode-000 files; that run still exercises the length checks below.
     let read_error = fs::File::open(&save).is_err();
@@ -81,10 +81,10 @@ fn battery_save_rejections_preserve_the_original_file() {
     fs::set_permissions(&save, fs::Permissions::from_mode(0o600)).unwrap();
     let unreadable_after = fs::read(&save).unwrap();
 
-    fs::write(&save, [0xa5; 17]).unwrap();
+    relift_cache::write_if_changed(&save, &[0xa5; 17]).unwrap();
     let short_err = run();
     let short_after = fs::read(&save).unwrap();
-    fs::write(&save, vec![0x7b; original.len() + 1]).unwrap();
+    relift_cache::write_if_changed(&save, &vec![0x7b; original.len() + 1]).unwrap();
     let long_err = run();
     let long_after = fs::read(&save).unwrap();
 
@@ -127,10 +127,10 @@ fn check_starts_both_devices_with_the_battery_image() {
     ];
     rom[0x150..0x150 + code.len()].copy_from_slice(&code);
     synth::fix_checksums(&mut rom);
-    fs::write(&image, rom).unwrap();
+    relift_cache::write_if_changed(&image, &rom).unwrap();
     let mut battery = vec![0; 0x2000];
     battery[0] = 0x5a;
-    fs::write(&save, &battery).unwrap();
+    relift_cache::write_if_changed(&save, &battery).unwrap();
     let cache_arg = cache.to_str().unwrap();
     for args in [
         vec!["--cache-dir", cache_arg, "import", image.to_str().unwrap()],

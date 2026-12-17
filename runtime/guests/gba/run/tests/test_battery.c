@@ -33,8 +33,8 @@ static void play(const char *path, bool write)
 
 TEST(clean_gba_exit_does_not_create_a_battery_image)
 {
-    char dir[] = "gba-battery.XXXXXX", save[256];
-    CHECK(mkdtemp(dir));
+    char dir[PATH_MAX], save[PATH_MAX + 64];
+    CHECK(t_mkdtemp(dir, sizeof dir, "gba-battery.XXXXXX"));
     snprintf(save, sizeof save, "%s/cart.sav", dir);
     play(save, false);
     CHECK(access(save, F_OK) != 0);
@@ -44,8 +44,8 @@ TEST(clean_gba_exit_does_not_create_a_battery_image)
 
 TEST(dirty_gba_exit_creates_a_battery_image)
 {
-    char dir[] = "gba-battery.XXXXXX", save[256];
-    CHECK(mkdtemp(dir));
+    char dir[PATH_MAX], save[PATH_MAX + 64];
+    CHECK(t_mkdtemp(dir, sizeof dir, "gba-battery.XXXXXX"));
     snprintf(save, sizeof save, "%s/cart.sav", dir);
     play(save, true);
     FILE *f = fopen(save, "rb");
@@ -60,8 +60,8 @@ TEST(dirty_gba_exit_creates_a_battery_image)
 
 static void rejected_battery_is_kept(bool write)
 {
-    char dir[] = "gba-battery.XXXXXX", save[256];
-    CHECK(mkdtemp(dir));
+    char dir[PATH_MAX], save[PATH_MAX + 64];
+    CHECK(t_mkdtemp(dir, sizeof dir, "gba-battery.XXXXXX"));
     snprintf(save, sizeof save, "%s/cart.sav", dir);
     FILE *f = fopen(save, "wb");
     CHECK(f);

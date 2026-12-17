@@ -224,7 +224,7 @@ static int run_once(rl_nds_run *r, uint8_t first9) { return run_mode(r, first9, 
 #include <unistd.h>
 
 static atomic_bool backup_live, background_returned;
-static char battery_path[256];
+static char battery_path[PATH_MAX + 16];
 static bool saved_in_event, saved_before_halt, shutdown_pending, shutdown_before_tick;
 
 static void write_backup(nds_backup *b, uint8_t byte)
@@ -292,8 +292,8 @@ static void run_background_save(bool return_before_tick)
     static const rl_window_backend backend = {
         .name = "test-nds-background", .init = test_window_init, .run = test_window_run, .wake = test_window_wake,
     };
-    char dir[] = "nds-battery.XXXXXX";
-    CHECK(mkdtemp(dir));
+    char dir[PATH_MAX];
+    CHECK(t_mkdtemp(dir, sizeof dir, "nds-battery.XXXXXX"));
     snprintf(battery_path, sizeof battery_path, "%s/backup.sav", dir);
     make_rom(0x90);
     make_program();
