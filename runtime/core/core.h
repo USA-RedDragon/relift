@@ -95,7 +95,7 @@ typedef struct rl_guest_desc {
     uint64_t page_size;
     /** @brief Widest guest address space the guest layer reserves, in bits (rl_vm_init refuses more). */
     uint32_t address_bits;
-    /** @brief Rate of the guest's clock in ticks per second (rl_ns_to_ticks). */
+    /** @brief Numerator of the guest's clock rate in ticks per second (rl_ns_to_ticks). */
     uint64_t tick_hz;
     /**
      * @brief Whether the guest's lifted code sets write marks (RL_DIRTY_SHIFT in relift/abi_core.h): rl_vm_init then
@@ -103,6 +103,8 @@ typedef struct rl_guest_desc {
      * write_marks) exactly when this is set: marks with no table write outside the reservation.
      */
     bool write_marks;
+    /** @brief Denominator of tick_hz; zero means one for integral rates. */
+    uint32_t tick_hz_denominator;
 } rl_guest_desc;
 
 /**

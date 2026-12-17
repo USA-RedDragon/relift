@@ -493,6 +493,18 @@ TEST(core_clock_uses_the_guest_rate)
     CHECK(d <= rl_ns_to_ticks(t1 - t0) + 1);
 }
 
+TEST(core_clock_converts_a_fractional_guest_rate_in_both_directions)
+{
+    rl_guest_desc guest = fake_guest;
+    guest.tick_hz = 11;
+    guest.tick_hz_denominator = 3;
+    CHECK_EQ(rl_core_init(&guest, &fake_cpu), 0);
+    CHECK_EQ(rl_ns_to_ticks(2999999999ull), 10u);
+    CHECK_EQ(rl_ns_to_ticks(3000000000ull), 11u);
+    CHECK_EQ(rl_ticks_to_ns(1), 272727272u);
+    CHECK_EQ(rl_ticks_to_ns(11), 3000000000ull);
+}
+
 TEST(core_guest_byte_order)
 {
     CHECK_EQ(rl_core_init(&fake_guest, &fake_cpu), 0);
