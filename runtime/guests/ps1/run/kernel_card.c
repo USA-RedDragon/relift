@@ -212,7 +212,7 @@ static int open_file(rl_ps1 *m, ps1_card_bios *bios, const uint8_t *image, const
     if (!chain_read(image, head, false, &chain))
         return -IOERR;
     bios->fd[fd] = (ps1_card_fd){.insertion = rl_ps1_card_insertion(m, path->slot),
-                                .opened_at_write = rl_ps1_card_writes(m, path->slot),
+                                .opened_at_raw = rl_ps1_card_raw_generation(m, path->slot),
                                 .mode = mode, .slot = path->slot, .head = (uint8_t)head};
     return (int)fd;
 }
@@ -229,7 +229,7 @@ static int transfer_file(rl_ps1 *m, ps1_card_fd *file, uint32_t addr, uint32_t l
     if (!formatted(image) || !chain_read(image, file->head, false, &chain))
         return -IOERR;
     for (unsigned i = 0; i < chain.count; ++i)
-        if (rl_ps1_card_raw_changed(m, file->slot, chain.block[i], 1, file->opened_at_write))
+        if (rl_ps1_card_raw_changed(m, file->slot, chain.block[i], 1, file->opened_at_raw))
             return -IOERR;
     if (file->pos % SECTOR_BYTES || len % SECTOR_BYTES || file->pos > chain.size)
         return -INVAL;
@@ -252,7 +252,7 @@ static int transfer_file(rl_ps1 *m, ps1_card_fd *file, uint32_t addr, uint32_t l
             bytes = len - n;
         uint32_t offset = chain.block[pos / BLOCK_BYTES] * BLOCK_BYTES + within;
         if (write && request && rl_ps1_card_raw_changed(m, file->slot, offset / SECTOR_BYTES,
-                (bytes + SECTOR_BYTES - 1) / SECTOR_BYTES, request->submitted_at_write))
+                (bytes + SECTOR_BYTES - 1) / SECTOR_BYTES, request->submitted_at_raw))
             return -IOERR;
         extents[count].offset = offset;
         extents[count++].size = bytes;
@@ -445,7 +445,7 @@ static bool files(rl_ctx *c, uint8_t *mem, ps1_card_bios *bios, uint32_t fn)
             bios->pending = (ps1_card_request){.op = write ? REQ_WRITE : REQ_READ, .slot = f->slot,
                                                 .fd = fd, .addr = b, .size = d, .insertion = f->insertion,
                                                 .submitted_vblank = rl_ps1_vblanks(m),
-                                                .submitted_at_write = rl_ps1_card_writes(m, f->slot)};
+                                                .submitted_at_raw = rl_ps1_card_raw_generation(m, f->slot)};
             return file_result(c, mem, bios, 0, 0, false);
         }
         int got = transfer_file(m, f, b, d, write, NULL);
@@ -515,7 +515,7 @@ bool ps1_kernel_card_call(rl_ctx *c, uint8_t *mem, char vector, uint32_t fn)
                                        .slot = slot, .addr = c->r[6], .sector = c->r[5],
                                        .insertion = port == slot * 16u ? rl_ps1_card_insertion(c->machine, slot) : 0,
                                        .submitted_vblank = rl_ps1_vblanks(c->machine),
-                                       .submitted_at_write = rl_ps1_card_writes(c->machine, slot)};
+                                       .submitted_at_raw = rl_ps1_card_raw_generation(c->machine, slot)};
     c->r[2] = 1;
     return true;
 }
@@ -543,7 +543,7 @@ void ps1_kernel_card_vblank(rl_ctx *c, uint8_t *mem)
         } else {
             uint8_t *ram = guest_ram(m, p.addr, SECTOR_BYTES);
             uint32_t offset = p.sector * SECTOR_BYTES;
-            if (!ram || (p.op == REQ_SECTOR_WRITE && rl_ps1_card_raw_changed(m, p.slot, p.sector, 1, p.submitted_at_write))) {
+            if (!ram || (p.op == REQ_SECTOR_WRITE && rl_ps1_card_raw_changed(m, p.slot, p.sector, 1, p.submitted_at_raw))) {
                 bios->error = ram ? IOERR : INVAL;
                 spec = CARD_ERROR;
             } else if (p.op == REQ_SECTOR_WRITE) {

@@ -394,7 +394,7 @@ fn bios_card_rejects_stale_requests_and_preserves_console_fds() {
 /// complete on the shared image, and overlong card names notify on failure.
 #[test]
 fn bios_card_raw_writes_cannot_retarget_or_race_a_bios_file() {
-    run_card_phases("bu-conflicts", &["9", "10", "11", "12", "13"]);
+    run_card_phases("bu-conflicts", &["9", "10", "11", "12", "13", "14"]);
 }
 
 fn run_card_phases(name: &str, phases: &[&str]) {

@@ -136,8 +136,11 @@ static bool card_store(ps1_sio_card *c, uint32_t offset, const uint8_t *src, uin
 
 static void card_store_sector(ps1_sio_card *c, uint32_t sector, const uint8_t *src)
 {
-    if (card_store(c, sector * 128u, src, 128))
-        c->raw_modified[sector] = c->dirty;
+    bool changed = card_store(c, sector * 128u, src, 128);
+    /* A byte-identical directory rewrite can still publish replacement file
+     * data. Invalidate open descriptors without marking the image dirty. */
+    if (changed || (sector >= 1 && sector <= 15))
+        c->raw_stamp[sector] = ++c->raw_generation;
 }
 
 /** @brief The memory card takes byte o (psx-spx "Memory Card Read/Write Commands", a Sony card). */
@@ -611,12 +614,17 @@ bool rl_ps1_card_write_sector(rl_ps1 *m, uint32_t slot, uint32_t sector, const u
     return true;
 }
 
+uint64_t rl_ps1_card_raw_generation(const rl_ps1 *m, uint32_t slot)
+{
+    return slot < 2 ? m->sio.card[slot].raw_generation : 0;
+}
+
 bool rl_ps1_card_raw_changed(const rl_ps1 *m, uint32_t slot, uint32_t sector, uint32_t count, uint64_t since)
 {
     if (slot >= 2 || sector > RL_PS1_CARD_SIZE / 128 || count > RL_PS1_CARD_SIZE / 128 - sector)
         return true;
     for (uint32_t i = 0; i < count; ++i)
-        if (m->sio.card[slot].raw_modified[sector + i] > since)
+        if (m->sio.card[slot].raw_stamp[sector + i] > since)
             return true;
     return false;
 }
