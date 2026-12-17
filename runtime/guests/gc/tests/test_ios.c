@@ -266,6 +266,25 @@ TEST(wii_ios_es_metadata_reload)
     CHECK_EQ(call(s,2,fd,0,0,0,0,0),-4);
     rl_ios_free(s);
 }
+TEST(wii_ios_es_a_disc_ticket_has_no_consumption_limits)
+{
+    /* ES_GetConsumption(u64 ticket id, tiklimit *limits, u32 *count) (WiiBrew /dev/es): a disc title's ticket
+     * carries no play-time or launch-count limits, so the call succeeds with a count of 0, also without a limits
+     * buffer. */
+    rl_wii_ios *s=start();
+    int fd=device(s,"/dev/es");
+    CHECK(fd>=0);
+    vec(0,0x400,8);put(0x400,0x10000);memcpy(ram+0x404,"TEST",4);
+    vec(1,0x500,0x60);vec(2,0x580,4);put(0x580,0xffffffff);
+    CHECK_EQ(call(s,7,fd,0x16,1,2,0x300,0),0);
+    CHECK_EQ(get(0x580),0);
+    vec(1,0,0);put(0x580,0xffffffff);
+    CHECK_EQ(call(s,7,fd,0x16,1,2,0x300,0),0);
+    CHECK_EQ(get(0x580),0);
+    vec(2,0x580,2);
+    CHECK_EQ(call(s,7,fd,0x16,1,2,0x300,0),-4);
+    rl_ios_free(s);
+}
 TEST(wii_ios_di)
 {
     rl_wii_ios *s=start();
