@@ -1620,8 +1620,9 @@ int nvn_draw_fixed_state(replay *r, pipe_key *k)
             return rc;
     }
     if (st->depth.v) {
-        k->depth = st->depth.v->aspect & VK_IMAGE_ASPECT_DEPTH_BIT ? st->depth.v->format : VK_FORMAT_UNDEFINED;
-        k->stencil = st->depth.v->aspect & VK_IMAGE_ASPECT_STENCIL_BIT ? st->depth.v->format : VK_FORMAT_UNDEFINED;
+        VkImageAspectFlags ds_aspects = nvn_vk_guest_aspect(st->depth.v);
+        k->depth = ds_aspects & VK_IMAGE_ASPECT_DEPTH_BIT ? st->depth.v->format : VK_FORMAT_UNDEFINED;
+        k->stencil = ds_aspects & VK_IMAGE_ASPECT_STENCIL_BIT ? st->depth.v->format : VK_FORMAT_UNDEFINED;
     }
     k->cull = VK_CULL_MODE_NONE;
     k->front = VK_FRONT_FACE_COUNTER_CLOCKWISE;

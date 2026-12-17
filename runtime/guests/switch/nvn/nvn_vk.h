@@ -1227,6 +1227,8 @@ void nvn_vk_alias_counts(uint64_t *lists, uint64_t *steps);
 bool nvn_trace_ring_write(uint64_t frame, const char *path);
 /** @brief The levels and layers of an image's host image (nvn_vk.c). */
 VkImageSubresourceRange nvn_vk_image_range(const vimg *v);
+/** @brief The guest aspect(s), excluding an extra aspect present only in the Vulkan fallback storage. */
+VkImageAspectFlags nvn_vk_guest_aspect(const vimg *v);
 /**
  * @brief The range of a barrier over all of v: every level and every layer as VK_REMAINING_*, which for a 3D image
  * made 2D-array compatible means its whole depth whether or not the host has maintenance9.
