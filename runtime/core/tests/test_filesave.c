@@ -20,16 +20,17 @@ TEST(an_unchanged_save_keeps_the_inode_but_changed_bytes_replace_it)
 {
     char dir[] = "filesave_unchanged_XXXXXX";
     CHECK(mkdtemp(dir) != NULL);
-    char path[256], tmp[512];
+    char path[256];
     snprintf(path, sizeof path, "%s/device.json", dir);
     static const char *const contents[] = { "{}\n", "{}\n", "[]\n", "[]\n\n" };
     ino_t prev = 0;
     for (size_t i = 0; i < sizeof contents / sizeof *contents; ++i) {
-        FILE *f = rl_file_save_begin(path, tmp, sizeof tmp);
+        rl_file_save save;
+        FILE *f = rl_file_save_begin(&save, path, NULL);
         CHECK(f != NULL);
         CHECK(fputs(contents[i], f) >= 0);
-        CHECK(rl_file_save_end_if_changed(f, tmp, path, true));
-        CHECK(access(tmp, F_OK) != 0);
+        CHECK_EQ(rl_file_save_end_if_changed(&save, true),
+                 i == 1 ? RL_FILE_SAVE_UNCHANGED : RL_FILE_SAVE_COMMITTED);
         struct stat st;
         CHECK_EQ(stat(path, &st), 0);
         CHECK_EQ(st.st_size, strlen(contents[i]));
@@ -56,10 +57,10 @@ static int save_many(const char *path, int fill)
     memset(buf, fill, sizeof buf);
     int failed = 0;
     for (int i = 0; i < SAVES; i++) {
-        char tmp[512];
-        FILE *f = rl_file_save_begin(path, tmp, sizeof tmp);
+        rl_file_save save;
+        FILE *f = rl_file_save_begin(&save, path, NULL);
         bool ok = f && fwrite(buf, 1, sizeof buf, f) == sizeof buf;
-        if (!rl_file_save_end(f, tmp, path, ok))
+        if (!rl_file_save_complete(rl_file_save_end(&save, ok)))
             failed++;
     }
     return failed;
@@ -113,17 +114,17 @@ TEST(a_failed_save_leaves_the_old_file_and_no_temporary)
 {
     char dir[] = "filesave_fail_XXXXXX";
     CHECK(mkdtemp(dir) != NULL);
-    char path[256], tmp[512];
+    char path[256];
     snprintf(path, sizeof path, "%s/f.bin", dir);
-    FILE *f = rl_file_save_begin(path, tmp, sizeof tmp);
+    rl_file_save save;
+    FILE *f = rl_file_save_begin(&save, path, NULL);
     CHECK(f != NULL);
     fputs("old", f);
-    CHECK(rl_file_save_end(f, tmp, path, true));
-    f = rl_file_save_begin(path, tmp, sizeof tmp);
+    CHECK_EQ(rl_file_save_end(&save, true), RL_FILE_SAVE_COMMITTED);
+    f = rl_file_save_begin(&save, path, NULL);
     CHECK(f != NULL);
     fputs("new, half written", f);
-    CHECK(!rl_file_save_end(f, tmp, path, false));
-    CHECK(access(tmp, F_OK) != 0);
+    CHECK_EQ(rl_file_save_end(&save, false), RL_FILE_SAVE_FAILED);
     char got[8] = { 0 };
     f = fopen(path, "rb");
     CHECK(f != NULL);

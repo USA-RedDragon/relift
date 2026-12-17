@@ -1304,24 +1304,57 @@ RL_RUNTIME_API uint8_t *rl_mem_base(void);
 /** @brief Sets the guest memory base (the guest layer calls this after it reserves the space). */
 RL_RUNTIME_API void rl_set_mem_base(uint8_t *base);
 
+typedef enum rl_file_save_result {
+    RL_FILE_SAVE_FAILED,             /**< Not replaced; old image intact (or still absent). */
+    RL_FILE_SAVE_COMMITTED,          /**< New image is visible and the durability checks succeeded. */
+    RL_FILE_SAVE_DURABILITY_UNKNOWN, /**< New image is visible; durability could not be confirmed. */
+    RL_FILE_SAVE_UNCHANGED,          /**< Old image was already identical and was not replaced. */
+    RL_FILE_SAVE_CLEANUP_FAILED,     /**< Not replaced; the temporary could not be deleted. */
+} rl_file_save_result;
+
+/** @brief The requested image is already visible; do not retry on a durability warning. */
+static inline bool rl_file_save_complete(rl_file_save_result result)
+{
+    return result == RL_FILE_SAVE_COMMITTED || result == RL_FILE_SAVE_DURABILITY_UNKNOWN ||
+           result == RL_FILE_SAVE_UNCHANGED;
+}
+
+/** @brief Private transaction state; initialize with rl_file_save_begin, release with rl_file_save_end. */
+typedef struct rl_file_save {
+    FILE *file;
+    const char *path;
+    rl_file_save_result begin_error;
+#if defined(_WIN32)
+    wchar_t *target, *tmp;
+#else
+    char *tmp;
+#endif
+} rl_file_save;
+
 /**
- * @brief Starts replacing the file at path: opens a temporary beside it whose name no other writer (thread or
- * process) uses, and puts that name in tmp. NULL when it cannot be opened.
+ * @brief Opens an exclusive temporary for replacing path (UTF-8 on Windows), using stage as the temporary
+ * name prefix if non-NULL, otherwise path. Keep path alive until end. Do not close the returned stream;
+ * end consumes it. If NULL is returned, end is optional and reports the begin outcome, including a cleanup failure.
  */
-RL_RUNTIME_API FILE *rl_file_save_begin(const char *path, char *tmp, size_t n);
+RL_RUNTIME_API FILE *rl_file_save_begin(rl_file_save *save, const char *path, const char *stage);
 /**
- * @brief Ends a replacement: with ok, syncs and closes f and renames tmp over path; otherwise, or if replacement
- * fails, removes tmp and leaves path as it was. A false return after replacement means the new file is visible
- * but its directory entry could not be synced.
+ * @brief If ok, flushes, syncs and closes the stream, then atomically replaces the destination.
+ * Failures before replacement leave the previous image intact. Durability and cleanup failures log a warning.
  */
-RL_RUNTIME_API bool rl_file_save_end(FILE *f, const char *tmp, const char *path, bool ok);
+RL_RUNTIME_API rl_file_save_result rl_file_save_end(rl_file_save *save, bool ok);
 /** @brief Like rl_file_save_end, but discards an identical temporary without syncing or replacing the old file. */
-RL_RUNTIME_API bool rl_file_save_end_if_changed(FILE *f, const char *tmp, const char *path, bool ok);
+RL_RUNTIME_API rl_file_save_result rl_file_save_end_if_changed(rl_file_save *save, bool ok);
 /** @brief Convert a path from the C main() argv encoding to the save API's encoding. */
 RL_RUNTIME_API bool rl_file_save_cli_path(char *out, size_t size, const char *arg);
+/* A Windows path can take up to three UTF-8 bytes per Windows UTF-16 code unit. */
+#if defined(_WIN32)
+#define RL_FILE_SAVE_PATH_CAP (32767u * 3u + 1u)
+#else
+#define RL_FILE_SAVE_PATH_CAP 4096
+#endif
 /** @brief Open a saved image for binary reading. Save paths are UTF-8 on Windows. */
 RL_RUNTIME_API FILE *rl_file_save_open(const char *path);
 /** @brief Atomically write a whole image, creating parent directories as needed. */
-RL_RUNTIME_API bool rl_file_save_write(const char *path, const void *data, size_t len);
+RL_RUNTIME_API rl_file_save_result rl_file_save_write(const char *path, const void *data, size_t len);
 
 #endif

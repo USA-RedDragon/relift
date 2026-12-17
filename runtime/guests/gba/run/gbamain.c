@@ -46,7 +46,7 @@ typedef struct host {
     uint32_t png_every;
     const char *dump;
     uint64_t next_ns;
-    char save[4096];
+    char save[RL_FILE_SAVE_PATH_CAP];
     rl_audio_out *out;
     const char *wav;
     int16_t *wav_pcm;
@@ -429,7 +429,7 @@ int rl_gba_main(const rl_gba_program *p, int argc, char **argv)
     H.p = p;
     const char *save = NULL;
 #if defined(_WIN32)
-    char save_arg[4096];
+    char save_arg[RL_FILE_SAVE_PATH_CAP];
 #endif
     bool no_save = false, headless = false;
     rl_gba_declare_settings();

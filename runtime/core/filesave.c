@@ -16,30 +16,31 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <fcntl.h>
+#include <sys/stat.h>
 
 #if defined(_WIN32)
 #include <direct.h>
 #include <io.h>
 #include <process.h>
 #include <windows.h>
+#include <wchar.h>
 #else
-#include <fcntl.h>
-#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
 static _Atomic unsigned g_count;
 
 #if defined(_WIN32)
-static wchar_t *wide_path(const char *path)
+static wchar_t *to_wide(const char *path, unsigned cp, DWORD flags)
 {
-    int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, NULL, 0);
+    int n = MultiByteToWideChar(cp, flags, path, -1, NULL, 0);
     if (!n) {
         errno = EINVAL;
         return NULL;
     }
     wchar_t *wide = malloc((size_t)n * sizeof *wide);
-    if (wide && !MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, n)) {
+    if (wide && !MultiByteToWideChar(cp, flags, path, -1, wide, n)) {
         free(wide);
         errno = EINVAL;
         return NULL;
@@ -47,38 +48,92 @@ static wchar_t *wide_path(const char *path)
     return wide;
 }
 
-static FILE *save_open(const char *path, bool write)
+static wchar_t *wide_path(const char *path)
 {
-    wchar_t *wide = wide_path(path);
-    if (!wide)
+    wchar_t *in = to_wide(path, CP_UTF8, MB_ERR_INVALID_CHARS);
+    if (!in)
         return NULL;
-    FILE *f = _wfopen(wide, write ? L"wb" : L"rb");
-    free(wide);
-    return f;
+    /* The path helpers can append a component with '/' even to a verbatim prefix. */
+    for (wchar_t *p = in; *p; p++)
+        if (*p == L'/')
+            *p = L'\\';
+    if (!wcsncmp(in, L"\\\\?\\", 4) || !wcsncmp(in, L"\\\\.\\", 4))
+        return in;
+
+    /* Resolve relative paths and dot segments before switching off Win32 normalization. */
+    DWORD n = GetFullPathNameW(in, 0, NULL, NULL);
+    if (!n || n > 32767) {
+        free(in);
+        errno = n ? ENAMETOOLONG : EINVAL;
+        return NULL;
+    }
+    /* Reserve room to prepend either the drive or UNC prefix without another allocation. */
+    wchar_t *out = malloc(((size_t)n + 8) * sizeof *out);
+    if (!out) {
+        free(in);
+        return NULL;
+    }
+    wchar_t *full = out + 8;
+    DWORD got = GetFullPathNameW(in, n, full, NULL);
+    free(in);
+    if (!got || got >= n) {
+        free(out);
+        errno = EINVAL;
+        return NULL;
+    }
+    /* CreateDirectoryW has a lower legacy limit than opening a file. */
+    if (got < MAX_PATH - 12) {
+        wmemmove(out, full, (size_t)got + 1);
+    } else if (!wcsncmp(full, L"\\\\", 2)) {
+        wmemmove(out + 8, full + 2, (size_t)got - 1);
+        wmemcpy(out, L"\\\\?\\UNC\\", 8);
+    } else {
+        wmemmove(out + 4, full, (size_t)got + 1);
+        wmemcpy(out, L"\\\\?\\", 4);
+    }
+    if (wcslen(out) >= 32767) {
+        free(out);
+        errno = ENAMETOOLONG;
+        return NULL;
+    }
+    return out;
 }
 
-static int save_remove(const char *path)
+static bool make_parents(wchar_t *path)
 {
-    wchar_t *wide = wide_path(path);
-    if (!wide)
-        return -1;
-    int r = _wremove(wide);
-    free(wide);
-    return r;
+    /* Never attempt to create the drive root, UNC server/share or device namespace. */
+    wchar_t *p = path;
+    bool namespaced = !wcsncmp(p, L"\\\\?\\", 4) || !wcsncmp(p, L"\\\\.\\", 4);
+    if (namespaced)
+        p += 4;
+    if ((!namespaced && !wcsncmp(p, L"\\\\", 2)) ||
+        (namespaced && (p[0] == L'U' || p[0] == L'u') && (p[1] == L'N' || p[1] == L'n') &&
+         (p[2] == L'C' || p[2] == L'c') && p[3] == L'\\')) {
+        p = wcschr(p + (namespaced ? 4 : 2), L'\\');
+        if (p)
+            p = wcschr(p + 1, L'\\');
+    } else {
+        p = wcschr(p, L'\\');
+    }
+    while (p && (p = wcschr(p + 1, L'\\'))) {
+        *p = L'\0';
+        bool ok = _wmkdir(path) == 0 || errno == EEXIST;
+        *p = L'\\';
+        if (!ok)
+            return false;
+    }
+    return true;
 }
 
-static bool replace(const char *tmp, const char *path)
+static FILE *open_target(const rl_file_save *save) { return _wfopen(save->target, L"rb"); }
+static FILE *open_temporary(const rl_file_save *save) { return _wfopen(save->tmp, L"rb"); }
+static int remove_temporary(const rl_file_save *save) { return _wremove(save->tmp); }
+static bool replace(const rl_file_save *save)
 {
-    wchar_t *src = wide_path(tmp);
-    if (!src)
-        return false;
-    wchar_t *dst = wide_path(path);
-    bool ok = dst && MoveFileExW(src, dst, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
-    if (dst && !ok)
-        errno = EIO;
-    free(dst);
-    free(src);
-    return ok;
+    if (MoveFileExW(save->tmp, save->target, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        return true;
+    errno = EIO;
+    return false;
 }
 
 static bool sync_file(FILE *f)
@@ -93,9 +148,10 @@ static bool sync_file(FILE *f)
     return true;
 }
 #else
-static FILE *save_open(const char *path, bool write) { return fopen(path, write ? "wb" : "rb"); }
-static int save_remove(const char *path) { return remove(path); }
-static bool replace(const char *tmp, const char *path) { return rename(tmp, path) == 0; }
+static FILE *open_target(const rl_file_save *save) { return fopen(save->path, "rb"); }
+static FILE *open_temporary(const rl_file_save *save) { return fopen(save->tmp, "rb"); }
+static int remove_temporary(const rl_file_save *save) { return unlink(save->tmp); }
+static bool replace(const rl_file_save *save) { return rename(save->tmp, save->path) == 0; }
 
 static bool sync_fd(int fd)
 {
@@ -124,7 +180,7 @@ static bool sync_file(FILE *f)
 }
 
 #if !defined(__wasi__)
-static bool sync_parent(const char *path)
+static int open_parent(const char *path)
 {
     const char *slash = strrchr(path, '/');
     char *parent = NULL;
@@ -132,57 +188,180 @@ static bool sync_parent(const char *path)
         size_t len = (size_t)(slash - path);
         parent = malloc(len + 1);
         if (!parent)
-            return false;
+            return -1;
         memcpy(parent, path, len);
         parent[len] = '\0';
     }
-    int fd = open(parent ? parent : slash ? "/" : ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    int fd;
+    do {
+        fd = open(parent ? parent : slash ? "/" : ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    } while (fd < 0 && errno == EINTR);
+    int error = errno;
     free(parent);
-    if (fd < 0)
-        return false;
+    errno = error;
+    return fd;
+}
+
+static bool sync_and_close(int fd)
+{
     bool ok = sync_fd(fd);
-    int e = errno;
+    int error = errno;
+    /* Do not retry close: on supported hosts the descriptor may already be gone. */
     if (close(fd) != 0 && ok)
         return false;
-    errno = e;
+    errno = error;
     return ok;
 }
 #endif
+
+static bool make_parents(char *path)
+{
+    for (char *p = path + 1; *p; p++) {
+        if (*p != '/')
+            continue;
+        *p = '\0';
+        int r = mkdir(path, 0777);
+#if !defined(__wasi__)
+        if (r == 0) {
+            /* The later sync covers this directory's contents, not its own name. */
+            int fd = open_parent(path);
+            if (fd < 0 || !sync_and_close(fd)) {
+                *p = '/';
+                return false;
+            }
+        }
+#endif
+        *p = '/';
+        if (r != 0 && errno != EEXIST)
+            return false;
+    }
+    return true;
+}
 #endif
 
-FILE *rl_file_save_begin(const char *path, char *tmp, size_t n)
+static void report(const char *path, const char *message, int error)
 {
+    fprintf(stderr, "relift: %s: %s: %s\n", path, message, strerror(error));
+    errno = error;
+}
+
+static rl_file_save_result discard(const rl_file_save *save, rl_file_save_result result)
+{
+    int error = errno;
+    if (remove_temporary(save) != 0 && errno != ENOENT) {
+        report(save->path, "could not delete temporary save", errno);
+        return RL_FILE_SAVE_CLEANUP_FAILED;
+    }
+    errno = error;
+    return result;
+}
+
+static void free_paths(rl_file_save *save)
+{
+    int error = errno;
+    free(save->tmp);
+    save->tmp = NULL;
+#if defined(_WIN32)
+    free(save->target);
+    save->target = NULL;
+#endif
+    errno = error;
+}
+
+static FILE *save_begin(rl_file_save *save, const char *path, const char *stage, bool create_parents)
+{
+    *save = (rl_file_save){ .path = path, .begin_error = RL_FILE_SAVE_FAILED };
+    if (!path || !*path) {
+        errno = EINVAL;
+        return NULL;
+    }
 #if defined(_WIN32)
     long pid = (long)_getpid();
 #else
     long pid = (long)getpid();
 #endif
     unsigned k = atomic_fetch_add(&g_count, 1);
-    if (snprintf(tmp, n, "%s.%ld-%u.tmp", path, pid, k) >= (int)n)
+    if (!stage)
+        stage = path;
+    size_t cap = strlen(stage) + 64; /* pid, process-local counter, suffix */
+    char *tmp = malloc(cap);
+    if (!tmp)
         return NULL;
-    return save_open(tmp, true);
+    snprintf(tmp, cap, "%s.%ld-%u.tmp", stage, pid, k);
+#if defined(_WIN32)
+    save->target = wide_path(path);
+    if (save->target)
+        save->tmp = wide_path(tmp);
+    int error = errno;
+    free(tmp);
+    errno = error;
+    if (save->tmp && (!create_parents || make_parents(save->target))) {
+        int fd = _wopen(save->tmp, _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY | _O_NOINHERIT,
+                        _S_IREAD | _S_IWRITE);
+        if (fd >= 0) {
+            save->file = _fdopen(fd, "wb");
+            if (!save->file) {
+                error = errno;
+                _close(fd);
+                errno = error;
+                save->begin_error = discard(save, RL_FILE_SAVE_FAILED);
+            }
+        }
+    }
+#else
+    save->tmp = tmp;
+    if (!create_parents || make_parents(save->tmp))
+        save->file = fopen(save->tmp, "wbx");
+#endif
+    if (!save->file)
+        free_paths(save);
+    return save->file;
+}
+
+FILE *rl_file_save_begin(rl_file_save *save, const char *path, const char *stage)
+{
+    return save_begin(save, path, stage, false);
 }
 
 bool rl_file_save_cli_path(char *out, size_t size, const char *arg)
 {
 #if defined(_WIN32)
-    wchar_t wide[4096];
-    return size <= INT_MAX && MultiByteToWideChar(CP_ACP, 0, arg, -1, wide, 4096) &&
-           WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide, -1, out, (int)size, NULL, NULL);
+    if (size > INT_MAX)
+        return false;
+    wchar_t *wide = to_wide(arg, CP_ACP, 0);
+    if (!wide)
+        return false;
+    bool ok = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide, -1, out, (int)size, NULL, NULL) != 0;
+    free(wide);
+    return ok;
 #else
     int n = snprintf(out, size, "%s", arg);
     return n >= 0 && (size_t)n < size;
 #endif
 }
 
-FILE *rl_file_save_open(const char *path) { return save_open(path, false); }
-
-static bool same_contents(const char *tmp, const char *path)
+FILE *rl_file_save_open(const char *path)
 {
-    FILE *a = rl_file_save_open(path);
+#if defined(_WIN32)
+    wchar_t *wide = wide_path(path);
+    if (!wide)
+        return NULL;
+    FILE *f = _wfopen(wide, L"rb");
+    int error = errno;
+    free(wide);
+    errno = error;
+    return f;
+#else
+    return fopen(path, "rb");
+#endif
+}
+
+static bool same_contents(const rl_file_save *save)
+{
+    FILE *a = open_target(save);
     if (!a)
         return false;
-    FILE *b = save_open(tmp, false);
+    FILE *b = open_temporary(save);
     bool same = false;
     if (b) {
         unsigned char ab[4096], bb[4096];
@@ -200,86 +379,79 @@ static bool same_contents(const char *tmp, const char *path)
     return fclose(a) == 0 && same;
 }
 
-static bool save_end(FILE *f, const char *tmp, const char *path, bool ok, bool skip_equal)
+static rl_file_save_result finish(rl_file_save *save, bool ok, bool skip_equal)
 {
-    if (!f)
-        return false;
+    FILE *f = save->file;
     ok = ok && !ferror(f) && fflush(f) == 0;
-    if (ok && skip_equal && same_contents(tmp, path)) {
-        ok = fclose(f) == 0;
-        return save_remove(tmp) == 0 && ok;
-    }
-    ok = ok && sync_file(f);
-    if (fclose(f) != 0)
+    bool unchanged = ok && skip_equal && same_contents(save);
+    if (ok && !unchanged)
+        ok = sync_file(f);
+    int error = errno;
+    if (fclose(f) != 0 && ok) {
+        error = errno;
         ok = false;
-    if (!ok || !replace(tmp, path)) {
-        int e = errno;
-        save_remove(tmp);
-        errno = e;
-        return false;
     }
+    errno = error;
+    if (!ok || unchanged)
+        return discard(save, ok ? RL_FILE_SAVE_UNCHANGED : RL_FILE_SAVE_FAILED);
+
 #if defined(_WIN32) || defined(__wasi__)
-    /* Win32 replacement requested write-through. WASI hosts need not support syncing directories. */
-    return true;
+    /* Win32 uses a write-through move. WASI need not support syncing directories. */
+    return replace(save) ? RL_FILE_SAVE_COMMITTED : discard(save, RL_FILE_SAVE_FAILED);
 #else
-    /* The new file is already visible; report if its name could not be synced. */
-    return sync_parent(path);
+    /* All potentially fallible preparation must happen before the commit point. */
+    int parent = open_parent(save->path);
+    if (parent < 0)
+        return discard(save, RL_FILE_SAVE_FAILED);
+    /* A separately staged image can move between directories (e.g. Wii NAND). */
+    const char *dest_slash = strrchr(save->path, '/'), *temp_slash = strrchr(save->tmp, '/');
+    bool same_dir = (!dest_slash && !temp_slash) ||
+                    (dest_slash && temp_slash && dest_slash - save->path == temp_slash - save->tmp &&
+                     !memcmp(save->path, save->tmp, (size_t)(dest_slash - save->path)));
+    int source = same_dir ? -1 : open_parent(save->tmp);
+    if ((!same_dir && source < 0) || !replace(save)) {
+        error = errno;
+        close(parent);
+        if (source >= 0)
+            close(source);
+        errno = error;
+        return discard(save, RL_FILE_SAVE_FAILED);
+    }
+    ok = sync_and_close(parent);
+    error = errno;
+    if (source >= 0 && !sync_and_close(source) && ok) {
+        error = errno;
+        ok = false;
+    }
+    if (!ok) {
+        report(save->path, "save replaced, but durability could not be confirmed", error);
+        return RL_FILE_SAVE_DURABILITY_UNKNOWN;
+    }
+    return RL_FILE_SAVE_COMMITTED;
 #endif
 }
 
-bool rl_file_save_end(FILE *f, const char *tmp, const char *path, bool ok)
+static rl_file_save_result save_end(rl_file_save *save, bool ok, bool skip_equal)
 {
-    return save_end(f, tmp, path, ok, false);
+    if (!save->file)
+        return save->begin_error;
+    rl_file_save_result result = finish(save, ok, skip_equal);
+    save->file = NULL;
+    free_paths(save);
+    return result;
 }
 
-bool rl_file_save_end_if_changed(FILE *f, const char *tmp, const char *path, bool ok)
-{
-    return save_end(f, tmp, path, ok, true);
-}
+rl_file_save_result rl_file_save_end(rl_file_save *save, bool ok) { return save_end(save, ok, false); }
+
+rl_file_save_result rl_file_save_end_if_changed(rl_file_save *save, bool ok) { return save_end(save, ok, true); }
 
 static bool path_sep(char c) { return c == '/' || c == '\\'; }
 
-bool rl_file_save_write(const char *path, const void *data, size_t len)
+rl_file_save_result rl_file_save_write(const char *path, const void *data, size_t len)
 {
-    if (!path || !*path)
-        return false;
-    size_t cap = strlen(path) + 64; /* pid, process-local counter, suffix */
-    char *tmp = malloc(cap);
-    if (!tmp)
-        return false;
-    strcpy(tmp, path);
-    for (char *p = tmp + 1; *p; p++) {
-#if defined(_WIN32)
-        if (!path_sep(*p) || p[-1] == ':')
-#else
-        if (*p != '/')
-#endif
-            continue;
-        char sep = *p;
-        *p = 0;
-#if defined(_WIN32)
-        wchar_t *wide = wide_path(tmp);
-        if (wide) {
-            _wmkdir(wide);
-            free(wide);
-        }
-#else
-        if (mkdir(tmp, 0777) == 0) {
-#if !defined(__wasi__)
-            /* The next sync covers the contents of this directory, not its own name. */
-            if (!sync_parent(tmp)) {
-                free(tmp);
-                return false;
-            }
-#endif
-        }
-#endif
-        *p = sep;
-    }
-    FILE *f = rl_file_save_begin(path, tmp, cap);
-    bool ok = f && rl_file_save_end(f, tmp, path, len == 0 || fwrite(data, 1, len, f) == len);
-    free(tmp);
-    return ok;
+    rl_file_save save;
+    FILE *f = save_begin(&save, path, NULL, true);
+    return rl_file_save_end(&save, f && (len == 0 || fwrite(data, 1, len, f) == len));
 }
 
 static bool format_path(char *out, size_t size, const char *dir, size_t dir_len, const char *sep,

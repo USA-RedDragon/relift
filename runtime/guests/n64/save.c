@@ -93,7 +93,7 @@ int rl_n64_save_load(rl_n64 *m, const char *base)
 
 bool rl_n64_write_file(const char *path, const uint8_t *data, size_t len)
 {
-    return rl_file_save_write(path, data, len);
+    return rl_file_save_complete(rl_file_save_write(path, data, len));
 }
 
 int rl_n64_save_write(rl_n64 *m, const char *base)

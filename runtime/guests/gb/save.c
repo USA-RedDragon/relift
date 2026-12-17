@@ -62,7 +62,7 @@ int rl_gb_save(rl_gb *g, const char *path)
     int rc = -1;
     if (buf) {
         rl_gb_save_bytes(g, buf);
-        rc = rl_file_save_write(path, buf, n) ? 0 : -1;
+        rc = rl_file_save_complete(rl_file_save_write(path, buf, n)) ? 0 : -1;
     }
     if (rc != 0)
         g->dirty = true;

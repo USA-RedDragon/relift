@@ -85,7 +85,7 @@ int rl_nds_save_write(rl_nds *m, const char *path)
     nds_backup *b = &m->cart.bk;
     if (!b->data)
         return 1;
-    if (!rl_file_save_write(path, b->data, b->len))
+    if (!rl_file_save_complete(rl_file_save_write(path, b->data, b->len)))
         return -1;
     b->dirty = false;
     return 0;

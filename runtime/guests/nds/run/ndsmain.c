@@ -37,7 +37,7 @@ typedef struct host {
     rl_nds_run run;
     rl_event save_ev;
     rl_event max_ev;
-    char save[4096];
+    char save[RL_FILE_SAVE_PATH_CAP];
     bool stats;
     bool no_save;
     uint32_t peek[PEEKS];

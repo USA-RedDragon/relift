@@ -43,7 +43,8 @@ int main(void)
         !rl_file_save_cli_path(converted, sizeof converted, native) || strcmp(converted, "cart-\xc3\xa9.sav"))
         return 4;
     const char *path = "data-\xf0\x9f\x8e\xae/cart-\xc3\xa9.sav";
-    if (!rl_file_save_write(path, "old!", 4) || !rl_file_save_write(path, "save", 4))
+    if (rl_file_save_write(path, "old!", 4) != RL_FILE_SAVE_COMMITTED ||
+        rl_file_save_write(path, "save", 4) != RL_FILE_SAVE_COMMITTED)
         return 1;
     FILE *f = rl_file_save_open(path);
     char data[4];
@@ -53,13 +54,17 @@ int main(void)
 }
 EOF
 fail=0
+case "$("${ZIG:-zig}" version)" in
+    0.17.1) ;;
+    *) printf '%s\n' 'This probe requires Zig 0.17.1' >&2; exit 1 ;;
+esac
 for target in x86_64-windows-gnu aarch64-windows-gnu; do
     "${ZIG:-zig}" cc -target "$target" -std=c11 -DRL_STATIC_RUNTIME -Icore -Icore/include \
         -c core/filesave.c -o "$work/$target.o"
     "${ZIG:-zig}" cc -target "$target" -std=c11 -DRL_STATIC_RUNTIME -Icore -Icore/include \
         "$work/windows-probe.c" "$work/$target.o" -o "$work/$target.exe"
     "${OBJDUMP:-llvm-objdump}" -p "$work/$target.exe" > "$work/$target.imports"
-    for symbol in MoveFileExW FlushFileBuffers MultiByteToWideChar _wfopen _wremove _wmkdir; do
+    for symbol in MoveFileExW FlushFileBuffers GetFullPathNameW MultiByteToWideChar WideCharToMultiByte _wfopen _wopen _wremove _wmkdir; do
         printf '%s: ' "$target"
         if ! grep -E "[[:space:]]$symbol$" "$work/$target.imports"; then
             printf '%s: missing import %s\n' "$target" "$symbol" >&2
@@ -145,7 +150,7 @@ int main(int argc, char **argv)
 {
     assert(argc == 2 && chdir(argv[1]) == 0);
     assert(mkdir("sub", 0700) == 0);
-    assert(rl_file_save_write("sub/cart.sav", "old", 3));
+    assert(rl_file_save_write("sub/cart.sav", "old", 3) == RL_FILE_SAVE_COMMITTED);
     if (PROBE_FULLFSYNC && !full_sync_attempted) {
         fputs("F_FULLFSYNC was not attempted before replacement\n", stderr);
         return 1;
@@ -157,7 +162,7 @@ int main(int argc, char **argv)
     step = 0;
     full_sync_attempted = false;
     reject_dir_sync = true;
-    assert(!rl_file_save_write("sub/cart.sav", "new", 3));
+    assert(rl_file_save_write("sub/cart.sav", "new", 3) == RL_FILE_SAVE_DURABILITY_UNKNOWN);
     assert(step == 3 && errno == EIO && full_sync_attempted == PROBE_FULLFSYNC);
     FILE *f = fopen("sub/cart.sav", "rb");
     char data[4] = {0};
@@ -167,7 +172,7 @@ int main(int argc, char **argv)
     step = 0;
     full_sync_attempted = reject_dir_sync = false;
     testing_new_dir = true;
-    assert(rl_file_save_write("sub/cart.sav", "new", 3));
+    assert(rl_file_save_write("sub/cart.sav", "new", 3) == RL_FILE_SAVE_COMMITTED);
     if (!created_dir_synced) {
         fputs("new directory entry was not synced\n", stderr);
         return 1;

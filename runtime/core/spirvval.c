@@ -378,10 +378,10 @@ void rl_spirv_check(const uint32_t *w, size_t n, const char *what)
         int after_fd = cache_key(cmd, w, bytes, after, unused, &after_identity, &after_deps);
         if (after_fd >= 0 && !strcmp(path, after) && unchanged(fd, &identity) && dependencies_unchanged(deps) &&
             unchanged(after_fd, &after_identity) && dependencies_unchanged(after_deps)) {
-            char tmp[PATH_MAX + 64];
-            FILE *f = rl_file_save_begin(path, tmp, sizeof tmp);
+            rl_file_save save;
+            FILE *f = rl_file_save_begin(&save, path, NULL);
             if (f)
-                rl_file_save_end(f, tmp, path, fwrite(w, 1, bytes, f) == bytes);
+                (void)rl_file_save_end(&save, fwrite(w, 1, bytes, f) == bytes);
         }
         if (after_fd >= 0)
             close(after_fd);

@@ -980,6 +980,28 @@ test-core-fixtures: $(CORE_TESTS)
 	(cd "$$work" && "$(abspath $(CORE_TESTS))" \
 		post_cmaa2_matches_intels_shader_on_three_pictures svgr_draws_every_controller_picture_like_rsvg_convert)
 
+# These fault probes exercise the real writer on Linux, using GNU linker wrapping and a test-only Win32 shim.
+ifneq ($(findstring linux,$(MACHINE)),)
+ifeq ($(TARGET),)
+.PHONY: filesave-fault-test
+FILESAVE_SHIM := core/tests/filesave/win32-shim
+FILESAVE_PROBE_FLAGS := -std=c11 -D_POSIX_C_SOURCE=200809L -ffunction-sections -fdata-sections -Wl,--gc-sections
+$(BUILD)/filesave-fault-posix: core/tests/filesave/posix.c core/filesave.c $(CORE_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(FILESAVE_PROBE_FLAGS) $(CORE_INC) $(CFLAGS) \
+		$(addprefix -Xlinker --wrap=,fopen fwrite fflush fclose malloc open fsync close rename) $(filter %.c,$^) -o $@
+$(BUILD)/filesave-fault-win32: core/tests/filesave/win32.c core/filesave.c $(CORE_HDRS) $(wildcard $(FILESAVE_SHIM)/*.h)
+	@mkdir -p $(dir $@)
+	$(CC) $(FILESAVE_PROBE_FLAGS) $(CORE_INC) $(CFLAGS) -D_WIN32 -DRL_STATIC_RUNTIME -I$(FILESAVE_SHIM) \
+		-Wl,--wrap=malloc,--wrap=fwrite $(filter %.c,$^) -o $@
+filesave-fault-test: $(BUILD)/filesave-fault-posix $(BUILD)/filesave-fault-win32
+	@set -eu; work=$$(mktemp -d "$(abspath $(BUILD))/filesave-fault.XXXXXX"); \
+		trap 'rmdir "$$work"' EXIT; cd "$$work"; \
+		for t in $(abspath $^); do echo "$$t"; "$$t"; done
+test: filesave-fault-test
+endif
+endif
+
 .PHONY: test-no-host-tmp
 test-no-host-tmp: export RELIFT_AUDIO := null
 test-no-host-tmp: export RELIFT_VIDEO := headless
