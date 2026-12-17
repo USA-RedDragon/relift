@@ -842,7 +842,13 @@ $(VI_TEST_OBJ): guests/switch/srv_vi.c $(SWITCH_HDRS)
 	$(CC) $(CFLAGS_BASE) $(SWITCH_INC) $(CFLAGS) -Dpthread_create=vi_test_thread_create -c $< -o $@
 
 $(SWITCH_TESTS): $(SWITCH_TEST_OBJS) $(RUNNER_OBJS) $(filter-out $(call obj,guests/switch/srv_vi.c),$(RT_OBJS)) $(VI_TEST_OBJ) | check-hid-snapshot
-$(VK_TESTS): $(VK_TEST_OBJS) $(RUNNER_OBJS) $(RT_OBJS)
+# Only switch_vk_tests links the object table built with the lookup hook.
+NVN_OBJ_SRC := guests/switch/nvn/nvn_obj.c
+NVN_OBJ_HOOK_OBJS := $(BUILD)/obj/guests/switch/nvn/nvn_obj_test_hook.o
+$(NVN_OBJ_HOOK_OBJS): $(NVN_OBJ_SRC) guests/switch/nvn/tests/nvn_obj_test_hook.h $(VK_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(VK_INC) $(CFLAGS) -DRL_NVN_OBJ_TEST_HOOK -c $< -o $@
+$(VK_TESTS): $(VK_TEST_OBJS) $(RUNNER_OBJS) $(filter-out $(call obj,$(NVN_OBJ_SRC)),$(RT_OBJS)) $(NVN_OBJ_HOOK_OBJS)
 $(GB_TESTS): $(GB_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(GB_OBJS)
 $(GBA_TESTS): $(GBA_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(GBA_OBJS)
 $(LINUX_TESTS): $(LINUX_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM64_OBJS) $(LINUX_OBJS)
