@@ -341,6 +341,29 @@ static void instance_range(bool compute)
 TEST(nvn_xfb_instance_range_rejects_wrap_in_memory_capture) { instance_range(false); }
 TEST(nvn_xfb_instance_range_rejects_wrap_in_compute_geometry) { instance_range(true); }
 
+TEST(nvn_xfb_compute_restart_skips_empty_runs_and_emits_the_final_run_once)
+{
+    capture f = { 0 };
+    setup(&f);
+    if (!f.r.st)
+        return;
+    rl_st32(t_mem(), f.st.code[2] + 12, 3);
+    const uint32_t indices[] = { 42, 42, 3, 4, 5 };
+    memcpy(t_mem() + f.at + 512, indices, sizeof indices);
+    const nvn_cmd cmds[] = {
+        { .op = NVN_CMD_SET_PRIMITIVE_RESTART, .x = { 0, 1, 42 } },
+        { .op = NVN_CMD_BEGIN_TRANSFORM_FEEDBACK },
+        { .op = NVN_CMD_DRAW_ELEMENTS, .x = { 0, 4, 2, 5, f.gpu + 512 } },
+        { .op = NVN_CMD_END_TRANSFORM_FEEDBACK, .x = { 0, f.gpu + 544 } },
+    };
+    for (uint32_t i = 0; i < sizeof cmds / sizeof cmds[0]; i++)
+        CHECK_EQ(nvn_draw_cmd(&f.r, &cmds[i]), RL_OK);
+    finish(&f);
+    CHECK_EQ(rl_ld32(t_mem(), f.at + 548), 16u);
+    const uint32_t words[] = { 3, 4, 4, 5, 0xeeeeeeee };
+    CHECK_EQ(memcmp(t_mem() + f.at, words, sizeof words), 0);
+}
+
 static void recapture(bool mirror)
 {
     capture f = { 0 };

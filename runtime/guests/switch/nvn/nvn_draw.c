@@ -4417,7 +4417,7 @@ static int draw_gs_compute(replay *r, pipe_key *k, module **mods, uint32_t mode,
         pipe_key plain = *k;
         plain.primitive_restart = 0;
         uint32_t from = 0;
-        for (uint32_t i = 0; i <= count; i++) {
+        for (uint32_t i = 0;; i++) {
             int64_t v = 0;
             if (i < count)
                 gs_index(r, true, itype, iaddr, 0, 0, i, &v);
@@ -4428,6 +4428,8 @@ static int draw_gs_compute(replay *r, pipe_key *k, module **mods, uint32_t mode,
                 if (rc != RL_OK)
                     return rc;
             }
+            if (i == count) /* Flush the last run without incrementing UINT32_MAX. */
+                break;
             from = i + 1;
         }
         return RL_OK;
