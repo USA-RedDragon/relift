@@ -4,6 +4,11 @@
 #include "runner.h"
 #include <relift/frame.h>
 #include "hollywood.h"
+#include "wii_settings.h"
+#include "core.h"
+#include "gdbstub.h"
+#include <relift/settings.h>
+#include <string.h>
 
 TEST(wii_mem2_bounds_and_hollywood_clock)
 {
@@ -113,6 +118,31 @@ TEST(wii_fields_advance_the_input_script_without_si_polls)
 }
 
 static void request(void *user, uint32_t addr) { *(uint32_t *)user = addr; }
+
+#if defined(RL_DEBUG_STUB) /* rl_log_tail reads the diagnostic snapshot ring. */
+TEST(wii_ios_trace_logs_the_ipc_interrupt_raised_masked_and_acknowledged)
+{
+    rl_wii_declare_settings();
+    rl_settings_set("debug.ios_trace", "true");
+    rl_gc *m = rl_gc_create_model(RL_GC_WII);
+    uint32_t addr = 0;
+    rl_gc_ipc_bind(m, &addr, request, NULL);
+    /* IY1 and IY2 interrupts enabled in IPC_CTRL, but the IPC line masked in Hollywood's IRQ mask. */
+    rl_gc_write(m, 0xcd000034, 4, 0);
+    rl_gc_write(m, 0xcd000004, 4, 0x30);
+    CHECK(rl_gc_ipc_reply(m, 0x10000100));
+    rl_gc_write(m, 0xcd000034, 4, 0x40000000);
+    rl_gc_write(m, 0xcd000004, 4, 0x34);
+    rl_gc_write(m, 0xcd000030, 4, 0x40000000);
+    char log[4096];
+    rl_log_tail(log, sizeof log, 16);
+    CHECK(strstr(log, "ipc reply 10000100 raised, ctrl 0x34, flags 0x40000000, mask 0, pi mask 0 (masked)"));
+    CHECK(strstr(log, "ipc ctrl write 0x34 acknowledges the reply"));
+    CHECK(strstr(log, "ipc flags write 0x40000000 clears the interrupt"));
+    rl_settings_set("debug.ios_trace", "false");
+    rl_gc_destroy(m);
+}
+#endif
 
 TEST(wii_ipc_ack_and_reply_have_separate_latches)
 {

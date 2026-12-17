@@ -2,6 +2,11 @@
  * @brief IOS wire tests: physical addresses, big-endian command blocks and replies. */
 #include "runner.h"
 #include "ios.h"
+#include "wii_settings.h"
+#include "core.h"
+#include "gdbstub.h"
+#include <relift/settings.h>
+#include <string.h>
 #include <stdlib.h>
 #include <ftw.h>
 #include <unistd.h>
@@ -90,6 +95,33 @@ TEST(wii_ios_stm_and_offline_devices)
     CHECK_EQ(rl_ios_power_request(s),0x2003);
     rl_ios_free(s);
 }
+#if defined(RL_DEBUG_STUB) /* rl_log_tail reads the diagnostic snapshot ring. */
+TEST(wii_ios_trace_logs_each_request_and_its_reply)
+{
+    rl_wii_declare_settings();
+    rl_settings_set("debug.ios_trace", "true");
+    rl_wii_ios *s=start();
+    int fd=device(s,"/dev/stm/immediate");
+    CHECK(fd>=0);
+    /* A reply the Broadway side cannot take yet is held, then delivered. */
+    mailbox=0x999;
+    memcpy(ram+0x200,"/dev/es",8);
+    put(0x100,1);put(0x108,0);put(0x10c,0x200);
+    rl_ios_request(s,0x100);
+    mailbox=0;
+    rl_ios_poll(s);
+    CHECK_EQ(mailbox,0x100);
+    char log[4096];
+    rl_log_tail(log, sizeof log, 16);
+    CHECK(strstr(log, "ios request 00000100 open fd 0 args 00000200 00000000 00000000 00000000 /dev/stm/immediate"));
+    CHECK(strstr(log, "ios reply 00000100 open result"));
+    CHECK(strstr(log, "ios held 00000100"));
+    CHECK(strstr(log, "ios delivered 00000100"));
+    rl_settings_set("debug.ios_trace", "false");
+    rl_ios_free(s);
+}
+#endif
+
 TEST(wii_ios_network_manager_reports_no_link)
 {
     /* The console has no network: NCD's manager is there (an absent one makes libogc's net_init retry forever, as

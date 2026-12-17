@@ -4,6 +4,8 @@
 #include "ios.h"
 #include "wii_nand.h"
 #include "wii_bt.h"
+#include "core.h"
+#include <relift/settings.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -25,7 +27,13 @@ struct rl_wii_ios {
     uint32_t drive_error, version;
     uint64_t title;
     unsigned head, count;
+    /* debug.ios_trace: log each request, its reply, and when a reply waits for the Broadway side. */
+    bool trace;
+    uint32_t held;
 };
+
+static const char *const command_names[] = {"?", "open", "close", "read", "write", "seek", "ioctl", "ioctlv"};
+static const char *command_name(uint32_t cmd) { return cmd < 8 ? command_names[cmd] : "?"; }
 
 static uint32_t word(const uint8_t *p)
 {
@@ -275,6 +283,7 @@ static int vectors(rl_wii_ios *s,uint32_t fd,uint32_t addr,const uint8_t *args)
 }
 static void complete(rl_wii_ios *s,uint32_t addr,uint32_t cmd,int result)
 {
+    if(s->trace) rl_log(RL_LOG_INFO,"wii-ios","ios reply %08x %s result %d",addr,command_name(cmd),result);
     uint8_t *p=span(s,addr,32);
     store(p,8); store(p+4,(uint32_t)result); store(p+8,cmd);
     s->replies[(s->head+s->count++)%QUEUE]=addr;
@@ -347,6 +356,7 @@ rl_wii_ios *rl_ios_create(rl_ios_bus bus)
     rl_wii_ios *s=calloc(1,sizeof *s);
     if(s) {
         s->bus=bus;
+        s->trace=rl_setting_bool("debug.ios_trace");
         uint8_t id[32]={0};
         if(bus.read_disc && bus.read_disc(bus.ctx,0,id,sizeof id)) s->title=UINT64_C(0x1000000000000)|word(id);
         reload(s,58);
@@ -368,8 +378,14 @@ void rl_ios_poll(void *user)
         }
     }
     if (s->count && s->bus.reply(s->bus.ctx,s->replies[s->head])) {
+        if(s->trace) rl_log(RL_LOG_INFO,"wii-ios","ios delivered %08x",s->replies[s->head]);
+        s->held=0;
         s->head=(s->head+1)%QUEUE;
         s->count--;
+    } else if (s->count && s->trace && s->held!=s->replies[s->head]) {
+        /* Once per reply: the IPC registers still hold the last request or an unacknowledged reply. */
+        s->held=s->replies[s->head];
+        rl_log(RL_LOG_INFO,"wii-ios","ios held %08x (%u queued)",s->held,s->count);
     }
 }
 void rl_ios_request(void *user,uint32_t addr)
@@ -378,6 +394,11 @@ void rl_ios_request(void *user,uint32_t addr)
     uint8_t *p=span(s,addr,32);
     if(!p || s->count>QUEUE-4) return;
     uint32_t cmd=word(p);
+    if(s->trace) {
+        const char *path=cmd==1 ? (const char *)span(s,word(p+12),64) : NULL;
+        rl_log(RL_LOG_INFO,"wii-ios","ios request %08x %s fd %u args %08x %08x %08x %08x%s%.64s",addr,command_name(cmd),
+               word(p+8),word(p+12),word(p+16),word(p+20),word(p+24),path ? " " : "",path && memchr(path,0,64) ? path : "");
+    }
     int result=dispatch(s,addr,cmd,word(p+8),p+12);
     if(result!=DEFERRED && !s->reboot) complete(s,addr,cmd,result);
     rl_ios_poll(s);
