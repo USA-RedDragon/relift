@@ -24,5 +24,8 @@ python3 "$here/tools/check_spec.py"
 python3 "$here/tools/test_check_spec.py"
 for dir in "$@"; do
     echo "Differential NVN replay: $dir"
-    python3 "$here/tools/differential.py" "$dir"
+    mode=()
+    if [[ $dir != "$1" ]]; then mode+=(--forced); fi
+    python3 "$here/tools/differential.py" "$dir" "${mode[@]}" --sync 0
+    python3 "$here/tools/differential.py" "$dir" "${mode[@]}" --random --sync 1
 done

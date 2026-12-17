@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Compare real NVN replays on a headless Vulkan device, never a model of the merge."""
+import argparse
 import os
+import re
+import struct
+from tempfile import TemporaryDirectory
 from pathlib import Path
 import subprocess
 import sys
@@ -8,6 +12,7 @@ import sys
 BUILD = Path(sys.argv[1]).resolve()
 ENV = os.environ.copy()
 ENV.pop('RELIFT_NVN_SYNC', None)
+ENV.setdefault('VK_DRIVER_FILES', '/usr/share/vulkan/icd.d/lvp_icd.json')
 ENV.update(RELIFT_VIDEO='headless', RELIFT_AUDIO='null', RELIFT_VK_REQUIRE='1', LP_NUM_THREADS='1',
            RELIFT_WARM_THREADS='1', MESA_SHADER_CACHE_DISABLE='true', RELIFT_NVN_CHUNK_MS='0')
 
@@ -37,12 +42,6 @@ def regressions():
     if failures:
         raise SystemExit('differential regressions: ' + ', '.join(failures))
 
-
-
-import argparse
-import re
-import struct
-from tempfile import TemporaryDirectory
 
 ROW = struct.Struct('<IIII256s512s')
 MAGIC = b'NVN_DIFF_STREAM!'
@@ -157,28 +156,47 @@ def random_gate(root, args):
             raise SystemExit(1)
         total = [x + y for x, y in zip(total, stats)]
         print('matched', first, n, 'sync', sync, 'attempts/joins/splits', stats, flush=True)
-    if args.count >= 10000 and args.sync is None and not all(total):
+    if args.forced and total[1]:
+        raise SystemExit('forced refusal joined work')
+    if args.count >= 10000 and (not total[2] or (args.sync != 1 and
+            (not total[0] or (not args.forced and not total[1])))):
         raise SystemExit('vacuous differential run')
-    print('random streams', args.count, 'attempts/joins/splits', total)
+    print('random streams', args.count, 'sync', args.sync, 'attempts/joins/splits', total)
 
 
 def fixtures(root):
     # Enumerate the linked test registry, not a manually maintained subset.
     failed = []
-    total = traced = 0
+    total = traced = readbacks = 0
+    switch = Path(__file__).resolve().parents[2]
+    declared = {name for src in switch.rglob('test_nvn*.c')
+                for name in re.findall(r'^TEST\((\w+)\)', src.read_text(), re.M)}
+    linked = set()
     for vk in (False, True):
         exe = BUILD / ('switch_vk_tests' if vk else 'switch_tests')
-        names = re.findall(r'^[0-9a-f]+ [tT] (nvn_\w+)_register$',
-                           subprocess.check_output(['nm', str(exe)], text=True), re.M)
+        symbols = set(re.findall(r'^[0-9a-f]+ [tT] (\w+)$',
+                                 subprocess.check_output(['nm', str(exe)], text=True), re.M))
+        # nvn_snapshot_register installs the profiler, not a test.
+        names = {name for name in symbols if name + '_register' in symbols and
+                 (name.startswith('nvn_') or name in declared) and
+                 name != 'nvn_snapshot'}
+        linked.update(names)
         if not names:
             raise ValueError('no NVN fixture symbols in ' + str(exe))
         for name in sorted(set(names) - {'nvn_random_streams'}):
             total += 1
-            values = []
+            values, memory = [], []
             for worker in (0, 1):
                 path = root / 'fixture'
                 path.unlink(missing_ok=True)
-                env = dict(NVN_FIXTURE_WORKER=str(worker), NVN_FIXTURE_TRACE=str(path))
+                snapshot = root / 'pools'
+                snapshot.unlink(missing_ok=True)
+                env = dict(NVN_FIXTURE_WORKER=str(worker), NVN_FIXTURE_TRACE=str(path),
+                           NVN_FIXTURE_MEMORY=str(snapshot))
+                # Only the concurrent producer fixture needs fixed slot rotation;
+                # the slot-growth fixtures explicitly exercise a larger ring.
+                if name == 'nvn_render_thread_submits_of_two_threads_wait_on_the_device_only_on_the_render_thread':
+                    env['RELIFT_NVN_SLOTS'] = '2'
                 if name == 'nvn_an_image_of_a_removed_pool_is_freed_after_its_last_batch':
                     env['RELIFT_NVN_IMAGE_MEMO'] = '1'
                 result = run(name, vk=vk, **env)
@@ -186,14 +204,28 @@ def fixtures(root):
                     print(name, worker, result.returncode, result.stdout[-900:].decode(errors='replace'), flush=True)
                     failed.append(name)
                 values.append(path.read_bytes() if path.exists() else b'')
+                memory.append(snapshot.read_bytes() if snapshot.exists() else b'')
+            readbacks += bool(memory[0])
+            if memory[0] != memory[1]:
+                offset = next((i for i, (a, b) in enumerate(zip(*memory)) if a != b), None)
+                print('guest mismatch', name, offset, list(map(len, memory)), flush=True)
+                failed.append(name)
             traced += bool(values[0])
             if values[0] != values[1]:
                 print('mismatch', name, first_difference(*values), flush=True)
                 failed.append(name)
             if total % 50 == 0:
                 print('fixtures completed', total, 'traces', traced, flush=True)
-    print('NVN fixture pairs', total, 'with recorded Vulkan calls', traced, flush=True)
-    if failed or not traced:
+    print('NVN fixture pairs', total, 'with recorded Vulkan calls', traced, 'pool readbacks', readbacks, flush=True)
+    # Five tests require the optional Rust shader translator. Check that
+    # they are either all linked or all absent in a translator-free build.
+    xlate = (switch / 'tests/test_nvn_xlate.c').read_text().rsplit('#ifdef RL_NVN_XLATE', 1)[1]
+    optional = set(re.findall(r'^TEST\((\w+)\)', xlate, re.M))
+    if not linked & optional:
+        declared -= optional
+    if declared - linked:
+        raise ValueError(f'NVN fixtures missing from build: {sorted(declared - linked)}')
+    if failed or not traced or not readbacks:
         raise SystemExit('failed fixtures: ' + ', '.join(sorted(set(failed))))
 
 
@@ -202,6 +234,7 @@ if __name__ == '__main__':
     parser.add_argument('build')
     parser.add_argument('--random', action='store_true')
     parser.add_argument('--fixtures', action='store_true')
+    parser.add_argument('--forced', action='store_true')
     parser.add_argument('--sync', type=int, choices=(0, 1))
     parser.add_argument('--first', type=int, default=0)
     parser.add_argument('--count', type=int, default=10000)

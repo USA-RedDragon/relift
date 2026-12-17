@@ -763,11 +763,33 @@ typedef struct rt_submitter {
     int rc;
 } rt_submitter;
 
+/* Only when comparing traces, feed the same interleaving to both processes.
+ * The ordinary fixture still races the two submitters without this lock. */
+static pthread_mutex_t rt_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t rt_go = PTHREAD_COND_INITIALIZER;
+static int rt_turn;
 static void *rt_submit_main(void *arg)
 {
     rt_submitter *t = arg;
-    for (uint32_t i = 0; i < t->n && t->rc == RL_OK; i++)
+    bool ordered = getenv("NVN_FIXTURE_TRACE") != NULL;
+    int who = (int)((t->queue >> 8) & 1);
+    for (uint32_t i = 0; i < t->n && t->rc == RL_OK; i++) {
+        if (ordered) {
+            pthread_mutex_lock(&rt_lock);
+            while (rt_turn != who && rt_turn >= 0)
+                pthread_cond_wait(&rt_go, &rt_lock);
+            if (rt_turn < 0) {
+                pthread_mutex_unlock(&rt_lock);
+                break;
+            }
+        }
         t->rc = nvn_cmd_submit(t->c, t_mem(), t->queue, t->handle);
+        if (ordered) {
+            rt_turn = t->rc == RL_OK ? 1 - who : -1;
+            pthread_cond_signal(&rt_go);
+            pthread_mutex_unlock(&rt_lock);
+        }
+    }
     return NULL;
 }
 
@@ -2128,6 +2150,10 @@ static void replay_pixels(rl_ctx *c, uint64_t heap, const nvn_cmdset *s, unsigne
     uint64_t t0, j0, t1, j1, before[3], after[3];
     nvn_vk_par_counts(&t0, &j0);
     nvn_draw_indirect_counts(before);
+    /* During the external fixture pair, the first run remains a serial
+     * warmup in both processes. Compare the second replay across policies. */
+    if (getenv("NVN_FIXTURE_WORKER") && *getenv("NVN_FIXTURE_WORKER") == '0')
+        mode = 0;
     nvn_vk_par_force(mode, 1);
     nvn_rec_test_mode(2, true);
     int rc = nvn_vk_run(c, t_mem(), heap + 0x800, s);
