@@ -532,19 +532,20 @@ uint32_t rl_gc_read(rl_gc *m, uint32_t a, unsigned n)
         uint32_t beam = vi_beam(m);
         return n == 4 ? beam : a == 0xcc00202cu ? beam >> 16 : beam & 0xFFFFu;
     }
-    if (n == 2 && (a == DSP_MAIL_HI || a == DSP_MAIL_LO)) {
+    if ((a == DSP_MAIL_HI && (n == 2 || n == 4)) || (a == DSP_MAIL_LO && n == 2)) {
         bool here = m->dsp_mail && m->now >= m->dsp_mail_at;
         if (!here)
             return 0;
-        if (a == DSP_MAIL_HI)
+        if (a == DSP_MAIL_HI && n == 2)
             return m->dsp_mail_value >> 16;
-        uint32_t low = m->dsp_mail_value & 0xFFFFu;
+        /* The word read captures both halves before its low half advances the front. */
+        uint32_t mail = m->dsp_mail_value;
         m->dsp_mail = false;
         if (m->zelda.count)
             rl_gc_zelda_next(m);
-        else if (m->wii_ax.pending_yield || m->wii_ax.pending_resume)
+        else if (m->wii_ax.mail_count)
             rl_gc_dsp_next(m);
-        return low;
+        return n == 4 ? mail : mail & 0xFFFFu;
     }
     if (stored_regs(a, n)) {
         uint32_t v = 0;
@@ -620,7 +621,25 @@ void rl_gc_set_now(rl_gc *m, uint64_t tb)
     }
     rl_gc_di_update(m);
     rl_gc_si_update(m);
+    uint64_t ax_due = m->ax_irq;
     rl_gc_audio_update(m);
+    if (ax_due && !m->ax_irq && rl_wii_ax_known(m->dsp_hash)) {
+        /* Audio update raised the DSP latch. Retire every reached deadline
+         * and give the existing scheduler the next outstanding wakeup. */
+        for (unsigned i = 0; i < RL_WII_AX_YIELD_DELAY; ++i) {
+            uint64_t due = ax_due + i;
+            unsigned slot = (uint8_t)due;
+            uint64_t mask = UINT64_C(1) << (slot % 64);
+            uint64_t *bits = &m->wii_ax.yield_irqs[slot / 64];
+            if (!(*bits & mask))
+                continue;
+            if (due > tb) {
+                m->ax_irq = due;
+                break;
+            }
+            *bits &= ~mask;
+        }
+    }
     if (!m->scanout || field <= before / rl_gc_ticks(m, RL_GC_VI_FIELD))
         return;
     uint16_t control = stored_u16(m, 0xcc002002u);

@@ -185,28 +185,31 @@ static void aesnd(rl_gc *m, uint32_t mail)
     reply(m, 0xdcd10004, true);
 }
 
-/* Output SYNC mails precede the task YIELD. Reading the low half consumes
- * one mail; never overwrite an unread SYNC with a later one. */
+/* Callers must check space before appending: the MMIO front is separate
+ * from the ring of replies waiting behind it. */
+static void wii_ax_reply(rl_gc *m, uint32_t mail, bool irq)
+{
+    rl_wii_ax *ax = &m->wii_ax;
+    if (!m->dsp_mail) {
+        reply(m, mail, irq);
+        return;
+    }
+    ax->mail[(ax->mail_head + ax->mail_count) % RL_WII_AX_MAIL_CAPACITY] = mail;
+    ++ax->mail_count;
+}
+
 void rl_gc_dsp_next(rl_gc *m)
 {
     rl_wii_ax *ax = &m->wii_ax;
-    if (!ax->pending_yield) {
-        if (ax->pending_resume) {
-            ax->pending_resume = false;
-            reply(m, 0xdcd10001, true);
-        }
-        return;
+    uint32_t mail = ax->mail[ax->mail_head];
+    ax->mail_head = (ax->mail_head + 1) % RL_WII_AX_MAIL_CAPACITY;
+    --ax->mail_count;
+    /* HLE policy: every promoted front raises IRQ immediately. */
+    reply(m, mail, true);
+    if (ax->resume_waiting_for_slot) {
+        ax->resume_waiting_for_slot = false;
+        wii_ax_reply(m, 0xdcd10001, true);
     }
-    if (ax->syncs && --ax->syncs) {
-        reply(m, 0xdcd10004, true);
-        return;
-    }
-    ax->pending_yield = false;
-    bool due = m->now >= ax->yield_at;
-    reply(m, 0xdcd10002, due);
-    /* Visibility is immediate; only an initially empty queue delays IRQ. */
-    m->dsp_mail_at = m->now;
-    m->ax_irq = due ? 0 : ax->yield_at;
 }
 
 void rl_gc_dsp_mail(rl_gc *m, uint32_t value)
@@ -221,26 +224,38 @@ void rl_gc_dsp_mail(rl_gc *m, uint32_t value)
         aesnd(m, value);
     else if (m->ax_yield) {
         if (value == 0xcdd10000) {
-            if (rl_wii_ax_known(m->dsp_hash) && (m->wii_ax.pending_yield || m->dsp_mail))
-                m->wii_ax.pending_resume = true;
-            else
+            if (rl_wii_ax_known(m->dsp_hash)) {
+                /* A list can use the last slot for YIELD. Accept one RESUME
+                 * in that case and put it at the tail on the very next pop. */
+                if (m->wii_ax.mail_count == RL_WII_AX_MAIL_CAPACITY)
+                    m->wii_ax.resume_waiting_for_slot = true;
+                else
+                    wii_ax_reply(m, 0xdcd10001, true);
+            } else {
                 reply(m, 0xdcd10001, true);
+            }
         }
         m->ax_yield = false;
     } else if (m->ax_words) {
         if (rl_wii_ax_known(m->dsp_hash)) {
             rl_wii_ax *ax = &m->wii_ax;
-            ax->syncs = 0;
+            unsigned start_syncs = ax->syncs;
             if (rl_wii_ax_list(m, ax, value, m->ax_words)) {
-                ax->pending_yield = true;
-                ax->yield_at = m->now + (ax->syncs ? 0 : 209);
+                for (unsigned syncs = ax->syncs - start_syncs; syncs; --syncs)
+                    wii_ax_reply(m, 0xdcd10004, true);
+                /* A YIELD posted as the only mail is visible immediately,
+                 * but its interrupt is delayed by 2500 CPU cycles. */
+                if (!m->dsp_mail) {
+                    uint64_t due = m->now + RL_WII_AX_YIELD_DELAY;
+                    unsigned slot = (uint8_t)due;
+                    ax->yield_irqs[slot / 64] |= UINT64_C(1) << (slot % 64);
+                    if (!m->ax_irq)
+                        m->ax_irq = due;
+                }
+                wii_ax_reply(m, 0xdcd10002, false);
                 m->ax_yield = true;
-                if (ax->syncs)
-                    reply(m, 0xdcd10004, true);
-                else
-                    rl_gc_dsp_next(m);
             } else {
-                rl_log(RL_LOG_ERROR, "gc-dsp", "invalid or unsupported Wii AX list at %08x (%u words)", value, m->ax_words);
+                rl_log(RL_LOG_ERROR, "gc-dsp", "rejected Wii AX list at %08x (%u words)", value, m->ax_words);
             }
         } else if (rl_gc_ax_list(m, value, m->ax_words)) {
             /* HLE timing: Dolphin delays YIELD by 2500 CPU cycles. */
