@@ -187,6 +187,8 @@ typedef struct ps1_cdrom {
     uint8_t second_bytes[8];
     bool shell_open;
     uint16_t scex;
+    uint8_t unlock_stage;
+    bool unlocked;
     bool have_header;
     bool have_sector;
     uint8_t header[8];

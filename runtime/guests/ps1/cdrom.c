@@ -616,6 +616,13 @@ static void command(rl_ps1 *m)
             respond(m, 3, (const uint8_t *)name, (uint32_t)strlen(name));
             return;
         }
+        /* coverage: ps1/modes cd.test.21 */
+        if (n == 1 && p[0] == 0x21) {
+            /* psx-spx "19h,21h": bit0 head at pos 0 (not modeled: the sled position is not tracked to the inner stop, so 0), bit1 door open */
+            uint8_t b[1] = {(uint8_t)(c->shell_open ? 2u : 0u)};
+            respond(m, 3, b, 1);
+            return;
+        }
         error(m, ERR_PARAM);
         return;
     /* coverage: ps1/modes cd.cmd.1A */
@@ -639,6 +646,8 @@ static void command(rl_ps1 *m)
         return;
     /* coverage: ps1/modes cd.cmd.1C */
     case 0x1C:
+        c->unlocked = false;
+        c->unlock_stage = 0;
         stop_reading(m);
         c->mode = 0;
         respond_stat(m, 3);
@@ -668,6 +677,33 @@ static void command(rl_ps1 *m)
         c->second = 2;
         at(m, CD_SECOND, t + TOC_CYCLES);
         return;
+    /* coverage: ps1/modes cd.cmd.50 cd.cmd.51 cd.cmd.52 cd.cmd.53 cd.cmd.54 cd.cmd.55 cd.cmd.56 cd.cmd.57 */
+    case 0x50:
+    case 0x51:
+    case 0x52:
+    case 0x53:
+    case 0x54:
+    case 0x55:
+    case 0x56:
+    case 0x57: {
+        /* psx-spx "Secret Unlock Commands": 50h to 56h in order with these strings unlock; any other order or string, and 57h, lock. All return the invalid-command interrupt. */
+        static const char *const part[7] = {"", "Licensed by", "Sony", "Computer", "Entertainment", NULL, ""};
+        uint32_t k = cmd - 0x50u;
+        bool ok = false;
+        if (k < 7 && c->unlock_stage == k) {
+            if (k == 5) {
+                static const char *const region[] = {"of America", "(Europe)", "World wide"};
+                for (uint32_t i = 0; i < 3; i++)
+                    ok |= n == strlen(region[i]) && memcmp(p, region[i], n) == 0;
+            } else {
+                ok = n == strlen(part[k]) && memcmp(p, part[k], n) == 0;
+            }
+        }
+        c->unlock_stage = ok ? (uint8_t)(k + 1u) : 0;
+        c->unlocked = ok && k == 6;
+        error(m, ERR_COMMAND);
+        return;
+    }
     default:
         error(m, ERR_COMMAND);
         return;
