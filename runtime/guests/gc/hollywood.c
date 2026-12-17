@@ -2,6 +2,8 @@
  * @brief Broadway-facing Hollywood register file (WiiBrew hardware registers).
  */
 #include "gc_int.h"
+#include "core.h"
+#include <relift/settings.h>
 
 #define IPC_IRQ 0x40000000u
 #define GPIO_OWNER 0xc3a0u
@@ -13,6 +15,7 @@ void rl_gc_ipc_bind(rl_gc *m, void *user, void (*request)(void *, uint32_t), voi
     m->hw.user = user;
     m->hw.request = request;
     m->hw.poll = poll;
+    m->hw.trace = user && rl_setting_bool("debug.ios_trace");
 }
 
 static void latch(rl_gc *m, uint32_t events)
@@ -44,6 +47,10 @@ bool rl_gc_ipc_reply(rl_gc *m, uint32_t physical)
     r[REPLY] = physical;
     r[CTRL] |= 4;
     latch(m, 4);
+    if (m->hw.trace)
+        rl_log(RL_LOG_INFO, "wii-ios", "ipc reply %08x %s, ctrl %#x, flags %#x, mask %#x, pi mask %#x%s", physical,
+               r[FLAGS] & IPC_IRQ ? "raised" : "not raised (IY2 off)", r[CTRL], r[FLAGS], r[MASK], m->intmr,
+               r[FLAGS] & IPC_IRQ && (!(r[MASK] & IPC_IRQ) || !(m->intmr & RL_GC_PI_IPC)) ? " (masked)" : "");
     return true;
 }
 
@@ -78,6 +85,9 @@ void rl_gc_hw_write(rl_gc *m, uint32_t offset, uint32_t value)
     uint32_t *r = m->hw.reg;
     switch (offset) {
     case 0x04:
+        if (m->hw.trace && (value & r[CTRL] & 6))
+            rl_log(RL_LOG_INFO, "wii-ios", "ipc ctrl write %#x acknowledges the %s", value,
+                   (value & r[CTRL] & 6) == 6 ? "ack and reply" : value & r[CTRL] & 4 ? "reply" : "ack");
         r[CTRL] = (r[CTRL] & 6 & ~value) | (value & 0x38);
         if (value & 1) {
             r[CTRL] |= 2;
@@ -90,6 +100,8 @@ void rl_gc_hw_write(rl_gc *m, uint32_t offset, uint32_t value)
     case 0x10: m->hw.timer_bias = value - (uint32_t)timer(m->now); return;
     case 0x14: m->hw.armed = true; r[ALARM] = value; return;
     case 0x30:
+        if (m->hw.trace && (value & r[FLAGS] & IPC_IRQ))
+            rl_log(RL_LOG_INFO, "wii-ios", "ipc flags write %#x clears the interrupt", value);
         r[FLAGS] &= ~value;
         latch(m, r[CTRL]);
         break;

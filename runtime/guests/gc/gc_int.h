@@ -83,6 +83,7 @@ struct rl_gc {
         void (*poll)(void *);
         uint32_t timer_bias;
         bool armed;
+        bool trace; /* debug.ios_trace, read when IOS binds */
     } hw;
     rl_gc_zelda zelda;
     rl_gc_di di;
