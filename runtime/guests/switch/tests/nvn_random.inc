@@ -163,8 +163,8 @@ TEST(nvn_random_streams)
     if (!path)
         return;
     uint32_t seed, first, count, worker, mask, dump, scenario;
-    enum { MIXED, PREDICATE, INDEXED_COUNT, SHARED_QUEUES, FEEDBACK, POOLS, UNIFORM };
-    CHECK(random_option("NVN_RANDOM_SCENARIO", MIXED, &scenario) && scenario <= UNIFORM);
+    enum { MIXED, PREDICATE, INDEXED_COUNT, SHARED_QUEUES, FEEDBACK, POOLS, UNIFORM, NESTED, EVENTS };
+    CHECK(random_option("NVN_RANDOM_SCENARIO", MIXED, &scenario) && scenario <= EVENTS);
     CHECK(random_option("NVN_RANDOM_SEED", 0x4e564e31u, &seed));
     CHECK(random_option("NVN_RANDOM_FIRST", 0, &first));
     CHECK(random_option("NVN_RANDOM_COUNT", 10000, &count) && count && count - 1 <= UINT32_MAX - first);
@@ -234,6 +234,20 @@ TEST(nvn_random_streams)
             fprintf(stderr, "seed=%#x index=%u keep=%#x chunk=%d\n", seed, index, keep, (key & 3) == 0);
         if (k) {
             CHECK_EQ(call(c, nvnh_nvnCommandBufferAddCommandMemory, cb, heap, 0, 0x4000), RET);
+            CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RET);
+        }
+        uint64_t child = 0, handles = heap + 0xc000;
+        if (scenario == NESTED) {
+            c->x[4] = c->x[5] = 0;
+            CHECK_EQ(call(c, nvnh_nvnCommandBufferSetRenderTargets, cb, 1, list, 0), RET);
+            c->x[4] = 8;
+            CHECK_EQ(call(c, nvnh_nvnCommandBufferSetScissor, cb, 8, 0, 8), RET);
+            CHECK_EQ(call(c, nvnh_nvnCommandBufferDrawArrays, cb, 4, 6, 6), RET);
+            CHECK_EQ(call(c, nvnh_nvnCommandBufferDrawArrays, cb, 4, 6, 6), RET);
+            FINISHED(inner, c, cb);
+            child = c->x[0];
+            rl_st64(t_mem(), handles, child);
+            CHECK_EQ(call(c, nvnh_nvnCommandBufferAddCommandMemory, cb, heap, 0x8000, 0x4000), RET);
             CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RET);
         }
         memset(t_mem() + mem, 0, 256);
@@ -315,6 +329,15 @@ TEST(nvn_random_streams)
                     CHECK_EQ(call(c, nvnh_nvnCommandBufferDrawArrays, cb, 4, 6 * j, 6), RET);
                 }
                 break;
+            case NESTED:
+                CHECK_EQ(call(c, nvnh_nvnCommandBufferCallCommands, cb, 1, handles, 0), RET);
+                break;
+            case EVENTS:
+                /* The signal supplies the following indirect draw's vertex count. */
+                rl_st32(t_mem(), mem + 16, 0);
+                record_event(c, cb, false, 3);
+                record_event(c, cb, true, 3);
+                break;
             case UNIFORM:
                 /* A halfword cannot use vkCmdUpdateBuffer. Consume the CPU write
                  * as the following range's indirect vertex count. */
@@ -323,12 +346,14 @@ TEST(nvn_random_streams)
                 update_uniform_buffer(c, cb, gpu, 16, mem + 32, 2);
                 break;
             }
-            if (scenario == FEEDBACK || scenario == POOLS || scenario == UNIFORM) {
-                /* These commands are owner-only. Cross an explicit range boundary
+            if (scenario == FEEDBACK || scenario == POOLS || scenario == UNIFORM ||
+                scenario == NESTED || scenario == EVENTS) {
+                /* Cross an explicit range boundary
                  * and exercise the resulting state on the worker, not a random tail. */
                 c->x[4] = c->x[5] = 0;
                 CHECK_EQ(call(c, nvnh_nvnCommandBufferSetRenderTargets, cb, 1, list, 0), RET);
-                CHECK_EQ(call(c, nvnh_nvnCommandBufferClearColor, cb, 0, color, 15), RET);
+                if (scenario != NESTED && scenario != EVENTS)
+                    CHECK_EQ(call(c, nvnh_nvnCommandBufferClearColor, cb, 0, color, 15), RET);
                 CHECK_EQ(call(c, nvnh_nvnCommandBufferDrawArraysIndirect, cb, 4, gpu + 16, 0), RET);
             }
             CHECK_EQ(call(c, nvnh_nvnCommandBufferDrawArrays, cb, 4, 0, 3), RET);
@@ -401,6 +426,20 @@ TEST(nvn_random_streams)
         CHECK_EQ(call(c, nvnh_nvnCommandBufferReportCounter, cb, 2, gpu + 240, 0), RET);
         FINISHED(s, c, cb);
         uint64_t handle = c->x[0], t0, j0, sp0, t1, j1, sp1, deferred, made;
+        if (scenario == NESTED || scenario == EVENTS) {
+            unsigned calls = 0, signals = 0, waits = 0;
+            for (unsigned i = 0; i < s->n; i++) {
+                nvn_cmd *cmd = (nvn_cmd *)&s->cmds[i];
+                calls += cmd->op == NVN_CMD_CALL_COMMANDS;
+                signals += cmd->op == NVN_CMD_SIGNAL_EVENT;
+                waits += cmd->op == NVN_CMD_WAIT_EVENT;
+                if (cmd->op == NVN_CMD_SIGNAL_EVENT || cmd->op == NVN_CMD_WAIT_EVENT)
+                    cmd->x[1] = mem + 16;
+            }
+            CHECK_EQ(calls, scenario == NESTED);
+            CHECK_EQ(signals, scenario == EVENTS);
+            CHECK_EQ(waits, scenario == EVENTS);
+        }
         nvn_vk_par_counts(&t0, &j0);
         nvn_vk_chunk_split_counts(&sp0, &deferred, &made);
         CHECK_EQ(nvn_vk_run(c, t_mem(), queue, s), RL_OK);
@@ -408,6 +447,10 @@ TEST(nvn_random_streams)
         nvn_vk_par_counts(&t1, &j1);
         nvn_vk_chunk_split_counts(&sp1, &deferred, &made);
         nvn_cmdset_free(handle);
+        if (scenario == NESTED)
+            nvn_cmdset_free(child);
+        if (scenario == EVENTS)
+            CHECK_EQ(rl_ld32(t_mem(), mem + 16), 3);
         /* Native little-endian Linux: <IIII256s512sI. Compare every deterministic
          * byte; never modify guest memory to erase a report's timestamp. */
         uint32_t header[] = { index, (uint32_t)(t1 - t0), (uint32_t)(j1 - j0), (uint32_t)(sp1 - sp0) };
