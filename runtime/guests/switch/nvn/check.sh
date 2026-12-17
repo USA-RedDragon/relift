@@ -20,6 +20,7 @@ if (( $# == 0 )); then
     done
 fi
 python3 "$here/tools/check_publish.py"
+python3 "$here/tools/test_check_publish.py"
 python3 "$here/tools/check_spec.py"
 python3 "$here/tools/test_check_spec.py"
 for dir in "$@"; do
