@@ -173,6 +173,10 @@ static int es(rl_wii_ios *s,uint32_t op,buffer *v,unsigned ni,unsigned no)
         reload(s,system?(uint32_t)title:s->version);
         s->reboot=s->bus.ack!=NULL;return 0;
     case 0x21:return 0;
+    case 0x16:
+        /* GetConsumption(ticket id, limits, count): a disc ticket has no limits. */
+        if(ni!=1 || no!=2 || v[2].n<4) return INVALID;
+        store(v[2].p,0);return 0;
     case 0x0d:case 0x0f:case 0x20:
         if(out.n<8) return INVALID;
         store64(out.p,title);return 0;
