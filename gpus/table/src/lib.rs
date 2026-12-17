@@ -1409,8 +1409,8 @@ pub(crate) mod tests {
         }
     }
 
-    /// The writer's records for an affine store of Pokemon Scarlet's shape
-    /// and one with y and z ids are, word for word, the records the
+    /// The writer's records for a sparse element with x IDs and a word
+    /// with y and z IDs are, word for word, the records the
     /// runtime's test of `nvn_store_ranges` reads (between the markers in
     /// test_nvn_module.c), so both sides agree on the layout.
     #[test]
@@ -1423,19 +1423,19 @@ pub(crate) mod tests {
         };
         i.store_affine.insert(
             AffineStore {
-                c0: 0x310,
-                ids: [512, 0, 0, 16, 0, 0],
+                c0: 0x18,
+                ids: [256, 0, 0, 32, 0, 0],
             },
             AffineSpan {
                 k_lo: 0,
-                k_hi: 0xc,
+                k_hi: 0x1c,
                 lo: 0,
-                hi: 0xf,
+                hi: 0x1f,
             },
         );
         i.store_affine.insert(
             AffineStore {
-                c0: 0x320,
+                c0: 0x50,
                 ids: [0, 32, 4096, 0, 4, 512],
             },
             AffineSpan {
@@ -1478,9 +1478,8 @@ pub(crate) mod tests {
         assert_eq!(ours, theirs);
     }
 
-    /// The writer's load records for Pokemon Scarlet's e446ca06 shapes (a
-    /// compute uniform buffer word plus constants, and an affine load from
-    /// a storage slot) are, word for word, the records the runtime's test of
+    /// The writer's load records for two constant ranges (one signed) and
+    /// a strided 16-byte load are, word for word, the records the runtime's test of
     /// `nvn_load_ranges` reads (between the markers in test_nvn_module.c).
     #[test]
     fn load_records_are_the_runtimes() {
@@ -1489,12 +1488,12 @@ pub(crate) mod tests {
             global_memory: true,
             ..Interface::default()
         };
-        i.load_ranges.insert(0x280, (0x20, 0x6f));
-        i.load_ranges.insert(0x260, (-8, 0x12f));
+        i.load_ranges.insert(0x38, (9, 0x1e));
+        i.load_ranges.insert(0x18, (-0x14, 0x2b));
         i.load_affine.insert(
             AffineStore {
-                c0: 0x310,
-                ids: [512, 0, 0, 16, 0, 0],
+                c0: 0x68,
+                ids: [64, 0, 0, 16, 0, 0],
             },
             AffineSpan {
                 k_lo: 0,
