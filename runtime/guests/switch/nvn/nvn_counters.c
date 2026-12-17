@@ -38,6 +38,7 @@
 
 #include <pthread.h>
 #include <stdlib.h>
+#include <time.h>
 
 #define BATCH 1024u
 #define STATS 10u
@@ -2210,6 +2211,33 @@ int nvn_counters_order_check(const uint8_t *mem, uint64_t addr)
         }
     return 0;
 }
+
+#ifdef RL_CHECKS
+/* Force the reports thread to complete a previously submitted batch between
+ * a range snapshot and its publication, without changing the replay stream. */
+bool nvn_counters_test_hold(bool hold)
+{
+    bool completed = false;
+    pthread_mutex_lock(&rq.mu);
+    rq.hold = hold;
+    if (!hold) {
+        pthread_cond_broadcast(&rq.cv);
+        for (uint32_t i = 0; i < NVN_SLOTS; i++) {
+            if (!rps[i].queued || !rps[i].n || !rps[i].value || !rq.started)
+                continue;
+            struct timespec until;
+            clock_gettime(CLOCK_REALTIME, &until);
+            until.tv_sec += 5;
+            while (!rps[i].done && !pthread_cond_timedwait(&rq.cv, &rq.mu, &until))
+                ;
+            completed = rps[i].done;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&rq.mu);
+    return completed;
+}
+#endif
 
 #ifdef NVN_SPEC_CHECK
 uint64_t nvn_spec_counters(void)

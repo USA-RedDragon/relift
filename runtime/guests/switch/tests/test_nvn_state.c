@@ -1668,6 +1668,30 @@ TEST(nvn_a_chunk_due_inside_a_replay_range_is_split_at_the_ranges_end)
 
 /* ---- Queue state copies for replay ranges prepared by other threads: each owns its host bank copies. ---- */
 
+/* A submitted batch can finish after the range snapshots queue state. Its
+ * completion owns live totals; the range owns only recorded counter policy. */
+TEST(nvn_range_publication_merges_draw_flags_without_rewinding_completed_counters)
+{
+    static nvn_gfx owner, worker;
+    owner.counter_acc[2] = 6;
+    owner.counter_valid = 1u << 2;
+    CHECK(nvn_gfx_range_copy(&worker, &owner));
+    CHECK_EQ(worker.counter_valid, 1u << 2);
+    uint64_t sampled = worker.counter_acc[2];
+    owner.counter_acc[2] = 0; /* queued reset completed */
+    owner.counter_acc[14] += 5; /* another stream completed */
+    worker.counter_inexact = 1u << 9;
+    worker.counter_list = 1u << 2;
+    worker.drew_uncounted = true;
+    CHECK(nvn_gfx_range_adopt(&owner, &worker));
+    CHECK_EQ(owner.counter_acc[2], 0u);
+    CHECK_EQ(owner.counter_acc[14], 5u);
+    CHECK_EQ(sampled, 0u);
+    CHECK_EQ(owner.counter_inexact, 1u << 9);
+    CHECK_EQ(owner.counter_list, 1u << 2);
+    CHECK(owner.drew_uncounted);
+}
+
 TEST(nvn_range_copies_of_a_queues_state_own_their_host_bank_buffers)
 {
     static nvn_gfx owner, w1, w2;

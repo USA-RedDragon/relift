@@ -723,7 +723,10 @@ void nvn_vk_test_prefix_only(bool enable);
 /** Flattened scheduler positions in a single short fixture submit. */
 typedef struct {
     uint32_t attempted, joined, alias_sync, owner_only;
+    bool hold_completion, completed_after_copy;
 } nvn_test_ranges;
+/** Hold queued counter completions, or release and observe a real completion. */
+bool nvn_counters_test_hold(bool hold);
 void nvn_vk_test_ranges(nvn_test_ranges *ranges);
 #endif
 /** @brief Replay ranges handed to the worker thread, and joined, since the start. */
@@ -940,8 +943,9 @@ typedef struct nvn_gfx {
     float polygon_offset[3];
     float blend_color[4];
     float line_width;
-    /** @brief GPU counters (nvn_counters.c): what each has counted since its reset, the types reset (bit n: type n), and the types a draw counted that the host cannot. */
+    /** @brief Live totals owned by ordered completions (or the owner after settling), never a range snapshot. */
     uint64_t counter_acc[NVN_COUNTERS];
+    /** @brief Replay policy: types reset (bit n: type n), and types a draw counted that the host cannot. */
     uint32_t counter_valid, counter_inexact;
     /** @brief The statistics types a draw made a list (nvn_prim_expand) ran in since their reset: they stop when reported. */
     uint32_t counter_list;
@@ -1040,7 +1044,8 @@ void nvn_gfx_init(nvn_gfx *st);
  * @brief A queue's state for a replay range prepared by another thread, and back: to becomes from, except that to's host
  * bank copies (st->ubo_host) stay its own buffers (made as needed) holding from's bytes where from has them in use
  * (ubo_patched), so two ranges never write one buffer. adopt gives the replay's queue state (owner) the range's end
- * state the same way. free releases a range copy's own buffers. False out of memory.
+ * state the same way. Neither operation accesses live counter_acc totals. free releases a range copy's own buffers.
+ * False out of memory.
  */
 bool nvn_gfx_range_copy(nvn_gfx *to, const nvn_gfx *from);
 bool nvn_gfx_range_adopt(nvn_gfx *owner, const nvn_gfx *range);
