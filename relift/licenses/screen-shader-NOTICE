@@ -2,7 +2,7 @@ Screen shaders: librashader 0.12.1 by Ronny Chan and contributors
 
 These notices apply to builds which link the optional screen-shader libraries.
 The following unmodified crates are offered under MPL-2.0 OR GPL-3.0-only.
-Relift uses the MPL-2.0 option for these files; the Larger Work retains its
+relift uses the MPL-2.0 option for these files; the Larger Work retains its
 own terms. You can obtain the covered Source Code Form (including notices)
 from https://github.com/SnowflakePowered/librashader/tree/07ac790cdb9826f37cf8e1daf5011f03e3c4daa7
 or download the corresponding published source archives free of charge:
@@ -21,10 +21,10 @@ Also used unmodified by the screen-shader integration under MPL-2.0 (smartstring
 persy 1.8.1 by Tglman: https://crates.io/api/v1/crates/persy/1.8.1/download
 smartstring 1.0.1 by Bodil Stokke: https://crates.io/api/v1/crates/smartstring/1.0.1/download
 
-For Relift's local screen-shader changes, see the corresponding source archive
+For relift's local screen-shader changes, see the corresponding source archive
 for the exact build, supplied with the distribution or linked from its release
 at https://github.com/USA-RedDragon/relift/releases. See gpus/screenfx/,
-gpus/xlate/ and runtime/core/screenfx.* in that source. The Relift integration
+gpus/xlate/ and runtime/core/screenfx.* in that source. The relift integration
 is separate from the upstream crates listed above; builds that include them
 use them unmodified. A distributor that modifies any MPL-covered files must also
 make the corresponding modified files available under MPL-2.0.
