@@ -248,4 +248,3 @@ if __name__ == '__main__':
             fixtures(root)
         if not args.fixtures:
             random_gate(root, args)
-
