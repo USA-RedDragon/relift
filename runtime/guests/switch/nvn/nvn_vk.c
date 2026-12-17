@@ -14858,6 +14858,8 @@ static struct {
     /** @brief Padding bytes range starts added to align the arena, and ranges a submit cut (an arena, set or slot
      * overflow inside a range). */
     uint64_t pad, cut;
+    /** @brief Ranges whose counters would keep them off a worker, by why (NVN_CC_*), and their draws. */
+    uint64_t cc[NVN_CC_FAIL_KINDS], cc_draws, draws_at;
 } rng;
 
 /**
@@ -14914,6 +14916,11 @@ static void range_end(void)
         return;
     rng.in = false;
     g.memo_gen++;
+    uint32_t why = nvn_counters_range_take();
+    for (uint32_t i = 0; i < NVN_CC_FAIL_KINDS; i++)
+        rng.cc[i] += why >> i & 1u;
+    if (why)
+        rng.cc_draws += rng.draws - rng.draws_at;
     if (g.flushes == rng.flushes_at && g.arena_used >= rng.arena_at) {
         uint64_t used = g.arena_used - rng.arena_at;
         rng.arena_bytes += used;
@@ -14939,6 +14946,8 @@ static bool range_start(replay *r)
         range_align();
     rng.in = true;
     rng.ranges++;
+    rng.draws_at = rng.draws;
+    (void)nvn_counters_range_take();
     rng.arena_at = g.arena_used;
     rng.flushes_at = g.flushes;
     g.memo_gen++;
@@ -14991,6 +15000,13 @@ static void range_report(uint64_t presents)
            (double)rng.ranges / 300, (double)rng.cmds / 300, (double)rng.draws / 300,
            (double)rng.arena_bytes / 300 / 1024, (double)rng.arena_max / 1024, (double)rng.pad / 300 / 1024,
            (double)rng.cut / 300);
+    rl_log(RL_LOG_INFO, "nvn",
+           "replay ranges per present whose counters keep them on the replay thread: %.1f wait for the device, %.1f "
+           "write a report at once, %.1f need a pool made, %.1f find no room; %.0f draws in them",
+           (double)rng.cc[NVN_CC_WAIT] / 300, (double)rng.cc[NVN_CC_REPORT] / 300, (double)rng.cc[NVN_CC_POOL] / 300,
+           (double)rng.cc[NVN_CC_ROOM] / 300, (double)rng.cc_draws / 300);
+    memset(rng.cc, 0, sizeof rng.cc);
+    rng.cc_draws = 0;
     rng.ranges = rng.cmds = rng.draws = rng.arena_bytes = rng.arena_max = rng.pad = rng.cut = 0;
 }
 
