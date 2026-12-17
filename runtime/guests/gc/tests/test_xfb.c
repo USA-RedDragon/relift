@@ -105,7 +105,7 @@ TEST(gx_rgba6_rgb565_texels_match_full_precision_taps)
                     gx_source s = { words + 1, width, height, top, edge >> 1, &c };
                     memset(actual, 0xcd, sizeof actual);
                     memset(expected, 0xcd, sizeof expected);
-                    gx_texture_copy((gx_memory){ actual, sizeof actual, NULL, NULL, 0 }, &s);
+                    gx_texture_copy((gx_memory){ .bytes = actual, .size = sizeof actual }, &s);
                     for (unsigned y = 0; y < (height + 3) / 4 * 4; y++) {
                         for (unsigned x = 0; x < width; x++) {
                             uint32_t sum[3] = { 0 };
