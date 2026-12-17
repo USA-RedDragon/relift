@@ -149,20 +149,30 @@ fn primitive_marks_copy(name: &str, lines: &[&str], i: usize, copy: &str) -> boo
     }
     let (function, mark) = match copy.trim_end() {
         "memmove(hos.vm.base + guest, src, size);" => (
-            "void nvn_notify_write(",
+            "nvn_notify_write",
             "nvn_mark_dirty((nvn_guest_view){ 0 }, guest, size);",
         ),
         "memset(hos.vm.base + addr, byte, size);" => (
-            "void nvn_fill(",
+            "nvn_fill",
             "nvn_mark_dirty((nvn_guest_view){ 0 }, addr, size);",
         ),
         _ => return false,
     };
     lines[..i]
-        .iter()
+        .windows(2)
         .rev()
-        .take_while(|l| !l.starts_with('}'))
-        .any(|l| l.starts_with(function))
+        .take_while(|pair| !pair[0].starts_with('}'))
+        .any(|pair| {
+            let Some((signature, _)) = pair[0].split_once('(') else {
+                return false;
+            };
+            !signature.starts_with(char::is_whitespace)
+                && pair[1].starts_with('{')
+                && signature.strip_suffix(function).is_some_and(|ty| {
+                    !ty.trim().is_empty()
+                        && (ty.ends_with(char::is_whitespace) || ty.ends_with('*'))
+                })
+        })
         && lines[i + 1..]
             .iter()
             .take_while(|l| !l.starts_with('}'))
@@ -281,6 +291,22 @@ fn the_scan_requires_the_matching_mark_within_the_copy_primitive() {
     assert!(!primitive_marks_copy("nvn_memory.c", &lines, 2, copy));
     lines.swap(3, 4);
     lines[0] = "void other_writer(void)";
+    assert!(!primitive_marks_copy("nvn_memory.c", &lines, 2, copy));
+}
+
+#[test]
+fn the_scan_rejects_an_unmarked_copy_in_a_bool_primitive() {
+    let copy = "memmove(hos.vm.base + guest, src, size);";
+    let mut lines = [
+        "bool nvn_notify_write(uint64_t guest, uint64_t size, nvn_write_kind kind, const void *src)",
+        "{",
+        copy,
+        "    nvn_mark_dirty((nvn_guest_view){ 0 }, guest, size);",
+        "    return true;",
+        "}",
+    ];
+    assert!(primitive_marks_copy("nvn_memory.c", &lines, 2, copy));
+    lines[3] = "    /* missing mark */";
     assert!(!primitive_marks_copy("nvn_memory.c", &lines, 2, copy));
 }
 
