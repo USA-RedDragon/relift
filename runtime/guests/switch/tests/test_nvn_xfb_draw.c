@@ -7,6 +7,7 @@
 #include "tc.h"
 #include "xfb_shaders.h"
 
+#include <relift/settings.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -42,9 +43,11 @@ typedef struct {
     uint64_t gpu, at, pool;
 } capture;
 
-static void setup(capture *f)
+static void setup_memory(capture *f, const char *mode)
 {
     rl_ctx *c = t_boot(NULL);
+    if (mode)
+        rl_settings_set("nvn.memory", mode);
     if (!nvn_vk_ready() || !g.geometry_shader) {
         CHECK(!getenv("RELIFT_VK_REQUIRE"));
         printf("  skipped: no geometry shader device\n");
@@ -81,6 +84,8 @@ static void setup(capture *f)
     nvn_cmd bind = { .op = NVN_CMD_BIND_TRANSFORM_FEEDBACK_BUFFER, .x = { 0, 0, f->gpu, 256 } };
     CHECK_EQ(nvn_draw_cmd(&f->r, &bind), RL_OK);
 }
+
+static void setup(capture *f) { setup_memory(f, NULL); }
 
 static void finish(capture *f)
 {
@@ -279,6 +284,46 @@ TEST(nvn_xfb_restarted_quads_complete_each_instance_before_the_next)
     for (uint32_t i = 0; i < 32; i++)
         CHECK_EQ(rl_ld32(t_mem(), f.at + 4 * i), 200 + 100 * (i / 16) + 10 * (i / 8 % 2) + quad[i % 8]);
 }
+
+static void recapture(bool mirror)
+{
+    capture f = { 0 };
+    setup_memory(&f, mirror ? "mirror" : "import");
+    if (!f.r.st)
+        return;
+    if (!mirror && !g.host_import) {
+        finish(&f);
+        printf("  skipped: host memory import unavailable\n");
+        return;
+    }
+    CHECK_EQ(nvn_mirror_guest(f.at, 1024), mirror);
+    /* Of sixteen output vertices only twelve fit. Consume the saved count in the next capture,
+     * with no explicit flush, after Begin zeroes the live counters. */
+    const nvn_cmd cmds[] = {
+        { .op = NVN_CMD_BIND_TRANSFORM_FEEDBACK_BUFFER, .x = { 0, 0, f.gpu, 52 } },
+        { .op = NVN_CMD_BEGIN_TRANSFORM_FEEDBACK, .x = { 0, f.gpu + 512 } },
+        { .op = NVN_CMD_DRAW_ARRAYS_INSTANCED, .x = { 0, 4, 7, 6, 2, 2 } },
+        { .op = NVN_CMD_END_TRANSFORM_FEEDBACK, .x = { 0, f.gpu + 512 } },
+        { .op = NVN_CMD_BIND_TRANSFORM_FEEDBACK_BUFFER, .x = { 0, 0, f.gpu + 128, 320 } },
+        { .op = NVN_CMD_BEGIN_TRANSFORM_FEEDBACK, .x = { 0, f.gpu + 544 } },
+        { .op = NVN_CMD_DRAW_TRANSFORM_FEEDBACK, .x = { 0, 4, f.gpu + 512 } },
+        { .op = NVN_CMD_END_TRANSFORM_FEEDBACK, .x = { 0, f.gpu + 544 } },
+    };
+    for (uint32_t i = 0; i < sizeof cmds / sizeof cmds[0]; i++)
+        CHECK_EQ(nvn_draw_cmd(&f.r, &cmds[i]), RL_OK);
+    finish(&f);
+    CHECK_EQ(rl_ld32(t_mem(), f.at + 512), 4u);
+    CHECK_EQ(rl_ld32(t_mem(), f.at + 516), 48u);
+    CHECK_EQ(rl_ld32(t_mem(), f.at + 544), 4u);
+    CHECK_EQ(rl_ld32(t_mem(), f.at + 548), 64u);
+    const uint32_t first[] = { 207, 208, 208, 209, 210, 211, 211, 212, 307, 308, 308, 309, 0xeeeeeeee };
+    CHECK_EQ(memcmp(t_mem() + f.at, first, sizeof first), 0);
+    const uint32_t want[] = { 0, 1, 1, 2, 3, 4, 4, 5, 6, 7, 7, 8, 9, 10, 10, 11, 0xeeeeeeee };
+    CHECK_EQ(memcmp(t_mem() + f.at + 128, want, sizeof want), 0);
+}
+
+TEST(nvn_xfb_recapture_import) { recapture(false); }
+TEST(nvn_xfb_recapture_mirror) { recapture(true); }
 
 static PFN_vkCmdDispatch dispatch;
 static uint32_t dispatches;
