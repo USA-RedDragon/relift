@@ -11,6 +11,8 @@
 #include "cpu.h"
 #include "play.h"
 
+#include "frame_pacing.h"
+
 #include <relift/audio.h>
 #include <relift/pacing.h>
 #include <relift/settings.h>
@@ -28,8 +30,6 @@
 /** @brief Width and height of a dumped frame: both screens stacked. */
 #define W RL_NDS_SCREEN_W
 #define H_PX (2u * RL_NDS_SCREEN_H)
-/** @brief A frame's length in nanoseconds (59.8261 Hz), the pace without audio. */
-#define FRAME_NS 16715279ull
 #define AUDIO_CHUNK 1024u
 
 typedef struct host {
@@ -66,7 +66,7 @@ typedef struct host {
     rl_nds_arrangement arrange;
     /** @brief The pen as the last poll saw it, for the frame that follows. */
     rl_audio_out *out;
-    uint64_t next_ns;
+    rl_pacing_frame_clock frame_clock;
     /** @brief The controls the input comes from. */
     rl_nds_controls controls;
     /** @brief The window was closed. */
@@ -228,7 +228,7 @@ static void present(const rl_screens_frame frames[RL_SCREENS])
         audio_pace();
         return;
     }
-    uint64_t wait_ns = rl_pacing_frame_wait_ns(&H.next_ns, rl_clock_ns(), FRAME_NS);
+    uint64_t wait_ns = nds_frame_wait(&H.frame_clock, rl_clock_ns());
     if (wait_ns)
         rl_sleep_ns(wait_ns);
 }
