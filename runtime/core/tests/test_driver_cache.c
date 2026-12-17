@@ -27,7 +27,7 @@ static void clear_env(void)
 }
 
 /* A driver that is already mapped read its cache variables when it loaded: setting them now changes nothing, so the
- * setup must not claim the path (the Scarlet run logged nvidia-<stamp> while the driver wrote ~/.cache/nvidia). */
+ * setup must not claim the path (an affected run logged nvidia-<stamp> while the driver wrote ~/.cache/nvidia). */
 TEST(driver_cache_claims_no_path_once_the_driver_is_loaded)
 {
     clear_env();

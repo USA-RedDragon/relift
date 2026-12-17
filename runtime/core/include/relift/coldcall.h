@@ -11,7 +11,7 @@
  * that touched YMM registers with vzeroupper after its own restore, which
  * zeroes bits 255:128 of every YMM register, and a runtime built for AVX2
  * saves no ZMM upper halves, YMM16-31 or mask registers, which lifted code
- * built for AVX-512 keeps live. (Seen in Pokemon Scarlet: lifted code held
+ * built for AVX-512 keeps live. (Observed in a lifted program: it held
  * the saved x19-x22 in one YMM register across a preemption point, and x19
  * and x20 came back 0.)
  *
