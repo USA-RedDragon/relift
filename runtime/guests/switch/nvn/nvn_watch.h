@@ -329,6 +329,11 @@ void nvn_track_pend_release(uint64_t addr, bool pend);
 void nvn_track_pend_protect(uint64_t addr, uint64_t size);
 /** @brief Host protection changes nvn_track_pend_protect has made: one per run of adjacent pending pages. */
 uint64_t nvn_track_pend_protects(void);
+/** @brief In RELIFT_NVN_LAND_AT_INVALIDATE mode, leave pending pages readable until a guest invalidate or sync. */
+bool nvn_mirror_land_at_invalidate(void);
+/** @brief In that mode, land pending mirror pages touched by a guest invalidate. */
+void nvn_mirror_invalidate(uint64_t guest, uint64_t size);
+
 /** @brief Lands every pending page that [addr, addr + size) touches, for cause (NVN_LAND_*). */
 void nvn_track_pend_land(uint64_t addr, uint64_t size, int cause);
 /**

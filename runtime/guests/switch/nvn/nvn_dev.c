@@ -2875,11 +2875,23 @@ static void invalidate_wait(void)
         nvn_async_drain();
 }
 
+static void invalidate_backing(uint64_t memory, uint64_t length, uint64_t offset, uint64_t size)
+{
+    if (memory && offset < length && size)
+        nvn_mirror_invalidate(memory + offset, size < length - offset ? size : length - offset);
+}
+
 /** @brief nvnMemoryPoolInvalidateMappedRange(const NVNmemoryPool *, ptrdiff_t, size_t). */
 uint64_t nvnh_nvnMemoryPoolInvalidateMappedRange(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     invalidate_wait();
+    if (!nvn_mirror_land_at_invalidate())
+        return nvn_ret(c);
+    nvn_pool *p = (nvn_pool *)nvn_obj_acquire(c->x[0], NVN_POOL);
+    if (p && !(p->flags & NVN_POOL_VIRTUAL))
+        invalidate_backing(p->memory, p->size, c->x[1], c->x[2]);
+    nvn_obj_release((nvn_obj *)p);
     return nvn_ret(c);
 }
 
@@ -3200,6 +3212,16 @@ uint64_t nvnh_nvnBufferInvalidateMappedRange(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     invalidate_wait();
+    if (!nvn_mirror_land_at_invalidate())
+        return nvn_ret(c);
+    nvn_buffer *b = (nvn_buffer *)nvn_obj_acquire(c->x[0], NVN_BUFFER);
+    nvn_pool *p = b ? (nvn_pool *)nvn_obj_acquire(b->pool, NVN_POOL) : NULL;
+    if (p && !(p->flags & NVN_POOL_VIRTUAL) && p->memory && b->offset < p->size) {
+        uint64_t length = p->size - b->offset;
+        invalidate_backing(p->memory + b->offset, b->size < length ? b->size : length, c->x[1], c->x[2]);
+    }
+    nvn_obj_release((nvn_obj *)p);
+    nvn_obj_release((nvn_obj *)b);
     return nvn_ret(c);
 }
 
