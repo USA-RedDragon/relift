@@ -649,16 +649,19 @@ impl Ctx {
         id
     }
 
-    /// The exponent field of each half of packed word `w`, 1 for a zero or
-    /// denormal one: low half first.
-    fn half_exps(&mut self, w: u32) -> [u32; 2] {
-        let one = self.m.c_u32(1);
+    /// Two biased exponent fields, each floored at one. Clearing the
+    /// mantissas first maps NaNs to infinity and denormals to zero, so
+    /// a packed half maximum with the smallest normal suffices.
+    fn packed_exps(&mut self, w: u32) -> u32 {
         let u = self.u32t();
-        [10, 26].map(|sh| {
-            let e = self.mk(op::SHIFT_RIGHT_LOGICAL, w, sh);
-            let e = self.mk(op::BITWISE_AND, e, 31);
-            self.ext(u, glsl::U_MAX, &[e, one])
-        })
+        let h = self.m.t_f16();
+        let pair = self.m.t_vec(h, 2);
+        let min = self.m.c_f16(0x0400);
+        let floor = self.m.c_composite(pair, &[min, min]);
+        let bits = self.mk(op::BITWISE_AND, w, 0x7c00_7c00);
+        let exps = self.m.emit(op::BITCAST, pair, &[bits]);
+        let clamped = self.ext(pair, glsl::N_MAX, &[exps, floor]);
+        self.m.emit(op::BITCAST, u, &[clamped])
     }
 
     /// One step of [`Ctx::dot8_fn`], optionally handling special values inline.
@@ -682,11 +685,16 @@ impl Ctx {
             let fb = widen(self, b[k]);
             let p = self.m.emit(op::F_MUL, v2f, &[fa, fb]);
             self.m.deco(p, 42, &[]);
-            let ea = self.half_exps(a[k]);
-            let eb = self.half_exps(b[k]);
-            for l in 0..2 {
-                let pl = self.m.emit(op::COMPOSITE_EXTRACT, f, &[p, l]);
-                let e = self.mu(op::I_ADD, ea[l as usize], eb[l as usize]);
+            // Each sum fits in six bits (at most 31 + 31), including
+            // the old sign bit, so the low half cannot carry into the high.
+            let ea = self.packed_exps(a[k]);
+            let eb = self.packed_exps(b[k]);
+            let pair = self.mu(op::I_ADD, ea, eb);
+            let lo = self.mk(op::SHIFT_RIGHT_LOGICAL, pair, 10);
+            let lo = self.mk(op::BITWISE_AND, lo, 63);
+            let hi = self.mk(op::SHIFT_RIGHT_LOGICAL, pair, 26);
+            for (l, e) in [lo, hi].into_iter().enumerate() {
+                let pl = self.m.emit(op::COMPOSITE_EXTRACT, f, &[p, l as u32]);
                 let e = self.mk(op::I_SUB, e, 15);
                 let t = self.boolt();
                 let nz = self.m.emit(op::F_UNORD_NOT_EQUAL, t, &[pl, zero]);
@@ -698,7 +706,10 @@ impl Ctx {
         let hc = self.m.emit(op::BITCAST, v2h, &[acc]);
         let hc = self.m.emit(op::COMPOSITE_EXTRACT, hf, &[hc, 0]);
         let fc = self.m.emit(op::F_CONVERT, f, &[hc]);
-        let [ec, _] = self.half_exps(acc);
+        let ec = self.mk(op::SHIFT_RIGHT_LOGICAL, acc, 10);
+        let ec = self.mk(op::BITWISE_AND, ec, 31);
+        let one = self.m.c_u32(1);
+        let ec = self.ext(u, glsl::U_MAX, &[ec, one]);
         let mag = self.mk(op::BITWISE_AND, acc, 0x7fff);
         let cnz = self.mbk(op::I_NOT_EQUAL, mag, 0);
         let eck = self.msel(cnz, ec, none);
