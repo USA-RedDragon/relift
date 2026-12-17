@@ -248,8 +248,10 @@ static int command(rl_wii_bt *bt, const uint8_t *p, size_t n)
     case 0x0c1a:
         if (n != 4)
             return -4;
+        /* Only turning page scan on starts the wait for a Remote; rewriting the value already set changes nothing. */
+        if ((arg[0] & 2) && !bt->scan)
+            bt->discover = bt->now + 100;
         bt->scan = arg[0] & 2;
-        bt->discover = bt->now + 100;
         break;
     case 0x1001:
         memcpy(data, (uint8_t[]){3, 0, 0, 3, 15, 0, 0, 0}, 8);

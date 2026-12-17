@@ -127,6 +127,25 @@ TEST(wii_bt_only_connected_remotes_ask_to_connect)
     rl_settings_set("wii.p4.remote", "false");
 }
 
+TEST(wii_bt_rewriting_scan_enable_does_not_hold_back_a_remote)
+{
+    /* NSMB Wii's Bluetooth stack rewrites Write Scan Enable (page scan on) every few tens of milliseconds while it
+     * waits for a Remote. Writing the value already set changes nothing on the controller, so a Remote that is on
+     * still asks to connect. */
+    rl_wii_bt *bt = rl_wii_bt_create();
+    uint8_t p[260];
+    unsigned asked = 0;
+    for (uint64_t ms = 0; ms <= 1000; ms += 5) {
+        if (ms % 40 == 0)
+            CHECK(rl_wii_bt_transfer(bt, 0, (uint8_t[]){0x1a, 12, 1, 2}, 4) == 4);
+        rl_wii_bt_tick(bt, ms);
+        while (rl_wii_bt_transfer(bt, 0x81, p, sizeof p) > 0)
+            asked += p[0] == 4;
+    }
+    CHECK_EQ(asked, 1);
+    rl_wii_bt_destroy(bt);
+}
+
 TEST(wii_bt_paging_an_absent_remote_times_out)
 {
     rl_wii_bt *bt = rl_wii_bt_create();
