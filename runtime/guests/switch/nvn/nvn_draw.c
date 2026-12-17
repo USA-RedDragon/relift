@@ -4414,19 +4414,23 @@ static int draw_gs_compute(replay *r, pipe_key *k, module **mods, uint32_t mode,
         plain.primitive_restart = 0;
         uint32_t from = 0;
         for (uint32_t i = 0;; i++) {
+            uint32_t at = i;
+#ifdef NVN_INDEX_TEST
+            nvn_test_restart_step(&i, &count, &at);
+#endif
             int64_t v = 0;
             if (i < count)
-                gs_index(r, true, itype, iaddr, 0, 0, i, &v);
+                gs_index(r, true, itype, iaddr, 0, 0, at, &v);
             if (i < count && (uint32_t)v != m)
                 continue;
-            if (i > from) {
-                rc = draw_gs_compute(r, &plain, mods, mode, true, itype, iaddr + (uint64_t)from * sz, base, first, i - from, fp, instance);
+            if (at > from) {
+                rc = draw_gs_compute(r, &plain, mods, mode, true, itype, iaddr + (uint64_t)from * sz, base, first, at - from, fp, instance);
                 if (rc != RL_OK)
                     return rc;
             }
             if (i == count) /* Flush the last run without incrementing UINT32_MAX. */
                 break;
-            from = i + 1;
+            from = at + 1;
         }
         return RL_OK;
     }

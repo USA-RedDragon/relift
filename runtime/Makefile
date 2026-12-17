@@ -850,7 +850,14 @@ $(VI_TEST_OBJ): guests/switch/srv_vi.c $(SWITCH_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(SWITCH_INC) $(CFLAGS) -Dpthread_create=vi_test_thread_create -c $< -o $@
 
-$(SWITCH_TESTS): $(SWITCH_TEST_OBJS) $(RUNNER_OBJS) $(filter-out $(call obj,guests/switch/srv_vi.c),$(RT_OBJS)) $(VI_TEST_OBJ) | check-hid-snapshot
+# Exercise the restart loops at UINT32_MAX and inspect the actual rewrite destination only in switch_tests.
+INDEX_TEST_OBJS := $(BUILD)/obj/guests/switch/tests/nvn_prim.o $(BUILD)/obj/guests/switch/tests/nvn_draw.o
+$(INDEX_TEST_OBJS): $(BUILD)/obj/guests/switch/tests/%.o: guests/switch/nvn/%.c $(VK_HDRS) guests/switch/tests/nvn_index_test.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(VK_INC) $(CFLAGS) -DNVN_INDEX_TEST -include guests/switch/tests/nvn_index_test.h -c $< -o $@
+
+SWITCH_TEST_REPLACED := $(call obj,guests/switch/srv_vi.c guests/switch/nvn/nvn_prim.c guests/switch/nvn/nvn_draw.c)
+$(SWITCH_TESTS): $(SWITCH_TEST_OBJS) $(RUNNER_OBJS) $(filter-out $(SWITCH_TEST_REPLACED),$(RT_OBJS)) $(VI_TEST_OBJ) $(INDEX_TEST_OBJS) | check-hid-snapshot
 # Only switch_vk_tests links the object table built with the lookup hook.
 NVN_OBJ_SRC := guests/switch/nvn/nvn_obj.c
 NVN_OBJ_HOOK_OBJS := $(BUILD)/obj/guests/switch/nvn/nvn_obj_test_hook.o

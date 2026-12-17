@@ -4,6 +4,7 @@
  */
 #include "nvn/nvn_priv.h"
 #include "nvn/nvn_vk.h"
+#include "nvn_index_test.h"
 #include "tc.h"
 #include "xfb_shaders.h"
 
@@ -440,6 +441,83 @@ static void restart_stop(bool conflict)
 TEST(nvn_restart_stop_reports_arena_exhaustion) { restart_stop(false); }
 TEST(nvn_restart_stop_reports_conflicting_vertex) { restart_stop(true); }
 
+/* Move the actual induction variable to the last few steps of a UINT32_MAX scan. The fixture only
+ * stores the suffix, so return the local index for reads and subdraws. Catch wrap before a second read. */
+static uint32_t tail_size, tail_steps;
+
+void nvn_test_restart_step(uint32_t *i, uint32_t *count, uint32_t *at)
+{
+    if (!tail_size)
+        return;
+    uint32_t bias = UINT32_MAX - tail_size;
+    if (!tail_steps) {
+        CHECK_EQ(*count, tail_size);
+        *count = UINT32_MAX;
+        *i = bias;
+    }
+    if (tail_steps > tail_size || *i != bias + tail_steps) {
+        t_fail(__FILE__, __LINE__, "restart scan wrapped after the final cut", *i, UINT32_MAX, 1);
+        exit(1);
+    }
+    tail_steps++;
+    *at = *i - bias;
+}
+
+TEST(nvn_restart_max_primitive_loop_flushes_once)
+{
+    const uint8_t indices[] = { 2, 7 };
+    uint32_t out[6] = { 0 };
+    tail_size = sizeof indices;
+    tail_steps = 0;
+    uint32_t n = nvn_prim_expand(NVN_DRAW_LINE_LOOP, indices, 0, tail_size, true, false, false, out);
+    tail_size = 0;
+    CHECK_EQ(tail_steps, 3u);
+    CHECK_EQ(n, 4u);
+    const uint32_t expected[] = { 2, 7, 7, 2 };
+    CHECK_EQ(memcmp(out, expected, sizeof expected), 0);
+}
+
+TEST(nvn_restart_max_compute_flushes_one_run)
+{
+    capture f = { 0 };
+    setup(&f);
+    if (!f.r.st)
+        return;
+    rl_st32(t_mem(), f.st.code[2] + 12, 3);
+    const uint8_t indices[] = { 2, 3, 4 };
+    memcpy(t_mem() + f.at + 512, indices, sizeof indices);
+    nvn_cmd restart = { .op = NVN_CMD_SET_PRIMITIVE_RESTART, .x = { 0, 1, 42 } };
+    nvn_cmd begin = { .op = NVN_CMD_BEGIN_TRANSFORM_FEEDBACK };
+    nvn_cmd draw = { .op = NVN_CMD_DRAW_ELEMENTS, .x = { 0, 4, 0, sizeof indices, f.gpu + 512 } };
+    nvn_cmd end = { .op = NVN_CMD_END_TRANSFORM_FEEDBACK, .x = { 0, f.gpu + 544 } };
+    CHECK_EQ(nvn_draw_cmd(&f.r, &restart), RL_OK);
+    CHECK_EQ(nvn_draw_cmd(&f.r, &begin), RL_OK);
+    tail_size = sizeof indices;
+    tail_steps = 0;
+    CHECK_EQ(nvn_draw_cmd(&f.r, &draw), RL_OK);
+    tail_size = 0;
+    CHECK_EQ(tail_steps, 4u);
+    CHECK_EQ(nvn_draw_cmd(&f.r, &end), RL_OK);
+    finish(&f);
+    CHECK_EQ(rl_ld32(t_mem(), f.at + 548), 16u);
+    const uint32_t expected[] = { 2, 3, 3, 4, 0xeeeeeeee };
+    CHECK_EQ(memcmp(t_mem() + f.at, expected, sizeof expected), 0);
+}
+
+static uint32_t watched_type, destinations;
+
+void nvn_test_restart_destination(uint32_t type, uint32_t count, uint32_t *out)
+{
+    if (!watched_type)
+        return;
+    CHECK_EQ(type, watched_type);
+    CHECK_EQ(count, 7u);
+    uintptr_t at = (uintptr_t)out - (uintptr_t)g.arena.map;
+    CHECK_EQ(at % 16, 0u);
+    CHECK(at <= g.arena_used && 4ull * count <= g.arena_used - at);
+    destinations++;
+}
+
 static void restart_strip(uint32_t type)
 {
     capture f = { 0 };
@@ -455,8 +533,12 @@ static void restart_strip(uint32_t type)
         { .op = NVN_CMD_DRAW_ELEMENTS, .x = { 0, 5, type, 7, f.gpu + 512 } },
         { .op = NVN_CMD_END_TRANSFORM_FEEDBACK, .x = { 0, f.gpu + 544 } },
     };
+    watched_type = type;
+    destinations = 0;
     for (uint32_t i = 0; i < sizeof cmds / sizeof cmds[0]; i++)
         CHECK_EQ(nvn_draw_cmd(&f.r, &cmds[i]), RL_OK);
+    watched_type = 0;
+    CHECK_EQ(destinations, 1u);
     finish(&f);
     CHECK_EQ(rl_ld32(t_mem(), f.at + 548), 32u);
     const uint32_t words[] = { 0, 1, 1, 2, 3, 4, 4, 5, 0xeeeeeeee };
