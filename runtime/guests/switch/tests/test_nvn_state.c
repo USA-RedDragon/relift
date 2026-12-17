@@ -2093,7 +2093,7 @@ static void replay_pixels(rl_ctx *c, uint64_t heap, const nvn_cmdset *s, unsigne
     CHECK_EQ(j1 - j0, NVN_TEST_JOINS(joins * mode));
 }
 
-static void array_pixels(rl_ctx *c, uint64_t heap, uint64_t cb, uint64_t gpu, uint64_t tex, uint64_t region)
+static void array_pixels(rl_ctx *c, uint64_t heap, uint64_t cb, uint64_t gpu, uint64_t tex, uint64_t region, bool fault)
 {
     uint64_t mem = heap + 0x100000;
     memset(t_mem() + heap + 0x740, 0, 16);
@@ -2112,6 +2112,25 @@ static void array_pixels(rl_ctx *c, uint64_t heap, uint64_t cb, uint64_t gpu, ui
         memcpy(t_mem() + mem + 32, (uint32_t[]){ 3, 1, 6 }, 12);
         memcpy(t_mem() + mem + 64, (uint32_t[]){ 3, 1, 9 }, 12);
         memcpy(t_mem() + mem + 96, (uint32_t[]){ 6, 1, 0 }, 12);
+        if (mode && fault) {
+            nvn_vk_par_force(1, 1);
+            nvn_rec_test_mode(2, true);
+            nvn_vk_test_join_failure(true);
+            int rc = nvn_vk_run(c, t_mem(), heap + 0x800, s);
+            unsigned reentries = nvn_vk_test_join_failure(false);
+            nvn_rec_test_mode(-1, true);
+            nvn_vk_par_force(-1, 1);
+            CHECK_EQ(reentries, 0u);
+            if (NVN_TEST_JOINS(1)) {
+                CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
+                CHECK_EQ(rc, RL_PENDING);
+            } else {
+                /* Forced refusal never reaches the injection site. */
+                CHECK_EQ(rc, RL_OK);
+                CHECK_EQ(c->pend.kind, 0);
+            }
+            return;
+        }
         replay_pixels(c, heap, s, mode, 1, 1, 0, 2);
         uint8_t *pixels = t_mem() + mem + 0x1000;
         if (!mode)
@@ -2123,7 +2142,7 @@ static void array_pixels(rl_ctx *c, uint64_t heap, uint64_t cb, uint64_t gpu, ui
     }
 }
 
-enum pixel_case { INDEXED_MULTI, ARRAY_MULTI, BYTE_INDICES, CONDITIONAL, SCENE, MOTION, OBJECT, LATE_BIND };
+enum pixel_case { INDEXED_MULTI, ARRAY_MULTI, JOIN_FAILURE, BYTE_INDICES, CONDITIONAL, SCENE, MOTION, OBJECT, LATE_BIND };
 
 /* The first draw can record successfully. The following byte-index draw must read the clear,
  * forcing a late refusal if posted. Warm the pipeline, prove the retry, then enable one
@@ -2257,8 +2276,8 @@ static void indirect_pixels(rl_ctx *c, uint64_t heap, uint64_t cb, const char *d
         local_write_pixels(c, heap, cb, gpu, tex, region, which);
         return;
     }
-    if (which == ARRAY_MULTI) {
-        array_pixels(c, heap, cb, gpu, tex, region);
+    if (which == ARRAY_MULTI || which == JOIN_FAILURE) {
+        array_pixels(c, heap, cb, gpu, tex, region, which == JOIN_FAILURE);
         return;
     }
     /* The GPU raises the first record from three vertices to six, covering the entire left half. */
@@ -2373,6 +2392,12 @@ TEST(nvn_array_multidraw_on_the_worker_matches_serial_pixels)
 {
     draw_pixels(ARRAY_MULTI);
 }
+
+TEST(nvn_worker_fatal_join_never_replays_a_published_range)
+{
+    draw_pixels(JOIN_FAILURE);
+}
+
 TEST(nvn_worker_clear_before_byte_indices_matches_serial_pixels)
 {
     draw_pixels(BYTE_INDICES);
