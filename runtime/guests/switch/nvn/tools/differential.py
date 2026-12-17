@@ -78,14 +78,15 @@ def first_difference(a, b):
     raise ValueError('different trace bytes without a different record')
 
 
-def pair(root, seed, first, count, sync, mask, dump=False, scenario=0):
+def pair(root, seed, first, count, sync, mask, dump=False, scenario=0, completion=0xffffffff):
     traces, outputs = [], []
     for worker in (0, 1):
         trace, mem = root / 'calls', root / 'memory'
         trace.unlink(missing_ok=True)
         mem.unlink(missing_ok=True)
         result = run('nvn_random_streams', sync=sync, NVN_RANDOM_WORKER=str(worker),
-                     NVN_RANDOM_SCENARIO=str(scenario), NVN_RANDOM_FIRST=str(first), NVN_RANDOM_COUNT=str(count), NVN_RANDOM_SEED=str(seed),
+                     NVN_RANDOM_COMPLETION_AT=str(completion), NVN_RANDOM_SCENARIO=str(scenario),
+                     NVN_RANDOM_FIRST=str(first), NVN_RANDOM_COUNT=str(count), NVN_RANDOM_SEED=str(seed),
                      NVN_RANDOM_MASK=str(mask), NVN_RANDOM_DUMP=str(int(dump)),
                      NVN_RANDOM_OUT=str(mem), NVN_DIFF_TRACE=str(trace), RELIFT_NVN_SLOTS='2')
         if dump or result.returncode:
@@ -196,6 +197,13 @@ def random_gate(root, args):
         at, why, _ = pair(root, 0x4e564e31, 3250, 3, False, 0xffef)
         if why:
             raise SystemExit(f'recorder barrier continuity at {at}: {why}')
+        if not args.forced and not args.sync:
+            # Complete the in-flight reset after the worker snapshot. The
+            # fixture also requires the range to join, not fall back.
+            at, why, _ = pair(root, 0x6d3117b9, 1000, 250, False, 0xffff, completion=1163)
+            if why:
+                raise SystemExit(f'counter completion at {at}: {why}')
+            print('counter completion after snapshot: matched 1163', flush=True)
     total = [0, 0, 0]
     for start in range(0, args.count, 250):
         n = min(250, args.count - start)

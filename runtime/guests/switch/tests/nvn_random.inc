@@ -162,7 +162,8 @@ TEST(nvn_random_streams)
     const char *path = getenv("NVN_RANDOM_OUT");
     if (!path)
         return;
-    uint32_t seed, first, count, worker, mask, dump, scenario;
+    uint32_t seed, first, count, worker, mask, dump, scenario, completion;
+    CHECK(random_option("NVN_RANDOM_COMPLETION_AT", UINT32_MAX, &completion));
     enum { MIXED, PREDICATE, INDEXED_COUNT, SHARED_QUEUES, FEEDBACK, POOLS, UNIFORM, NESTED, EVENTS };
     CHECK(random_option("NVN_RANDOM_SCENARIO", MIXED, &scenario) && scenario <= EVENTS);
     CHECK(random_option("NVN_RANDOM_SEED", 0x4e564e31u, &seed));
@@ -511,12 +512,22 @@ TEST(nvn_random_streams)
             free(items);
             nvn_vk_test_ranges(&ranges);
         }
+        bool interleave = worker && index == completion && completion != UINT32_MAX;
+        if (interleave) {
+            ranges.hold_completion = true;
+            nvn_vk_test_ranges(&ranges);
+            nvn_counters_test_hold(true);
+        }
         nvn_vk_par_counts(&t0, &j0);
         nvn_vk_chunk_split_counts(&sp0, &deferred, &made);
         CHECK_EQ(nvn_vk_run(c, t_mem(), queue, s), RL_OK);
         CHECK(nvn_vk_settle());
         nvn_vk_test_ranges(NULL);
         nvn_vk_par_counts(&t1, &j1);
+        if (interleave) {
+            CHECK(ranges.completed_after_copy);
+            CHECK_EQ(j1 - j0, 1u);
+        }
         nvn_vk_chunk_split_counts(&sp1, &deferred, &made);
         nvn_cmdset_free(handle);
         if (scenario == NESTED)

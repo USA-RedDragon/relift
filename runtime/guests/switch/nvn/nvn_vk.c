@@ -14500,10 +14500,17 @@ fail:
 
 static void gfx_publish(const bank_plan *p, nvn_gfx *to, const nvn_gfx *from)
 {
-    size_t at = offsetof(nvn_gfx, ubo_host), past = at + sizeof p->host;
-    memcpy(to, from, at);
-    memcpy((uint8_t *)to + past, (const uint8_t *)from + past, sizeof *to - past);
+    /* Merge by owner in both directions. The destination owns its bank storage;
+     * the reports thread owns counter_acc, even while we snapshot or publish.
+     * Never read it into a worker or write it back. Queries and resets travel
+     * via the ordered counter journal, not as deltas against a stale total.
+     * The draw flags starting at counter_valid are ordinary replay state. */
+    const size_t banks = offsetof(nvn_gfx, ubo_host), after_banks = banks + sizeof p->host;
+    const size_t totals = offsetof(nvn_gfx, counter_acc), flags = offsetof(nvn_gfx, counter_valid);
+    memcpy(to, from, banks);
     memcpy(to->ubo_host, p->host, sizeof p->host);
+    memcpy((uint8_t *)to + after_banks, (const uint8_t *)from + after_banks, totals - after_banks);
+    memcpy((uint8_t *)to + flags, (const uint8_t *)from + flags, sizeof *to - flags);
     for (unsigned s = 0; s < NVN_STAGES; s++)
         for (unsigned b = 0; b < NVN_UBO_SLOTS; b++)
             if (from->ubo_patched[s] & 1u << b)
@@ -16451,6 +16458,12 @@ static par_result par_try(vk_run *u, uint32_t pos)
         return PAR_REFUSED;
     if (!nvn_counters_ctx_start(par.cc) || !nvn_gfx_range_copy(&par.wst, u->r.st))
         return PAR_REFUSED;
+#ifdef RL_CHECKS
+    if (test_ranges && test_ranges->hold_completion) {
+        test_ranges->hold_completion = false;
+        test_ranges->completed_after_copy = nvn_counters_test_hold(false);
+    }
+#endif
     /* the worker's guest context, on a stack of its own; without one (no NVN hook started) it runs no guest code */
     bool stack = nvn_par_ctx_init(&par.wctx, u->r.c, 0);
     if (!stack)
