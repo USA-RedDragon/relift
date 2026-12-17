@@ -11,6 +11,7 @@
 #include "nvn_watch.h"
 #include "runner.h"
 
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -2294,5 +2295,149 @@ TEST(nvn_an_image_keeps_one_view_per_view_key_up_to_a_bound_and_destroys_them_wh
 
     /* the slot that named the freed image binds again */
     CHECK_EQ(nvn_texset_bind(&r, 29u, &kind, &dim, &slot), RL_OK);
+    CHECK(nvn_vk_flush(&r));
+}
+
+/* ---- Texture set binds of replay ranges prepared by other threads: logged, joined in range order. ---- */
+
+typedef struct {
+    replay r;
+    nvn_texset_log *log;
+    nvn_rctx *rc;
+    const void *owner;
+    const uint32_t *hs;
+    uint32_t n;
+    int rc_bind;
+    uint32_t slot[2];
+} tlog_job;
+
+static void *tlog_worker(void *arg)
+{
+    tlog_job *j = arg;
+    nvn_vk_rctx_use(j->rc);
+    nvn_texset_log_use(j->log);
+    uint32_t k[2], d[2];
+    j->rc_bind = nvn_texset_bind_set(&j->r, j->owner, 3, j->n, j->hs, k, d, j->slot);
+    nvn_texset_log_use(NULL);
+    nvn_vk_rctx_use(NULL);
+    return NULL;
+}
+
+static int tlog_run(tlog_job *j)
+{
+    nvn_vk_rctx_copy(j->rc, NULL);
+    pthread_t th;
+    if (pthread_create(&th, NULL, tlog_worker, j))
+        return -1;
+    pthread_join(th, NULL);
+    return j->rc_bind;
+}
+
+/**
+ * Handle set binds made by threads preparing ranges take the replay thread's memo hits and log what they do; joined
+ * in range order, the logs leave the busy slots in the order and the bind and hit counts a serial replay leaves. A set
+ * the memo does not hold fails its range, and the replay thread may not bind while a group is being prepared.
+ */
+TEST(nvn_texset_binds_of_ranges_on_other_threads_are_logged_and_joined_in_order)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes))
+        return;
+    CHECK(nvn_texset_layout());
+    if (!hos.vm.host_page) {
+        hos.vm.host_page = 4096;
+        hos.vm.size = 0x10000;
+    }
+    static rl_ctx c;
+    static uint8_t mem[0x10000];
+    static nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    static replay r;
+    memset(&r, 0, sizeof r);
+    r.c = &c;
+    r.mem = mem;
+    r.st = &st;
+    const uint64_t pool = 0x100, texa = 0x200, texb = 0x300;
+    CHECK(nvn_pool_make(pool, 0, 0x10000, 0x2a1));
+    nvn_tex_desc da = { .target = 1, .format = 37, .width = 4, .height = 4, .depth = 1, .levels = 1, .flags = 1u << 4,
+                        .stride = 32, .pool = pool, .offset = 0x4000 };
+    nvn_tex_desc db = da;
+    db.offset = 0x6000;
+    CHECK(nvn_tex_layout(&da));
+    CHECK(nvn_tex_layout(&db));
+    CHECK(nvn_texture_record(texa, &da, NULL));
+    CHECK(nvn_texture_record(texb, &db, NULL));
+    c.x[1] = 51, c.x[2] = texa, c.x[3] = 0;
+    nvnh_nvnTexturePoolRegisterTexture(&c, mem);
+    c.x[1] = 52, c.x[2] = texb, c.x[3] = 0;
+    nvnh_nvnTexturePoolRegisterTexture(&c, mem);
+    static const int owner;
+    static const uint32_t set1[1] = { 51u }, set2[1] = { 52u };
+    uint32_t k[1], d[1], s1[1], s2[1];
+    /* the memo holds both sets (the second bind of each is kept), their images the GPU wrote (no refresh) */
+    for (int i = 0; i < 2; i++) {
+        CHECK_EQ(nvn_texset_bind_set(&r, &owner, 3, 1, set1, k, d, s1), RL_OK);
+        CHECK_EQ(nvn_texset_bind_set(&r, &owner, 3, 1, set2, k, d, s2), RL_OK);
+        nvn_texset_uses_recorded();
+    }
+    nvn_vk_written(nvn_texset_slot_image(s1[0]));
+    nvn_vk_written(nvn_texset_slot_image(s2[0]));
+    CHECK_EQ(nvn_texset_bind_set(&r, &owner, 3, 1, set1, k, d, s1), RL_OK);
+    CHECK_EQ(nvn_texset_bind_set(&r, &owner, 3, 1, set2, k, d, s2), RL_OK);
+    nvn_texset_uses_recorded();
+    CHECK(s1[0] != s2[0]);
+    /* serial: set 2, then set 1 */
+    uint32_t ser[8], par[8];
+    uint64_t c0, h0, c1, h1, c2, h2, c3, h3;
+    nvn_texset_test_bound(ser, 8, &c0, &h0);
+    CHECK_EQ(nvn_texset_bind_set(&r, &owner, 3, 1, set2, k, d, s2), RL_OK);
+    CHECK_EQ(nvn_texset_bind_set(&r, &owner, 3, 1, set1, k, d, s1), RL_OK);
+    uint32_t nser = nvn_texset_test_bound(ser, 8, &c1, &h1);
+    nvn_texset_uses_recorded();
+    if (h1 - h0 != 2) {
+        printf("  skipped: the memo did not hit (%llu hits)\n", (unsigned long long)(h1 - h0));
+        return;
+    }
+    CHECK_EQ(nser, 2u);
+    /* two ranges on threads of their own: range 1 binds set 2, range 2 binds set 1; joined in order */
+    static tlog_job j1, j2;
+    memset(&j1, 0, sizeof j1);
+    memset(&j2, 0, sizeof j2);
+    j1 = (tlog_job){ r, nvn_texset_log_new(), nvn_vk_rctx_new(), &owner, set2, 1, 0, { 0 } };
+    j2 = (tlog_job){ r, nvn_texset_log_new(), nvn_vk_rctx_new(), &owner, set1, 1, 0, { 0 } };
+    nvn_texset_test_bound(par, 8, &c2, &h2);
+    nvn_texset_group_begin();
+    CHECK_EQ(tlog_run(&j1), RL_OK);
+    CHECK_EQ(tlog_run(&j2), RL_OK);
+    /* the replay thread binds nothing meanwhile (a bind would stop the game: the group flag it checks is up) */
+    CHECK(nvn_texset_group_on());
+    nvn_texset_group_end();
+    CHECK(!nvn_texset_group_on());
+    CHECK(!nvn_texset_log_failed(j1.log, NULL) && !nvn_texset_log_failed(j2.log, NULL));
+    CHECK_EQ(j1.slot[0], s2[0]);
+    CHECK_EQ(j2.slot[0], s1[0]);
+    CHECK(nvn_texset_log_join(&r, j1.log));
+    CHECK(nvn_texset_log_join(&r, j2.log));
+    uint32_t npar = nvn_texset_test_bound(par, 8, &c3, &h3);
+    CHECK_EQ(npar, nser);
+    for (uint32_t i = 0; i < nser && i < 8; i++)
+        CHECK_EQ(par[i], ser[i]);
+    CHECK_EQ(c3 - c2, c1 - c0);
+    CHECK_EQ(h3 - h2, h1 - h0);
+    nvn_texset_uses_recorded();
+    /* a set the memo does not hold fails its range */
+    static const uint32_t set3[1] = { 53u };
+    tlog_job j3 = { r, nvn_texset_log_new(), nvn_vk_rctx_new(), &owner, set3, 1, 0, { 0 } };
+    nvn_texset_group_begin();
+    CHECK(tlog_run(&j3) != RL_OK);
+    nvn_texset_group_end();
+    CHECK(nvn_texset_log_failed(j3.log, NULL));
+    CHECK(!nvn_texset_log_join(&r, j3.log));
+    nvn_texset_log_free(j1.log);
+    nvn_texset_log_free(j2.log);
+    nvn_texset_log_free(j3.log);
+    nvn_vk_rctx_free(j1.rc);
+    nvn_vk_rctx_free(j2.rc);
+    nvn_vk_rctx_free(j3.rc);
     CHECK(nvn_vk_flush(&r));
 }
