@@ -14336,32 +14336,60 @@ static nvn_gfx *state_of(uint64_t queue)
 int nvn_test_bank_budget = -1;
 #endif
 
-/** @brief Copies from's patched host bank copies into to's own buffers (made as needed); false out of memory. */
-static bool gfx_copy_banks(nvn_gfx *to, uint8_t *const own[NVN_STAGES][NVN_UBO_SLOTS], const nvn_gfx *from)
+/* No destination byte (including a previously allocated bank) may change on
+ * failure. A plan owns only the allocations absent from the destination. */
+typedef struct {
+    uint8_t *host[NVN_STAGES][NVN_UBO_SLOTS];
+} bank_plan;
+
+static bool gfx_prepare(bank_plan *p, const nvn_gfx *to, const nvn_gfx *from)
 {
-    for (uint32_t s = 0; s < NVN_STAGES; s++)
-        for (uint32_t b = 0; b < NVN_UBO_SLOTS; b++) {
-            to->ubo_host[s][b] = own[s][b];
+    memcpy(p->host, to->ubo_host, sizeof p->host);
+    for (unsigned s = 0; s < NVN_STAGES; s++)
+        for (unsigned b = 0; b < NVN_UBO_SLOTS; b++) {
             if (!(from->ubo_patched[s] & 1u << b))
                 continue;
+            if (!from->ubo_host[s][b])
+                goto fail;
+            if (p->host[s][b])
+                continue;
 #ifdef RL_CHECKS
-            extern int nvn_test_bank_budget;
-            if (!to->ubo_host[s][b] && nvn_test_bank_budget >= 0 && !nvn_test_bank_budget--)
-                return false;
+            if (nvn_test_bank_budget >= 0 && !nvn_test_bank_budget--)
+                goto fail;
 #endif
-            if (!to->ubo_host[s][b] && !(to->ubo_host[s][b] = malloc(NVN_UBO_HOST_BYTES)))
-                return false;
-            memcpy(to->ubo_host[s][b], from->ubo_host[s][b], NVN_UBO_HOST_BYTES);
+            if (!(p->host[s][b] = malloc(NVN_UBO_HOST_BYTES)))
+                goto fail;
         }
     return true;
+fail:
+    for (unsigned s = 0; s < NVN_STAGES; s++)
+        for (unsigned b = 0; b < NVN_UBO_SLOTS; b++)
+            if (!to->ubo_host[s][b])
+                free(p->host[s][b]);
+    return false;
+}
+
+static void gfx_publish(const bank_plan *p, nvn_gfx *to, const nvn_gfx *from)
+{
+    size_t at = offsetof(nvn_gfx, ubo_host), past = at + sizeof p->host;
+    memcpy(to, from, at);
+    memcpy((uint8_t *)to + past, (const uint8_t *)from + past, sizeof *to - past);
+    memcpy(to->ubo_host, p->host, sizeof p->host);
+    for (unsigned s = 0; s < NVN_STAGES; s++)
+        for (unsigned b = 0; b < NVN_UBO_SLOTS; b++)
+            if (from->ubo_patched[s] & 1u << b)
+                memcpy(to->ubo_host[s][b], from->ubo_host[s][b], NVN_UBO_HOST_BYTES);
 }
 
 bool nvn_gfx_range_copy(nvn_gfx *to, const nvn_gfx *from)
 {
-    uint8_t *own[NVN_STAGES][NVN_UBO_SLOTS];
-    memcpy(own, to->ubo_host, sizeof own);
-    memcpy(to, from, sizeof *to);
-    return gfx_copy_banks(to, own, from);
+    bank_plan p;
+    if (to == from)
+        return true;
+    if (!gfx_prepare(&p, to, from))
+        return false;
+    gfx_publish(&p, to, from);
+    return true;
 }
 
 bool nvn_gfx_range_adopt(nvn_gfx *owner, const nvn_gfx *range)
@@ -16118,7 +16146,7 @@ typedef enum { PAR_REFUSED, PAR_ACCEPTED, PAR_FATAL } par_result;
 /** Only a refusal before the counter join permits serial replay. */
 static par_result par_try(vk_run *u, uint32_t pos)
 {
-    if (!par_on() || !u->items || pos >= u->nitems || nvn_trace_active || nvn_trace_watching || nvn_texset_syncing() ||
+    if (!par_on() || sync_each_command() || !u->items || pos >= u->nitems || nvn_trace_active || nvn_trace_watching || nvn_texset_syncing() ||
         NVN_ATTR_ON())
         return PAR_REFUSED;
     uint32_t end = pos, draws = 0;
@@ -16300,6 +16328,17 @@ static void par_report(uint64_t presents)
     par.tried = par.joined = par.draws_joined = 0;
 }
 
+static bool chunk_due_now(int rc);
+
+/* The worker has already charged the entire range to batch_work. Sample once
+ * on the final scheduler item, while rng.in still defers the actual submit. */
+static int range_complete(vk_run *u, uint32_t pos)
+{
+    if (pos + 1 == u->skip_to && chunk_due_now(RL_OK) && !chunk_split_or_owe(&u->r))
+        return nvn_vk_stop(&u->r, "the host device failed a chunk submit after a worker range");
+    return RL_OK;
+}
+
 static int sched_exec(void *user, const nvn_cmd *e, const nvn_cmdset *s)
 {
     if (((vk_run *)user)->join_failed)
@@ -16313,10 +16352,10 @@ static int sched_exec(void *user, const nvn_cmd *e, const nvn_cmdset *s)
         return nvn_vk_stop(&u->r, "the host device failed a submit at a replay range's start");
     /* the commands of a range a worker prepared and the replay joined: already in the batch */
     if (pos < u->skip_to)
-        return RL_OK;
+        return range_complete(u, pos);
     if (starting && rng.in && u->items && pos < u->nitems && u->items[pos].e == e) {
         switch (par_try(u, pos)) {
-        case PAR_ACCEPTED: return RL_OK;
+        case PAR_ACCEPTED: return range_complete(u, pos);
         case PAR_FATAL:
             u->join_failed = true;
             return nvn_vk_stop(&u->r, "a replay range could not be joined after its counters were published");
