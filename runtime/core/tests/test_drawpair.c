@@ -114,6 +114,46 @@ TEST(drawpair_a_copy_beyond_the_reach_is_not_paired)
     rl_drawpair_free(t);
 }
 
+TEST(drawpair_repeated_pair_append_and_frame_reuse_preserve_indices)
+{
+    rl_drawpair *t = rl_drawpair_new(2.0f);
+    CHECK(t);
+    rl_drawpair_begin(t);
+    add(t, &TREE, 0, 0, 0);
+    add(t, &STONE, 5, 0, 0);
+    add(t, &STONE, 5, 0, 0);
+    rl_drawpair_begin(t);
+    add(t, &STONE, 5, 0, 0);
+    add(t, &TREE, 0, 0, 0);
+    uint32_t before[4];
+    for (int repeat = 0; repeat < 3; repeat++) {
+        CHECK_EQ(rl_drawpair_pair(t, before), 2);
+        CHECK_EQ(before[0], 1);
+        CHECK_EQ(before[1], 0);
+    }
+    CHECK_EQ(rl_drawpair_add(t, &STONE, (float[3]){ 5, 0, 0 }), 2);
+    CHECK_EQ(rl_drawpair_pair(t, before), 3);
+    CHECK_EQ(before[0], 1);
+    CHECK_EQ(before[1], 0);
+    CHECK_EQ(before[2], 2);
+    for (int frame = 0; frame < 4; frame++) {
+        rl_drawpair_begin(t);
+        add(t, &TREE, 0, 0, 0);
+        add(t, &STONE, 5, 0, 0);
+        add(t, &STONE, 5, 0, 0);
+        CHECK_EQ(rl_drawpair_pair(t, before), 3);
+        CHECK_EQ(before[0], frame ? 0 : 1);
+        CHECK_EQ(before[1], frame ? 1 : 0);
+        CHECK_EQ(before[2], 2);
+    }
+    rl_drawpair_begin(t);
+    CHECK_EQ(rl_drawpair_pair(t, before), 0);
+    add(t, &TREE, 0, 0, 0);
+    CHECK_EQ(rl_drawpair_pair(t, before), 1);
+    CHECK_EQ(before[0], 0);
+    rl_drawpair_free(t);
+}
+
 TEST(drawpair_many_copies_pair_by_draw_order_within_the_reach)
 {
     rl_drawpair *t = rl_drawpair_new(1.0f);
