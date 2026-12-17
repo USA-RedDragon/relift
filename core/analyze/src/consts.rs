@@ -97,11 +97,17 @@ fn eval(b: &Block, vals: &[Option<u128>], known: &HashMap<Reg, u128>, i: usize) 
 /// the `adr` would cut the table's load off from its jump. A jump that sets
 /// a register to an address it jumps over names data, not code: arm64's
 /// `bl .+8` over an inline literal, which start-up code reads through x30.
+///
+/// A run starting at a branch target, or after a call or trap, begins with
+/// the registers `seeds` holds for it (the function's [`in_states`]: one
+/// constant on every path in, such as a base set before a loop and kept
+/// across its calls), and with none when it holds nothing.
 pub(crate) fn code_addresses(
     module: &Module,
     granule: u64,
     insts: &BTreeMap<u64, Insn>,
     bookkeeping: &[Reg],
+    seeds: &HashMap<u64, HashMap<Reg, u128>>,
 ) -> BTreeSet<u64> {
     let mut targets = BTreeSet::new();
     for (&pc, i) in insts {
@@ -126,9 +132,10 @@ pub(crate) fn code_addresses(
     let mut out = BTreeSet::new();
     let mut known: HashMap<Reg, u128> = HashMap::new();
     let mut prev_end: Option<u64> = None;
+    let mut after_call = false;
     for (&pc, i) in insts {
-        if prev_end != Some(pc) || targets.contains(&pc) {
-            known.clear();
+        if prev_end != Some(pc) || targets.contains(&pc) || after_call {
+            known = seeds.get(&pc).cloned().unwrap_or_default();
         }
         let Insn::Lifted(b) = i else {
             prev_end = None;
@@ -193,7 +200,8 @@ pub(crate) fn code_addresses(
                 }
             }
         }
-        if matches!(b.exit.flow, Flow::Call { .. } | Flow::Trap(_)) {
+        after_call = matches!(b.exit.flow, Flow::Call { .. } | Flow::Trap(_));
+        if after_call {
             known.clear();
         }
         let falls = match (b.exit.flow, b.exit.next) {

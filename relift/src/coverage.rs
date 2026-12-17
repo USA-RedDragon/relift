@@ -625,9 +625,10 @@ pub fn run(
         }
         if rows != Rows::All {
             let bookkeeping = cpu.bookkeeping();
+            let kept = cpu.preserved();
             let granule = cpu.granule();
             name_takers(&mut r, &analysis, &|f| {
-                relift_analyze::address_taken(&module, granule, f, &bookkeeping)
+                relift_analyze::address_taken(&module, granule, f, &bookkeeping, &kept)
             });
         }
         ui.done(
