@@ -423,6 +423,8 @@ typedef struct nvn_vkdev {
     bool conservative_points_lines, conservative_degenerate_triangles, conservative_degenerate_lines;
     /** @brief Native viewport swizzles and indexed viewport support, respectively. */
     bool viewport_swizzle, multi_viewport;
+    /** @brief Packed guest color formats with exact host bit order and attachment support. */
+    bool a4b4g4r4_exact, a1b5g5r5_exact;
     /** @brief VK_EXT_provoking_vertex is on with provokingVertexLast; whether the last-vertex mode without it was warned of. */
     bool provoking_last, provoking_warned;
     /** @brief VK_EXT_robustness2 nullDescriptor is on: a descriptor can be written with no image view. */
