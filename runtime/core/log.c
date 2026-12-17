@@ -247,12 +247,16 @@ uint64_t rl_guest_clock_ns(void)
 
 uint64_t rl_ns_to_ticks(uint64_t ns)
 {
-    return (uint64_t)(((rl_u128)ns * rl_core_guest()->tick_hz) / 1000000000u);
+    const rl_guest_desc *guest = rl_core_guest();
+    uint32_t denominator = guest->tick_hz_denominator ? guest->tick_hz_denominator : 1u;
+    return (uint64_t)(((rl_u128)ns * guest->tick_hz) / (1000000000ull * denominator));
 }
 
 uint64_t rl_ticks_to_ns(uint64_t ticks)
 {
-    return (uint64_t)(((rl_u128)ticks * 1000000000u) / rl_core_guest()->tick_hz);
+    const rl_guest_desc *guest = rl_core_guest();
+    uint32_t denominator = guest->tick_hz_denominator ? guest->tick_hz_denominator : 1u;
+    return (uint64_t)(((rl_u128)ticks * 1000000000u * denominator) / guest->tick_hz);
 }
 
 uint64_t rl_os_memory_bytes(void)
