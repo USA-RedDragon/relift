@@ -115,7 +115,7 @@ typedef struct rl_input_pointer {
     uint32_t buttons;
     /** @brief The look deflection (mouse.h), -1 to 1, right and up positive; what `mouse:look_x` and `mouse:look_y` read. */
     float look_x, look_y;
-    /** @brief Horizontal wheel movement since the previous snapshot. */
+    /** @brief Wheel movement along the X axis since the previous snapshot. */
     int32_t wheel_x;
 } rl_input_pointer;
 
@@ -128,7 +128,7 @@ _Static_assert(offsetof(rl_input_pointer, buttons) == 20, "rl_input_pointer butt
 _Static_assert(offsetof(rl_input_pointer, look_x) == 24 && offsetof(rl_input_pointer, look_y) == 28,
                "rl_input_pointer look offsets");
 _Static_assert(offsetof(rl_input_pointer, wheel_x) == 32 && sizeof(rl_input_pointer) == 36,
-               "rl_input_pointer horizontal wheel extension");
+               "rl_input_pointer second wheel axis extension");
 
 /** @brief Everything the host reports at one moment. */
 typedef struct rl_input_snapshot {
