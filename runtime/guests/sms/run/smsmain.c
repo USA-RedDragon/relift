@@ -10,6 +10,7 @@
 
 #include "audio.h"
 #include "core.h"
+#include "frame_pacing.h"
 
 #include <relift/audio.h>
 #include <relift/pacing.h>
@@ -21,8 +22,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* The muted fallback intentionally uses the NTSC interval on PAL until 5a893e95e. */
-#define FRAME_NS 16688154ull
 #define AUDIO_CHUNK 1024u
 
 typedef struct host {
@@ -45,7 +44,7 @@ typedef struct host {
     uint64_t insn_count;
     uint8_t *inputs;
     size_t input_count;
-    uint64_t next_ns;
+    rl_pacing_frame_clock frame_clock;
     bool quit;
     uint16_t px[SMS_VDP_W * SMS_VDP_H];
     uint8_t rgb[SMS_VDP_W * SMS_VDP_H * 3];
@@ -307,7 +306,7 @@ static int on_frame(void *user, sms *m, uint64_t frame)
                                                    SMS_AUDIO_RATE)))
                 rl_sleep_ns(wait_ns);
         } else {
-            uint64_t wait_ns = rl_pacing_frame_wait_ns(&H->next_ns, rl_clock_ns(), FRAME_NS);
+            uint64_t wait_ns = sms_frame_wait(&H->frame_clock, rl_clock_ns(), m);
             if (wait_ns)
                 rl_sleep_ns(wait_ns);
         }

@@ -57,7 +57,7 @@ static uint32_t mirror(uint32_t addr, uint32_t size)
 static void clock_init(sms_clock *k, bool pal)
 {
     uint64_t cpu = pal ? 3546895u : 3579545u;
-    uint64_t vdp = pal ? 10640685u : 10738636u;
+    uint64_t vdp = pal ? SMS_VDP_PAL_HZ : SMS_VDP_NTSC_HZ;
     *k = (sms_clock){.cpu_step = SECOND / cpu, .vdp_step = SECOND / vdp};
 }
 
