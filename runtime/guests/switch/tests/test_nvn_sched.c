@@ -46,9 +46,18 @@ static bool fake_settled(void *user, uint64_t addr, bool signal)
     return addr != 3; /* the event word at index 2 is written by device work */
 }
 
-static uint32_t *fake_word(void *user, uint64_t addr) { return &((fake *)user)->words[addr - 1]; }
+static const uint32_t *fake_word(void *user, uint64_t addr) { return &((fake *)user)->words[addr - 1]; }
 
-static const nvn_sched_ops ops = { fake_exec, fake_flush, fake_word, NULL, NULL, NULL, NULL, NULL, NULL };
+/* These words are host-only test storage, not offsets in a guest VM. */
+static bool fake_signal(void *user, const uint32_t *word, uint32_t value, bool add)
+{
+    fake *f = user;
+    uint32_t *dst = f->words + (word - f->words);
+    *dst = add ? *dst + value : value;
+    return true;
+}
+
+static const nvn_sched_ops ops = { fake_exec, fake_flush, fake_word, NULL, NULL, NULL, NULL, fake_signal, NULL };
 
 static int pack_after(nvn_sched_run *r)
 {
@@ -399,7 +408,7 @@ static void fake_note(void *user, const nvn_cmd *e, uint32_t pos, uint32_t value
  */
 TEST(nvn_sched_notes_each_item_in_replay_order)
 {
-    static const nvn_sched_ops noting = { fake_exec, fake_flush, fake_word, fake_note, NULL, NULL, NULL, NULL, NULL };
+    static const nvn_sched_ops noting = { fake_exec, fake_flush, fake_word, fake_note, NULL, NULL, NULL, fake_signal, NULL };
     memset(&g_noted, 0, sizeof g_noted);
     fake f = { 0 };
     nvn_sched sc = { 0 };
@@ -475,7 +484,7 @@ static void fake_finished(void *user)
  */
 TEST(nvn_sched_an_event_item_flushes_only_when_device_work_writes_its_word)
 {
-    static const nvn_sched_ops settled = { fake_exec, fake_flush, fake_word, NULL, NULL, NULL, fake_settled, NULL, NULL };
+    static const nvn_sched_ops settled = { fake_exec, fake_flush, fake_word, NULL, NULL, NULL, fake_settled, fake_signal, NULL };
     fake f = { 0 };
     nvn_sched sc = { 0 };
     nvn_sched_run *done = NULL;
@@ -508,7 +517,7 @@ TEST(nvn_sched_an_event_item_flushes_only_when_device_work_writes_its_word)
  */
 TEST(nvn_sched_a_wait_sync_holds_its_queue_until_the_other_queue_fenced)
 {
-    static const nvn_sched_ops syncing = { fake_exec_fence, fake_flush, fake_word, NULL, fake_signaled, fake_finished, NULL, NULL, NULL };
+    static const nvn_sched_ops syncing = { fake_exec_fence, fake_flush, fake_word, NULL, fake_signaled, fake_finished, NULL, fake_signal, NULL };
     memset(g_signaled, 0, sizeof g_signaled);
     memset(g_fenced, 0, sizeof g_fenced);
     fake f = { 0 };

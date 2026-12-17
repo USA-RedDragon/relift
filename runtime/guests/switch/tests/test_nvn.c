@@ -31,7 +31,7 @@
 
 #define RET 0x7000000ull
 
-static uint64_t call(rl_ctx *c, rl_fn_t *fn, uint64_t x0, uint64_t x1, uint64_t x2, uint64_t x3)
+static uint64_t call(rl_ctx *c, nvn_proc_fn *fn, uint64_t x0, uint64_t x1, uint64_t x2, uint64_t x3)
 {
     c->x[0] = x0;
     c->x[1] = x1;
@@ -1186,7 +1186,7 @@ TEST(nvn_command_buffer_settings_relift_has_no_use_for_return_and_record_nothing
     uint64_t cb = heap + 0x400;
     CHECK_EQ(call(c, nvnh_nvnCommandBufferInitialize, cb, heap, 0, 0), RET);
     CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RET);
-    uint64_t (*const procs[])(rl_ctx *, uint8_t *) = {
+    nvn_proc_fn *const procs[] = {
         nvnh_nvnCommandBufferSetStencilCullCriteria,   nvnh_nvnCommandBufferOverrideSubtileSize,
         nvnh_nvnCommandBufferSetSubpixelPrecisionBias, nvnh_nvnCommandBufferDiscardColor,
         nvnh_nvnCommandBufferDiscardDepthStencil,
@@ -2252,6 +2252,25 @@ static nvn_tex_desc sample_texture(void)
     nvn_tex_desc d = { .target = 1, .format = 37, .width = 64, .height = 32, .depth = 1, .levels = 3, .samples = 0,
                        .flags = 0, .swizzle = { 4, 3, 2, 1 }, .ds_mode = 2, .pool = 0x1000, .offset = 0x200 };
     return d;
+}
+
+TEST(nvn_sparse_layout_requires_all_four_words)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t tex = t_heap(c, 0x200000), out = tex + 0x800;
+    nvn_tex_desc d = sample_texture(); /* non-sparse: four zero words */
+    CHECK(nvn_texture_record(tex, &d, NULL));
+    memset(t_mem() + out, 0xaa, 24);
+    uint64_t saved = hos.vm.size;
+    hos.vm.size = out + 8;
+    uint64_t rc = call(c, nvnh_nvnTextureGetSparseTileLayout, tex, out, 0, 0);
+    hos.vm.size = saved;
+    CHECK_EQ(rc, RET);
+    CHECK_EQ(rl_ld64(t_mem(), out), UINT64_C(0xaaaaaaaaaaaaaaaa));
+    CHECK_EQ(call(c, nvnh_nvnTextureGetSparseTileLayout, tex, out, 0, 0), RET);
+    CHECK_EQ(rl_ld64(t_mem(), out), 0u);
+    CHECK_EQ(rl_ld64(t_mem(), out + 8), 0u);
+    CHECK_EQ(rl_ld64(t_mem(), out + 16), UINT64_C(0xaaaaaaaaaaaaaaaa));
 }
 
 TEST(nvn_texture_getters_answer_from_the_builders_values)
@@ -3803,7 +3822,7 @@ TEST(nvn_a_replay_write_keeps_its_page_armed_so_a_later_guest_write_faults_and_i
     nvn_replay_write_stats(s0);
     nvn_replay_writes_force(1);
     nvn_capture_replay_begin(t1);
-    nvn_replay_write(NVN_RW_COPY, m, p + 16, w, sizeof w);
+    nvn_replay_write(NVN_RW_COPY, nvn_guest(m), p + 16, w, sizeof w);
     /* written without a fault, the page armed and not taken for a guest write */
     CHECK_EQ(m[p + 16], 0x5a);
     CHECK_EQ(m[p + 23], 0x5a);
@@ -3848,8 +3867,8 @@ TEST(nvn_replays_of_the_writing_take_and_later_ones_read_a_replay_write_and_thei
     /* the replay of take 1 then writes p (open, written since take 2) and q (armed, unwritten since take 1) */
     nvn_replay_writes_force(1);
     nvn_capture_replay_begin(t1);
-    nvn_replay_write(NVN_RW_REPORT, m, p + 16, w, sizeof w);
-    nvn_replay_write(NVN_RW_REPORT, m, q + 16, w, sizeof w);
+    nvn_replay_write(NVN_RW_REPORT, nvn_guest(m), p + 16, w, sizeof w);
+    nvn_replay_write(NVN_RW_REPORT, nvn_guest(m), q + 16, w, sizeof w);
     CHECK_EQ(m[p + 16], 0x5a);
     CHECK_EQ(m[p + 100], 0xb2);
     CHECK_EQ(m[p + 200], 0xc3);
@@ -3898,7 +3917,7 @@ TEST(nvn_a_guest_write_while_a_replay_write_has_the_page_open_dirties_it)
     nvn_replay_writes_force(1);
     nvn_capture_replay_begin(t1);
     nvn_track_write_window_hook(rw_window_write);
-    nvn_replay_write(NVN_RW_FILL, m, p + 16, w, sizeof w);
+    nvn_replay_write(NVN_RW_FILL, nvn_guest(m), p + 16, w, sizeof w);
     nvn_track_write_window_hook(NULL);
     nvn_replay_write_stats(s1);
     CHECK_EQ(s1[4] - s0[4], 1u);
@@ -3925,7 +3944,7 @@ TEST(nvn_a_replay_write_with_replay_writes_off_faults_as_a_guest_write)
     nvn_replay_write_stats(s0);
     nvn_replay_writes_force(0);
     nvn_capture_replay_begin(t1);
-    nvn_replay_write(NVN_RW_COPY, m, p + 16, w, sizeof w);
+    nvn_replay_write(NVN_RW_COPY, nvn_guest(m), p + 16, w, sizeof w);
     CHECK_EQ(m[p + 16], 0x5a);
     CHECK_EQ(rw_faults(), f0 + 1);
     CHECK(nvn_track_page_dirty(p));
@@ -3975,12 +3994,12 @@ TEST(nvn_a_replay_write_to_an_untracked_page_goes_straight_and_a_tracked_one_doe
     nvn_capture_replay_begin(t1);
     nvn_replay_write_stats(s0);
     /* an untracked page: written, and not counted among the locked writes */
-    nvn_replay_write(NVN_RW_COPY, m, far + 8, w, sizeof w);
+    nvn_replay_write(NVN_RW_COPY, nvn_guest(m), far + 8, w, sizeof w);
     CHECK_EQ(m[far + 8], 0x6c);
     nvn_replay_write_stats(s1);
     CHECK_EQ(s1[0] - s0[0], 0u);
     /* a tracked page still takes the locked path */
-    nvn_replay_write(NVN_RW_COPY, m, at + 3 * hp + 8, w, sizeof w);
+    nvn_replay_write(NVN_RW_COPY, nvn_guest(m), at + 3 * hp + 8, w, sizeof w);
     nvn_replay_write_stats(s1);
     CHECK_EQ(s1[0] - s0[0], 1u);
     CHECK(!nvn_track_page_dirty(at + 3 * hp));

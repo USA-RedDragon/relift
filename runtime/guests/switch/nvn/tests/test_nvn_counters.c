@@ -13,6 +13,8 @@ TEST(nvn_timestamps_of_both_pipe_locations_write_the_guest_clock)
 {
     static rl_ctx c;
     static uint8_t mem[0x1000];
+    hos.vm.base = mem;
+    hos.vm.size = sizeof mem;
     nvn_gfx st;
     memset(&st, 0, sizeof st);
     replay r;
@@ -34,6 +36,8 @@ TEST(nvn_report_value_writes_a_zero_extended_word_and_timestamp_in_order)
 {
     static rl_ctx c;
     static uint8_t mem[0x1000];
+    hos.vm.base = mem;
+    hos.vm.size = sizeof mem;
     nvn_gfx st = { 0 };
     replay r = { .c = &c, .mem = mem, .st = &st };
     CHECK(strcmp(nvn_cmd_name(NVN_CMD_REPORT_VALUE), "nvnCommandBufferReportValue") == 0);

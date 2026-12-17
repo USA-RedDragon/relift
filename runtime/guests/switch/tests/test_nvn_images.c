@@ -23,7 +23,7 @@ static uint32_t retire_keeping_none(uint64_t idle)
 
 #define RET 0x7000000ull
 
-static uint64_t call(rl_ctx *c, rl_fn_t *fn, uint64_t x0)
+static uint64_t call(rl_ctx *c, nvn_proc_fn *fn, uint64_t x0)
 {
     c->x[0] = x0;
     c->x[30] = RET;

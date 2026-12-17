@@ -540,6 +540,74 @@ TEST(nvn_land_two_disjoint_batches_hand_off_and_land_in_order)
     CHECK(ordered);
 }
 
+TEST(nvn_empty_dispatch_leaves_a_report_deferred)
+{
+    land_env e;
+    bool up = land_up(&e);
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    static nvn_gfx st;
+    nvn_gfx_init(&st);
+    e.r.st = &st;
+    nvn_cmd report = { .op = NVN_CMD_REPORT_VALUE, .x = { 0, 44, e.gpu } };
+    CHECK_EQ(nvn_vk_cmd(&e.r, &report), RL_OK);
+    uint64_t submitted = nvn_vk_submitted();
+    for (unsigned i = 1; i <= 3; i++) {
+        /* No compute program: even staging it would be observable. */
+        nvn_cmd empty = { .op = NVN_CMD_DISPATCH_COMPUTE, .x = { 0, 1, 1, 1 } };
+        empty.x[i] = 0;
+        CHECK_EQ(nvn_vk_cmd(&e.r, &empty), RL_OK);
+        CHECK_EQ(nvn_vk_submitted(), submitted);
+        CHECK(nvn_counters_report_due(e.at, 16));
+    }
+    CHECK(nvn_vk_flush(&e.r));
+    land_down();
+    CHECK_EQ(rl_ld32(e.m, e.at), 44u);
+    CHECK(rl_ld64(e.m, e.at + 8));
+}
+
+static const uint32_t *report_event_word(void *user, uint64_t addr)
+{
+    land_env *e = user;
+    return (uint32_t *)(void *)(e->m + addr);
+}
+
+static bool report_event_ready(void *user)
+{
+    (void)user;
+    return true; /* Keep the report deferred until the event consumes it. */
+}
+
+TEST(nvn_event_add_merges_a_report_with_a_later_byte_write)
+{
+    land_env e;
+    bool up = land_up(&e);
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    static nvn_gfx st;
+    nvn_gfx_init(&st);
+    e.r.st = &st;
+    nvn_cmd report = { .op = NVN_CMD_REPORT_VALUE, .x = { 0, 44, e.gpu } };
+    CHECK_EQ(nvn_vk_cmd(&e.r, &report), RL_OK);
+    nvn_st8(nvn_guest(e.m), e.at + 1, 0);
+    CHECK(nvn_counters_report_due(e.at, 1));
+    CHECK(!nvn_counters_report_due(e.at + 1, 1));
+    nvn_cmd add = { .op = NVN_CMD_SIGNAL_EVENT, .x = { 0, e.at, NVN_EVENT_SIGNAL_ADD, 0, 0, 8 } };
+    nvn_sched_item item = { .e = &add };
+    nvn_sched_run run = { .items = &item, .n = 1, .user = &e };
+    nvn_sched sched = { .head = &run, .tail = &run, .pending = 1 };
+    nvn_sched_ops ops = { .word = report_event_word, .flush = report_event_ready };
+    nvn_sched_run *done = NULL;
+    CHECK_EQ(nvn_sched_pump(&sched, &ops, &done), RL_OK);
+    CHECK(done == &run);
+    CHECK_EQ(rl_ld32(e.m, e.at), 52u);
+    CHECK(nvn_vk_flush(&e.r));
+    land_down();
+    CHECK_EQ(rl_ld32(e.m, e.at), 52u);
+}
+
 TEST(nvn_land_an_event_wait_on_a_queued_word_lands_first)
 {
     land_env e;
@@ -3991,7 +4059,7 @@ TEST(nvn_a_scissored_clear_renders_only_the_scissor_and_keeps_the_pixels_outside
 
 #define RET 0x7000000ull
 
-static uint64_t call(rl_ctx *c, rl_fn_t *fn, uint64_t x0, uint64_t x1, uint64_t x2, uint64_t x3)
+static uint64_t call(rl_ctx *c, nvn_proc_fn *fn, uint64_t x0, uint64_t x1, uint64_t x2, uint64_t x3)
 {
     c->x[0] = x0;
     c->x[1] = x1;
@@ -5899,7 +5967,7 @@ TEST(nvn_mirror_by_marks_takes_cpu_writes_at_the_submit_and_lands_gpu_writes_bef
     CHECK_EQ(rl_ld32(m, at + 4 * hp + 4 * 6), 0x9007u);
     CHECK(!nvn_track_page_dirty(at));
     /* a write of the layer's own reaches the device with no take */
-    nvn_st32(m, at + 4 * 7, 0x123);
+    nvn_st32(nvn_guest(m), at + 4 * 7, 0x123);
     CHECK(run_copy(&r, gpu, gpu + 4 * hp, 16));
     CHECK_EQ(rl_ld32(m, at + 4 * hp + 4 * 7), 0x124u);
     /* the device's words are in guest memory as the batch's submit returns, and the copy back is not a CPU write */

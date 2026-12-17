@@ -47,6 +47,8 @@ static bool rig_up(rig *g_, uint64_t pool)
     }
     memset(g_, 0, sizeof *g_);
     g_->r.c = &g_->c;
+    hos.vm.base = g_->mem;
+    hos.vm.size = sizeof g_->mem;
     g_->r.mem = g_->mem;
     g_->r.st = &g_->st;
     return nvn_pool_make(pool, 0, 0x10000, 0x2a1);

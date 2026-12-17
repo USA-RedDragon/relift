@@ -15,7 +15,7 @@
 #define RET 0x7000000ull
 #define SLOW_MS 150
 
-static uint64_t call(rl_ctx *c, rl_fn_t *fn, uint64_t x0, uint64_t x1, uint64_t x2)
+static uint64_t call(rl_ctx *c, nvn_proc_fn *fn, uint64_t x0, uint64_t x1, uint64_t x2)
 {
     c->x[0] = x0;
     c->x[1] = x1;
@@ -49,7 +49,7 @@ static void slow_item(void *arg)
 }
 
 /** @brief Finalizes obj (kind) behind a queued item that looks it up: the item still finds it, the call returns at once. */
-static void finalize_behind_lookup(rl_ctx *c, rl_fn_t *fin, uint64_t obj, uint32_t kind)
+static void finalize_behind_lookup(rl_ctx *c, nvn_proc_fn *fin, uint64_t obj, uint32_t kind)
 {
     static lookup l;
     l.addr = obj;
