@@ -20,14 +20,9 @@ use crate::layers::{Layers, compile_layers};
 use crate::settings::Settings;
 use crate::ui::Ui;
 
-/// The optimization of lifted code in a dev build (`relift build --dev`,
-/// `relift run`). In the exact mode the device library runs at every access
-/// and boundary, so the lifted bodies are a small part of the run: a Game
-/// Boy Color game with 256 MBC5 banks runs 2400 frames in 8.1 s with its
-/// lifted code at -O0, -O1 or -O2 alike, while -O0 compiles in a quarter of
-/// the time of -O2 (1.7 s against 6.8 s on 8 jobs). A release build still
-/// uses [`crate::build::RELEASE_LIFTED_OPT`], for the smaller program.
-const LIFTED_OPT: &str = "-O0";
+/// Optimize each compiled bank for size: in exact mode the device library
+/// still does the work at each access and boundary.
+const LIFTED_OPT: &str = "-Os";
 
 /// The ROM's file name in the import directory.
 const ROM_FILE: &str = "rom.gb";
@@ -677,6 +672,8 @@ const GB_LAYERS: Layers = Layers {
         "guests/gb/exact/include",
     ],
     lifted_opt: LIFTED_OPT,
+    release_lifted_opt: Some(LIFTED_OPT),
+    lifted_extra_flags: &["-mllvm", "-enable-machine-outliner=always"],
     cache: "gb-runtime",
     rt_defines: lifted_only,
     libraries: Some(devices),
@@ -740,6 +737,30 @@ pub fn run(settings: &Settings, ui: &mut Ui) -> Result<i32, BoxError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gb_lifted_c_uses_size_optimization_and_machine_outlining() {
+        let base = ["-std=c11".to_string(), "-O2".to_string()];
+        for release in [false, true] {
+            for cross in [false, true] {
+                let flags = GB_LAYERS.lifted_flags(&base, release, cross, true);
+                assert_eq!(
+                    flags
+                        .iter()
+                        .filter(|f| f.starts_with("-O"))
+                        .map(String::as_str)
+                        .collect::<Vec<_>>(),
+                    ["-Os"],
+                    "release={release}, cross={cross}: {flags:?}",
+                );
+                assert!(
+                    flags
+                        .windows(2)
+                        .any(|f| f == ["-mllvm", "-enable-machine-outliner=always"])
+                );
+            }
+        }
+    }
 
     #[test]
     fn the_device_library_is_a_lib_only_for_the_msvc_abi() {
