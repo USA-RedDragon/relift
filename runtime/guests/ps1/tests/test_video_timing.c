@@ -60,6 +60,67 @@ TEST(interlaced_ntsc_and_pal_vblank_edges_keep_fractional_periods)
     alarm(0);
 }
 
+TEST(gp1_08_rephases_pal_to_ntsc_without_losing_fractional_carry)
+{
+    alarm(10);
+    rl_ps1 *m = rl_ps1_create();
+    rl_sched *s = rl_sched_create(NULL);
+    CHECK(m && s);
+    rl_sched_cpu *k = rl_sched_add_cpu(s, 1);
+    CHECK(k);
+    rl_ps1_gp1(m, 0x08000008u); /* PAL before attach */
+    rl_ps1_attach(m, s, k);
+    uint64_t last = 100ull * 3405u * 314u * CPU_HZ / 53203425u;
+    run_to(k, last + 300000u); /* mid-frame, after exactly 100 PAL vblanks */
+    CHECK_EQ(rl_ps1_vblanks(m), 100u);
+    rl_ps1_gp1(m, 0x08000000u);
+    for (uint64_t f = 1; f <= 100; f++) {
+        uint64_t edge = last + f * 6825u * 263u * CPU_HZ / (2u * 53693175ull);
+        run_to(k, edge - 1);
+        CHECK_EQ(rl_ps1_vblanks(m), 99u + f);
+        run_to(k, edge);
+        CHECK_EQ(rl_ps1_vblanks(m), 100u + f);
+        /* Neither a horizontal resolution change nor a repeated mode write
+         * may throw away the fractional CPU cycles since the real switch. */
+        uint32_t mode = 0x08000000u | (uint32_t)(f & 3u);
+        rl_ps1_gp1(m, mode);
+        rl_ps1_gp1(m, mode);
+    }
+    rl_sched_destroy(s);
+    rl_ps1_destroy(m);
+    alarm(0);
+}
+
+TEST(gp1_08_shorter_overdue_frame_uses_one_future_edge_for_irq_and_timer1)
+{
+    alarm(10);
+    rl_ps1 *m = rl_ps1_create();
+    rl_sched *s = rl_sched_create(NULL);
+    CHECK(m && s);
+    rl_sched_cpu *k = rl_sched_add_cpu(s, 1);
+    CHECK(k);
+    rl_ps1_gp1(m, 0x08000008u);
+    rl_ps1_attach(m, s, k);
+    uint64_t pal = 3405ull * 314u * CPU_HZ / 53203425u;
+    uint64_t ntsc = 6825ull * 263u * CPU_HZ / (2u * 53693175ull);
+    uint64_t change = pal + ntsc + 100;
+    run_to(k, change);
+    CHECK_EQ(rl_ps1_vblanks(m), 1u);
+    CHECK(rl_ps1_write(m, 0x1F801114u, 4, 0x0003u)); /* Timer 1 resets on vblank */
+    CHECK(rl_ps1_write(m, 0x1F801110u, 4, 50u));
+    rl_ps1_gp1(m, 0x08000000u);
+    CHECK_EQ(rl_ps1_timer_counter(m, 1), 50u);
+    CHECK_EQ(rl_ps1_vblanks(m), 1u);
+    run_to(k, change + 1);
+    CHECK_EQ(rl_ps1_vblanks(m), 2u);
+    CHECK_EQ(rl_ps1_timer_counter(m, 1), 0u);
+    run_to(k, change + 38);
+    CHECK_EQ(rl_ps1_timer_counter(m, 1), 37u);
+    rl_sched_destroy(s);
+    rl_ps1_destroy(m);
+    alarm(0);
+}
+
 TEST(timer1_hblank_source_counts_ntsc_lines)
 {
     rl_ps1 *m = rl_ps1_create();
