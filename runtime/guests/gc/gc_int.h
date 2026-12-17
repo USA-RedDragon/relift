@@ -84,6 +84,8 @@ struct rl_gc {
         uint32_t timer_bias;
         bool armed;
         bool trace; /* debug.ios_trace, read when IOS binds */
+        uint64_t (*next)(void *);
+        void *next_user;
     } hw;
     rl_gc_zelda zelda;
     rl_gc_di di;

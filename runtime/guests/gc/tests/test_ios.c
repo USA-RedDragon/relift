@@ -122,6 +122,41 @@ TEST(wii_ios_trace_logs_each_request_and_its_reply)
 }
 #endif
 
+static uint64_t g_ticks;
+static uint64_t ticks(void *ctx) { (void)ctx; return g_ticks; }
+
+TEST(wii_ios_replies_after_the_hardware_reply_time)
+{
+    /* A device reply reaches Broadway about 4000 time base ticks after its request, and replies come one after
+     * another (Dolphin IOS.cpp, from hardware tests): a reply raised at once lets a handler that acknowledges one
+     * reply find the next one already raised, and the thread it woke never runs. */
+    memset(ram,0,sizeof ram);
+    mailbox=0;
+    g_ticks=1000;
+    rl_wii_ios *s=rl_ios_create((rl_ios_bus){.map=map,.reply=reply,.read_disc=read_disc,.ticks=ticks});
+    CHECK_EQ(rl_ios_next(s),UINT64_MAX);
+    memcpy(ram+0x200,"/dev/stm/immediate",19);
+    put(0x100,1);put(0x108,0);put(0x10c,0x200);
+    rl_ios_request(s,0x100);
+    memcpy(ram+0x280,"/dev/es",8);
+    put(0x140,1);put(0x148,0);put(0x14c,0x280);
+    rl_ios_request(s,0x140);
+    CHECK_EQ(mailbox,0);
+    CHECK_EQ(rl_ios_next(s),5000);
+    g_ticks=4999;rl_ios_poll(s);
+    CHECK_EQ(mailbox,0);
+    g_ticks=5000;rl_ios_poll(s);
+    CHECK_EQ(mailbox,0x100);
+    mailbox=0;
+    CHECK_EQ(rl_ios_next(s),9000);
+    g_ticks=8999;rl_ios_poll(s);
+    CHECK_EQ(mailbox,0);
+    g_ticks=9000;rl_ios_poll(s);
+    CHECK_EQ(mailbox,0x140);
+    CHECK_EQ(rl_ios_next(s),UINT64_MAX);
+    rl_ios_free(s);
+}
+
 TEST(wii_ios_network_manager_reports_no_link)
 {
     /* The console has no network: NCD's manager is there (an absent one makes libogc's net_init retry forever, as

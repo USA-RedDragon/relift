@@ -411,6 +411,9 @@ int rl_gc_halt(rl_ctx *c, uint8_t *mem)
             uint64_t audio = rl_gc_audio_next(g_m);
             if (audio < wake && audio > now)
                 wake = audio;
+            uint64_t ios = rl_gc_hw_next(g_m);
+            if (ios < wake && ios > now)
+                wake = ios;
             if (!(g_dec & 0x80000000u)) {
                 uint64_t d = g_dec_at + g_dec + 1u;
                 if (d > now && d < wake)
@@ -577,6 +580,10 @@ static uint64_t exception(rl_ctx *c, uint8_t *mem, uint64_t next, uint32_t vecto
         return RL_IRQ_REDIRECT;
     if (to == next) {
         c->pc = next;
+        /* The handler's rfi set MSR from SRR1: an interrupt still raised (another source, or one that came during
+         * the handler) goes in now, before the instruction at next, as on the 750. */
+        if ((c->msr & MSR_EE) && (rl_gc_external(g_m) || g_dec_pending))
+            return rl_gc_irq(c, mem, next);
         if (rl_gc_external(g_m) || g_dec_pending)
             rl_sched_break(g_k);
         return RL_NO_IRQ;
@@ -590,9 +597,41 @@ static uint64_t exception(rl_ctx *c, uint8_t *mem, uint64_t next, uint32_t vecto
     return RL_IRQ_REDIRECT;
 }
 
-int64_t rl_gc_msr_written(rl_ctx *c, int64_t budget)
+int64_t rl_gc_rfi_written(rl_ctx *c, int64_t budget, uint64_t msr)
 {
-    if ((c->msr & MSR_EE) && (rl_gc_external(g_m) || g_dec_pending))
+    /* Inside an interrupt entry the entry's close takes what the return lets in (exception, below). */
+    if (g_irq_depth)
+        return budget;
+    return rl_gc_msr_written(c, budget, msr);
+}
+
+int64_t rl_gc_msr_written(rl_ctx *c, int64_t budget, uint64_t msr)
+{
+    if (g_m->hw.trace) {
+        /* debug.ios_trace: where MSR[EE] last changed, and an interrupt that waits while the guest keeps writing MSR
+         * with EE clear (then the last 8 changes are logged). */
+        typedef struct { uint64_t pc, lr; bool ee; } change;
+        static change changes[8];
+        static unsigned next;
+        static bool was = true;
+        static uint64_t masked;
+        bool ee = (msr & MSR_EE) != 0;
+        if (ee != was) {
+            changes[next++ % 8] = (change){c->pc, c->lr, ee};
+            was = ee;
+        }
+        if (!ee && rl_gc_external(g_m) && ++masked == 1000000) {
+            rl_log(RL_LOG_INFO, "wii-ios", "external interrupt pending with MSR[EE] clear (%llu MSR writes), pc %#llx, lr %#llx",
+                   (unsigned long long)masked, (unsigned long long)c->pc, (unsigned long long)c->lr);
+            for (unsigned i = 0; i < 8; i++) {
+                unsigned k = (next + i) % 8;
+                if (changes[k].pc)
+                    rl_log(RL_LOG_INFO, "wii-ios", "  MSR[EE] -> %d at pc %#llx, lr %#llx", changes[k].ee,
+                           (unsigned long long)changes[k].pc, (unsigned long long)changes[k].lr);
+            }
+        }
+    }
+    if ((msr & MSR_EE) && (rl_gc_external(g_m) || g_dec_pending))
         return 0;
     return budget;
 }

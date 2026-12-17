@@ -18,6 +18,17 @@ void rl_gc_ipc_bind(rl_gc *m, void *user, void (*request)(void *, uint32_t), voi
     m->hw.trace = user && rl_setting_bool("debug.ios_trace");
 }
 
+void rl_gc_ipc_bind_next(rl_gc *m, void *user, uint64_t (*next)(void *))
+{
+    m->hw.next = next;
+    m->hw.next_user = user;
+}
+
+uint64_t rl_gc_hw_next(const rl_gc *m)
+{
+    return m->model == RL_GC_WII && m->hw.next ? m->hw.next(m->hw.next_user) : UINT64_MAX;
+}
+
 static void latch(rl_gc *m, uint32_t events)
 {
     uint32_t ctrl = m->hw.reg[CTRL];
@@ -42,8 +53,18 @@ bool rl_gc_ipc_ack(rl_gc *m)
 bool rl_gc_ipc_reply(rl_gc *m, uint32_t physical)
 {
     uint32_t *r = m->hw.reg;
-    if (!ready(m))
+    if (!ready(m)) {
+        /* The 1st, 1000th and 1000000th refusal of a held reply: what the game has not yet taken. */
+        static unsigned refused;
+        static uint32_t last;
+        refused = physical == last ? refused + 1 : 1;
+        last = physical;
+        if (m->hw.trace && (refused == 1 || refused == 1000 || refused == 1000000))
+            rl_log(RL_LOG_INFO, "wii-ios",
+                   "ipc reply %08x waits (%u tries): ctrl %#x, flags %#x, mask %#x, pi mask %#x, pi pending %s", physical,
+                   refused, r[CTRL], r[FLAGS], r[MASK], m->intmr, rl_gc_external(m) ? "yes" : "no");
         return false;
+    }
     r[REPLY] = physical;
     r[CTRL] |= 4;
     latch(m, 4);
@@ -88,6 +109,9 @@ void rl_gc_hw_write(rl_gc *m, uint32_t offset, uint32_t value)
         if (m->hw.trace && (value & r[CTRL] & 6))
             rl_log(RL_LOG_INFO, "wii-ios", "ipc ctrl write %#x acknowledges the %s", value,
                    (value & r[CTRL] & 6) == 6 ? "ack and reply" : value & r[CTRL] & 4 ? "reply" : "ack");
+        else if (m->hw.trace)
+            rl_log(RL_LOG_INFO, "wii-ios", "ipc ctrl write %#x (ctrl %#x, flags %#x, mask %#x)", value, r[CTRL],
+                   r[FLAGS], r[MASK]);
         r[CTRL] = (r[CTRL] & 6 & ~value) | (value & 0x38);
         if (value & 1) {
             r[CTRL] |= 2;

@@ -151,9 +151,18 @@ RL_RUNTIME_API int rl_gc_halt(rl_ctx *c, uint8_t *mem);
  * already pending in (MSR[EE] set with the external line raised or the
  * decrementer's request waiting), so the sync point after the instruction
  * takes it there, at the next instruction (the Gekko frontend's
- * gc.msr_written).
+ * gc.msr_written). msr is the value written: lifted code stores an
+ * instruction's registers after its intrinsics, so c->msr still holds the
+ * old value here.
  */
-RL_RUNTIME_API int64_t rl_gc_msr_written(rl_ctx *c, int64_t budget);
+RL_RUNTIME_API int64_t rl_gc_msr_written(rl_ctx *c, int64_t budget, uint64_t msr);
+
+/**
+ * @brief After rfi writes msr: as rl_gc_msr_written outside an interrupt entry, where the rfi block's exit sync point
+ * then takes the interrupt at the rfi's target; budget unchanged inside an entry, whose close (the run layer) takes
+ * an interrupt the return lets in, before the code it returns to (the Gekko frontend's gc.rfi_written).
+ */
+RL_RUNTIME_API int64_t rl_gc_rfi_written(rl_ctx *c, int64_t budget, uint64_t msr);
 
 /**
  * @brief Charge complete repetitions of a stable lwz/cmplwi/beq poll.

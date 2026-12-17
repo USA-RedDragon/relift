@@ -11,6 +11,9 @@
 #include <string.h>
 
 enum { NFD=24, QUEUE=64, INVALID=-4, NOENT=-6, FULL=-5 };
+/* A device takes about 4000 time base ticks to reply to a request, and replies reach Broadway one at a time
+ * (Dolphin IOS.cpp, IPCReply's default delay and m_last_reply_time, from hardware tests). */
+enum { REPLY_TICKS=4000 };
 typedef enum { UNUSED, FS, DI, ES, FILE_HANDLE, STM, HOOK, SD, USB, NCD } device;
 enum { DEFERRED=INT32_MIN };
 typedef struct { uint8_t *data; uint32_t size,addr,fd; uint8_t endpoint; } waiting;
@@ -24,6 +27,8 @@ struct rl_wii_ios {
     uint32_t power;
     bool reboot;
     uint32_t replies[QUEUE];
+    /* When each queued reply may reach Broadway (time base ticks), and when the last one does. */
+    uint64_t due[QUEUE], last_due;
     uint32_t drive_error, version;
     uint64_t title;
     unsigned head, count;
@@ -286,6 +291,13 @@ static void complete(rl_wii_ios *s,uint32_t addr,uint32_t cmd,int result)
     if(s->trace) rl_log(RL_LOG_INFO,"wii-ios","ios reply %08x %s result %d",addr,command_name(cmd),result);
     uint8_t *p=span(s,addr,32);
     store(p,8); store(p+4,(uint32_t)result); store(p+8,cmd);
+    uint64_t due=0;
+    if(s->bus.ticks) {
+        uint64_t now=s->bus.ticks(s->bus.ctx);
+        due=(now>s->last_due ? now : s->last_due)+REPLY_TICKS;
+        s->last_due=due;
+    }
+    s->due[(s->head+s->count)%QUEUE]=due;
     s->replies[(s->head+s->count++)%QUEUE]=addr;
 }
 static void finish(rl_wii_ios *s,waiting *w,int result)
@@ -377,17 +389,19 @@ void rl_ios_poll(void *user)
             if(result) finish(s,w,result);
         }
     }
-    if (s->count && s->bus.reply(s->bus.ctx,s->replies[s->head])) {
+    bool due = s->count && (!s->bus.ticks || s->bus.ticks(s->bus.ctx) >= s->due[s->head]);
+    if (due && s->bus.reply(s->bus.ctx,s->replies[s->head])) {
         if(s->trace) rl_log(RL_LOG_INFO,"wii-ios","ios delivered %08x",s->replies[s->head]);
         s->held=0;
         s->head=(s->head+1)%QUEUE;
         s->count--;
-    } else if (s->count && s->trace && s->held!=s->replies[s->head]) {
+    } else if (due && s->trace && s->held!=s->replies[s->head]) {
         /* Once per reply: the IPC registers still hold the last request or an unacknowledged reply. */
         s->held=s->replies[s->head];
         rl_log(RL_LOG_INFO,"wii-ios","ios held %08x (%u queued)",s->held,s->count);
     }
 }
+uint64_t rl_ios_next(const rl_wii_ios *s) {return s->count ? s->due[s->head] : UINT64_MAX;}
 void rl_ios_request(void *user,uint32_t addr)
 {
     rl_wii_ios *s=user;
