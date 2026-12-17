@@ -293,6 +293,14 @@ RL_RUNTIME_API int rl_settings_load_file(const char *path);
  */
 RL_RUNTIME_API int rl_settings_args(int argc, char *const *argv);
 
+/**
+ * @brief Reads one opt-in boolean at startup without modifying the registry or applying
+ * other settings. Uses the settings-file and CLI precedence of rl_settings_args;
+ * absent or invalid values leave the lower-priority value (or fallback) intact.
+ * Call before other threads start mutating settings.
+ */
+RL_RUNTIME_API bool rl_settings_read_start_bool(const char *key, int argc, char *const *argv, bool fallback);
+
 /** @brief Most mods a run can list. */
 #define RL_SETTINGS_MODS_MAX 256u
 /**

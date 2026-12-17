@@ -9,7 +9,16 @@
 #include "gc.h"
 #include "rlfl.h"
 
+#include <stdlib.h>
 #include <string.h>
+
+/* All rows of one transfer have the same width and stride. Keep only the
+ * bytes actually produced, not guest padding or the full address span. */
+typedef struct gx_rows {
+    uint8_t *data;
+    size_t width, used, capacity;
+    bool failed;
+} gx_rows;
 
 typedef struct gx_memory {
     uint8_t *bytes;
@@ -17,6 +26,7 @@ typedef struct gx_memory {
     rl_wstamp *stamps;
     uint8_t *mem2; /* Wii MEM2 at physical RL_GC_MEM2_PHYS, written synchronously (no stamps); NULL on a GameCube. */
     size_t mem2_size;
+    gx_rows *stage;
 } gx_memory;
 
 /** @brief The bytes of physical range [addr, addr + n) in MEM1 or MEM2, or NULL when it is in neither. */
@@ -36,6 +46,23 @@ static inline bool gx_store(gx_memory mem, uint64_t addr, const uint8_t *src, si
     uint8_t *dst = gx_ram(mem, addr, n);
     if (!dst)
         return false;
+    if (mem.stage) {
+        gx_rows *s = mem.stage;
+        if (n > s->capacity - s->used) {
+            size_t cap = (s->used + n) * 2;
+            uint8_t *data = realloc(s->data, cap);
+            if (!data) {
+                s->failed = true;
+                return false;
+            }
+            s->data = data;
+            s->capacity = cap;
+        }
+        memcpy(s->data + s->used, src, n);
+        s->width = n;
+        s->used += n;
+        return true;
+    }
     memcpy(dst, src, n);
     if (mem.stamps && dst == mem.bytes + addr)
         rl_wstamp_wrote(mem.stamps, RL_GC_MEM1_CACHED + addr, n);

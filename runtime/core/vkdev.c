@@ -19,7 +19,9 @@
 #include "hwprofile_int.h"
 #include "present.h"
 
+#include <assert.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -42,7 +44,175 @@ static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_queue = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_guest_queue = PTHREAD_MUTEX_INITIALIZER;
 static rlvk_dev g_dev;
+/* Like the queue locks, loss belongs to the singleton, not a copy of its dispatch table. */
+static atomic_bool g_device_lost;
+/* A tracked shadow fault cannot take the pthread reader (it may have
+ * interrupted its writer). Close admission, then drain short byte merges
+ * before publishing loss. The high bit stays set for the process lifetime. */
+#define SHADOW_CLOSED (1u << 31)
+static atomic_uint shadow_state;
+
+bool rl_vkdev_shadow_begin(void)
+{
+    unsigned state = atomic_load_explicit(&shadow_state, memory_order_relaxed);
+    while (!(state & SHADOW_CLOSED)) {
+        if (atomic_compare_exchange_weak_explicit(&shadow_state, &state, state + 1,
+                                                  memory_order_acquire, memory_order_relaxed))
+            return true;
+    }
+    return false;
+}
+
+void rl_vkdev_shadow_end(void) { atomic_fetch_sub_explicit(&shadow_state, 1, memory_order_release); }
+
+static pthread_rwlock_t g_readback = PTHREAD_RWLOCK_INITIALIZER;
+
+rlvk_result rl_vkdev_result(rlvk_result result)
+{
+    if (result == RLVK_ERROR_DEVICE_LOST && !rl_vkdev_lost()) {
+        if (pthread_rwlock_wrlock(&g_readback))
+            abort();
+        atomic_fetch_or_explicit(&shadow_state, SHADOW_CLOSED, memory_order_acq_rel);
+        while (atomic_load_explicit(&shadow_state, memory_order_acquire) != SHADOW_CLOSED) {
+        }
+        atomic_store_explicit(&g_device_lost, true, memory_order_release);
+        pthread_rwlock_unlock(&g_readback);
+    }
+    return result;
+}
+
+bool rl_vkdev_lost(void)
+{
+    return atomic_load_explicit(&g_device_lost, memory_order_acquire);
+}
+
+/* Immutable after singleton creation. The core, GX2, NVN, the generated
+ * forwarding tables and proc-address aliases all get the same trampolines.
+ * Do not call rl_vkdev() here: instance hooks run under its creation lock. */
+static rlvk_gipa_fn driver_instance, driver_device;
+
+static _Atomic(rlvk_handle) shared_instance;
+static void *RLVK_CALL checked_gipa(rlvk_handle instance, const char *name);
+
+bool rl_vkdev_same_loader(void *loader) { return loader == (void *)(uintptr_t)checked_gipa; }
+
+void *rl_vkdev_wrap_loader(void *raw)
+{
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    if (!raw)
+        return NULL;
+    pthread_mutex_lock(&lock);
+    if (!driver_instance)
+        driver_instance = (rlvk_gipa_fn)raw;
+    bool same = driver_instance == (rlvk_gipa_fn)raw;
+    pthread_mutex_unlock(&lock);
+    return same ? (void *)(uintptr_t)checked_gipa : NULL;
+}
+
+/* A cached instance entry can outlive device selection. Publish ownership
+ * only after filling the device table and fetching both queues respectively.
+ * Foreign handles must go through the loader's instance trampoline, never
+ * through a device-specific pointer (even on the same physical device). */
+static _Atomic(rlvk_handle) shared_device;
+static atomic_bool queues_ready;
+
+static bool owns_queue(rlvk_handle q)
+{
+    return atomic_load_explicit(&queues_ready, memory_order_acquire) && (q == g_dev.queue || q == g_dev.guest_queue);
+}
+
+static bool owns_device(rlvk_handle d)
+{
+    return d == atomic_load_explicit(&shared_device, memory_order_acquire);
+}
+
+#define CHECKED_COMMANDS(X)                                                                                          \
+    X(QueueSubmit, owns_queue(q), (rlvk_handle q, uint32_t n, const rlvk_submit_info *info, rlvk_handle f),         \
+      (q, n, info, f))                                                                                              \
+    X(QueueSubmit2KHR, owns_queue(q), (rlvk_handle q, uint32_t n, const void *info, rlvk_handle f), (q, n, info, f)) \
+    X(QueueSubmit2, owns_queue(q), (rlvk_handle q, uint32_t n, const void *info, rlvk_handle f), (q, n, info, f))    \
+    X(WaitForFences, owns_device(d), (rlvk_handle d, uint32_t n, const rlvk_handle *f, uint32_t all, uint64_t t),      \
+      (d, n, f, all, t))                                                                                            \
+    X(QueueWaitIdle, owns_queue(q), (rlvk_handle q), (q))                                                            \
+    X(DeviceWaitIdle, owns_device(d), (rlvk_handle d), (d))                                                          \
+    X(GetFenceStatus, owns_device(d), (rlvk_handle d, rlvk_handle f), (d, f))                                        \
+    X(WaitForPresentKHR, owns_device(d), (rlvk_handle d, rlvk_handle s, uint64_t id, uint64_t t), (d, s, id, t))     \
+    X(WaitSemaphoresKHR, owns_device(d), (rlvk_handle d, const void *info, uint64_t t), (d, info, t))                \
+    X(WaitSemaphores, owns_device(d), (rlvk_handle d, const void *info, uint64_t t), (d, info, t))
+
+#define REPORT(name, owned, args, call)                                                                              \
+    static rlvk_result(RLVK_CALL *driver_##name) args;                                                               \
+    static rlvk_result RLVK_CALL checked_##name args                                                                 \
+    {                                                                                                                \
+        if (!(owned)) {                                                                                              \
+            rlvk_handle inst = atomic_load_explicit(&shared_instance, memory_order_acquire);                         \
+            rlvk_result(RLVK_CALL *fn) args = (rlvk_result(RLVK_CALL *) args)driver_instance(inst, "vk" #name);      \
+            return fn ? fn call : RLVK_ERROR_EXTENSION_NOT_PRESENT;                                                  \
+        }                                                                                                            \
+        return rl_vkdev_result(driver_##name ? driver_##name call : RLVK_ERROR_EXTENSION_NOT_PRESENT);               \
+    }
+CHECKED_COMMANDS(REPORT)
+#undef REPORT
+
+static void load_checked(rlvk_handle dev)
+{
+#define LOAD(name, owned, args, call) driver_##name = (rlvk_result(RLVK_CALL *) args)driver_device(dev, "vk" #name);
+    CHECKED_COMMANDS(LOAD)
+#undef LOAD
+    if (!driver_QueueSubmit2)
+        driver_QueueSubmit2 = driver_QueueSubmit2KHR;
+    if (!driver_WaitSemaphores)
+        driver_WaitSemaphores = driver_WaitSemaphoresKHR;
+    atomic_store_explicit(&shared_device, dev, memory_order_release);
+}
+
+static void *RLVK_CALL checked_gdpa(rlvk_handle dev, const char *name);
+
+static void *checked_proc(const char *name, void *proc, bool instance)
+{
+    if (!proc)
+        return NULL;
+    if (!strcmp(name, "vkGetInstanceProcAddr"))
+        return (void *)(uintptr_t)checked_gipa;
+    if (!strcmp(name, "vkGetDeviceProcAddr"))
+        return (void *)(uintptr_t)checked_gdpa;
+    /* NVN resolves instance commands before device creation. Device users
+     * must still see NULL for unsupported optional commands. */
+#define RESOLVE(cmd, owned, args, call)                                                                              \
+    if (!strcmp(name, "vk" #cmd))                                                                                    \
+        return instance || driver_##cmd ? (void *)(uintptr_t)checked_##cmd : NULL;
+    CHECKED_COMMANDS(RESOLVE)
+#undef RESOLVE
+    return proc;
+}
+#undef CHECKED_COMMANDS
+
+static void *RLVK_CALL checked_gipa(rlvk_handle instance, const char *name)
+{
+    void *proc = driver_instance(instance, name);
+    /* Independent instances have their own layer chains. Never let a
+     * recursive instance lookup escape the public resolver, though. */
+    if (instance != atomic_load_explicit(&shared_instance, memory_order_acquire) &&
+        strcmp(name, "vkGetInstanceProcAddr"))
+        return proc;
+    return checked_proc(name, proc, true);
+}
+
+static void *RLVK_CALL checked_gdpa(rlvk_handle dev, const char *name)
+{
+    void *proc = driver_device(dev, name);
+    /* A forwarding instance may create an independent device. */
+    if (!owns_device(dev) && strcmp(name, "vkGetInstanceProcAddr") && strcmp(name, "vkGetDeviceProcAddr"))
+        return proc;
+    return checked_proc(name, proc, false);
+}
+
 static bool g_tried, g_ok;
+/* Retired resources belong to the process-wide device, not the caller that
+ * could not prove completion. Insertion cannot fail under memory pressure. */
+static pthread_mutex_t g_reaper_lock = PTHREAD_MUTEX_INITIALIZER;
+static rlvk_retired *g_reaper;
+static bool g_reaper_registered;
 /* Device creation runs once under g_lock. Keep vendor requirements alive through vkCreateDevice. */
 static xe_requirements g_xe;
 static bool g_xe_enabled;
@@ -78,6 +248,7 @@ static const char *g_dev_exts[MAX_DEVICE_EXTS];
 
 static bool fail(const char *what, rlvk_result r)
 {
+    rl_vkdev_result(r);
     rl_log(RL_LOG_WARN, "vulkan", "the core's Vulkan device is off: %s failed (VkResult %d)", what, (int)r);
     return false;
 }
@@ -226,6 +397,8 @@ static bool make_instance(rlvk_dev *d)
     d->name = (ret(RLVK_CALL *) args)d->gipa(d->instance, #name);                                                    \
     if (!d->name)                                                                                                    \
         return fail(#name " lookup", 0);
+    driver_device = (rlvk_gipa_fn)driver_instance(d->instance, "vkGetDeviceProcAddr");
+    atomic_store_explicit(&shared_instance, d->instance, memory_order_release);
     RLVK_INSTANCE_FNS(RLVK_LOAD_I)
 #undef RLVK_LOAD_I
 #define RLVK_LOAD_S(name, ret, args)                                                                                 \
@@ -606,6 +779,13 @@ static bool make_device(rlvk_dev *d)
     d->name = (ret(RLVK_CALL *) args)d->vkGetDeviceProcAddr(d->device, #name);                                       \
     if (!d->name)                                                                                                    \
         return fail(#name " lookup", 0);
+    load_checked(d->device);
+    if (!driver_QueueSubmit || !driver_WaitForFences || !driver_DeviceWaitIdle || !driver_QueueWaitIdle ||
+        !driver_GetFenceStatus)
+        return fail("Vulkan completion dispatch lookup", 0);
+    d->checked_QueueSubmit = checked_QueueSubmit;
+    d->checked_WaitForFences = checked_WaitForFences;
+    d->checked_DeviceWaitIdle = checked_DeviceWaitIdle;
     RLVK_DEVICE_FNS(RLVK_LOAD_D)
 #undef RLVK_LOAD_D
 #define RLVK_LOAD_W(name, ret, args)                                                                                 \
@@ -615,18 +795,19 @@ static bool make_device(rlvk_dev *d)
         RLVK_SWAPCHAIN_FNS(RLVK_LOAD_W)
     }
 #undef RLVK_LOAD_W
-    d->vkWaitSemaphores = (rlvk_result(RLVK_CALL *)(rlvk_handle, const void *, uint64_t))d->vkGetDeviceProcAddr(
+    d->checked_WaitSemaphores = (rlvk_result(RLVK_CALL *)(rlvk_handle, const void *, uint64_t))d->vkGetDeviceProcAddr(
         d->device, "vkWaitSemaphores");
     if (present_wait) {
-        d->vkWaitForPresentKHR = (rlvk_result(RLVK_CALL *)(rlvk_handle, rlvk_handle, uint64_t, uint64_t))
+        d->checked_WaitForPresentKHR = (rlvk_result(RLVK_CALL *)(rlvk_handle, rlvk_handle, uint64_t, uint64_t))
             d->vkGetDeviceProcAddr(d->device, "vkWaitForPresentKHR");
-        d->present_wait = d->vkWaitForPresentKHR != NULL;
+        d->present_wait = d->checked_WaitForPresentKHR != NULL;
     }
     d->vkGetDeviceQueue(d->device, d->family, 0, &d->guest_queue);
     d->queue = d->guest_queue;
     if (queues > 1)
         d->vkGetDeviceQueue(d->device, d->family, 1, &d->queue);
     g_shared_queue = d->queue == d->guest_queue;
+    atomic_store_explicit(&queues_ready, true, memory_order_release);
     rl_gpu_floor_start(d);
     rl_gpu_hold_start(d);
     rl_lowlat_start(d);
@@ -694,23 +875,79 @@ bool rl_vkdev_add_ext(rl_vkdev_build *b, const char *name)
     return true;
 }
 
+/* Count both queue kinds, including when they alias. A trylock cannot tell
+ * our lock from an unrelated thread's legitimate submission. */
+#ifndef NDEBUG
+static _Thread_local unsigned queues_held;
+#define QUEUE_ENTER() (++queues_held)
+#define QUEUE_LEAVE() (--queues_held)
+#else
+#define QUEUE_ENTER() ((void)0)
+#define QUEUE_LEAVE() ((void)0)
+#endif
+
 void rl_vkdev_guest_queue_lock(void)
 {
     rl_gpu_floor_work();
     pthread_mutex_lock(g_shared_queue ? &g_queue : &g_guest_queue);
+    QUEUE_ENTER();
 }
 
-void rl_vkdev_guest_queue_unlock(void) { pthread_mutex_unlock(g_shared_queue ? &g_queue : &g_guest_queue); }
+void rl_vkdev_guest_queue_unlock(void)
+{
+    QUEUE_LEAVE();
+    pthread_mutex_unlock(g_shared_queue ? &g_queue : &g_guest_queue);
+}
 
-void rl_vkdev_wait_idle(const rlvk_dev *d)
+static _Atomic uint64_t idle_epoch;
+
+uint64_t rl_vkdev_idle_epoch(void) { return atomic_load_explicit(&idle_epoch, memory_order_acquire); }
+
+rlvk_result rl_vkdev_wait_idle(const rlvk_dev *d)
 {
     if (!g_shared_queue)
         pthread_mutex_lock(&g_guest_queue);
-    pthread_mutex_lock(&g_queue);
-    d->vkDeviceWaitIdle(d->device);
-    pthread_mutex_unlock(&g_queue);
+    rl_vkdev_queue_lock();
+    rlvk_result result = rl_vkdev_result(d->checked_DeviceWaitIdle(d->device));
+    if (result == RLVK_SUCCESS && d->device == g_dev.device)
+        atomic_fetch_add_explicit(&idle_epoch, 1, memory_order_release);
+    rl_vkdev_queue_unlock();
     if (!g_shared_queue)
         pthread_mutex_unlock(&g_guest_queue);
+    return result;
+}
+
+void rl_vkdev_reap(void)
+{
+    assert(!queues_held);
+    pthread_mutex_lock(&g_reaper_lock);
+    rlvk_retired *ready = g_reaper;
+    if (ready) {
+        rlvk_result result = rl_vkdev_wait_idle(&g_dev);
+        if (result == RLVK_SUCCESS || rl_vkdev_lost())
+            g_reaper = NULL;
+        else
+            ready = NULL; /* Keep ownership until a future attempt proves completion. */
+    }
+    pthread_mutex_unlock(&g_reaper_lock);
+    while (ready) {
+        rlvk_retired *next = ready->next;
+        ready->destroy(ready);
+        ready = next;
+    }
+}
+
+void rl_vkdev_retire(rlvk_retired *entry, void (*destroy)(rlvk_retired *))
+{
+    pthread_mutex_lock(&g_reaper_lock);
+    entry->destroy = destroy;
+    entry->next = g_reaper;
+    g_reaper = entry;
+    /* The wrapper keeps its device for the life of the process. Reap again
+     * at shutdown in case no later renderer is created or destroyed. */
+    if (!g_reaper_registered)
+        g_reaper_registered = atexit(rl_vkdev_reap) == 0;
+    pthread_mutex_unlock(&g_reaper_lock);
 }
 
 bool rl_vkdev_integrated(void)
@@ -755,9 +992,17 @@ const rlvk_dev *rl_vkdev(void)
     return d;
 }
 
-void rl_vkdev_queue_lock(void) { pthread_mutex_lock(&g_queue); }
+void rl_vkdev_queue_lock(void)
+{
+    pthread_mutex_lock(&g_queue);
+    QUEUE_ENTER();
+}
 
-void rl_vkdev_queue_unlock(void) { pthread_mutex_unlock(&g_queue); }
+void rl_vkdev_queue_unlock(void)
+{
+    QUEUE_LEAVE();
+    pthread_mutex_unlock(&g_queue);
+}
 
 int rl_vkdev_memory_type(const rlvk_dev *d, uint32_t bits, uint32_t want, uint32_t nice)
 {
@@ -825,12 +1070,28 @@ void rl_vkdev_buf_flush(const rlvk_dev *d, const rlvk_buf *b)
 {
     rlvk_mapped_memory_range range = { .sType = RLVK_ST_MAPPED_MEMORY_RANGE, .memory = b->memory, .size = ~(rlvk_size)0 };
     if (!b->coherent)
-        d->vkFlushMappedMemoryRanges(d->device, 1, &range);
+        rl_vkdev_result(d->vkFlushMappedMemoryRanges(d->device, 1, &range));
 }
 
-void rl_vkdev_buf_invalidate(const rlvk_dev *d, const rlvk_buf *b)
+void rl_vkdev_read_end(void) { pthread_rwlock_unlock(&g_readback); }
+
+rlvk_result rl_vkdev_read_begin(const rlvk_dev *d, const rlvk_buf *b)
 {
-    rlvk_mapped_memory_range range = { .sType = RLVK_ST_MAPPED_MEMORY_RANGE, .memory = b->memory, .size = ~(rlvk_size)0 };
-    if (!b->coherent)
-        d->vkInvalidateMappedMemoryRanges(d->device, 1, &range);
+    if (pthread_rwlock_rdlock(&g_readback))
+        abort();
+    if (rl_vkdev_lost()) {
+        rl_vkdev_read_end();
+        return RLVK_ERROR_DEVICE_LOST;
+    }
+    if (b && !b->coherent) {
+        rlvk_mapped_memory_range range = { .sType = RLVK_ST_MAPPED_MEMORY_RANGE, .memory = b->memory,
+                                           .size = ~(rlvk_size)0 };
+        rlvk_result r = d->vkInvalidateMappedMemoryRanges(d->device, 1, &range);
+        if (r != RLVK_SUCCESS) {
+            /* Never upgrade a reader in place, even when invalidate itself reports loss. */
+            rl_vkdev_read_end();
+            return rl_vkdev_result(r);
+        }
+    }
+    return RLVK_SUCCESS;
 }

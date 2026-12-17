@@ -1,5 +1,5 @@
 """gen_gxvk_data.py: write runtime/guests/gc/gxvk_data.h, the SPIR-V of the GameCube renderer's own programs in this
-folder (efb_clear.comp), compiled with glslc from shaderc. Run it from any folder after changing a shader; it needs
+folder (efb_clear.comp and efb_plane.comp), compiled with glslc from shaderc. Run after changing a shader; it needs
 glslc on PATH."""
 
 import os
@@ -9,7 +9,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(os.path.dirname(HERE), "gxvk_data.h")
-SHADERS = ["efb_clear"]
+SHADERS = ["efb_clear", "efb_plane"]
 
 
 def words(path):

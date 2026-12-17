@@ -168,31 +168,33 @@ void vkf_queue_unlock(vkf_call *k)
         pthread_rwlock_unlock(&d->idle_lock);
 }
 
-void vkf_device_wait_idle(vkf_dev *d, const vkf_fns *fns, VkDevice dev)
+VkResult vkf_device_wait_idle(vkf_dev *d, const vkf_fns *fns, VkDevice dev)
 {
+    VkResult r;
     if (d->shared) {
         if (!t_queue_ops)
             rl_vkdev_guest_queue_lock();
-        VKF_FN(fns, vkDeviceWaitIdle)(dev);
+        r = vkf_device_result(d, VKF_FN(fns, vkDeviceWaitIdle)(dev));
         if (!t_queue_ops)
             rl_vkdev_guest_queue_unlock();
-        return;
+        return r;
     }
     if (d->host_queues < d->guest_queues) {
         if (!t_queue_ops)
             pthread_mutex_lock(&d->queue_lock);
-        VKF_FN(fns, vkDeviceWaitIdle)(dev);
+        r = vkf_device_result(d, VKF_FN(fns, vkDeviceWaitIdle)(dev));
         if (!t_queue_ops)
             pthread_mutex_unlock(&d->queue_lock);
-        return;
+        return r;
     }
     if (t_queue_ops)
         pthread_rwlock_unlock(&d->idle_lock);
     pthread_rwlock_wrlock(&d->idle_lock);
-    VKF_FN(fns, vkDeviceWaitIdle)(dev);
+    r = vkf_device_result(d, VKF_FN(fns, vkDeviceWaitIdle)(dev));
     pthread_rwlock_unlock(&d->idle_lock);
     if (t_queue_ops)
         pthread_rwlock_rdlock(&d->idle_lock);
+    return r;
 }
 
 void vkf_queue_enter(vkf_call *k)
@@ -201,16 +203,16 @@ void vkf_queue_enter(vkf_call *k)
     vkf_shadow_flush(k);
 }
 
-void vkf_queue_pull_leave(vkf_call *k)
+void vkf_status_return(vkf_call *k, VkResult r)
 {
-    vkf_shadow_pull(k);
-    vkf_queue_unlock(k);
+    if (r == VK_SUCCESS && !(k->obj && k->obj->dev && k->obj->dev->shared && rl_vkdev_lost()))
+        vkf_shadow_pull(k);
 }
 
-void vkf_settle(const vkf_fns *fns, VkQueue q)
+void vkf_settle(const vkf_dev *d, const vkf_fns *fns, VkQueue q)
 {
     if (hos_fixed() && q)
-        VKF_FN(fns, vkQueueWaitIdle)(q);
+        vkf_device_result(d, VKF_FN(fns, vkQueueWaitIdle)(q));
 }
 
 void vkf_wait_enter(vkf_call *k, uint64_t timeout)
@@ -233,9 +235,9 @@ void vkf_fences_wait_enter(vkf_call *k) { vkf_wait_enter(k, k->c->x[4]); }
 
 void vkf_semaphores_wait_enter(vkf_call *k) { vkf_wait_enter(k, k->c->x[2]); }
 
-void vkf_wait_pull_return(vkf_call *k)
+void vkf_wait_pull_return(vkf_call *k, VkResult r)
 {
-    vkf_shadow_pull(k);
+    vkf_status_return(k, r);
     vkf_wait_return(k);
 }
 
@@ -245,8 +247,9 @@ void vkf_queue_wait_enter(vkf_call *k)
     vkf_queue_lock(k);
 }
 
-void vkf_queue_wait_return(vkf_call *k)
+void vkf_queue_wait_return(vkf_call *k, VkResult r)
 {
-    vkf_queue_pull_leave(k);
+    vkf_status_return(k, r);
+    vkf_queue_unlock(k);
     vkf_wait_return(k);
 }

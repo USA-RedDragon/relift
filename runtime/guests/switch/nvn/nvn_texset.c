@@ -1633,8 +1633,8 @@ static int bind_texture_slot(replay *r, uint32_t handle, uint32_t *kind, uint32_
         *kind = t.tex_kind[sl];
         if (t.dims_host)
             *dim = t.dims_host[sl];
-        else
-            memcpy(dim, t.dims.map + 4ull * sl, 4);
+        else if (!nvn_vk_read_bytes(dim, t.dims.map + 4ull * sl, 4))
+            return nvn_vk_stop(r, "texture dimensions unavailable");
         *dim &= 0xffu;
         return !with_sampler || (image && !nvn_sampler_registered(sid, (uint8_t[128]){ 0 })) ? RL_OK : bind_sampler(r, sid);
     }

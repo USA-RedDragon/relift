@@ -16,6 +16,7 @@
 #include <string.h>
 
 #include "gxvk.h"
+#include "gxresident.h"
 #include "hollywood.h"
 
 /* The GPU: linked when librelift_gpu_flipperc.a is on the link line (the
@@ -129,8 +130,9 @@ static bool gx_attach(rl_gc *m, bool raw)
     if (rlfl_zcontrol)
         rl_gc_set_efb(m, gx_efb, g_vk);
     rl_gc_set_pe_feedback(m, rl_gxvk_pe_read, g_vk);
-    if (g_stamps.mem1 && (!mem2 || g_stamps.mem2) && rlfl_set_stamps)
-        rlfl_set_stamps(g_fl, rl_gc_gx_stamp, &g_stamps);
+    if (g_stamps.mem1 && (!mem2 || g_stamps.mem2) && rlfl_set_stamps &&
+        !rlfl_set_stamps(g_fl, rl_gc_gx_stamp, &g_stamps) && g_vk)
+        gc_register_resident(g_fl, g_vk);
     return true;
 }
 
@@ -154,13 +156,20 @@ int rl_gc_main(const rl_gc_program *p, int argc, char **argv)
             no_card = true;
         else if (!strcmp(argv[i], "--raw-efb"))
             raw = true;
+        else if ((!strcmp(argv[i], "--relift-set") || !strcmp(argv[i], "--relift-settings")) && i + 1 < argc)
+            ++i;
+        else if (!strncmp(argv[i], "--relift-set=", sizeof "--relift-set=" - 1) ||
+                 !strncmp(argv[i], "--relift-settings=", sizeof "--relift-settings=" - 1))
+            continue;
         else {
             fprintf(stderr, "relift-gc: unknown option %s\n", argv[i]);
             return 2;
         }
     }
-    if (rlfl_new && !getenv("RELIFT_GC_NO_GPU"))
+    if (rlfl_new && !getenv("RELIFT_GC_NO_GPU")) {
+        gc_load_resident(argc, argv);
         rl_gxvk_require();
+    }
     const uint32_t cpu_hz = p->model == RL_GC_WII ? RL_WII_CPU_HZ : RL_GC_CPU_HZ;
     rl_guest_desc guest = {.name = "gc", .page_size = 0x1000, .address_bits = 32, .tick_hz = cpu_hz};
     if (rl_core_init(&guest, rl_ppc_cpu()) != 0)

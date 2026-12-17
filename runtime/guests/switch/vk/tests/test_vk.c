@@ -369,13 +369,14 @@ TEST(vk_thunks_return_to_the_callers_link_register)
 
 static int g_cap_gate, g_cap_done;
 
-static void cap_gate_wait(void *arg)
+static bool cap_gate_wait(void *arg)
 {
     (void)arg;
     while (!__atomic_load_n(&g_cap_gate, __ATOMIC_ACQUIRE)) {
         struct timespec ts = { 0, 1000000 };
         nanosleep(&ts, NULL);
     }
+    return true;
 }
 
 static void cap_mark_done(void *arg)

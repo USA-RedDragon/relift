@@ -448,8 +448,10 @@ static void dump_image(replay *r, vimg *v, bool cacheable, char *name)
     }
     VK(vkCmdCopyImageToBuffer)(g.cb, v->image, VK_IMAGE_LAYOUT_GENERAL, s.buf, nbic, bic);
     nvn_vk_barrier(g.cb);
-    if (nvn_vk_flush(r))
-        put_file("imgs", "raw", s.map, total, name);
+    uint8_t *raw = nvn_vk_flush(r) ? nvn_vk_snapshot(s.map, total) : NULL;
+    if (raw)
+        put_file("imgs", "raw", raw, total, name);
+    free(raw);
     nvn_vk_staging_free(&s);
     if (cacheable && name[0]) {
         uint32_t slot = tr.ncache < MAX_CACHE ? tr.ncache++ : 0;

@@ -20,6 +20,24 @@ use relift_gpu_flipper::gpu::{Copy, Draw, Event, Gpu};
 use relift_gpu_flipper::shader::VERTEX_FLOATS;
 use relift_gpu_flipper::vertex::Topology;
 
+mod texture_views;
+
+/// Current nonzero provider epoch, or zero when disabled or exhausted.
+///
+/// # Safety
+/// `g` is null or live, outside `rlfl_write` and binding changes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rlfl_view_epoch_v1(g: *const Rlfl) -> u64 {
+    // SAFETY: the caller supplies a live front end or null.
+    unsafe { g.as_ref() }
+        .and_then(|g| g.views.and(g.epoch))
+        .unwrap_or(0)
+}
+
+pub use texture_views::{
+    RlflDrawV1, RlflMapV1, RlflTextureViewsV1, RlflViewKeyV1, rlfl_set_texture_views_v1,
+};
+
 /// The version of this ABI; `rlfl.h`'s `RLFL_ABI` must equal it.
 pub const ABI: u32 = 4;
 /// `RLFL_MAPS`.
@@ -135,7 +153,16 @@ pub struct Rlfl {
     mem2_len: usize,
     sink: RlflSink,
     empty: Option<RlflEmptyFn>,
+    views: Option<RlflTextureViewsV1>,
+    epoch: Option<u64>,
     error: CString,
+}
+
+impl Rlfl {
+    fn advance_epoch(&mut self) {
+        // Exhaustion disables the optional path rather than reusing an identity.
+        self.epoch = self.epoch.and_then(|epoch| epoch.checked_add(1));
+    }
 }
 
 fn c_draw(d: &Draw) -> RlflDraw {
@@ -255,6 +282,8 @@ pub unsafe extern "C" fn rlfl_new(
         mem2_len: 0,
         sink,
         empty: None,
+        views: None,
+        epoch: Some(0),
         error: CString::default(),
     }))
 }
@@ -266,8 +295,8 @@ pub unsafe extern "C" fn rlfl_new(
 ///
 /// # Safety
 ///
-/// `g` is NULL or came from `rlfl_new`; `mem2` holds `mem2_len` bytes for
-/// the front end's life.
+/// `g` is NULL or came from `rlfl_new`, outside `rlfl_write`. `mem2` holds
+/// `mem2_len` readable bytes until the next successful rebind or `rlfl_free`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rlfl_set_mem2(g: *mut Rlfl, mem2: *const u8, mem2_len: usize) -> c_int {
     // SAFETY: the caller passes a live front end or NULL.
@@ -280,6 +309,8 @@ pub unsafe extern "C" fn rlfl_set_mem2(g: *mut Rlfl, mem2: *const u8, mem2_len: 
     g.mem2 = mem2;
     g.mem2_len = mem2_len;
     g.gpu.set_hollywood(true);
+    g.gpu.invalidate_ram_textures();
+    g.advance_epoch();
     0
 }
 
@@ -360,6 +391,7 @@ pub unsafe extern "C" fn rlfl_set_stamps(
             unsafe { f(u.0, addr, u32::try_from(len).unwrap_or(u32::MAX)) }
         }) as relift_gpu_flipper::Stamps
     }));
+    g.advance_epoch();
     0
 }
 
@@ -382,8 +414,8 @@ pub unsafe extern "C" fn rlfl_free(g: *mut Rlfl) {
 ///
 /// `g` came from `rlfl_new`; `bytes` points at `n` readable bytes (or is
 /// NULL with `n` 0). Only sink callbacks may change MEM1 during this call;
-/// they must not change the input bytes or call `rlfl_write` or
-/// `rlfl_free` on `g`.
+/// they must not change the input bytes or call back into the front end.
+/// A typed exact-view query must not modify RAM.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rlfl_write(g: *mut Rlfl, bytes: *const u8, n: usize) -> c_int {
     // SAFETY: the caller passes a live front end.
@@ -397,25 +429,28 @@ pub unsafe extern "C" fn rlfl_write(g: *mut Rlfl, bytes: *const u8, n: usize) ->
         unsafe { core::slice::from_raw_parts(bytes, n) }
     };
     // Store raw pointers, not borrowed slices: a sink may write either RAM
-    // bank. Only tail() creates a borrow, and write_scoped_empty drops each
+    // bank. Only checked_tail() creates a borrow, and write_scoped_views drops each
     // memory read before invoking any sink callback.
     struct HostRam {
         banks: [(*const u8, usize); 2],
     }
     impl relift_gpu_flipper::gpu::Memory for HostRam {
-        fn tail(&self, address: u32) -> &[u8] {
+        fn checked_tail(&self, address: u32) -> Option<&[u8]> {
             let physical = address & 0x3fff_ffff;
             let (bank, offset) = match physical.checked_sub(relift_gpu_flipper::gpu::MEM2) {
                 Some(offset) => (1, offset as usize),
                 None => (0, physical as usize),
             };
             let (pointer, length) = self.banks[bank];
-            if offset >= length {
-                return &[];
+            if offset > length || (bank == 1 && length == 0) {
+                return None;
+            }
+            if offset == length {
+                return Some(&[]);
             }
             // SAFETY: the caller keeps both banks alive and permits mutation
             // only from callbacks, outside the scoped memory reads.
-            unsafe { core::slice::from_raw_parts(pointer.add(offset), length - offset) }
+            Some(unsafe { core::slice::from_raw_parts(pointer.add(offset), length - offset) })
         }
     }
     let ram = HostRam {
@@ -423,6 +458,17 @@ pub unsafe extern "C" fn rlfl_write(g: *mut Rlfl, bytes: *const u8, n: usize) ->
     };
     let mem = || &ram;
     let sink = g.sink;
+    let mut provider = g
+        .views
+        .zip(g.epoch)
+        .map(|(config, epoch)| texture_views::Provider {
+            config,
+            epoch,
+            mem1_len: g.mem_len,
+        });
+    let views = provider
+        .as_mut()
+        .map(|p| p as &mut dyn relift_gpu_flipper::gpu::TextureViews);
     let gpu = &mut g.gpu;
     let r = guard(|| {
         let mut callback = g.empty.map(|f| {
@@ -432,7 +478,7 @@ pub unsafe extern "C" fn rlfl_write(g: *mut Rlfl, bytes: *const u8, n: usize) ->
             }
         });
         let empty = callback.as_mut().map(|f| f as &mut dyn FnMut(u32, u32));
-        gpu.write_scoped_empty(bytes, mem, empty, &mut |e| match e {
+        gpu.write_scoped_views(bytes, mem, empty, views, &mut |e| match e {
             Event::Draw(d) => {
                 trace_draw(d);
                 if let Some(f) = sink.draw {
@@ -475,6 +521,7 @@ pub unsafe extern "C" fn rlfl_write(g: *mut Rlfl, bytes: *const u8, n: usize) ->
         Err(p) => {
             // A panic left the decoder mid-command: start the stream afresh.
             g.gpu = Gpu::default();
+            g.advance_epoch();
             p
         }
     };

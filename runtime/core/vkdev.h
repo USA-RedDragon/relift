@@ -23,7 +23,12 @@ typedef struct rlvk_dev {
     RLVK_SURFACE_FNS(RLVK_DEV_FIELD)
     RLVK_SWAPCHAIN_FNS(RLVK_DEV_FIELD)
 #undef RLVK_DEV_FIELD
-    /** @brief The loader's vkGetInstanceProcAddr. */
+    /* Only reporting trampolines leave vkdev.c, including via either proc resolver.
+     * A test may interpose on a copy, never on the private driver table. */
+    rlvk_result(RLVK_CALL *checked_QueueSubmit)(rlvk_handle, uint32_t, const rlvk_submit_info *, rlvk_handle);
+    rlvk_result(RLVK_CALL *checked_WaitForFences)(rlvk_handle, uint32_t, const rlvk_handle *, uint32_t, uint64_t);
+    rlvk_result(RLVK_CALL *checked_DeviceWaitIdle)(rlvk_handle);
+    /** @brief Checked vkGetInstanceProcAddr. */
     rlvk_gipa_fn gipa;
     rlvk_handle instance, phys, device;
     /** @brief The queue the core's own users (the presenter, the picture pipeline) submit to, and the one a guest layer submits to; one queue when the family has only one, else two. */
@@ -46,7 +51,7 @@ typedef struct rlvk_dev {
      * commands and name its objects for the tool. Off otherwise, so plain runs make no label calls.
      */
     bool debug_utils;
-    rlvk_result(RLVK_CALL *vkWaitForPresentKHR)(rlvk_handle device, rlvk_handle swapchain, uint64_t id, uint64_t timeout);
+    rlvk_result(RLVK_CALL *checked_WaitForPresentKHR)(rlvk_handle device, rlvk_handle swapchain, uint64_t id, uint64_t timeout);
     /** @brief The instance extensions the instance was made with (its API version is instance_api). */
     const char *const *instance_exts;
     uint32_t ninstance_exts;
@@ -56,7 +61,7 @@ typedef struct rlvk_dev {
     /** @brief The pNext chain of the VkDeviceCreateInfo the device was made with (the features the hooks enabled). */
     const void *device_pnext;
     /** @brief vkWaitSemaphores (Vulkan 1.2), for timeline values the host signals; NULL on an older device. */
-    rlvk_result(RLVK_CALL *vkWaitSemaphores)(rlvk_handle device, const void *wait_info, uint64_t timeout);
+    rlvk_result(RLVK_CALL *checked_WaitSemaphores)(rlvk_handle device, const void *wait_info, uint64_t timeout);
 } rlvk_dev;
 
 /** @brief A buffer and its memory; map is set for a host-visible one. */
@@ -125,9 +130,19 @@ void rl_vkdev_guest_queue_unlock(void);
 
 /**
  * @brief The device, made the first time it is asked for on any thread; NULL when Vulkan cannot start (the log says
- * why, once).
+ * why, once). Looking up an existing device never retries deferred destruction.
  */
 const rlvk_dev *rl_vkdev(void);
+/** @brief Compare a forwarding loader without exposing the raw resolver. */
+bool rl_vkdev_same_loader(void *loader);
+/** @brief Publish device loss before releasing a queue lock; return the original result. */
+rlvk_result rl_vkdev_result(rlvk_result result);
+/** @brief Sticky across all users of the one device, including the retirement list. */
+bool rl_vkdev_lost(void);
+/** @brief Nonblocking reader for shadow page faults. Only touch resident
+ * shadow bytes inside this region; never wait for a lock or call Vulkan. */
+bool rl_vkdev_shadow_begin(void);
+void rl_vkdev_shadow_end(void);
 /**
  * @brief Copies the names of the physical devices the core device chose among (at most max) into out and returns how
  * many there are; 0 before the device was made. The settings screen offers a Graphics card row only for 2 or more.
@@ -139,9 +154,25 @@ void rl_vkdev_queue_lock(void);
 void rl_vkdev_queue_unlock(void);
 /**
  * @brief vkDeviceWaitIdle with every queue of the device held, as Vulkan requires: the guest queue, then the core's.
- * Callers hold neither lock.
+ * Callers hold neither lock. Returns the original Vulkan result.
  */
-void rl_vkdev_wait_idle(const rlvk_dev *d);
+rlvk_result rl_vkdev_wait_idle(const rlvk_dev *d);
+/** @brief Advances only after a successful device idle with all queues held. */
+uint64_t rl_vkdev_idle_epoch(void);
+
+/** @brief Intrusive storage for deferred destruction, owned by the resource being retired. */
+typedef struct rlvk_retired {
+    struct rlvk_retired *next;
+    void (*destroy)(struct rlvk_retired *);
+} rlvk_retired;
+
+/** @brief Transfers ownership to the shared device when completion cannot be established.
+ * No allocation is needed. Stop all CPU users before calling; the callback may free the entry
+ * and its owner, and runs only after the device reports idle or lost. Callers hold no queue lock.
+ */
+void rl_vkdev_retire(rlvk_retired *entry, void (*destroy)(rlvk_retired *));
+/** @brief Retry at renderer creation/destruction and exit only. Hold neither queue lock. */
+void rl_vkdev_reap(void);
 /** @brief A memory type in bits with every flag of want, preferring one that also has every flag of nice; -1 if none. */
 int rl_vkdev_memory_type(const rlvk_dev *d, uint32_t bits, uint32_t want, uint32_t nice);
 
@@ -156,7 +187,11 @@ bool rl_vkdev_buf_make(const rlvk_dev *d, rlvk_buf *b, rlvk_size size, uint32_t 
 void rl_vkdev_buf_free(const rlvk_dev *d, rlvk_buf *b);
 /** @brief Makes host writes to a mapped b visible to the device. */
 void rl_vkdev_buf_flush(const rlvk_dev *d, const rlvk_buf *b);
-/** @brief Makes device writes to a mapped b visible to the host. */
-void rl_vkdev_buf_invalidate(const rlvk_dev *d, const rlvk_buf *b);
+/** @brief Enter a mapped read, checking loss and invalidating b (NULL for coherent external storage).
+ * Only success acquires a reader. Finish all loads into private storage before read_end. Never enter
+ * queues, report a result, or touch faultable guest memory inside: a queue owner can be the writer.
+ */
+rlvk_result rl_vkdev_read_begin(const rlvk_dev *d, const rlvk_buf *b);
+void rl_vkdev_read_end(void);
 
 #endif

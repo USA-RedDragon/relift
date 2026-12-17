@@ -365,7 +365,7 @@ static void track(vkf_call *k, VkDevice dev, vkf_dev *d, VkQueue q, const vkf_us
     pthread_mutex_lock(&d->wrap_lock);
     reap(k->fns, dev, d);
     vkf_wsub *u = used->n ? sub_new(k->fns, dev, d) : NULL;
-    if (u && VKF_FN(k->fns, vkQueueSubmit)(q, 0, NULL, u->fence) >= 0)
+    if (u && vkf_device_result(d, VKF_FN(k->fns, vkQueueSubmit)(q, 0, NULL, u->fence)) >= 0)
         u->sent = true;
     for (uint32_t i = 0; u && u->sent && i < used->n; i++) {
         vkf_wrapper *w = vkf_map_get(d->wraps, (uint64_t)(uintptr_t)used->cb[i]);
@@ -421,11 +421,11 @@ uint64_t vkh_vkQueueSubmit(rl_ctx *restrict c, uint8_t *mem)
             si[i].pCommandBuffers =
                 wrap_list(&k, queue_device(&k), d, si[i].pCommandBuffers, si[i].commandBufferCount, &used);
     vkf_queue_enter(&k);
-    VkResult r = VKF_FN(k.fns, vkQueueSubmit)(q, n, si, (VkFence)(uintptr_t)c->x[3]);
+    VkResult r = vkf_device_result(d, VKF_FN(k.fns, vkQueueSubmit)(q, n, si, (VkFence)(uintptr_t)c->x[3]));
     if (r >= 0 && (used.n || d->wdead))
         track(&k, queue_device(&k), d, q, &used);
     if (r >= 0)
-        vkf_settle(k.fns, q);
+        vkf_settle(d, k.fns, q);
     vkf_queue_unlock(&k);
     c->x[0] = (uint32_t)vkf_result(&k, VKG_vkQueueSubmit, r);
     return vkf_end(&k);
@@ -455,11 +455,11 @@ uint64_t vkh_vkQueueSubmit2(rl_ctx *restrict c, uint8_t *mem)
                 ci[j].commandBuffer = wrapped(&k, queue_device(&k), d, ci[j].commandBuffer, &used);
         }
     vkf_queue_enter(&k);
-    VkResult r = fn(q, n, si, (VkFence)(uintptr_t)c->x[3]);
+    VkResult r = vkf_device_result(d, fn(q, n, si, (VkFence)(uintptr_t)c->x[3]));
     if (r >= 0 && (used.n || d->wdead))
         track(&k, queue_device(&k), d, q, &used);
     if (r >= 0)
-        vkf_settle(k.fns, q);
+        vkf_settle(d, k.fns, q);
     vkf_queue_unlock(&k);
     c->x[0] = (uint32_t)vkf_result(&k, VKG_vkQueueSubmit2, r);
     return vkf_end(&k);
@@ -542,7 +542,7 @@ void vkf_wrap_device_teardown(const vkf_fns *fns, void *dev, vkf_dev *d)
 {
     for (vkf_wsub *u = d->wsubs; u; u = u->next)
         if (u->sent && !u->done)
-            VKF_FN(fns, vkWaitForFences)((VkDevice)dev, 1, &u->fence, VK_TRUE, UINT64_MAX);
+            vkf_device_result(d, VKF_FN(fns, vkWaitForFences)((VkDevice)dev, 1, &u->fence, VK_TRUE, UINT64_MAX));
     for (vkf_wdead *e = d->wdead; e;) {
         vkf_wdead *next = e->next;
         if (e->destroy_pool)

@@ -10,6 +10,7 @@
  * factor bits 8-10, subtract bit 11) and GEN_MODE (0x00: cull mode bits 14-15). Draws are batched into one submit
  * until a readback or explicit sync. Arena blocks grow on demand and are reused after the submit fence signals.
  *
+ * Per-game gpu.gc_resident (off by default): Vulkan 1.2 and Linux GPU-resident EFB copies with a typed front end.
  * RELIFT_GC_DUMP=<dir>:<N>[,<N>...] writes VI frame at field N (raw mode: display copy N) to <dir>/gc-frame-<N>.png.
  *
  * Every call may come from any thread; calls are serialized inside.
@@ -63,6 +64,9 @@ void rl_gxvk_sink(rl_gxvk *g, rlfl_sink *s);
 /** Optional typed sink. The owner installs it on one matching front end and
  * unregisters it before renderer teardown. Rebind MEM1/2 on every binding change. */
 rlfl_texture_views_v1 rl_gxvk_views(rl_gxvk *g);
+/** Enable automatic Linux I8, IA8, RGB565, RGB5A3 and RGBA8 copies at full or half size (zero epoch disables).
+ * Call after binding both RAM and provider; either memory setter disables it. */
+void rl_gxvk_copy_epoch(rl_gxvk *g, uint64_t epoch);
 /** Publish a complete tight MEM1 RGB565 view and its exact preconverted RGBA8
  * pixels (4 * width * height). Caller certifies copy eligibility and current
  * frontend epoch. Pixels are copied before return. False leaves no live token. */

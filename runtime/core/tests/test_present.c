@@ -280,14 +280,17 @@ static bool transfer_picture(rlvk_handle image, const uint8_t *src, uint8_t *dst
     d->vkEndCommandBuffer(cmd);
     rlvk_submit_info si = { .sType = RLVK_ST_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cmd };
     rl_vkdev_guest_queue_lock();
-    bool ok = d->vkQueueSubmit(d->guest_queue, 1, &si, fence) == RLVK_SUCCESS;
+    bool ok = d->checked_QueueSubmit(d->guest_queue, 1, &si, fence) == RLVK_SUCCESS;
     rl_vkdev_guest_queue_unlock();
-    ok = ok && d->vkWaitForFences(d->device, 1, &fence, 1, ~(uint64_t)0) == RLVK_SUCCESS;
+    ok = ok && d->checked_WaitForFences(d->device, 1, &fence, 1, ~(uint64_t)0) == RLVK_SUCCESS;
     d->vkDestroyFence(d->device, fence, NULL);
     d->vkDestroyCommandPool(d->device, pool, NULL);
     if (ok && dst) {
-        rl_vkdev_buf_invalidate(d, &stage);
-        memcpy(dst, stage.map, (size_t)w * h * 4);
+        ok = rl_vkdev_read_begin(d, &stage) == RLVK_SUCCESS;
+        if (ok) {
+            memcpy(dst, stage.map, (size_t)w * h * 4);
+            rl_vkdev_read_end();
+        }
     }
     rl_vkdev_buf_free(d, &stage);
     return ok;
@@ -920,9 +923,9 @@ static bool pan_field(uint32_t w, uint32_t h, float shift)
     d->vkEndCommandBuffer(cmd);
     rlvk_submit_info si = { .sType = RLVK_ST_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cmd };
     rl_vkdev_guest_queue_lock();
-    bool ok = d->vkQueueSubmit(d->guest_queue, 1, &si, fence) == RLVK_SUCCESS;
+    bool ok = d->checked_QueueSubmit(d->guest_queue, 1, &si, fence) == RLVK_SUCCESS;
     rl_vkdev_guest_queue_unlock();
-    ok = ok && d->vkWaitForFences(d->device, 1, &fence, 1, ~(uint64_t)0) == RLVK_SUCCESS;
+    ok = ok && d->checked_WaitForFences(d->device, 1, &fence, 1, ~(uint64_t)0) == RLVK_SUCCESS;
     rl_fg_capture_retire_slot(0);
     d->vkDestroyFence(d->device, fence, NULL);
     d->vkDestroyCommandPool(d->device, pool, NULL);

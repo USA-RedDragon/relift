@@ -147,7 +147,7 @@ void rl_lowlat_start(const rlvk_dev *d)
         g_marker = (marker_fn)d->vkGetDeviceProcAddr(d->device, "vkSetLatencyMarkerNV");
         sem_type st = { ST_SEMAPHORE_TYPE, NULL, 1, 0 };
         rlvk_semaphore_create_info si = { .sType = RLVK_ST_SEMAPHORE_CREATE_INFO, .pNext = &st };
-        if (g_set_mode && g_sleep && g_marker && d->vkWaitSemaphores &&
+        if (g_set_mode && g_sleep && g_marker && d->checked_WaitSemaphores &&
             d->vkCreateSemaphore(d->device, &si, NULL, &g_sem) == RLVK_SUCCESS)
             g_kind = RL_LOWLAT_REFLEX;
     } else if (g_asked_amd) {
@@ -197,7 +197,7 @@ void rl_lowlat_present_end(const rlvk_dev *d, rlvk_handle swapchain, uint64_t id
         sleep_info s = { ST_LATENCY_SLEEP, NULL, g_sem, ++g_sem_value };
         if (g_sleep(d->device, swapchain, &s) == RLVK_SUCCESS) {
             sem_wait w = { ST_SEMAPHORE_WAIT, NULL, 0, 1, &g_sem, &g_sem_value };
-            d->vkWaitSemaphores(d->device, &w, 100000000ull);
+            rl_vkdev_result(d->checked_WaitSemaphores(d->device, &w, 100000000ull));
         }
     } else if (g_kind == RL_LOWLAT_ANTILAG) {
         anti_lag_presentation p = { ST_ANTI_LAG_PRESENTATION, NULL, 0, ++frame };

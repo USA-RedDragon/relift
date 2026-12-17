@@ -39,6 +39,7 @@
  */
 #include "vkf.h"
 #include <relift/finish.h>
+#include "vkdev.h"
 #include "png.h"
 #include "vi.h"
 #include "vk_overlay.h"
@@ -60,7 +61,18 @@
 #define RETIRED_MAX 64u
 #define SWAP_TAG 0x5700000000000000ull
 
+typedef struct shot_resources {
+    VkFence fence;
+    VkCommandBuffer cb;
+    VkBuffer buf;
+    VkDeviceMemory mem;
+    bool lost;
+} shot_resources;
+
 typedef struct vkf_swap {
+    shot_resources shot;
+    bool cap_lost;
+    struct vkf_swap *deferred_next;
     uint64_t id;
     vkf_obj *dobj;
     VkDevice dev;
@@ -367,14 +379,64 @@ static uint32_t memory_type(const vkf_dev *d, uint32_t bits)
     return UINT32_MAX;
 }
 
-static void wait_all(vkf_swap *s)
+/* A shot and a capture each own one fixed slot. An inconclusive wait
+ * leaves it occupied, including its source image and command pool. */
+static void shot_free(vkf_swap *s, shot_resources shot)
+{
+    if (shot.fence)
+        DFN(s, vkDestroyFence)(s->dev, shot.fence, NULL);
+    if (shot.cb)
+        DFN(s, vkFreeCommandBuffers)(s->dev, s->pool, 1, &shot.cb);
+    if (shot.buf)
+        DFN(s, vkDestroyBuffer)(s->dev, shot.buf, NULL);
+    if (shot.mem)
+        DFN(s, vkFreeMemory)(s->dev, shot.mem, NULL);
+}
+
+static bool shot_drain(vkf_swap *s)
+{
+    if (!s->shot.fence)
+        return true;
+    if (s->shot.lost || (s->dobj->dev->shared && rl_vkdev_lost()))
+        return false;
+    VkResult r = vkf_device_result(s->dobj->dev, DFN(s, vkGetFenceStatus)(s->dev, s->shot.fence));
+    if (r != VK_SUCCESS) {
+        s->shot.lost = r == VK_ERROR_DEVICE_LOST;
+        return false;
+    }
+    shot_free(s, s->shot);
+    s->shot = (shot_resources){0};
+    return true;
+}
+
+static bool capture_drain(vkf_swap *s)
+{
+    if (!__atomic_load_n(&s->cap_busy, __ATOMIC_ACQUIRE))
+        return true;
+    vkf_capture_flush();
+    if (!__atomic_load_n(&s->cap_busy, __ATOMIC_ACQUIRE))
+        return true;
+    if (s->cap_lost || (s->dobj->dev->shared && rl_vkdev_lost()))
+        return false;
+    VkResult r = vkf_device_result(s->dobj->dev, DFN(s, vkGetFenceStatus)(s->dev, s->cap_fence));
+    if (r != VK_SUCCESS) {
+        s->cap_lost = r == VK_ERROR_DEVICE_LOST;
+        return false;
+    }
+    __atomic_store_n(&s->cap_busy, false, __ATOMIC_RELEASE);
+    return true;
+}
+
+static bool wait_all(vkf_swap *s)
 {
     for (uint32_t i = 0; i < s->n; i++)
         if (s->busy[i]) {
-            DFN(s, vkWaitForFences)(s->dev, 1, &s->done[i], VK_TRUE, UINT64_MAX);
+            if (vkf_device_result(s->dobj->dev, DFN(s, vkWaitForFences)(s->dev, 1, &s->done[i], VK_TRUE, UINT64_MAX)) != VK_SUCCESS)
+                return false;
             DFN(s, vkResetFences)(s->dev, 1, &s->done[i]);
             s->busy[i] = false;
         }
+    return true;
 }
 
 static void retire_semaphores(vkf_swap *s)
@@ -438,7 +500,6 @@ static VkPresentModeKHR pick_mode(vkf_swap *s)
 }
 
 static bool have_host(const vkf_swap *s) { return s->pres || (s->offscreen ? s->host_n != 0 : s->host != NULL); }
-
 static void offscreen_destroy(vkf_swap *s)
 {
     for (uint32_t i = 0; i < s->host_n; i++) {
@@ -456,7 +517,6 @@ static VkResult offscreen_create(vkf_swap *s)
     vkf_surface_extent((uint64_t)(uintptr_t)s->surface, guest, host, &gen);
     if (!host[0] || !host[1])
         return VK_NOT_READY;
-    wait_all(s);
     offscreen_destroy(s);
     const vkf_dev *d = s->dobj->dev;
     VkImageCreateInfo ii = {
@@ -511,8 +571,10 @@ static void lose(vkf_swap *s)
     if (rl_once(0x4c4f535400000000ull ^ s->id))
         rl_log(RL_LOG_INFO, "vk", "the host surface of swapchain 0x%llx was lost; a new one is made when the window has one again",
                (unsigned long long)s->id);
-    wait_all(s);
-    vkf_device_wait_idle(s->dobj->dev, s->fns, s->dev);
+    if (!shot_drain(s) || !wait_all(s) || vkf_device_wait_idle(s->dobj->dev, s->fns, s->dev) != VK_SUCCESS) {
+        s->stale = true;
+        return;
+    }
     if (s->ov) {
         vkf_overlay_free(s->ov);
         s->ov = NULL;
@@ -559,6 +621,8 @@ static VkResult renew(vkf_swap *s)
  * held. */
 static VkResult host_create(vkf_swap *s)
 {
+    if (!shot_drain(s) || !wait_all(s))
+        return VK_NOT_READY;
     if (s->offscreen)
         return offscreen_create(s);
     if (s->pres) {
@@ -627,6 +691,8 @@ static VkResult host_create(vkf_swap *s)
         .clipped = VK_TRUE,
         .oldSwapchain = s->host,
     };
+    if (s->ov && vkf_device_wait_idle(s->dobj->dev, s->fns, s->dev) != VK_SUCCESS)
+        return VK_NOT_READY;
     VkSwapchainKHR sw = NULL;
     r = DFN(s, vkCreateSwapchainKHR)(s->dev, &ci, NULL, &sw);
     if (r == VK_ERROR_SURFACE_LOST_KHR || r == VK_ERROR_NATIVE_WINDOW_IN_USE_KHR) {
@@ -654,9 +720,7 @@ static VkResult host_create(vkf_swap *s)
         s->stale = true;
         return r;
     }
-    wait_all(s);
     if (s->ov) {
-        vkf_device_wait_idle(s->dobj->dev, s->fns, s->dev);
         vkf_overlay_free(s->ov);
         s->ov = NULL;
     }
@@ -706,16 +770,30 @@ static bool suboptimal_stale(vkf_swap *s)
 
 static void swap_free(vkf_swap *s)
 {
-    wait_all(s);
-    if (s->host || s->nretired || s->host_n)
-        vkf_device_wait_idle(s->dobj->dev, s->fns, s->dev);
+    vkf_dev *d = s->dobj->dev;
+    bool captured = capture_drain(s);
+    bool shot = shot_drain(s);
+    if (s->host || s->nretired || s->host_n || !captured || !shot || !wait_all(s)) {
+        /* Shared forwarding substitutes guest-queue idle for device idle.
+         * Teardown holds neither queue: get a real all-queue proof here. */
+        bool idle = d->shared ? rl_vkdev_wait_idle(rl_vkdev()) == RLVK_SUCCESS
+                              : vkf_device_wait_idle(d, s->fns, s->dev) == VK_SUCCESS;
+        if (!idle) {
+            /* Keep the source images and pool with the outstanding copy.
+             * Never schedule callbacks through a torn-down guest dispatch. */
+            pthread_mutex_lock(&g_lock);
+            s->deferred_next = d->deferred_swaps;
+            d->deferred_swaps = s;
+            pthread_mutex_unlock(&g_lock);
+            return;
+        }
+        shot_free(s, s->shot);
+    }
     for (uint32_t i = 0; i < s->n; i++) {
         DFN(s, vkDestroyImage)(s->dev, s->img[i], NULL);
         DFN(s, vkFreeMemory)(s->dev, s->mem[i], NULL);
         DFN(s, vkDestroyFence)(s->dev, s->done[i], NULL);
     }
-    if (s->cap_buf)
-        vkf_capture_flush();
     if (s->cap_fence)
         DFN(s, vkDestroyFence)(s->dev, s->cap_fence, NULL);
     if (s->cap_buf)
@@ -813,6 +891,19 @@ static VkResult swap_images(vkf_swap *s, const VkSwapchainCreateInfoKHR *ci)
     return VK_SUCCESS;
 }
 
+static void retry_swaps(vkf_dev *d)
+{
+    pthread_mutex_lock(&g_lock);
+    vkf_swap *list = d->deferred_swaps;
+    d->deferred_swaps = NULL;
+    pthread_mutex_unlock(&g_lock);
+    while (list) {
+        vkf_swap *next = list->deferred_next;
+        swap_free(list);
+        list = next;
+    }
+}
+
 uint64_t vkh_vkCreateSwapchainKHR(rl_ctx *restrict c, uint8_t *mem)
 {
     vkf_call k;
@@ -826,6 +917,7 @@ uint64_t vkh_vkCreateSwapchainKHR(rl_ctx *restrict c, uint8_t *mem)
         c->x[0] = (uint32_t)vkf_result(&k, VKG_vkCreateSwapchainKHR, VK_ERROR_INITIALIZATION_FAILED);
         return vkf_end(&k);
     }
+    retry_swaps(k.obj->dev);
     vkf_swap *s = calloc(1, sizeof *s);
     if (s)
         s->last_k = -1;
@@ -850,6 +942,13 @@ uint64_t vkh_vkCreateSwapchainKHR(rl_ctx *restrict c, uint8_t *mem)
     vkf_swap *old = swap_of((uint64_t)(uintptr_t)ci->oldSwapchain, k.obj);
     if (old) {
         pthread_mutex_lock(&old->lock);
+        if (!shot_drain(old) || !wait_all(old)) {
+            pthread_mutex_unlock(&old->lock);
+            pthread_mutex_destroy(&s->lock);
+            free(s);
+            c->x[0] = (uint32_t)vkf_result(&k, VKG_vkCreateSwapchainKHR, VK_ERROR_OUT_OF_DATE_KHR);
+            return vkf_end(&k);
+        }
         s->last_shown = old->last_shown;
         s->last_k = old->last_k;
         if (old->surface == s->surface && old->hsurf_own) {
@@ -859,7 +958,6 @@ uint64_t vkh_vkCreateSwapchainKHR(rl_ctx *restrict c, uint8_t *mem)
             s->lost = old->lost;
         }
         if (old->surface == s->surface && old->host) {
-            wait_all(old);
             s->host = old->host;
             old->host = NULL;
             retire_semaphores(old);
@@ -946,6 +1044,9 @@ void vkf_swap_device_teardown(const vkf_obj *dobj)
         swap_forget(t.list[i]);
         swap_free(t.list[i]);
     }
+    retry_swaps(dobj->dev);
+    /* If even the final device-idle failed, leave the handles pinned for
+     * device destruction rather than freeing pending children. */
 }
 
 uint64_t vkh_vkGetSwapchainImagesKHR(rl_ctx *restrict c, uint8_t *mem)
@@ -1055,7 +1156,7 @@ static VkResult swap_acquire(vkf_swap *s, uint64_t timeout, VkSemaphore sem, VkF
         }
         if (s->busy[i]) {
             int64_t f0 = now_ns();
-            r = DFN(s, vkWaitForFences)(s->dev, 1, &s->done[i], VK_TRUE, timeout);
+            r = vkf_device_result(s->dobj->dev, DFN(s, vkWaitForFences)(s->dev, 1, &s->done[i], VK_TRUE, timeout));
             fence_ns += now_ns() - f0;
             if (r != VK_SUCCESS)
                 break;
@@ -1063,7 +1164,9 @@ static VkResult swap_acquire(vkf_swap *s, uint64_t timeout, VkSemaphore sem, VkF
             s->busy[i] = false;
         }
         if (s->cap_img == i + 1) {
-            DFN(s, vkWaitForFences)(s->dev, 1, &s->cap_fence, VK_TRUE, UINT64_MAX);
+            r = vkf_device_result(s->dobj->dev, DFN(s, vkWaitForFences)(s->dev, 1, &s->cap_fence, VK_TRUE, UINT64_MAX));
+            if (r != VK_SUCCESS)
+                break;
             s->cap_img = 0;
         }
         uint32_t hi = 0;
@@ -1127,9 +1230,9 @@ static VkResult acquire_signal(vkf_call *k, const vkf_swap *s, VkSemaphore sem, 
         .pSignalSemaphores = &sem,
     };
     vkf_queue_lock(k);
-    VkResult r = DFN(s, vkQueueSubmit)(q, 1, &si, fence);
+    VkResult r = vkf_device_result(s->dobj->dev, DFN(s, vkQueueSubmit)(q, 1, &si, fence));
     if (r >= 0)
-        vkf_settle(s->fns, q);
+        vkf_settle(s->dobj->dev, s->fns, q);
     vkf_queue_unlock(k);
     return r;
 }
@@ -1202,10 +1305,21 @@ static VkResult ensure_pool(vkf_swap *s, uint32_t family)
 {
     if (s->pool && s->pool_family == family)
         return VK_SUCCESS;
-    wait_all(s);
+    if (!shot_drain(s) || !capture_drain(s) || !wait_all(s))
+        return VK_ERROR_OUT_OF_DATE_KHR;
     if (s->pool)
         DFN(s, vkDestroyCommandPool)(s->dev, s->pool, NULL);
     s->pool = NULL;
+    if (s->cap_buf) {
+        DFN(s, vkDestroyFence)(s->dev, s->cap_fence, NULL);
+        DFN(s, vkDestroyBuffer)(s->dev, s->cap_buf, NULL);
+        DFN(s, vkFreeMemory)(s->dev, s->cap_mem, NULL);
+        s->cap_ptr = NULL;
+        s->cap_fence = NULL;
+        s->cap_buf = NULL;
+        s->cap_mem = NULL;
+        s->cap_img = 0;
+    }
     VkCommandPoolCreateInfo pci = {
         .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
         .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
@@ -1376,10 +1490,12 @@ static bool capture_ready(vkf_swap *s)
     return true;
 }
 
-static void capture_copied(void *arg)
+static bool capture_copied(void *arg)
 {
     vkf_swap *s = arg;
-    DFN(s, vkWaitForFences)(s->dev, 1, &s->cap_fence, VK_TRUE, UINT64_MAX);
+    VkResult r = vkf_device_result(s->dobj->dev, DFN(s, vkWaitForFences)(s->dev, 1, &s->cap_fence, VK_TRUE, UINT64_MAX));
+    s->cap_lost = r == VK_ERROR_DEVICE_LOST;
+    return r == VK_SUCCESS;
 }
 
 static void capture_written(void *arg)
@@ -1400,8 +1516,8 @@ static void capture(vkf_swap *s, VkQueue q, uint32_t i, uint64_t frame)
                 s->format == VK_FORMAT_A8B8G8R8_UNORM_PACK32 || s->format == VK_FORMAT_A8B8G8R8_SRGB_PACK32;
     if ((!bgra && !rgba) || !capture_ready(s))
         return;
-    if (__atomic_load_n(&s->cap_busy, __ATOMIC_ACQUIRE))
-        vkf_capture_flush();
+    if (!capture_drain(s) || (s->dobj->dev->shared && rl_vkdev_lost()))
+        return;
     uint64_t at = rl_clock_ns();
     VkCommandBuffer cb = s->cap_cmd;
     DFN(s, vkResetCommandBuffer)(cb, 0);
@@ -1422,8 +1538,12 @@ static void capture(vkf_swap *s, VkQueue q, uint32_t i, uint64_t frame)
             VK_ACCESS_TRANSFER_READ_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
     DFN(s, vkEndCommandBuffer)(cb);
     VkSubmitInfo si = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cb };
-    DFN(s, vkResetFences)(s->dev, 1, &s->cap_fence);
-    if (DFN(s, vkQueueSubmit)(q, 1, &si, s->cap_fence) < 0)
+    /* The writer can finish before the old image is reacquired. Once reset,
+     * the fence no longer proves that copy and may never be submitted. */
+    s->cap_img = 0;
+    if (vkf_device_result(s->dobj->dev, DFN(s, vkResetFences)(s->dev, 1, &s->cap_fence)) != VK_SUCCESS)
+        return;
+    if (vkf_device_result(s->dobj->dev, DFN(s, vkQueueSubmit)(q, 1, &si, s->cap_fence)) != VK_SUCCESS)
         return;
     s->cap_busy = true;
     s->cap_img = i + 1;
@@ -1436,6 +1556,7 @@ static void capture(vkf_swap *s, VkQueue q, uint32_t i, uint64_t frame)
         .bgra = bgra,
         .px = s->cap_ptr,
         .ready = capture_copied,
+        .shared = s->dobj->dev->shared,
         .done = capture_written,
         .arg = s,
     };
@@ -1491,7 +1612,7 @@ static VkResult present_slot(vkf_swap *s, VkQueue q, const VkSemaphore *waits, u
         .commandBufferCount = 1,
         .pCommandBuffers = &cb,
     };
-    VkResult r = DFN(s, vkQueueSubmit)(q, 1, &si, s->done[i]);
+    VkResult r = vkf_device_result(s->dobj->dev, DFN(s, vkQueueSubmit)(q, 1, &si, s->done[i]));
     s->held[i] = false;
     if (r < 0) {
         if (have)
@@ -1505,10 +1626,10 @@ static VkResult present_slot(vkf_swap *s, VkQueue q, const VkSemaphore *waits, u
     vkf_decode_stats_frame(frame + 1);
     vkf_shadow_stats_frame(frame + 1);
     if (have) {
-        DFN(s, vkWaitForFences)(s->dev, 1, &s->done[i], VK_TRUE, UINT64_MAX);
+        vkf_device_result(s->dobj->dev, DFN(s, vkWaitForFences)(s->dev, 1, &s->done[i], VK_TRUE, UINT64_MAX));
         rl_present_slot_end(s->pres, &slot, s->extent.width, s->extent.height);
     }
-    vkf_settle(s->fns, q);
+    vkf_settle(s->dobj->dev, s->fns, q);
     show(s, i);
     return VK_SUCCESS;
 }
@@ -1563,7 +1684,7 @@ static bool window_shot_sync(const char *path, uint32_t timeout_ms)
  */
 static void window_shot(vkf_swap *s, VkQueue q, uint32_t hi)
 {
-    if (!s->host_src || (!s->offscreen && !s->ready[hi]))
+    if (!shot_drain(s) || !s->host_src || (!s->offscreen && !s->ready[hi]))
         return;
     pthread_mutex_lock(&g_shot_lock);
     char path[sizeof g_shot_path];
@@ -1644,10 +1765,27 @@ static void window_shot(vkf_swap *s, VkQueue q, uint32_t hi)
         .signalSemaphoreCount = s->offscreen ? 0 : 1,
         .pSignalSemaphores = &s->ready[hi],
     };
-    if (DFN(s, vkQueueSubmit)(q, 1, &si, fence) < 0)
+    if (vkf_device_result(s->dobj->dev, DFN(s, vkQueueSubmit)(q, 1, &si, fence)) < 0)
         goto done;
-    DFN(s, vkWaitForFences)(s->dev, 1, &fence, VK_TRUE, UINT64_MAX);
-    ok = rl_png_write_rgb(path, w, h, ptr, (size_t)w * 4, bgra);
+    VkResult waited = vkf_device_result(s->dobj->dev, DFN(s, vkWaitForFences)(s->dev, 1, &fence, VK_TRUE, UINT64_MAX));
+    if (waited != VK_SUCCESS) {
+        s->shot = (shot_resources){ fence, cb, buf, mem, waited == VK_ERROR_DEVICE_LOST };
+        fence = NULL;
+        cb = NULL;
+        buf = NULL;
+        mem = NULL;
+        goto done;
+    }
+    size_t row = (size_t)w * 4;
+    uint8_t *copy = row && h <= SIZE_MAX / row ? malloc(row * h) : NULL;
+    bool shared = s->dobj->dev->shared;
+    if (copy && (!shared || rl_vkdev_read_begin(NULL, NULL) == RLVK_SUCCESS)) {
+        memcpy(copy, ptr, row * h);
+        if (shared)
+            rl_vkdev_read_end();
+        ok = rl_png_write_rgb(path, w, h, copy, row, bgra);
+    }
+    free(copy);
 done:
     pthread_mutex_lock(&g_shot_lock);
     g_shot_ok = ok;
@@ -1655,14 +1793,7 @@ done:
     g_shot_taken = false;
     pthread_mutex_unlock(&g_shot_lock);
     rl_log(ok ? RL_LOG_INFO : RL_LOG_WARN, "vk", "window shot %s (%ux%u): %s", path, w, h, ok ? "written" : "failed");
-    if (fence)
-        DFN(s, vkDestroyFence)(s->dev, fence, NULL);
-    if (cb)
-        DFN(s, vkFreeCommandBuffers)(s->dev, s->pool, 1, &cb);
-    if (mem)
-        DFN(s, vkFreeMemory)(s->dev, mem, NULL);
-    if (buf)
-        DFN(s, vkDestroyBuffer)(s->dev, buf, NULL);
+    shot_free(s, (shot_resources){ fence, cb, buf, mem, false });
 }
 
 static VkResult swap_present(vkf_swap *s, const vkf_dev *d, VkQueue q, const VkSemaphore *waits, uint32_t nwaits,
@@ -1697,7 +1828,7 @@ static VkResult swap_present(vkf_swap *s, const vkf_dev *d, VkQueue q, const VkS
             .pWaitSemaphores = waits,
             .pWaitDstStageMask = drop,
         };
-        r = DFN(s, vkQueueSubmit)(q, 1, &none, s->done[i]);
+        r = vkf_device_result(s->dobj->dev, DFN(s, vkQueueSubmit)(q, 1, &none, s->done[i]));
         s->held[i] = false;
         if (r >= 0)
             s->busy[i] = true;
@@ -1724,7 +1855,7 @@ static VkResult swap_present(vkf_swap *s, const vkf_dev *d, VkQueue q, const VkS
         .pSignalSemaphores = &s->ready[hi],
     };
     int64_t t_s = rl_trace_now();
-    r = DFN(s, vkQueueSubmit)(q, 1, &si, s->done[i]);
+    r = vkf_device_result(s->dobj->dev, DFN(s, vkQueueSubmit)(q, 1, &si, s->done[i]));
     int64_t t_h = rl_trace_now();
     s->held[i] = false;
     if (r < 0)
@@ -1750,7 +1881,7 @@ static VkResult swap_present(vkf_swap *s, const vkf_dev *d, VkQueue q, const VkS
     r = s->offscreen ? VK_SUCCESS : DFN(s, vkQueuePresentKHR)(q, &pi);
     if (!s->offscreen && r >= 0)
         vkf_flip_presented(d, s->dev, s->host, s->present_id);
-    vkf_settle(s->fns, q);
+    vkf_settle(s->dobj->dev, s->fns, q);
     if (t_s)
         rl_trace('H', (uint64_t)(t_h - t_s), (uint64_t)(t_x - t_h), (uint64_t)(rl_trace_now() - t_x));
     show(s, i);
@@ -1784,7 +1915,7 @@ static void repaint(vkf_swap *s, VkQueue q, uint32_t i)
     if (!s->offscreen && (!s->host || s->stale || s->lost) && !any_held(s)) {
         int64_t at = now_ns();
         if (at >= s->renew_at || !s->lost) {
-            DFN(s, vkQueueWaitIdle)(q);
+            vkf_device_result(s->dobj->dev, DFN(s, vkQueueWaitIdle)(q));
             host_create(s);
         }
     }
@@ -1799,9 +1930,15 @@ static void repaint(vkf_swap *s, VkQueue q, uint32_t i)
         pthread_mutex_unlock(&s->lock);
         return;
     }
-    DFN(s, vkQueueWaitIdle)(q);
+    if (vkf_device_result(s->dobj->dev, DFN(s, vkQueueWaitIdle)(q)) != VK_SUCCESS) {
+        pthread_mutex_unlock(&s->lock);
+        return;
+    }
     if (s->busy[i]) {
-        DFN(s, vkWaitForFences)(s->dev, 1, &s->done[i], VK_TRUE, UINT64_MAX);
+        if (vkf_device_result(s->dobj->dev, DFN(s, vkWaitForFences)(s->dev, 1, &s->done[i], VK_TRUE, UINT64_MAX)) != VK_SUCCESS) {
+            pthread_mutex_unlock(&s->lock);
+            return;
+        }
         DFN(s, vkResetFences)(s->dev, 1, &s->done[i]);
         s->busy[i] = false;
     }
@@ -1820,7 +1957,7 @@ static void repaint(vkf_swap *s, VkQueue q, uint32_t i)
             .signalSemaphoreCount = 1,
             .pSignalSemaphores = &s->ready[hi],
         };
-        if (DFN(s, vkQueueSubmit)(q, 1, &si, s->done[i]) >= 0) {
+        if (vkf_device_result(s->dobj->dev, DFN(s, vkQueueSubmit)(q, 1, &si, s->done[i])) >= 0) {
             s->busy[i] = true;
             window_shot(s, q, hi);
             VkPresentInfoKHR pi = {

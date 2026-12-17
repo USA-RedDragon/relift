@@ -1238,7 +1238,9 @@ static bool samples_ready(record *rc)
     VK(vkGetSemaphoreCounterValue)(g.dev, g.timeline, &v);
     if (v < rc->value)
         return false;
-    const uint32_t *w = (const uint32_t *)rc->st.map;
+    uint32_t w[SAMPLES];
+    if (!nvn_vk_read_bytes(w, rc->st.map, sizeof w))
+        return false;
     for (uint32_t i = 0; i < SAMPLES; i++) {
         if (rc->format == VK_FORMAT_D24_UNORM_S8_UINT || rc->format == VK_FORMAT_X8_D24_UNORM_PACK32)
             rc->depth[i] = (float)(w[i] & 0xffffffu) / 16777215.0f;

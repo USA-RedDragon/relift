@@ -526,6 +526,13 @@ fn emit_thunk(m: &mut Model, def: &str, primary: &str, o: &mut String) -> Result
         let x0 = ret_reg(m);
         if l.size == 8 {
             writeln!(o, "    {x0} = (uint64_t)r;").ok();
+        } else if let Some(h) = m.cfg.result.get(primary) {
+            if ret != "VkResult" {
+                return Err(Error(format!("{primary}: a result hook needs VkResult")));
+            }
+            writeln!(o, "    r = vkf_result(&k, VKG_{primary}, r);").ok();
+            writeln!(o, "    {h}(&k, r);").ok();
+            writeln!(o, "    {x0} = (uint32_t)r;").ok();
         } else if ret == "VkResult" {
             writeln!(o, "    {x0} = (uint32_t)vkf_result(&k, VKG_{primary}, r);").ok();
         } else {
@@ -624,6 +631,12 @@ pub fn emit(m: &mut Model) -> Result<CFiles, Error> {
     hooks.dedup();
     for f in hooks {
         writeln!(h, "void {f}(vkf_call *k);").ok();
+    }
+    let mut results: Vec<&String> = m.cfg.result.values().collect();
+    results.sort();
+    results.dedup();
+    for f in results {
+        writeln!(h, "void {f}(vkf_call *k, VkResult r);").ok();
     }
     let mut checks: Vec<&String> = m.cfg.check.values().collect();
     checks.sort();

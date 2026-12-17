@@ -153,6 +153,8 @@ struct vkf_dev {
     uint32_t type_count;
     /** @brief Memory records (vkf_mem *), keyed by VkDeviceMemory. */
     struct vkf_map *mems;
+    /** @brief Detached swaps whose capture or shot is still in flight. Protected by the swap lock. */
+    struct vkf_swap *deferred_swaps;
     /** @brief Protects mems and the shadow state. */
     pthread_mutex_t lock;
     /** @brief Queues of the Switch family the guest created, and the host family 0 queues behind them. */
@@ -395,6 +397,8 @@ uint64_t vkf_no_fn(vkf_call *k, int cmd);
  * command and result, with the guest caller, so the call behind a game's failed check can be found.
  */
 VkResult vkf_result(vkf_call *k, int cmd, VkResult r);
+/** @brief Only a guest sharing the core device may publish its loss. */
+VkResult vkf_device_result(const vkf_dev *d, VkResult r);
 
 /** @brief Loads fns from the host for an instance (level 1 and 2 through vkGetInstanceProcAddr). */
 void vkf_load_instance(vkf_fns *fns, void *host_instance);
@@ -554,19 +558,17 @@ void vkf_queue_unlock(vkf_call *k);
  * @brief vkDeviceWaitIdle on device dev of d with every one of its queues held, as Vulkan requires, from inside a queue
  * operation of this thread or outside one.
  */
-void vkf_device_wait_idle(vkf_dev *d, const vkf_fns *fns, VkDevice dev);
+VkResult vkf_device_wait_idle(vkf_dev *d, const vkf_fns *fns, VkDevice dev);
 
 /** @brief vkf_queue_lock, then vkf_shadow_flush: before a submit. */
 void vkf_queue_enter(vkf_call *k);
 
-/** @brief vkf_shadow_pull, then vkf_queue_unlock: after a queue wait. */
-void vkf_queue_pull_leave(vkf_call *k);
 /** @brief Gives the calling guest thread's core up for a host wait with a timeout other than 0. */
 void vkf_wait_enter(vkf_call *k, uint64_t timeout);
 /** @brief Ends vkf_wait_enter: waits for the core again. Call with no host lock held. */
 void vkf_wait_return(vkf_call *k);
 /** @brief Fixed step: waits until host queue q has finished its work (fns: the device's), so completions the guest can poll come at fixed points. */
-void vkf_settle(const vkf_fns *fns, VkQueue q);
+void vkf_settle(const vkf_dev *d, const vkf_fns *fns, VkQueue q);
 
 /** @brief Guest stack room for a callback's data: pushes go down from sp and stay at or above lim. */
 typedef struct vkf_gstack {
@@ -696,9 +698,15 @@ typedef struct vkf_capture_job {
     size_t stride;
     bool bgra;
     const uint8_t *px;
-    /** @brief Called on the writer thread before px is read (waits for the GPU copy); may be NULL. */
-    void (*ready)(void *arg);
-    /** @brief Called on the writer thread once px is no longer needed; may be NULL. */
+    /** @brief Called on the writer thread before px is read (waits for the GPU copy); false drops the frame. May be NULL. */
+    bool (*ready)(void *arg);
+    /** @brief Stage a coherent singleton mapping under the read lock after ready succeeds. */
+    bool shared;
+    /** @brief A failed wait retains ownership. Heap captures provide intrusive storage
+     * for a zero-time retry; fixed swap slots instead stay busy until their owner drains. */
+    struct vkf_capture_job *deferred;
+    bool (*poll)(void *arg);
+    /** @brief Release only after confirmed completion. May be NULL. */
     void (*done)(void *arg);
     void *arg;
 } vkf_capture_job;

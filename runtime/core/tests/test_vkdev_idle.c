@@ -53,7 +53,7 @@ TEST(vkdev_wait_idle_holds_every_queue)
 {
     rlvk_dev d;
     memset(&d, 0, sizeof d);
-    d.vkDeviceWaitIdle = fake_idle;
+    d.checked_DeviceWaitIdle = fake_idle;
     rl_vkdev_wait_idle(&d);
     CHECK(g_blocked);
     for (int i = 0; i < 100 && !(g_got_guest && g_got_core); i++) {

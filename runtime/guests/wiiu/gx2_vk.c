@@ -950,26 +950,42 @@ static int draw(const rl_wiiu_draw *d, uint8_t *mem, char *why, size_t n)
     VkSubmitInfo si = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &g.cb};
     g.vkResetFences(g.dev, 1, &g.fence);
     rl_vkdev_guest_queue_lock();
-    VkResult r = g.vkQueueSubmit(g.queue, 1, &si, g.fence);
+    VkResult r = rl_vkdev_result(g.vkQueueSubmit(g.queue, 1, &si, g.fence));
     rl_vkdev_guest_queue_unlock();
     if (r != VK_SUCCESS)
         return fail(why, n, "vkQueueSubmit failed (%d)", (int)r);
-    r = g.vkWaitForFences(g.dev, 1, &g.fence, VK_TRUE, ~0ull);
+    r = rl_vkdev_result(g.vkWaitForFences(g.dev, 1, &g.fence, VK_TRUE, ~0ull));
     if (r != VK_SUCCESS)
         return fail(why, n, "the draw's fence failed (%d)", (int)r);
-    rl_vkdev_buf_invalidate(g.d, &g.host);
-    detile(&cs, mem, cl, 1);
+    /* Stage all planes as a unit. Guest stores and dump I/O must not block
+     * publication of loss or see a partial read after invalidate fails. */
+    uint8_t *pixels = malloc(csize + zsize + rsize);
+    if (!pixels)
+        return fail(why, n, "no draw readback staging buffer");
+    r = rl_vkdev_read_begin(g.d, &g.host);
+    if (r != VK_SUCCESS) {
+        free(pixels);
+        return fail(why, n, "draw readback failed (%d)", (int)r);
+    }
+    memcpy(pixels, cl, csize);
     if (zt)
-        detile(&zs, mem, zl, 1);
+        memcpy(pixels + csize, zl, zsize);
+    if (rl)
+        memcpy(pixels + csize + zsize, rl, rsize);
+    rl_vkdev_read_end();
+    detile(&cs, mem, pixels, 1);
+    if (zt)
+        detile(&zs, mem, pixels + csize, 1);
     if (rl) {
         char path[4096];
         snprintf(path, sizeof path, "%s/raw-%08x.bin", g.raw_dir, cs.base);
         FILE *f = fopen(path, "wb");
-        if (!f || fwrite(rl, 1, rsize, f) != rsize)
+        if (!f || fwrite(pixels + csize + zsize, 1, rsize, f) != rsize)
             rl_log(RL_LOG_WARN, "wiiu", "gx2: cannot write %s", path);
         if (f)
             fclose(f);
     }
+    free(pixels);
     g.draws++;
     return 0;
 }

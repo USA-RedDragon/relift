@@ -9,6 +9,7 @@
  * names of these two extensions are spelled here.
  */
 #include "vkf.h"
+#include "vkdev.h"
 #include "vi.h"
 
 #include <stdlib.h>
@@ -95,8 +96,15 @@ void vkf_flip_device_ready(vkf_dev *d, VkDevice dev, bool enabled)
     d->wait_present = NULL;
     if (!enabled)
         return;
-    PFN_vkGetDeviceProcAddr gdpa = VKF_FN(&d->fns, vkGetDeviceProcAddr);
-    d->wait_present = gdpa ? (void (*)(void))gdpa(dev, "vkWaitForPresentKHR") : NULL;
+    /* The async job can outlive this call. Store the reporting trampoline,
+     * not a device pointer for a later callback into the forwarding layer. */
+    if (d->shared) {
+        const rlvk_dev *core = rl_vkdev();
+        d->wait_present = (void (*)(void))core->checked_WaitForPresentKHR;
+    } else {
+        PFN_vkGetDeviceProcAddr gdpa = VKF_FN(&d->fns, vkGetDeviceProcAddr);
+        d->wait_present = gdpa ? (void (*)(void))gdpa(dev, "vkWaitForPresentKHR") : NULL;
+    }
     rl_log(RL_LOG_INFO, "vk", "present wait %s: the vi vsync %s the host display", d->wait_present ? "on" : "missing",
            d->wait_present ? "follows" : "runs free of");
 }

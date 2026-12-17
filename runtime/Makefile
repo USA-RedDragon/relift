@@ -277,7 +277,8 @@ MACOS_X64_INC := $(CORE_INC) -Icpus/x64/include -Icpus/x64 -Iguests/macos
 MACOS_X64_DEFS := -DRL_MAC_X64 -DRL_ADDR_TABLE -DRL_CODE_WINDOWS
 MACOS_X64_TEST_SRCS := $(wildcard guests/macos/tests/x64/*.c)
 SMS_TEST_SRCS := $(wildcard guests/sms/tests/*.c)
-GC_TEST_SRCS := $(wildcard guests/gc/tests/*.c)
+# The token harness includes gxvk.c, supplies its own main and stubs, and links FlipperC separately.
+GC_TEST_SRCS := $(filter-out guests/gc/tests/test_gxvk_token.c,$(wildcard guests/gc/tests/*.c))
 GCR_TEST_SRCS := $(wildcard guests/gc/run/tests/*.c)
 SMS_TOOL_SRCS := $(wildcard guests/sms/tests/tool/*.c)
 N64_TEST_SRCS := $(wildcard guests/n64/tests/*.c)

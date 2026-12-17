@@ -138,6 +138,8 @@ typedef struct rlfl_texture_views_v1 {
  * end or change its bindings. The compact empty sink takes precedence; all other draws go only to the typed sink
  * when enabled. Residency requires a write-stamp tracker; a generation of 0 can be valid. */
 int rlfl_set_texture_views_v1(rlfl *g, const rlfl_texture_views_v1 *config);
+/** Current provider epoch, zero if disabled or exhausted. Outside rlfl_write only. */
+uint64_t rlfl_view_epoch_v1(const rlfl *g);
 
 /** @brief An EFB copy (BP 0x52): to the XFB in main memory, or to a texture. */
 typedef struct rlfl_copy {
@@ -200,7 +202,8 @@ int rlfl_set_empty_sink(rlfl *g, void (*empty)(void *user, uint32_t gen_mode, ui
 
 /** @brief Gives a Wii front end its MEM2 (physical 0x10000000 up), where Wii games keep display lists, arrays,
  * palettes and textures, and switches on Hollywood's wider palette fetch. 0, or -1 for a NULL front end or a NULL
- * mem2 with a length; mem2 stays readable for the front end's life. */
+ * mem2 with a length. Call outside rlfl_write. The bank stays readable until replaced, detached (NULL, 0),
+ * or the front end is freed. */
 int rlfl_set_mem2(rlfl *g, const uint8_t *mem2, size_t mem2_len);
 
 /** @brief Gives the front end the host's write stamps of physical main memory [addr, addr + len): a value that changes

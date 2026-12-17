@@ -8,6 +8,7 @@
  */
 #include "nvn_crumb.h"
 #include "nvn_priv.h"
+#include "vkdev.h"
 #include <relift/settings.h>
 
 #include <stdio.h>
@@ -210,7 +211,11 @@ void nvn_crumb_lost_text(char *out, size_t cap)
      * draws recorded after it are the candidates. */
     started = (uint32_t)(C.ring->next - 1);
     if (C.mode == MODE_AMD || C.mode == MODE_TEST) {
+        if (C.mode != MODE_TEST && rl_vkdev_read_begin(NULL, NULL) != RLVK_SUCCESS)
+            return;
         finished = C.words[1];
+        if (C.mode != MODE_TEST)
+            rl_vkdev_read_end();
     } else if (C.mode == MODE_NV) {
         uint32_t n = 0;
         C.get_checkpoints(g.queue, &n, NULL);

@@ -215,7 +215,11 @@ static void rec_write(om_frame *f)
             bl += d->bank_len[b];
         if (bl)
             fwrite(f->banks + d->bank_at, bl, 1, o);
-        fwrite(f->arena.map + d->at + PC_RECORDS, PC_RECORD_BYTES, recs, o);
+        void *records = nvn_vk_snapshot(f->arena.map + d->at + PC_RECORDS, (size_t)PC_RECORD_BYTES * recs);
+        if (!records)
+            break;
+        fwrite(records, PC_RECORD_BYTES, recs, o);
+        free(records);
     }
     fclose(o);
 }
@@ -230,7 +234,11 @@ static void dump_write(om_frame *f)
     if (o) {
         uint32_t hd[2] = { f->dump_w, f->dump_h };
         fwrite(hd, sizeof hd, 1, o);
-        fwrite(f->dump.map, 4, (size_t)f->dump_w * f->dump_h, o);
+        size_t pixels = (size_t)f->dump_w * f->dump_h;
+        void *data = nvn_vk_snapshot(f->dump.map, 4 * pixels);
+        if (data)
+            fwrite(data, 4, pixels, o);
+        free(data);
         fclose(o);
     }
     f->dump_frame = 0;

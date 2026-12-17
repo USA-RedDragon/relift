@@ -168,6 +168,9 @@ enum { BASE_GUEST, BASE_SHADOW, BASE_NONE, BASE_CLEAN, BASE_CHAINED, BASE_WHOLE,
  */
 typedef struct bank {
     staging rb;
+    /* Published pages may land in a signal handler long after device loss.
+     * Each occupied slice has an immutable CPU twin until its claim clears. */
+    uint8_t *landed;
     uint8_t *base;
     uint64_t used, live;
 } bank;
@@ -502,7 +505,7 @@ static void land_unit(nvn_track_shadow *s, uint64_t u, uint8_t *dst, int cause)
      * needs neither: it inherits the obligation to install the device bytes. Even discarded guest mappings
      * keep the shadow of the device contents. The page claim protects this copy until pend clears. */
     if (p->refresh_shadow) {
-        memcpy(s->bytes + u * PAGE + p->in, b->rb.map + p->rb, p->len);
+        memcpy(s->bytes + u * PAGE + p->in, b->landed + p->rb, p->len);
         __atomic_add_fetch(&mi.chk.pending_shadow_bytes, p->len, __ATOMIC_RELAXED);
     }
     if (!dst) {
@@ -515,7 +518,7 @@ static void land_unit(nvn_track_shadow *s, uint64_t u, uint8_t *dst, int cause)
         __atomic_add_fetch(&mi.chk.dropped_bytes, p->len, __ATOMIC_RELAXED);
         return;
     }
-    const uint8_t *gpu = b->rb.map + p->rb, *base = b->base + p->rb;
+    const uint8_t *gpu = b->landed + p->rb, *base = b->base + p->rb;
     uint8_t *d = dst + p->in;
     uint64_t n = p->len;
     uint8_t k = p->kind;
@@ -1479,12 +1482,20 @@ void nvn_mirror_marks_take(void (*each)(uint64_t gpu_page, void *user), void *us
 {
     pthread_once(&mi_once, mi_init);
     pthread_mutex_lock(&mi.lock);
-    uint32_t *bits = mi.pages_map;
+    uint32_t *bits = mi.pages_map ? malloc(WRITTEN_PAGE_BITS / 8) : NULL;
+    if (mi.pages_map) {
+        if (!bits || rl_vkdev_read_begin(NULL, NULL) != RLVK_SUCCESS)
+            abort();
+        for (uint32_t w = 0; w < WRITTEN_PAGE_BITS / 32; w++)
+            bits[w] = __atomic_exchange_n(&mi.pages_map[w], 0u, __ATOMIC_ACQ_REL);
+        rl_vkdev_read_end();
+    }
     for (uint32_t w = 0; bits && w < WRITTEN_PAGE_BITS / 32; w++) {
-        uint32_t v = __atomic_exchange_n(&bits[w], 0u, __ATOMIC_ACQ_REL);
+        uint32_t v = bits[w];
         for (; v; v &= v - 1)
             each((uint64_t)w * 32u + (uint64_t)__builtin_ctz(v), user);
     }
+    free(bits);
     pthread_mutex_unlock(&mi.lock);
 }
 
@@ -1505,7 +1516,9 @@ void nvn_mirror_written_marked(void)
  */
 static void note_marked_pages(void)
 {
-    const uint32_t *bits = mi.pages_map;
+    uint32_t *bits = nvn_vk_snapshot(mi.pages_map, WRITTEN_PAGE_BITS / 8);
+    if (!bits)
+        abort();
     /* compared only as the batch's own wait lands it; an early landing (readback_change) has no batch named */
     bool proof = nvn_vk_wr_proof_on() && nvn_vk_wr_proof_seq(), anywhere = false;
     uint64_t marked = 0, outside = 0, first_out = 0;
@@ -1556,6 +1569,7 @@ static void note_marked_pages(void)
                "write proof: batch %llu%s: %llu pages marked, %llu outside the ranges predicted (first at 0x%llx)",
                (unsigned long long)nvn_vk_wr_proof_seq(), anywhere ? " (may write anywhere)" : "",
                (unsigned long long)marked, (unsigned long long)outside, (unsigned long long)first_out);
+    free(bits);
     memset(mi.pages_map, 0, WRITTEN_PAGE_BITS / 8);
 }
 
@@ -1726,8 +1740,10 @@ static int bank_pick(void)
         bank *k = &mi.banks[mi.nbank];
         memset(k, 0, sizeof *k);
         k->base = reserve(BANK);
-        if (k->base && nvn_vk_readback_new(&k->rb, BANK))
+        k->landed = reserve(BANK);
+        if (k->base && k->landed && nvn_vk_readback_new(&k->rb, BANK))
             return (int)mi.nbank++;
+        unreserve(k->landed, BANK);
         unreserve(k->base, BANK);
         k->base = NULL;
         if (!mi.nbank)
@@ -1897,7 +1913,7 @@ void nvn_mirror_readback_sent(VkFence fence)
     }
     if (!fence) {
         /* A failed submission does not cancel its predecessor. */
-        if (mi.older.gen && VK(vkWaitForFences)(g.dev, 1, &mi.older.fence, VK_TRUE, UINT64_MAX) == VK_SUCCESS)
+        if (mi.older.gen && rl_vkdev_result(VK(vkWaitForFences)(g.dev, 1, &mi.older.fence, VK_TRUE, UINT64_MAX)) == VK_SUCCESS)
             apply_older();
         memset(&mi.older, 0, sizeof mi.older);
         mi.nseg = 0;
@@ -2329,6 +2345,22 @@ bool nvn_mirror_spans_pending(void)
 /** @brief Publish the first count segments under mi.lock. */
 static void apply_segments(uint32_t count)
 {
+    if (!count)
+        return;
+    /* Read only completed slices: a later batch may be appending to this
+     * bank already. No fault, callback or guest store under the reader.
+     * Never publish an event for data we couldn't capture. */
+    bank *b = mi.ondemand ? &mi.banks[mi.rec_bank] : NULL;
+    uint64_t end = mi.seg[count - 1].rb + mi.seg[count - 1].len;
+    uint8_t *bytes = b ? b->landed : malloc(end);
+    const uint8_t *map = b ? b->rb.map : mi.rb.map;
+    if (!bytes || rl_vkdev_read_begin(NULL, NULL) != RLVK_SUCCESS)
+        abort();
+    for (uint32_t i = 0; i < count; i++) {
+        const segment *s = &mi.seg[i];
+        memcpy(bytes + s->rb, map + s->rb, s->len);
+    }
+    rl_vkdev_read_end();
     /* the readback is the layer's own write: an exactly watched page it opens is armed again after it */
     bool was = nvn_watch_internal(true);
     uint64_t faults0, starts;
@@ -2337,7 +2369,7 @@ static void apply_segments(uint32_t count)
     for (uint32_t i = 0; i < count; i++) {
         segment *s = &mi.seg[i];
         uint8_t *dst = rl_mem_base() + s->m->guest + s->off;
-        const uint8_t *src = mi.ondemand ? mi.banks[mi.rec_bank].rb.map + s->rb : mi.rb.map + s->rb;
+        const uint8_t *src = bytes + s->rb;
         if (mi.ondemand) {
             bool pended = false;
             for (uint64_t done = 0, n; done < s->len; done += n, piece++) {
@@ -2363,6 +2395,8 @@ static void apply_segments(uint32_t count)
         for (uint64_t done = 0; done < s->len;)
             done = land_window(s, done, &piece, dst, src);
     }
+    if (!b)
+        free(bytes);
     uint64_t faults1;
     nvn_watch_stats(&faults1, &starts);
     mi.why.land_faults += faults1 - faults0;
@@ -2523,7 +2557,7 @@ static void readback_change(uint64_t addr, uint64_t size, int content)
             return;
         }
         if (mi.rec_fence) {
-            if (VK(vkWaitForFences)(g.dev, 1, &mi.rec_fence, VK_TRUE, UINT64_MAX) == VK_SUCCESS) {
+            if (rl_vkdev_result(VK(vkWaitForFences)(g.dev, 1, &mi.rec_fence, VK_TRUE, UINT64_MAX)) == VK_SUCCESS) {
                 apply_locked();
                 __atomic_add_fetch(&mi.chk.map_early, 1, __ATOMIC_RELAXED);
                 nvn_vk_land_note(NVN_LANDRULE_MAP);

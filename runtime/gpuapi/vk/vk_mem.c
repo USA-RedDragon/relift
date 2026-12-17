@@ -24,6 +24,7 @@
  */
 #include "vkf.h"
 #include <relift/finish.h>
+#include "vkdev.h"
 
 #include <relift/settings.h>
 #include <stdlib.h>
@@ -49,6 +50,7 @@ typedef struct vkf_mem {
     uint8_t *base;
     /** @brief True while the guest has it mapped. */
     bool mapped;
+    bool shared;
     /** @brief Tracked shadow: the guest pages, also mapped at shm.host (NULL host when untracked). */
     rl_shm shm;
     /** @brief Tracked shadow: one byte per chunk, nonzero while the guest may access the chunk. */
@@ -345,6 +347,7 @@ uint64_t vkh_vkAllocateMemory(rl_ctx *restrict c, uint8_t *mem)
     r->size = ai->allocationSize;
     r->flags = d->type_flags[ai->memoryTypeIndex];
     r->mode = d->map_mode;
+    r->shared = d->shared;
     bool visible = r->flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
     if (visible && r->mode == RL_VK_MAP_PLACED) {
         uint64_t align = d->placed_align ? d->placed_align : 4096;
@@ -464,8 +467,11 @@ static vkf_mem *tracked_at(uint64_t addr)
 static void open_chunk(vkf_mem *r, uint64_t c)
 {
     uint64_t at = c * g_chunk, end = at + g_chunk < r->va_size ? at + g_chunk : r->va_size;
-    if (at < r->size)
+    if (at < r->size && (!r->shared || rl_vkdev_shadow_begin())) {
         merge(r->host + at, r->shm.host + at, r->base + at, (end < r->size ? end : r->size) - at);
+        if (r->shared)
+            rl_vkdev_shadow_end();
+    }
     if (rl_vm_host_access(vkf.cfg.vm, r->va + at, end - at, true) == 0) {
         r->open[c] = 1;
         r->open_n++;
@@ -588,6 +594,8 @@ static void sync_range(vkf_mem *r, uint64_t off, uint64_t size, bool to_host)
         return;
     if (size == VK_WHOLE_SIZE || off + size > r->size)
         size = r->size - off;
+    if (r->shared && rl_vkdev_lost())
+        return;
     if (r->open) {
         close_chunks(r, off, size);
         return;
@@ -595,8 +603,11 @@ static void sync_range(vkf_mem *r, uint64_t off, uint64_t size, bool to_host)
     uint8_t *g = vkf.cfg.vm->base + r->va + off;
     if (to_host)
         merge(g, r->host + off, r->base + off, size);
-    else
+    else if (!r->shared || rl_vkdev_read_begin(NULL, NULL) == RLVK_SUCCESS) {
         merge(r->host + off, g, r->base + off, size);
+        if (r->shared)
+            rl_vkdev_read_end();
+    }
 }
 
 uint64_t rl_vk_shadow_chunks_opened(void)
@@ -745,20 +756,32 @@ uint64_t vkh_vkMapMemory(rl_ctx *restrict c, uint8_t *mem)
                 r->va = vkf_va_alloc(r->va_size, 0);
             }
             uint8_t *base = r->va ? malloc(r->size) : NULL;
+            if (base && d->shared && rl_vkdev_read_begin(NULL, NULL) != RLVK_SUCCESS) {
+                free(base);
+                base = NULL;
+                res = VK_ERROR_DEVICE_LOST;
+            }
             if (base)
                 memcpy(base, p, r->size);
             r->base = base;
             r->host = p;
             bool tracked = base && track_map(r);
             if (!tracked && (!base || vkf_vm_set(r->va, r->va_size, RL_VM_RW, RL_VM_FRESH))) {
+                if (base && d->shared)
+                    rl_vkdev_read_end();
                 free(base);
                 r->base = NULL;
                 r->host = NULL;
                 VKF_FN(k.fns, vkUnmapMemory)(dev, (VkDeviceMemory)(uintptr_t)r->handle);
-                res = VK_ERROR_MEMORY_MAP_FAILED;
-            } else if (!tracked) {
-                memcpy(mem + r->va, base, r->size);
-                rl_dirty_mark(r->va, r->size);
+                if (res != VK_ERROR_DEVICE_LOST)
+                    res = VK_ERROR_MEMORY_MAP_FAILED;
+            } else {
+                if (!tracked)
+                    memcpy(mem + r->va, base, r->size);
+                if (d->shared)
+                    rl_vkdev_read_end();
+                if (!tracked)
+                    rl_dirty_mark(r->va, r->size);
             }
         }
     }
@@ -835,7 +858,7 @@ static void sync_all(uint64_t key, void *value, void *user)
 static void shadow_sync(vkf_call *k, bool to_host)
 {
     vkf_dev *d = k->obj ? k->obj->dev : NULL;
-    if (!d || d->map_mode == RL_VK_MAP_PLACED)
+    if (!d || d->map_mode == RL_VK_MAP_PLACED || (d->shared && rl_vkdev_lost()))
         return;
     range_op op = { k, to_host };
     pthread_mutex_lock(&d->lock);
