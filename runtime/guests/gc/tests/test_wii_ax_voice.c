@@ -146,31 +146,57 @@ TEST(wii_ax_voice_all_layouts_pcm8_and_legacy_updates)
     rl_gc_destroy(m);
 }
 
+TEST(wii_ax_voice_refuses_table_src_without_coefficients)
+{
+    static const uint32_t hashes[] = {0xfa450138, 0x7699af32, 0xd9c4bf34, 0xadbc06bd, 0x347112ba, 0x4cc52064};
+    rl_gc *m = wii();
+    CHECK(m);
+    uint8_t *p = m->mem1 + 0x100;
+    for (unsigned variant = 0; variant < sizeof hashes / sizeof *hashes; variant++) {
+        m->dsp_hash = hashes[variant];
+        unsigned env = variant < 2 ? 58 : 53;
+        for (unsigned table = 0; table < 3; table++) {
+            rl_wii_ax ax = {0};
+            ax.bus[0][0] = 321;
+            memset(p, 0, 300);
+            voice(p, env, 10, 0x800, 0x400, 0x4ff);
+            put(p, 4, 0); /* Table SRC must not silently become linear. */
+            put(p, 5, (uint16_t)table);
+            addr(p, env + 30, 0x00014000);
+            put(p, env + 32, 0x4000);
+            uint8_t before[300];
+            memcpy(before, p, sizeof before);
+            CHECK(!rl_wii_ax_voices(m, &ax, 0x100));
+            CHECK_EQ(memcmp(before, p, sizeof before), 0);
+            CHECK_EQ(ax.bus[0][0], 321);
+        }
+    }
+    rl_gc_destroy(m);
+}
+
 TEST(wii_ax_voice_linear_uses_history_and_fraction_without_coefficients)
 {
     rl_gc *m = wii();
     CHECK(m);
     m->dsp_hash = 0x347112ba;
     uint8_t *p = m->mem1 + 0x100;
-    for (uint16_t mode = 0; mode < 2; mode++) {
-        rl_wii_ax ax = {0};
-        voice(p, 53, 10, 0x800, 0x400, 0x400);
-        put(p, 4, mode);
-        put(p, 55, 1);
-        addr(p, 83, 0x00008000);
-        put(p, 85, 0x4000);
-        for (unsigned i = 0; i < 4; i++)
-            put(p, 86 + i, (uint16_t)(400 * (i + 1)));
-        put(m->mem1 + 0x800, 0, 2000);
-        CHECK(rl_wii_ax_voices(m, &ax, 0x100));
-        CHECK_EQ(ax.bus[0][0], 700);  /* 400 + (800 - 400) * 3/4 */
-        CHECK_EQ(ax.bus[0][1], 900);
-        CHECK_EQ(ax.bus[0][5], 1700);
-        CHECK_EQ(ax.bus[0][95], 2000);
-        CHECK_EQ(get(p, 85), 0x4000);
-        CHECK_EQ(get(p, 89), 2000);
-        CHECK_EQ(get(p, 62), 0x400);
-    }
+    rl_wii_ax ax = {0};
+    voice(p, 53, 10, 0x800, 0x400, 0x400);
+    put(p, 4, 1); /* Explicit linear; table requests are covered by rejection tests. */
+    put(p, 55, 1);
+    addr(p, 83, 0x00008000);
+    put(p, 85, 0x4000);
+    for (unsigned i = 0; i < 4; i++)
+        put(p, 86 + i, (uint16_t)(400 * (i + 1)));
+    put(m->mem1 + 0x800, 0, 2000);
+    CHECK(rl_wii_ax_voices(m, &ax, 0x100));
+    CHECK_EQ(ax.bus[0][0], 700);  /* 400 + (800 - 400) * 3/4 */
+    CHECK_EQ(ax.bus[0][1], 900);
+    CHECK_EQ(ax.bus[0][5], 1700);
+    CHECK_EQ(ax.bus[0][95], 2000);
+    CHECK_EQ(get(p, 85), 0x4000);
+    CHECK_EQ(get(p, 89), 2000);
+    CHECK_EQ(get(p, 62), 0x400);
     rl_gc_destroy(m);
 }
 
@@ -291,37 +317,34 @@ TEST(wii_ax_voice_cascades_lpf_and_biquad_then_filters_remote_only)
     rl_gc_destroy(m);
 }
 
-TEST(wii_ax_voice_itd_delays_main_only_and_preserves_guest_history)
+TEST(wii_ax_voice_refuses_unproven_itd_without_modifying_state)
 {
+    static const uint32_t hashes[] = {0xfa450138, 0x7699af32, 0xd9c4bf34, 0xadbc06bd, 0x347112ba, 0x4cc52064};
     rl_gc *m = wii();
     CHECK(m);
-    m->dsp_hash = 0x347112ba;
-    rl_wii_ax ax = {0};
     uint8_t *p = m->mem1 + 0x100;
-    voice(p, 53, 10, 0x800, 0x400, 0x45f);
-    for (unsigned i = 0; i < 96; i++)
-        put(m->mem1 + 0x800, i, (uint16_t)(1000 + i));
-    put(p, 6, 1);
-    put(p, 7, 3);
-    put(p, 12, 0x8000);
-    put(p, 14, 0x8000);
-    put(p, 34, 1);
-    addr(p, 35, 0x90000600);
-    put(p, 37, 2);
-    put(p, 39, 2);
-    put(p, 40, 1);
-    put(m->mem2 + 0x600, 30, 900);
-    put(m->mem2 + 0x600, 31, 901);
-    CHECK(rl_wii_ax_voices(m, &ax, 0x100));
-    CHECK_EQ(ax.bus[0][0], 900);
-    CHECK_EQ(ax.bus[0][1], 901);
-    CHECK_EQ(ax.bus[0][2], 1000);
-    CHECK_EQ(ax.bus[1][95], 1094);
-    CHECK_EQ(ax.bus[3][0], 1000);
-    CHECK_EQ(get(p, 37), 2);
-    CHECK_EQ(get(p, 38), 1);
-    CHECK_EQ(get(m->mem2 + 0x600, 0), 1064);
-    CHECK_EQ(get(m->mem2 + 0x600, 31), 1095);
+    for (unsigned variant = 0; variant < sizeof hashes / sizeof *hashes; variant++) {
+        m->dsp_hash = hashes[variant];
+        rl_wii_ax ax = {0};
+        ax.bus[0][0] = 321;
+        memset(p, 0, 300);
+        voice(p, variant < 2 ? 58 : 53, 10, 0x800, 0x400, 0x45f);
+        put(p, 34, 1);
+        addr(p, 35, 0x90000600);
+        put(p, 37, 4);
+        put(p, 38, 7);
+        put(p, 39, 4);
+        put(p, 40, 7);
+        for (unsigned i = 0; i < 32; i++)
+            put(m->mem2 + 0x600, i, (uint16_t)(101 + i));
+        uint8_t before[300], delay[64];
+        memcpy(before, p, sizeof before);
+        memcpy(delay, m->mem2 + 0x600, sizeof delay);
+        CHECK(!rl_wii_ax_voices(m, &ax, 0x100));
+        CHECK_EQ(memcmp(before, p, sizeof before), 0);
+        CHECK_EQ(memcmp(delay, m->mem2 + 0x600, sizeof delay), 0);
+        CHECK_EQ(ax.bus[0][0], 321);
+    }
     rl_gc_destroy(m);
 }
 
@@ -500,6 +523,118 @@ TEST(wii_ax_voice_adpcm_explicit_header_nibbles_are_addressable)
     CHECK_EQ(get(p, 62), 0x1000);
     CHECK_EQ(get(p, 80), 1);
     CHECK_EQ(get(p, 8), 0);
+    rl_gc_destroy(m);
+}
+
+TEST(wii_ax_voice_process_rejection_restores_all_buses_and_parameter_blocks)
+{
+    for (unsigned failure = 0; failure < 8; failure++) {
+        rl_gc *m = wii();
+        CHECK(m);
+        bool legacy = failure == 2 || failure == 4 || failure == 5;
+        unsigned env = legacy ? 58 : 53;
+        m->dsp_hash = legacy ? 0xfa450138 : 0x4cc52064;
+        uint8_t *p = m->mem1 + 0x100, *q = m->mem1 + 0x300;
+        voice(p, env, 10, 0x800, 0x400, 0x4ff);
+        voice(q, env, 10, 0x800, 0x500, 0x5ff);
+        addr(p, 0, 0x300);
+        for (unsigned i = 0; i < 256; i++) {
+            put(m->mem1 + 0x800, i, (uint16_t)(1000 + i));
+            put(m->mem1 + 0xa00, i, (uint16_t)(2000 + i));
+        }
+        if (failure == 0) put(q, 34, 1); /* Unsupported second PB. */
+        if (failure == 1) put(q, 4, 0);
+        if (failure == 2) {
+            put(p, 54, 1); /* ms0 succeeds; ms1 requests table SRC. */
+            addr(p, 56, 0x1000);
+            put(m->mem1 + 0x1000, 0, 4);
+            put(m->mem1 + 0x1000, 1, 0);
+        }
+        if (failure == 3) {
+            addr(q, env + 4, RL_GC_MEM1_SIZE / 2);
+            addr(q, env + 6, RL_GC_MEM1_SIZE / 2 + 255);
+            addr(q, env + 8, RL_GC_MEM1_SIZE / 2);
+        }
+        if (failure == 4) {
+            unsigned start = RL_GC_MEM1_SIZE / 2 - 33;
+            voice(p, env, 10, 0x800, start, start + 255);
+            put(p, 53, 1); /* A harmless ms0 update enables segmented rendering. */
+            addr(p, 56, 0x1000);
+            put(m->mem1 + 0x1000, 0, 58);
+            put(m->mem1 + 0x1000, 1, 0x8000);
+            for (unsigned i = 0; i < 33; i++)
+                put(m->mem1 + 2 * start, i, (uint16_t)(3000 + i));
+        }
+        if (failure == 5) {
+            put(q, 54, 1);
+            /* Update operands alias the earlier PB's rewritten cursor. */
+            addr(q, 56, 0x100 + 2 * (env + 9));
+        }
+        if (failure == 6)
+            addr(p, 0, 0xc0000102); /* Overlapping PB rejected during read-only validation. */
+        if (failure == 7) {
+            voice(q, env, 10, 0x800, (0x100 + 2 * (env + 9)) / 2,
+                  (0x100 + 2 * (env + 9)) / 2);
+            addr(q, 0, 0x500);
+            voice(m->mem1 + 0x500, env, 10, 0x800, 0x600, 0x6ff);
+            put(m->mem1 + 0x500, 34, 1); /* Fail after alias-dependent PB2 succeeds. */
+        }
+        rl_wii_ax ax = {0};
+        ax.bus[0][0] = 777;
+        ax.bus[19][17] = -444;
+        uint8_t before_ax[sizeof ax], before_p[300], before_q[300], before_r[300];
+        memcpy(before_ax, &ax, sizeof ax);
+        memcpy(before_p, p, sizeof before_p);
+        memcpy(before_q, q, sizeof before_q);
+        memcpy(before_r, m->mem1 + 0x500, sizeof before_r);
+        CHECK(!rl_wii_ax_voices(m, &ax, 0x100));
+        CHECK_EQ(memcmp(before_ax, &ax, sizeof ax), 0);
+        CHECK_EQ(memcmp(before_p, p, sizeof before_p), 0);
+        CHECK_EQ(memcmp(before_q, q, sizeof before_q), 0);
+        CHECK_EQ(memcmp(before_r, m->mem1 + 0x500, sizeof before_r), 0);
+        CHECK(!m->wii_ax_transaction.active);
+        rl_gc_destroy(m);
+    }
+}
+
+TEST(wii_ax_voice_success_preserves_sequential_sample_aliases)
+{
+    rl_gc *m = wii();
+    CHECK(m);
+    m->dsp_hash = 0x4cc52064;
+    uint8_t *p = m->mem1 + 0x100, *q = m->mem1 + 0x300;
+    voice(p, 53, 10, 0x800, 0x400, 0x4ff);
+    addr(p, 0, 0x300);
+    for (unsigned i = 0; i < 256; i++)
+        put(m->mem1 + 0x800, i, 1000);
+    /* PB2 reads PB1's low cursor word after PB1's writeback, not the old input. */
+    voice(q, 53, 10, 0x800, (0x100 + 2 * 62) / 2, (0x100 + 2 * 62) / 2);
+    rl_wii_ax ax = {0};
+    CHECK(rl_wii_ax_voices(m, &ax, 0x100));
+    CHECK_EQ(get(p, 62), 0x460);
+    CHECK_EQ(ax.bus[0][0], 1000 + 0x460);
+    CHECK_EQ(ax.bus[0][1], 1000);
+    CHECK(!m->wii_ax_transaction.active);
+    rl_gc_destroy(m);
+}
+
+TEST(wii_ax_voice_reentry_does_not_touch_the_active_transaction)
+{
+    rl_gc *m = wii();
+    CHECK(m);
+    m->dsp_hash = 0x4cc52064;
+    uint8_t *p = m->mem1 + 0x100;
+    voice(p, 53, 10, 0x800, 0x400, 0x4ff);
+    rl_wii_ax ax = {0};
+    m->wii_ax_transaction.active = true;
+    m->wii_ax_transaction.before.bus[0][0] = 12345;
+    m->wii_ax_transaction.pb[0][0] = 0xa5;
+    CHECK(!rl_wii_ax_voices(m, &ax, 0x100));
+    CHECK(m->wii_ax_transaction.active);
+    CHECK_EQ(m->wii_ax_transaction.before.bus[0][0], 12345);
+    CHECK_EQ(m->wii_ax_transaction.pb[0][0], 0xa5);
+    CHECK_EQ(get(p, 62), 0x400);
+    CHECK_EQ(ax.bus[0][0], 0);
     rl_gc_destroy(m);
 }
 

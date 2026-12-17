@@ -90,6 +90,13 @@ struct rl_gc {
     } hw;
     rl_gc_zelda zelda;
     rl_wii_ax wii_ax;
+    /* Per-machine PROCESS undo storage: no large guest-host stack frame or
+     * allocation inside rendering. The AX snapshot owns only plain values. */
+    struct {
+        rl_wii_ax before;
+        uint8_t pb[RL_WII_AX_MAX_VOICES][2 * RL_WII_AX_PB_WORDS];
+        bool active;
+    } wii_ax_transaction;
     /* AX task uploads have ten fields. A single suspended AX context survives
      * intervening tasks until its fingerprint is requested again. */
     rl_wii_ax dsp_suspended_ax;
