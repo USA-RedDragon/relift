@@ -111,16 +111,22 @@ bool rl_notices_parse(rl_notices *n, const char *text, size_t len)
     if (!len || len > RL_NOTICES_LIMIT || text[len - 1] != '\n' || memchr(text, 0, len) ||
         !valid_utf8((const unsigned char *)text, len))
         return false;
-    if (starts(text, text + len, k_format)) {
-        if (len < sizeof k_format + sizeof k_end - 2 ||
-            memcmp(text + len - (sizeof k_end - 1), k_end, sizeof k_end - 1))
-            return false;
-        len -= sizeof k_end - 1;
-    }
     char *data = malloc(len + 1);
     if (!data)
         return false;
-    memcpy(data, text, len);
+    n->storage = data;
+    /* Normalize CRLF before treating the first and last lines as framing. */
+    size_t normalized = 0;
+    for (size_t i = 0; i < len; i++)
+        if (text[i] != '\r' || i + 1 == len || text[i + 1] != '\n')
+            data[normalized++] = text[i];
+    len = normalized;
+    if (starts(data, data + len, k_format)) {
+        if (len < sizeof k_format + sizeof k_end - 2 ||
+            memcmp(data + len - (sizeof k_end - 1), k_end, sizeof k_end - 1))
+            goto invalid;
+        len -= sizeof k_end - 1;
+    }
     data[len] = 0;
     const char *end = data + len;
     size_t sections = 0, links = 0;
@@ -130,7 +136,6 @@ bool rl_notices_parse(rl_notices *n, const char *text, size_t len)
         sections += section_title_end(line, e) != NULL;
         links += starts(line, e, "Link: ");
     }
-    n->storage = data;
     if (!sections)
         goto invalid;
     n->items = calloc(sections, sizeof *n->items);
