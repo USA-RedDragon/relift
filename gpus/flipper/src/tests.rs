@@ -497,6 +497,31 @@ fn display_list_outside_ram_is_a_fault_not_zero_padding() {
     assert_eq!(finishes, 1);
 }
 
+/// A Wii game keeps display lists, vertex arrays, palettes and textures in
+/// MEM2 (physical 0x1000_0000 up); MEM1-only reads give it zeros.
+#[test]
+fn a_wii_display_list_and_its_palette_load_read_mem2() {
+    let mut list = [bp(0x64, 0x1000_0040 >> 5), bp(0x65, 1 << 10)].concat();
+    list.resize(32, 0);
+    let mut mem2 = vec![0u8; 0x80];
+    mem2[..32].copy_from_slice(&list);
+    mem2[0x40..0x60].fill(0x5a);
+    let mut gpu = Gpu::default();
+    gpu.set_hollywood(true);
+    let ram = gpu::Ram {
+        mem1: &[0; 64],
+        mem2: &mem2,
+    };
+    gpu.write(&call_list(0x1000_0000, 32), &ram, &mut |_| {})
+        .unwrap();
+    assert_eq!(gpu.state().tlut[..32], [0x5a; 32]);
+    // Past MEM2's end the list is a fault, as past MEM1's.
+    assert!(matches!(
+        gpu.write(&call_list(0x1000_0060, 64), &ram, &mut |_| {}),
+        Err(gpu::Fault::Stream(Error::ListRange { .. }))
+    ));
+}
+
 #[test]
 fn a_copy_releases_memory_before_the_next_list_command() {
     let mem = std::cell::RefCell::new(vec![0u8; 64]);
@@ -963,7 +988,8 @@ fn compact_empty_draw_keeps_pe_state_without_reading_textures() {
     assert_eq!(compact, [expected.unwrap()]);
     assert_eq!(gpu.texture_bytes_compared(), before);
     let hashed = gpu.texture_bytes_hashed();
-    gpu.write(LESSON8_FIFO, &ram.borrow(), &mut |_| {}).unwrap();
+    gpu.write(LESSON8_FIFO, ram.borrow().as_slice(), &mut |_| {})
+        .unwrap();
     assert!(gpu.texture_bytes_hashed() > hashed);
 }
 
