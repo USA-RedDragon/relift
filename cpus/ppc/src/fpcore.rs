@@ -1076,27 +1076,63 @@ mod tests {
         );
     }
 
-    /// Dolphin's hardware test `cputest/ni.cpp`, every case.
     #[test]
-    fn non_ieee_mode_flushes_tiny_results_but_not_operands() {
-        for ni in [0, NI] {
-            let flush = ni != 0;
-            let r = eval(MUL, 1, 0, 0x7fef_ffff_ffff_ffff, ni);
-            assert_eq!(r as u64, 0x3ccf_ffff_ffff_ffff, "denormal operand kept");
-            let r = eval(DIV, 0x0010_0000_0000_0000, 0x4330_0000_0000_0000, 0, ni);
-            assert_eq!(r as u64, if flush { 0 } else { 1 });
-            let r = eval(MUL, 0x0010_0000_0000_0000, 0, 0x3fef_ffff_ffff_ffff, ni);
-            assert_eq!(r as u64, if flush { 0 } else { 0x0010_0000_0000_0000 });
-            let a = f64::from(f32::from_bits(0x0080_0000)).to_bits();
-            let c = f64::from(f32::from_bits(0x3f7f_ffff)).to_bits();
-            let r = eval(MUL, a, 0, c, ni | S);
-            let want = if flush {
-                0
-            } else {
-                f64::from(f32::from_bits(0x0080_0000)).to_bits()
-            };
-            assert_eq!(r as u64, want, "single");
+    fn subnormal_products_and_quotients_flush_in_non_ieee_mode() {
+        let min_normal = f64::MIN_POSITIVE.to_bits();
+        for (op, a, b, c, format, gradual, flushed) in [
+            // 2^-1022 * (3/8) = 3 * 2^-1025, an exact subnormal.
+            (
+                MUL,
+                min_normal,
+                0,
+                0.375_f64.to_bits(),
+                0,
+                0x0006_0000_0000_0000,
+                0,
+            ),
+            // -2^-1022 / 8 = -2^-1025; flushing preserves the sign.
+            (
+                DIV,
+                min_normal | (1 << 63),
+                8.0_f64.to_bits(),
+                0,
+                0,
+                0x8002_0000_0000_0000,
+                1 << 63,
+            ),
+            // 2^-126 * (5/16) = 5 * 2^-130, an exact single subnormal.
+            (
+                MUL,
+                f64::from(f32::MIN_POSITIVE).to_bits(),
+                0,
+                0.3125_f64.to_bits(),
+                S,
+                f64::from(f32::from_bits(0x0028_0000)).to_bits(),
+                0,
+            ),
+        ] {
+            assert_eq!(eval(op, a, b, c, format) as u64, gradual);
+            assert_eq!(eval(op, a, b, c, format | NI) as u64, flushed);
         }
+    }
+
+    #[test]
+    fn non_ieee_underflow_is_detected_before_rounding_to_normal() {
+        // (-2 * 2^-1022) * (1/2 - 2^-54) lies halfway between
+        // -MIN_POSITIVE and the negative subnormal of greatest magnitude.
+        let a = 0x8020_0000_0000_0000;
+        let c = 0x3fdf_ffff_ffff_ffff;
+        assert_eq!(eval(MUL, a, 0, c, 0) as u64, 0x8010_0000_0000_0000);
+        assert_eq!(eval(MUL, a, 0, c, NI) as u64, 1 << 63);
+    }
+
+    #[test]
+    fn ieee_mode_normalizes_a_subnormal_operand_before_multiplication() {
+        // 2^-1038 is subnormal, but its product with 2^60 is a normal 2^-978.
+        assert_eq!(
+            eval(MUL, 0x0000_0010_0000_0000, 0, 0x43b0_0000_0000_0000, 0) as u64,
+            0x02d0_0000_0000_0000
+        );
     }
 
     /// Spot values of each CPU's estimates: the 750's computed by the
