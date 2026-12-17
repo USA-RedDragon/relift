@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run from repo root on Linux, with a private copy of a lifted PS1 game's
-# objects (lift/*.o), game.exe and cue/bin (disc/). No guest data in git.
+# C sources (lift/*.c), game.exe and cue/bin (disc/). No guest data in git.
 set -euo pipefail
 umask 077
 D=$PWD/check/ps1-spu-compat
@@ -15,6 +15,7 @@ I=(-I"$R/core/include" -I"$R/core" -I"$R/guests/ps1" -I"$R/guests/ps1/run" -I"$R
 cc=(clang -O2 -std=c11 -D_GNU_SOURCE "${I[@]}")
 case ${1:-} in
 build)
+    test -s "$R/guests/ps1/spu_voice.c"
     make -s -C runtime -j1 BUILD="$B" "$B/ps1_tests" "$B/librelift_core.a" "$B/librelift_ps1_run.a" "$B/librelift_ps1.a" "$B/librelift_r3000a.a"
     # The old TU is input to the compiler only; don't emit diagnostic excerpts.
     git show 52de4385937471f7bfda173297f7859d60fd40d7:runtime/guests/ps1/spu_voice.c |
@@ -23,7 +24,8 @@ build)
     ;;
 sweep)
     "${cc[@]}" -Wall -Wextra -Werror "$D/sweep.c" "$B/renamed.o" "$P/spu_voice.o" -o "$B/sweep"
-    if "$B/sweep" inject; then echo 'missed negative control' >&2; exit 1; else test $? = 1; fi
+    if "$B/sweep" inject 2>"$B/injected.log"; then echo 'missed negative control' >&2; exit 1; else test $? = 1; fi
+    grep -F "block scenario=0 frame=11 outputs byte=0" "$B/injected.log"
     "$B/sweep"
     ;;
 tests)
@@ -67,5 +69,5 @@ game)
         sha256sum "$B"/{gate,candidate}.{pcm,sha256}
     fi
     ;;
-*) echo 'usage: check.sh build|sweep|tests|game [gate|candidate DIR CUE [N]]' >&2; exit 2;;
+*) echo 'usage: check.sh build|sweep|tests|lift DIR|game [gate|candidate DIR CUE [N]]' >&2; exit 2;;
 esac
