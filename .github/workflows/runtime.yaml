@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - runtime/**
+      - docs/project/third-party-licenses.md
       - scripts/ci/lib.sh
       - scripts/ci/runtime-*.sh
       - scripts/ci/apt-install.sh
@@ -12,6 +13,7 @@ on:
   pull_request:
     paths:
       - runtime/**
+      - docs/project/third-party-licenses.md
       - scripts/ci/lib.sh
       - scripts/ci/runtime-*.sh
       - scripts/ci/apt-install.sh
@@ -36,6 +38,13 @@ jobs:
 
       - name: Core names no guest OS or CPU; Vulkan types hold the guest layout
         run: scripts/ci/runtime-charter.sh
+
+      - name: Test the standalone viewer's embedded C notice parser
+        run: |
+          if test -f docs/project/third-party-licenses.md; then
+            export RELIFT_NOTICE_MARKDOWN="$PWD/docs/project/third-party-licenses.md"
+          fi
+          node --test runtime/host/wasm/tests/runtime-notices.test.mjs
 
   c-tests:
     name: C runtime (${{ matrix.os }}, ${{ matrix.part }})
