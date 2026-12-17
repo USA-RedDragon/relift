@@ -141,6 +141,10 @@ uint64_t nvn_rec_seg_hash(const nvn_rec_seg *s);
 uint32_t nvn_rec_seg_calls(const nvn_rec_seg *s);
 /** @brief On the thread that records the batch: puts s's calls into the batch after every call before (false: not ready). */
 bool nvn_rec_seg_join(nvn_rec_seg *s);
+/* Owner only, no recorder calls between prepare and publish. Kick after commit. */
+bool nvn_rec_seg_prepare(nvn_rec_seg *s);
+void nvn_rec_seg_publish(nvn_rec_seg *s);
+void nvn_rec_kick(void);
 #ifdef RL_CHECKS
 void nvn_diff_stream(uint32_t index);
 #endif

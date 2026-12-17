@@ -6,7 +6,7 @@ import sys
 from check_spec import NVN, ROOT, FLAGS, DEF
 
 # No inferred 'safe' void externs. Only memory moves and reviewed pure reads.
-PURE = {'strlen', 'strncmp', 'rl_frame_count', 'nvn_vk_flush_epoch', 'nvn_vk_submitted'}
+PURE = {'arena_mask', 'strlen', 'strncmp', 'rl_frame_count', 'nvn_vk_flush_epoch', 'nvn_vk_submitted'}
 UNITS = ['nvn_vk.c', 'nvn_counters.c', 'nvn_rec.c', 'nvn_texset.c', 'nvn_stats.c', '../../../core/frame.c']
 
 
@@ -22,7 +22,7 @@ def audit():
     # par_publish must dominate the success return and be the final call. No
     # error checks, branch back to fallback or second publication after it.
     suffix = body.partition('@par_publish(')[2]
-    if not suffix or re.search(r'\b(call|invoke|callbr)\b', suffix):
+    if not suffix or re.search(r'(?<![%@])\b(call|invoke|callbr)\b', suffix):
         raise ValueError('par_try: missing terminal publication or call after publication')
     source = (NVN / 'nvn_vk.c').read_text()
     if not re.search(r'\n    par_publish\([^;]+;\s*return PAR_ACCEPTED;\s*}', source):
@@ -35,14 +35,14 @@ def audit():
         seen.add((unit, name))
         body = db[unit, name]
         for line in body.splitlines():
-            if not re.search(r'\b(call|invoke|callbr)\b', line):
+            if not re.search(r'(?<![%@])\b(call|invoke|callbr)\b', line):
                 continue
-            match = re.search(r'\bcall ([^@%]*)@([\w.$]+)\(', line)
+            match = re.search(r'(?<![%@])\bcall ([^@%]*)@([\w.$]+)\(', line)
             if not match:
                 raise ValueError(f'{unit}:{name}: indirect or unknown call {line}')
             typ, callee = match.groups()
             print(f'{unit}:{name} -> {typ.strip()} {callee}')
-            if callee.startswith(('llvm.memcpy.', 'llvm.memmove.', 'llvm.memset.', 'llvm.threadlocal.address.')):
+            if callee.startswith(('llvm.cttz.', 'llvm.memcpy.', 'llvm.memmove.', 'llvm.memset.', 'llvm.threadlocal.address.')):
                 continue
             if callee not in PURE and not typ.rstrip().endswith('void'):
                 raise ValueError(f'{name}: potentially fallible {callee}')

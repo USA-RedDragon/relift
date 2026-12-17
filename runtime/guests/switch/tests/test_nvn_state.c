@@ -1871,6 +1871,10 @@ TEST(nvn_a_range_refused_on_the_worker_thread_names_its_reason)
     CHECK_EQ(call(c, nvnh_nvnCommandBufferCopyBufferToBuffer, cb, gpu, gpu + 0x100, 16), RET);
     FINISHED(s, c, cb);
     uint64_t t0, j0, t1, j1;
+    /* A cold draw may stage descriptors outside the recorder. Explicitly
+     * supply the batch this worker-refusal test requires. */
+    replay batch = { .c = c, .mem = t_mem(), .s = s };
+    CHECK(nvn_vk_begin(&batch));
     nvn_vk_par_counts(&t0, &j0);
     nvn_vk_par_force(1, 0);
     (void)nvn_vk_run(c, t_mem(), heap + 0x800, s);

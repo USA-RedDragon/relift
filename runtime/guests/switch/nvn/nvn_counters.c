@@ -1377,7 +1377,7 @@ void nvn_counters_ctx_use(nvn_counters_ctx *c) { t_cc = c; }
 
 bool nvn_counters_ctx_failed(const nvn_counters_ctx *c) { return c->failed; }
 
-bool nvn_counters_ctx_join(nvn_counters_ctx *c, nvn_rec_seg *seg, const nvn_gfx *from, nvn_gfx *to)
+static bool prepare_queries(nvn_counters_ctx *c, nvn_rec_seg *seg)
 {
     if (c->failed || c->rec != rec || oq.open || (c->pending && c->occ != qs[rec].occ) ||
         (c->n && c->ts != rps[rec].pool))
@@ -1396,6 +1396,19 @@ bool nvn_counters_ctx_join(nvn_counters_ctx *c, nvn_rec_seg *seg, const nvn_gfx 
     }
     if (c->n)
         nvn_rec_seg_rebase_query(seg, c->ts, nb);
+    return true;
+}
+
+/* Report events require the readback queue lock and capture state. They are
+ * not admitted draw commands; do not silently widen the commit protocol. */
+bool nvn_counters_prepare_draws(nvn_counters_ctx *c, nvn_rec_seg *seg)
+{
+    return !c->n && prepare_queries(c, seg);
+}
+
+void nvn_counters_publish_draws(nvn_counters_ctx *c, const nvn_gfx *from, nvn_gfx *to)
+{
+    uint32_t base = qs[rec].pending;
     for (uint32_t i = 0; i < c->pending; i++) {
         uint32_t s = base + i;
         qs[rec].owner[s] = c->owner[i] == from ? to : c->owner[i];
@@ -1405,18 +1418,26 @@ bool nvn_counters_ctx_join(nvn_counters_ctx *c, nvn_rec_seg *seg, const nvn_gfx 
         qs[rec].has_xfb[s] = c->has_xfb[i];
     }
     qs[rec].pending = base + c->pending;
-    for (uint32_t i = 0; i < c->n; i++) {
-        event e = c->ev[i];
-        e.st = e.st == from ? to : e.st;
-        e.slot += base;
-        publish_event(e);
-    }
     if (c->oq.open) {
         oq.open = true;
         oq.tess = c->oq.tess;
         oq.geom = c->oq.geom;
         oq.slot = base + c->oq.slot;
         oq.owner = c->oq.owner == from ? to : c->oq.owner;
+    }
+}
+
+bool nvn_counters_ctx_join(nvn_counters_ctx *c, nvn_rec_seg *seg, const nvn_gfx *from, nvn_gfx *to)
+{
+    if (!prepare_queries(c, seg))
+        return false;
+    uint32_t base = qs[rec].pending;
+    nvn_counters_publish_draws(c, from, to);
+    for (uint32_t i = 0; i < c->n; i++) {
+        event e = c->ev[i];
+        e.st = e.st == from ? to : e.st;
+        e.slot += base;
+        publish_event(e);
     }
     return true;
 }

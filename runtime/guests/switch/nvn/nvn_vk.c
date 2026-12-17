@@ -405,10 +405,8 @@ void nvn_vk_rctx_copy(nvn_rctx *to, const nvn_rctx *from)
 
 static void draw_history_join(const nvn_draw_batch *tail);
 
-void nvn_vk_rctx_adopt(const nvn_rctx *from)
+static void rctx_publish_state(const nvn_rctx *from)
 {
-    if (from->failed || NVN_OWNER("adopt a recording context"))
-        return;
     /* The replay's call count goes on from its own value (other threads count calls into it too); the barrier the
      * range recorded last keeps its distance from the count, so a barrier right after the range is dropped exactly
      * when it would have been with the range recorded in place. */
@@ -423,6 +421,15 @@ void nvn_vk_rctx_adopt(const nvn_rctx *from)
     memset(&rc_main.marks, 0, sizeof rc_main.marks);
     rc_main.binds_pool = false;
     memset(&rc_main.effects, 0, sizeof rc_main.effects);
+    draw_history_join(&from->draw_tail);
+    rc_main.draw_tail.draws = 0;
+}
+
+void nvn_vk_rctx_adopt(const nvn_rctx *from)
+{
+    if (from->failed || NVN_OWNER("adopt a recording context"))
+        return;
+    rctx_publish_state(from);
     /* The texture log has installed all busy marks. Finalize on the owner,
      * in command order, together with migration decisions and counters. */
     for (uint32_t i = 0; i < from->effects.used; i++) {
@@ -438,8 +445,6 @@ void nvn_vk_rctx_adopt(const nvn_rctx *from)
         case NVN_REJECT: abort(); /* never journaled */
         }
     }
-    draw_history_join(&from->draw_tail);
-    rc_main.draw_tail.draws = 0;
 }
 
 VkBuffer nvn_vk_arena_buf(void) { return __builtin_expect(rc_cur != NULL, 0) ? NVN_VK_VARENA : g.arena.buf; }
@@ -5165,6 +5170,91 @@ void nvn_vk_mark_uniform_update(uint64_t guest, uint64_t size, const void *data)
     g_ub.size[g_ub.n] = size;
     g_ub.off[g_ub.n++] = g_ub.used;
     g_ub.used += (uint32_t)size;
+}
+
+/* Build ranged write sets in reusable private storage, not by running the
+ * public mark callbacks after counters become visible. Those callbacks may
+ * realloc, initialize a watch, or turn an allocation failure into write-all.
+ * A write-all can require an immediate serial split; a uniform update needs
+ * its ordered overlay. Neither is part of this worker's admitted language. */
+typedef struct {
+    write_set writes, other;
+    bool staged;
+    char key[sizeof mark_key];
+} mark_plan;
+
+static bool prepare_set(write_set *dst, const write_set *src)
+{
+    uint32_t cap = dst->cap;
+    uint64_t *lo = dst->lo, *hi = dst->hi;
+    if (cap < src->n) {
+        cap = src->cap;
+        lo = malloc(sizeof *lo * cap);
+        hi = malloc(sizeof *hi * cap);
+        if (!lo || !hi) {
+            free(lo);
+            free(hi);
+            return false;
+        }
+        free(dst->lo);
+        free(dst->hi);
+    }
+    *dst = *src;
+    dst->lo = lo;
+    dst->hi = hi;
+    dst->cap = cap;
+    if (src->n) {
+        memcpy(lo, src->lo, sizeof *lo * src->n);
+        memcpy(hi, src->hi, sizeof *hi * src->n);
+    }
+    return true;
+}
+
+static bool marks_prepare(mark_plan *p, const nvn_rctx *c)
+{
+    p->staged = false;
+    memcpy(p->key, mark_key, sizeof p->key);
+    for (size_t off = 0; off < c->marks.used;) {
+        mark_rec m;
+        if (sizeof m > c->marks.used - off)
+            return false;
+        memcpy(&m, c->marks.buf + off, sizeof m);
+        off += sizeof m;
+        if (m.kind == MARK_PROGRAM) {
+            if (sizeof p->key > c->marks.used - off)
+                return false;
+            memcpy(p->key, c->marks.buf + off, sizeof p->key);
+            off += sizeof p->key;
+            continue;
+        }
+        if (m.kind != MARK_RANGE || nvn_wwatch_active())
+            return false;
+        if (!m.size || g_writes.all)
+            continue;
+        if (!p->staged) {
+            if (!prepare_set(&p->writes, &g_writes) || !prepare_set(&p->other, &g_other))
+                return false;
+            p->staged = true;
+        }
+        ws_add(&p->writes, m.guest, m.guest + m.size);
+        ws_add(&p->other, m.guest, m.guest + m.size);
+        if (p->writes.overflow || p->other.overflow)
+            return false;
+    }
+    return true;
+}
+
+static void marks_publish(mark_plan *p)
+{
+    memcpy(mark_key, p->key, sizeof mark_key);
+    if (p->staged) {
+        write_set old = g_writes;
+        g_writes = p->writes;
+        p->writes = old;
+        old = g_other;
+        g_other = p->other;
+        p->other = old;
+    }
 }
 
 void nvn_vk_rctx_join_marks(const nvn_rctx *c)
@@ -11454,6 +11544,24 @@ static bool buffer_tex_from_pool(const vimg *v)
            !nvn_mirror_buffer(pool);
 }
 
+/* The no-source branch of sync_alias for an already validated idle image:
+ * no pending copy, current empty alias list, no refresh or allocation. */
+void nvn_vk_publish_idle_image(vimg *v, bool trim, bool syncing)
+{
+    v->used_present = g.presents;
+    if (!syncing)
+        v->hot_present = g.presents;
+    adbg.syncs++;
+    if (trim) {
+        v->nosrc_stamp = g.write_stamp;
+        v->nosrc_moves = sync_moves;
+        v->nosrc_alias = g.alias_epoch + 1;
+        v->nosrc_since = v->written;
+        v->nosrc_written = v->written;
+        v->nosrc_deferred = false;
+    }
+}
+
 bool nvn_vk_image_idle(const vimg *v)
 {
     /* sync_alias with an alias list that is current and empty finds no source (sync_from); nvn_vk_refresh of a texture
@@ -15691,26 +15799,20 @@ bool nvn_vk_rctx_arena_fits(const nvn_rctx *c)
     return c->slot == g.slot && base + c->arena.used <= g.arena.size && arena_tracking() == c->arena.tracking;
 }
 
-bool nvn_vk_rctx_join_arena(nvn_rctx *c, nvn_rec_seg *seg)
+static bool arena_prepare(nvn_rctx *c, nvn_rec_seg *seg, uint64_t *base)
+{
+    *base = (g.arena_used + RANGE_ALIGN - 1) / RANGE_ALIGN * RANGE_ALIGN;
+    return nvn_vk_rctx_arena_fits(c) && nvn_rec_seg_rebase_buffer(seg, NVN_VK_VARENA, g.arena.buf, *base);
+}
+
+static void arena_publish(nvn_rctx *c, uint64_t base)
 {
     __typeof__(c->arena) *a = &c->arena;
-    /* a batch began since the range was handed out: its sets name another slot's pools */
-    if (c->slot != g.slot)
-        return false;
-    uint64_t base = (g.arena_used + RANGE_ALIGN - 1) / RANGE_ALIGN * RANGE_ALIGN;
-    /* a serial replay would have submitted inside the range (the arena filled): it is replayed in place instead */
-    if (base + a->used > g.arena.size)
-        return false;
-    if (!nvn_rec_seg_rebase_buffer(seg, NVN_VK_VARENA, g.arena.buf, base))
-        return false;
     rng.pad += base - g.arena_used;
-    bool track = arena_tracking();
-    if (track != a->tracking)
-        return false;
+    bool track = a->tracking;
     for (uint32_t i = 0; i < a->nspan; i++) {
         uint64_t at = base + a->span[i].off, n = a->span[i].n, total = a->span[i].total;
         memcpy(g.arena.map + at, a->buf + a->span[i].off, n);
-        rl_gpumem_count(RL_GPUMEM_UPLOAD_BYTES, n);
         if (total > n) {
             if (track) {
                 nvn_arena_mark(az.dirty, at, n);
@@ -15723,6 +15825,16 @@ bool nvn_vk_rctx_join_arena(nvn_rctx *c, nvn_rec_seg *seg)
         }
     }
     g.arena_used = base + a->used;
+}
+
+bool nvn_vk_rctx_join_arena(nvn_rctx *c, nvn_rec_seg *seg)
+{
+    uint64_t base;
+    if (!arena_prepare(c, seg, &base))
+        return false;
+    arena_publish(c, base);
+    for (uint32_t i = 0; i < c->arena.nspan; i++)
+        rl_gpumem_count(RL_GPUMEM_UPLOAD_BYTES, c->arena.span[i].n);
     return true;
 }
 
@@ -16141,9 +16253,77 @@ static bool par_recordable(const nvn_cmd *e)
     }
 }
 
-typedef enum { PAR_REFUSED, PAR_ACCEPTED, PAR_FATAL } par_result;
+typedef enum { PAR_REFUSED, PAR_ACCEPTED } par_result;
 
-/** Only a refusal before the counter join permits serial replay. */
+/* One owner, one outstanding job. The mark staging arrays survive both outcomes;
+ * the bank plan is prepared last, so successful allocations always transfer. */
+typedef struct {
+    uint64_t base;
+    bool trim;
+    mark_plan marks;
+    bank_plan banks;
+} range_merge;
+
+static const char *par_prepare(range_merge *m, vk_run *u)
+{
+    if (nvn_pool_migrations_due())
+        return "pool migration pending";
+    for (uint32_t i = 0; i < par.rc->effects.used; i++) {
+        nvn_effect *e = &par.rc->effects.v[i];
+        switch (e->kind) {
+        case NVN_STAT_CMD:
+        case NVN_STAT_CALL: nvn_stats_prepare(e); break;
+        case NVN_COUNT:
+        case NVN_PROGRAM_RAN:
+        case NVN_TEXTURES_RECORDED: break;
+        case NVN_POOL_STORE: return "pool store may require migration";
+        default: return "unknown range effect";
+        }
+    }
+    if (!arena_prepare(par.rc, par.seg, &m->base))
+        return "cannot place the upload window";
+    if (!marks_prepare(&m->marks, par.rc))
+        return "write marks require serial replay";
+    if (!nvn_texset_log_prepare(par.log))
+        return "texture log changed";
+    m->trim = nvn_trim_mode() != 0;
+    if (!nvn_counters_prepare_draws(par.cc, par.seg))
+        return "the counters' join";
+    if (par.rc->binds_pool && par.rc->pool_binding.binding.generation != nvn_pool_generation())
+        return "pool generation changed before join";
+    if (par.rc->binds_pool && !nvn_pools_set(par.rc->pool_binding.binding.slot))
+        return "pool descriptor initialization";
+    /* Reserve only after all segment fixups and descriptor initialization. */
+    if (!nvn_rec_seg_prepare(par.seg))
+        return "recorder unavailable";
+    if (!gfx_prepare(&m->banks, u->r.st, &par.wst))
+        return "graphics bank allocation";
+    return NULL;
+}
+
+/* Publication point. check_publish.py follows this entire call graph. The
+ * scheduler notifies the consumer only after the transaction is complete. */
+static void par_publish(range_merge *m, vk_run *u)
+{
+    nvn_counters_publish_draws(par.cc, &par.wst, u->r.st);
+    marks_publish(&m->marks);
+    arena_publish(par.rc, m->base);
+    nvn_texset_log_publish(par.log, m->trim);
+    gfx_publish(&m->banks, u->r.st, &par.wst);
+    rctx_publish_state(par.rc);
+    for (uint32_t i = 0; i < par.rc->effects.used; i++) {
+        const nvn_effect *e = &par.rc->effects.v[i];
+        if (e->kind == NVN_COUNT && e->count.counter)
+            __atomic_fetch_add(e->count.counter, e->count.delta, __ATOMIC_RELAXED);
+        else if (e->kind == NVN_TEXTURES_RECORDED)
+            nvn_texset_publish_uses();
+        else if (e->kind == NVN_PROGRAM_RAN)
+            rl_frame_program_ran(e->program);
+    }
+    u->skip_to = par.end;
+    nvn_rec_seg_publish(par.seg);
+}
+
 static par_result par_try(vk_run *u, uint32_t pos)
 {
     if (!par_on() || sync_each_command() || !u->items || pos >= u->nitems || nvn_trace_active || nvn_trace_watching || nvn_texset_syncing() ||
@@ -16243,47 +16423,13 @@ static par_result par_try(vk_run *u, uint32_t pos)
         par_why(why ? why : nvn_counters_ctx_failed(par.cc) ? "counters" : "the range's commands");
         return PAR_REFUSED;
     }
-    /* A segment cannot split at an interior command. Even an apparently
-     * harmless store can select a new backing at adoption. Leave the whole
-     * range to the serial pump, including its per-command migrate_between.
-     * Likewise if a previous migration was deferred (e.g. pool lock busy). */
-    if (nvn_pool_migrations_due()) {
-        par_why("pool migration pending");
-        return PAR_REFUSED;
-    }
-    for (uint32_t i = 0; i < par.rc->effects.used; i++)
-        if (par.rc->effects.v[i].kind == NVN_POOL_STORE) {
-            par_why("pool store may require migration");
-            return PAR_REFUSED;
-        }
-    if (!nvn_vk_rctx_arena_fits(par.rc)) {
-        par_why("the upload window does not fit the arena");
-        return PAR_REFUSED;
-    }
-    if (par.rc->binds_pool && par.rc->pool_binding.binding.generation != nvn_pool_generation()) {
-        par_why("pool generation changed before join");
-        return PAR_REFUSED;
-    }
-    /* A virgin slot must be usable before any counters are published. */
-    if (par.rc->binds_pool && !nvn_pools_set(par.rc->pool_binding.binding.slot)) {
-        par_why("pool descriptor initialization");
-        return PAR_REFUSED;
-    }
-    if (!nvn_counters_ctx_join(par.cc, par.seg, &par.wst, u->r.st)) {
-        par_why("the counters' join");
-        return PAR_REFUSED;
-    }
+    static range_merge merge;
     int64_t j0 = now_ns();
-    /* from here the range's effects are in the batch: a refusal would leave it half joined */
-    nvn_vk_rctx_join_marks(par.rc);
-    if (!nvn_vk_rctx_join_arena(par.rc, par.seg) || !nvn_texset_log_join(&u->r, par.log) || !nvn_rec_seg_join(par.seg) ||
-        !nvn_gfx_range_adopt(u->r.st, &par.wst))
-        return PAR_FATAL;
-#ifdef RL_CHECKS
-    if (fail_published_join)
-        return PAR_FATAL;
-#endif
-    nvn_vk_rctx_adopt(par.rc);
+    why = par_prepare(&merge, u);
+    if (why) {
+        par_why(why);
+        return PAR_REFUSED;
+    }
     int64_t j1 = now_ns();
     uint32_t bk = draws < 2 ? 0 : draws < 4 ? 1 : draws < 8 ? 2 : draws < 16 ? 3 : draws < 32 ? 4 : 5;
     par.job_ns += (uint64_t)(par.job_t1 - par.job_t0);
@@ -16295,7 +16441,7 @@ static par_result par_try(vk_run *u, uint32_t pos)
     par.joined++;
     par.all_joined++;
     par.draws_joined += draws;
-    u->skip_to = end;
+    par_publish(&merge, u);
     return PAR_ACCEPTED;
 }
 
@@ -16364,12 +16510,17 @@ static int sched_exec(void *user, const nvn_cmd *e, const nvn_cmdset *s)
     if (pos < u->skip_to)
         return range_complete(u, pos);
     if (starting && rng.in && u->items && pos < u->nitems && u->items[pos].e == e) {
-        switch (par_try(u, pos)) {
-        case PAR_ACCEPTED: return range_complete(u, pos);
-        case PAR_FATAL:
-            u->join_failed = true;
-            return nvn_vk_stop(&u->r, "a replay range could not be joined after its counters were published");
-        case PAR_REFUSED: break;
+        if (par_try(u, pos) == PAR_ACCEPTED) {
+            nvn_rec_kick();
+#ifdef RL_CHECKS
+            /* Exercise an unrelated scheduler stop after a complete transaction.
+             * Neither this pump nor a subsequent pump may replay the item. */
+            if (fail_published_join) {
+                u->join_failed = true;
+                return nvn_vk_stop(&u->r, "test stop after publishing a complete replay range");
+            }
+#endif
+            return range_complete(u, pos);
         }
     }
     uint64_t f0 = g.flushes;

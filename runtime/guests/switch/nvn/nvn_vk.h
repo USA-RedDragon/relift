@@ -2522,6 +2522,11 @@ void nvn_texset_log_free(nvn_texset_log *l);
 void nvn_texset_log_use(nvn_texset_log *l);
 bool nvn_texset_log_failed(const nvn_texset_log *l, const char **why);
 bool nvn_texset_log_join(replay *r, nvn_texset_log *l);
+/* Only the owner may consume a prepared log, without intervening replay. */
+bool nvn_texset_log_prepare(const nvn_texset_log *l);
+void nvn_texset_log_publish(nvn_texset_log *l, bool trim);
+void nvn_texset_publish_uses(void);
+void nvn_vk_publish_idle_image(vimg *v, bool trim, bool syncing);
 void nvn_texset_group_begin(void);
 void nvn_texset_group_end(void);
 /** @brief Whether a group of ranges is being prepared (the replay thread binds no texture meanwhile). */
@@ -3126,6 +3131,8 @@ bool nvn_counters_ctx_start(nvn_counters_ctx *c);
 void nvn_counters_ctx_use(nvn_counters_ctx *c);
 bool nvn_counters_ctx_failed(const nvn_counters_ctx *c);
 bool nvn_counters_ctx_join(nvn_counters_ctx *c, nvn_rec_seg *seg, const nvn_gfx *from, nvn_gfx *to);
+bool nvn_counters_prepare_draws(nvn_counters_ctx *c, nvn_rec_seg *seg);
+void nvn_counters_publish_draws(nvn_counters_ctx *c, const nvn_gfx *from, nvn_gfx *to);
 
 /**
  * @brief Reads v's level 0 back as RGBA8 pixels (rows of 4 * width bytes), for looking at it: RGBA8 images as they

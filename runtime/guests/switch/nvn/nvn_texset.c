@@ -1151,16 +1151,20 @@ static bool slot_settle_at(replay *r, uint32_t sl, const char *why) { return slo
 /** @brief A slot a draw is about to read counts as busy until nvn_texset_uses_recorded says the draw is in its batch. */
 #define SLOT_BUSY UINT64_MAX
 
-static void slot_busy(uint32_t sl)
+static void slot_busy_owner(uint32_t sl)
 {
-    if (NVN_OWNER("a shared texture busy mark"))
-        return;
     if (t.syncing)
         return;
     if (t.tex_epoch[sl] != SLOT_BUSY)
         t.bound[t.nbound++] = sl;
     t.tex_epoch[sl] = SLOT_BUSY;
     t.slot_seq[sl] = UINT64_MAX;
+}
+
+static void slot_busy(uint32_t sl)
+{
+    if (!NVN_OWNER("a shared texture busy mark"))
+        slot_busy_owner(sl);
 }
 
 uint32_t nvn_texset_test_bound(uint32_t *out, uint32_t max, uint64_t *calls, uint64_t *hits)
@@ -1174,8 +1178,12 @@ uint32_t nvn_texset_test_bound(uint32_t *out, uint32_t max, uint64_t *calls, uin
 
 void nvn_texset_uses_recorded(void)
 {
-    if (nvn_spec_guard((nvn_effect){ .kind = NVN_TEXTURES_RECORDED }))
-        return;
+    if (!nvn_spec_guard((nvn_effect){ .kind = NVN_TEXTURES_RECORDED }))
+        nvn_texset_publish_uses();
+}
+
+void nvn_texset_publish_uses(void)
+{
     if (!t.ok)
         return;
     uint64_t epoch = nvn_vk_flush_epoch();
@@ -1949,7 +1957,7 @@ static int bind_set_logged(replay *r, const void *owner, uint32_t bank, uint32_t
     return RL_OK;
 }
 
-bool nvn_texset_log_join(replay *r, nvn_texset_log *l)
+bool nvn_texset_log_prepare(const nvn_texset_log *l)
 {
     if (NVN_OWNER("texture log adoption"))
         return false;
@@ -1960,19 +1968,31 @@ bool nvn_texset_log_join(replay *r, nvn_texset_log *l)
         for (uint32_t i = 0; i < l->hit[k].n; i++)
             if (!nvn_vk_image_idle(l->hit[k].img[i]) || t.tex_img[l->hit[k].slot[i]] != l->hit[k].img[i])
                 return false;
+    return true;
+}
+
+void nvn_texset_log_publish(nvn_texset_log *l, bool trim)
+{
     /* then what each hit did on the replay thread, in order: the memo's use stamp, the image stamps, the busy marks */
     for (uint32_t k = 0; k < l->nhit; k++) {
         fine_n.calls++;
         nvn_texset_bind_set_calls++;
         l->hit[k].b->used = fine_n.calls + fine_n.total;
         for (uint32_t i = 0; i < l->hit[k].n; i++) {
-            if (!nvn_vk_image_sync(r, l->hit[k].img[i]))
-                return false;
-            slot_busy(l->hit[k].slot[i]);
+            nvn_vk_publish_idle_image(l->hit[k].img[i], trim, t.syncing);
+            slot_busy_owner(l->hit[k].slot[i]);
         }
         fine_n.hits++;
         nvn_texset_bind_set_hits++;
     }
+}
+
+bool nvn_texset_log_join(replay *r, nvn_texset_log *l)
+{
+    (void)r;
+    if (!nvn_texset_log_prepare(l))
+        return false;
+    nvn_texset_log_publish(l, nvn_trim_mode() != 0);
     return true;
 }
 

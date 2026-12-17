@@ -141,6 +141,15 @@ uint64_t nvn_stats_restart_count(uint32_t index)
     return n;
 }
 
+/* Resolve lazy statistics configuration before committing any effects. */
+void nvn_stats_prepare(nvn_effect *e)
+{
+    uint32_t op = e->stat.op, ev = e->stat.event;
+    uint64_t *counter = e->kind == NVN_STAT_CALL ? (op < RL_NVN_SLOTS ? &st.calls[op] : NULL) :
+        (op < OPS && ev < NVN_STATS_EVENTS && nvn_stats_on() ? &st.ops[op][ev] : NULL);
+    *e = (nvn_effect){ .kind = NVN_COUNT, .count = { counter, 1 } };
+}
+
 void nvn_stats_call(uint32_t slot)
 {
     if (nvn_spec_guard((nvn_effect){ .kind = NVN_STAT_CALL, .stat = { slot, 0 } }))
