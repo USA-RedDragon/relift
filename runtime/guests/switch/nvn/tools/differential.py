@@ -43,7 +43,8 @@ def regressions():
         raise SystemExit('differential regressions: ' + ', '.join(failures))
 
 
-ROW = struct.Struct('<IIII256s512s')
+ROW = struct.Struct('<IIII256s512sI')
+SCENARIOS = ('predicate', 'indexed-count', 'shared-queues', 'feedback', 'pools', 'uniform')
 MAGIC = b'NVN_DIFF_STREAM!'
 
 
@@ -74,14 +75,14 @@ def first_difference(a, b):
     raise ValueError('different trace bytes without a different record')
 
 
-def pair(root, seed, first, count, sync, mask, dump=False):
+def pair(root, seed, first, count, sync, mask, dump=False, scenario=0):
     traces, outputs = [], []
     for worker in (0, 1):
         trace, mem = root / 'calls', root / 'memory'
         trace.unlink(missing_ok=True)
         mem.unlink(missing_ok=True)
         result = run('nvn_random_streams', sync=sync, NVN_RANDOM_WORKER=str(worker),
-                     NVN_RANDOM_FIRST=str(first), NVN_RANDOM_COUNT=str(count), NVN_RANDOM_SEED=str(seed),
+                     NVN_RANDOM_SCENARIO=str(scenario), NVN_RANDOM_FIRST=str(first), NVN_RANDOM_COUNT=str(count), NVN_RANDOM_SEED=str(seed),
                      NVN_RANDOM_MASK=str(mask), NVN_RANDOM_DUMP=str(int(dump)),
                      NVN_RANDOM_OUT=str(mem), NVN_DIFF_TRACE=str(trace), RELIFT_NVN_SLOTS='2')
         if dump or result.returncode:
@@ -99,6 +100,8 @@ def pair(root, seed, first, count, sync, mask, dump=False):
         traces.append(raw)
     attempts = joins = splits = 0
     for i, (a, b) in enumerate(zip(*outputs), first):
+        if a[-1] != scenario or b[-1] != scenario:
+            raise ValueError(f'missing scenario {scenario} at {i}')
         if a[0] != i or b[0] != i or a[1] or a[2] or (sync and (b[1] or b[2])):
             return i, f'policy {a[:4]} {b[:4]}', None
         attempts += b[1]
@@ -111,6 +114,24 @@ def pair(root, seed, first, count, sync, mask, dump=False):
         i, why = first_difference(*traces)
         return i, why, None
     return None, None, (attempts, joins, splits)
+
+
+def scenario_gate(root, args):
+    # Separate batches: attempts on the unrestricted random tail cannot pay
+    # for a scenario that never reached the speculative recorder.
+    for number, name in enumerate(SCENARIOS, 1):
+        if args.scenario and name != args.scenario:
+            continue
+        sync = args.sync or 0
+        at, why, stats = pair(root, args.seed, 0, 64, sync, 0xffff, scenario=number)
+        if why:
+            raise SystemExit(f'{name} at {at}: {why}; --scenario {name} --seed {args.seed:#x} --sync {sync}')
+        attempts, joins, splits = stats
+        print('scenario', name, 'sync', sync, 'attempts/joins/splits', stats, flush=True)
+        if not sync and (not attempts or (not args.forced and not joins)):
+            raise SystemExit(f'{name}: vacuous worker coverage')
+        if args.forced and joins:
+            raise SystemExit(f'{name}: forced refusal joined work')
 
 
 def random_gate(root, args):
@@ -232,6 +253,7 @@ def fixtures(root):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('build')
+    parser.add_argument('--scenario', choices=SCENARIOS)
     parser.add_argument('--random', action='store_true')
     parser.add_argument('--fixtures', action='store_true')
     parser.add_argument('--forced', action='store_true')
@@ -243,8 +265,13 @@ if __name__ == '__main__':
     args = parser.parse_args()
     with TemporaryDirectory(dir=ENV['TMPDIR']) as folder:
         root = Path(folder).resolve()
+        if args.scenario:
+            scenario_gate(root, args)
+            sys.exit(0)
         if not args.random:
             regressions()
             fixtures(root)
         if not args.fixtures:
+            if args.count >= 10000:
+                scenario_gate(root, args)
             random_gate(root, args)
