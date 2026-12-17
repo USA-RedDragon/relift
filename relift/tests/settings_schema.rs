@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use relift::game_settings::{
-    gb_settings, input_settings, nds_settings, runtime_settings, touch_pad_settings,
+    SWITCH_ONLY, gb_settings, input_settings, nds_settings, runtime_settings, touch_pad_settings,
 };
 
 const HARNESS: &str = r#"#include <stdint.h>
@@ -137,24 +137,6 @@ fn numbers_as_floats(v: serde_json::Value) -> serde_json::Value {
     }
 }
 
-/// The keys of runtime_settings that the Vulkan forwarding and the Switch declare, not the core.
-const SWITCH_KEYS: &[&str] = &[
-    "vk.keep_attachments",
-    "vk.decode_bc",
-    "vi.follow_display",
-    "nvn.memory",
-    "kernel.layout",
-    "clock.fixed_step",
-    "net.mode",
-    "user.name",
-    "net.interface",
-    "cpu.pac",
-    "cpu.pac_seed",
-    "debug.hang_after",
-    "system.console_mode",
-    "system.language",
-];
-
 /// runtime_settings in the order the C declares them: rl_settings_declare_runtime declares the mouse and input
 /// settings (input_settings) right after the core's own list, which ends with stats.trace.
 fn core_settings() -> Vec<relift_info::Setting> {
@@ -212,7 +194,7 @@ fn the_game_boy_schema_in_c_equals_the_lists_in_rust() {
         return;
     };
     let mut rust = core_settings();
-    rust.retain(|s| !SWITCH_KEYS.contains(&s.key.as_str()));
+    rust.retain(|s| !SWITCH_ONLY.contains(&s.key.as_str()));
     rust.extend(gb_settings());
     assert_eq!(c, as_json(&rust));
 }

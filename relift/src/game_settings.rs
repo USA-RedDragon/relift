@@ -2386,11 +2386,23 @@ pub fn input_settings() -> Vec<Setting> {
     ]
 }
 
-/// Runtime settings that only the Switch and Switch 2 guests declare.
+/// Runtime settings declared by the Switch layer and its Vulkan forwarding, not by the core.
 /// [`section`] leaves them out and [`switch_section`] keeps them.
 pub const SWITCH_ONLY: &[&str] = &[
+    "vk.keep_attachments",
+    "vk.decode_bc",
     "input.joycon_mouse",
     "input.joycon_mouse_speed",
+    "vi.follow_display",
+    "nvn.memory",
+    "kernel.layout",
+    "clock.fixed_step",
+    "net.mode",
+    "user.name",
+    "net.interface",
+    "cpu.pac",
+    "cpu.pac_seed",
+    "debug.hang_after",
     "system.console_mode",
     "system.language",
 ];
