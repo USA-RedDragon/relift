@@ -3,8 +3,8 @@
 //! A [`Plan`] is a set of C files to compile, each with its own flags, and
 //! one link. [`build`] writes it as `build.ninja` (through relift-cache, so
 //! an unchanged plan leaves the file alone) and runs Ninja, which rebuilds
-//! only what changed. Without Ninja it compiles every object whose source
-//! is newer, one at a time, then links.
+//! only what changed. Without Ninja it checks input times and the command
+//! recorded beside each output.
 
 use std::fmt::Write as _;
 use std::io;
@@ -480,7 +480,8 @@ pub struct Graph {
     pub cc: Vec<String>,
     /// The objects.
     pub compiles: Vec<Compile>,
-    /// The links, each of objects among `compiles` or already built.
+    /// Links in any order. Each takes objects from `compiles`, other
+    /// links, or files already built outside the graph.
     pub links: Vec<Link>,
     /// Ninja pools by name, with their depth.
     pub pools: Vec<(String, u32)>,
@@ -551,12 +552,11 @@ pub fn graph_file(graph: &Graph) -> String {
 
 /// The steps a build of `graph` in `dir` would run now, by description
 /// (`cc <source>`, `link <output>`), in no set order: Ninja's dry run of
-/// the graph, or without Ninja the objects older than their source and the
-/// links older than one of their inputs.
+/// the graph, or without Ninja the steps with changed inputs or commands.
 ///
 /// # Errors
 ///
-/// A write error or a dry run that fails.
+/// A write error, invalid link dependencies, or a dry run that fails.
 pub fn graph_steps(graph: &Graph, dir: &Path, ninja: Option<&Path>) -> Result<Vec<String>, Error> {
     std::fs::create_dir_all(dir)?;
     if let Some(n) = ninja {
@@ -575,27 +575,77 @@ pub fn graph_steps(graph: &Graph, dir: &Path, ninja: Option<&Path>) -> Result<Ve
         })?;
         return Ok(steps);
     }
-    let mut steps: Vec<String> = graph
-        .compiles
+    let driver = Direct::new(&graph.cc, None)?;
+    let (stale, links) = graph_dirty(graph, &driver)?;
+    Ok(stale
         .iter()
-        .filter(|c| newer(&c.src, &c.obj))
         .map(|c| format!("cc {}", c.src.display()))
-        .collect();
-    let built: std::collections::HashSet<&Path> = graph
+        .chain(links.iter().map(|l| format!("link {}", l.output.display())))
+        .collect())
+}
+
+fn graph_dirty<'a>(
+    graph: &'a Graph,
+    driver: &Direct<'_>,
+) -> Result<(Vec<&'a Compile>, Vec<&'a Link>), Error> {
+    let stale: Vec<_> = graph
         .compiles
         .iter()
-        .filter(|c| newer(&c.src, &c.obj))
-        .map(|c| c.obj.as_path())
+        .filter(|c| driver.compile_dirty(c))
         .collect();
-    for l in &graph.links {
-        if l.inputs
-            .iter()
-            .any(|i| built.contains(i.as_path()) || newer(i, &l.output))
-        {
-            steps.push(format!("link {}", l.output.display()));
+    let mut built: std::collections::HashSet<_> = stale.iter().map(|c| c.obj.as_path()).collect();
+    let mut producers = std::collections::HashMap::with_capacity(graph.links.len());
+    for (i, link) in graph.links.iter().enumerate() {
+        if producers.insert(link.output.as_path(), i).is_some() {
+            return Err(Error::Failed(format!(
+                "multiple links produce {}",
+                link.output.display()
+            )));
         }
     }
-    Ok(steps)
+    let mut consumers = vec![Vec::new(); graph.links.len()];
+    let mut waiting = vec![0; graph.links.len()];
+    let mut ready = Vec::new();
+    for (i, link) in graph.links.iter().enumerate() {
+        for input in &link.inputs {
+            if let Some(&producer) = producers.get(input.as_path()) {
+                consumers[producer].push(i);
+                waiting[i] += 1;
+            }
+        }
+        if waiting[i] == 0 {
+            ready.push(i);
+        }
+    }
+    // Decide whether a link is stale only after visiting all its producers.
+    let mut links = Vec::new();
+    let mut next = 0;
+    while let Some(&i) = ready.get(next) {
+        next += 1;
+        let link = &graph.links[i];
+        if link
+            .inputs
+            .iter()
+            .any(|input| built.contains(input.as_path()) || newer(input, &link.output))
+            || !driver.made_by(&link.output, &driver.graph_link(link), &[])
+        {
+            built.insert(link.output.as_path());
+            links.push(link);
+        }
+        for &consumer in &consumers[i] {
+            waiting[consumer] -= 1;
+            if waiting[consumer] == 0 {
+                ready.push(consumer);
+            }
+        }
+    }
+    if let Some(i) = waiting.iter().position(|&n| n != 0) {
+        return Err(Error::Failed(format!(
+            "link dependency cycle blocks {}",
+            graph.links[i].output.display()
+        )));
+    }
+    Ok((stale, links))
 }
 
 /// Builds `graph` in `dir` with `jobs` parallel jobs (0: one per CPU),
@@ -604,7 +654,7 @@ pub fn graph_steps(graph: &Graph, dir: &Path, ninja: Option<&Path>) -> Result<Ve
 ///
 /// # Errors
 ///
-/// As [`build`].
+/// As [`build`], or invalid link dependencies.
 pub fn build_graph(
     graph: &Graph,
     dir: &Path,
@@ -638,36 +688,17 @@ pub fn build_graph(
             None => false,
         });
     }
-    let (prog, pre) = graph
-        .cc
-        .split_first()
-        .ok_or_else(|| Error::Failed("no C compiler".into()))?;
-    let stale: Vec<&Compile> = graph
-        .compiles
-        .iter()
-        .filter(|c| newer(&c.src, &c.obj))
-        .collect();
-    let built: std::collections::HashSet<&Path> = stale.iter().map(|c| c.obj.as_path()).collect();
-    let links: Vec<&Link> = graph
-        .links
-        .iter()
-        .filter(|l| {
-            !l.output.exists()
-                || l.inputs
-                    .iter()
-                    .any(|i| built.contains(i.as_path()) || newer(i, &l.output))
-        })
-        .collect();
+    let driver = Direct::new(&graph.cc, None)?;
+    let (stale, links) = graph_dirty(graph, &driver)?;
+    for l in &links {
+        forget_command(&l.output)?;
+    }
     let total = stale.len() + links.len();
-    compile_parallel(prog, pre, None, &stale, job_count(jobs) as usize, total, on)?;
+    compile_parallel(&driver, &stale, job_count(jobs) as usize, total, on)?;
     for (k, l) in links.iter().enumerate() {
-        let mut cmd = relift_proc::command(prog);
-        cmd.args(pre)
-            .args(&l.inputs)
-            .arg("-o")
-            .arg(&l.output)
-            .args(&l.flags);
+        let mut cmd = driver.graph_link(l);
         run(&mut cmd, "link", on, |_, _| false)?;
+        driver.record(&l.output, &cmd, &[])?;
         on(Event::Step {
             done: stale.len() + k + 1,
             total,
@@ -791,9 +822,7 @@ fn run(
 /// tells `on` about each finished file; the first failure stops the
 /// rest and is the error. This is the build without Ninja.
 fn compile_parallel(
-    prog: &str,
-    pre: &[String],
-    asm: Option<&[String]>,
+    driver: &Direct<'_>,
     stale: &[&Compile],
     workers: usize,
     total: usize,
@@ -812,26 +841,11 @@ fn compile_parallel(
             if stop.load(Ordering::Relaxed) {
                 break;
             }
-            let mut cmd = match (asm, is_asm(&c.src)) {
-                (Some([a, rest @ ..]), true) => {
-                    let mut cmd = relift_proc::command(a);
-                    cmd.args(rest).args(&c.flags);
-                    cmd
-                }
-                _ => {
-                    let mut cmd = relift_proc::command(prog);
-                    cmd.args(pre).args(&c.flags).arg("-c");
-                    cmd
-                }
-            };
-            let r = cmd
-                .arg(&c.src)
-                .arg("-o")
-                .arg(&c.obj)
-                .stdin(std::process::Stdio::null())
-                .output();
+            let mut cmd = driver.compile(c);
+            let r = forget_command(&c.obj)
+                .and_then(|()| cmd.stdin(std::process::Stdio::null()).output());
             let r = match r {
-                Ok(o) if o.status.success() => Ok(i),
+                Ok(o) if o.status.success() => driver.record(&c.obj, &cmd, &[]).map(|()| i),
                 Ok(o) => {
                     let mut msg = format!("cc {} failed ({})", c.src.display(), o.status);
                     for l in String::from_utf8_lossy(&o.stderr)
@@ -897,6 +911,119 @@ fn compile_parallel(
         }
         result
     })
+}
+
+/// The commands run by the direct builder, also used to decide what is stale.
+struct Direct<'a> {
+    prog: &'a str,
+    pre: &'a [String],
+    asm: Option<&'a [String]>,
+    cwd: PathBuf,
+}
+
+impl<'a> Direct<'a> {
+    fn new(cc: &'a [String], asm: Option<&'a [String]>) -> Result<Self, Error> {
+        let (prog, pre) = cc
+            .split_first()
+            .ok_or_else(|| Error::Failed("no C compiler".into()))?;
+        Ok(Self {
+            prog,
+            pre,
+            asm,
+            cwd: std::env::current_dir()?,
+        })
+    }
+
+    fn cc(&self) -> std::process::Command {
+        let mut cmd = relift_proc::command(self.prog);
+        cmd.args(self.pre);
+        cmd
+    }
+
+    fn compile(&self, c: &Compile) -> std::process::Command {
+        let mut cmd = match (self.asm, is_asm(&c.src)) {
+            (Some([prog, pre @ ..]), true) => {
+                let mut cmd = relift_proc::command(prog);
+                cmd.args(pre).args(&c.flags);
+                cmd
+            }
+            _ => {
+                let mut cmd = self.cc();
+                cmd.args(&c.flags).arg("-c");
+                cmd
+            }
+        };
+        cmd.arg(&c.src).arg("-o").arg(&c.obj);
+        cmd
+    }
+
+    fn graph_link(&self, link: &Link) -> std::process::Command {
+        let mut cmd = self.cc();
+        cmd.args(&link.inputs)
+            .arg("-o")
+            .arg(&link.output)
+            .args(&link.flags);
+        cmd
+    }
+
+    fn compile_dirty(&self, c: &Compile) -> bool {
+        newer(&c.src, &c.obj) || !self.made_by(&c.obj, &self.compile(c), &[])
+    }
+
+    fn made_by(&self, out: &Path, cmd: &std::process::Command, rsp: &[u8]) -> bool {
+        std::fs::read(command_path(out)).is_ok_and(|stamp| {
+            self.command_record(out, cmd, rsp)
+                .is_ok_and(|current| stamp == current)
+        })
+    }
+
+    fn record(&self, out: &Path, cmd: &std::process::Command, rsp: &[u8]) -> Result<(), Error> {
+        relift_cache::write_if_changed(&command_path(out), &self.command_record(out, cmd, rsp)?)?;
+        Ok(())
+    }
+
+    /// Include output metadata so an output rewritten by another builder
+    /// cannot reuse its old record. Length prefixes preserve argv boundaries
+    /// and OS strings that do not round-trip through UTF-8.
+    fn command_record(
+        &self,
+        out: &Path,
+        cmd: &std::process::Command,
+        rsp: &[u8],
+    ) -> io::Result<Vec<u8>> {
+        let artifact = std::fs::metadata(out)?;
+        let mut bytes = format!(
+            "relift-direct-v1 {:?} {}\n",
+            artifact.modified()?,
+            artifact.len()
+        )
+        .into_bytes();
+        let mut field = |s: &[u8]| {
+            bytes.extend_from_slice(&s.len().to_le_bytes());
+            bytes.extend_from_slice(s);
+        };
+        field(rsp);
+        field(self.cwd.as_os_str().as_encoded_bytes());
+        field(cmd.get_program().as_encoded_bytes());
+        for arg in cmd.get_args() {
+            field(arg.as_encoded_bytes());
+        }
+        Ok(bytes)
+    }
+}
+
+fn command_path(out: &Path) -> PathBuf {
+    let mut name = out.as_os_str().to_owned();
+    name.push(".cmd");
+    name.into()
+}
+
+/// A failed or interrupted command may leave an output. Never mark it reusable.
+fn forget_command(out: &Path) -> io::Result<()> {
+    match std::fs::remove_file(command_path(out)) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        result => result,
+    }
 }
 
 fn newer(a: &Path, b: &Path) -> bool {
@@ -1028,45 +1155,35 @@ pub fn build_with(
             None => false,
         });
     }
-    let (prog, pre) = plan
-        .cc
-        .split_first()
-        .ok_or_else(|| Error::Failed("no C compiler".into()))?;
+    let driver = Direct::new(&plan.cc, plan.asm.as_deref())?;
     let stale: Vec<&Compile> = plan
         .compiles
         .iter()
-        .filter(|c| newer(&c.src, &c.obj))
+        .filter(|c| driver.compile_dirty(c))
         .collect();
-    let relink = !stale.is_empty() || !plan.output.exists();
-    let total = stale.len() + usize::from(relink);
-    compile_parallel(
-        prog,
-        pre,
-        plan.asm.as_deref(),
-        &stale,
-        job_count(jobs) as usize,
-        total,
-        on,
-    )?;
+    // The object list is in a response file to stay within host argv limits.
+    let rsp = dir.join("link.rsp");
+    let response = response_file(plan.compiles.iter().map(|c| c.obj.as_path()));
+    let mut at = std::ffi::OsString::from("@");
+    at.push(&rsp);
+    let mut cmd = driver.cc();
+    cmd.arg(at)
+        .arg("-o")
+        .arg(&plan.output)
+        .args(&plan.link_flags)
+        .args(debug_map_flag(plan, &dir.display().to_string()));
+    let relink = !stale.is_empty()
+        || plan.compiles.iter().any(|c| newer(&c.obj, &plan.output))
+        || !driver.made_by(&plan.output, &cmd, response.as_bytes());
     if relink {
-        // The objects go in a response file, as Ninja's link rule has them:
-        // a command line of thousands of objects is over the host's limit
-        // (Windows: 32767 characters; Linux: a fraction of the stack).
-        let rsp = dir.join("link.rsp");
-        relift_cache::write_if_changed(
-            &rsp,
-            response_file(plan.compiles.iter().map(|c| c.obj.as_path())).as_bytes(),
-        )?;
-        let mut at = std::ffi::OsString::from("@");
-        at.push(&rsp);
-        let mut cmd = relift_proc::command(prog);
-        cmd.args(pre)
-            .arg(at)
-            .arg("-o")
-            .arg(&plan.output)
-            .args(&plan.link_flags)
-            .args(debug_map_flag(plan, &dir.display().to_string()));
+        forget_command(&plan.output)?;
+    }
+    let total = stale.len() + usize::from(relink);
+    compile_parallel(&driver, &stale, job_count(jobs) as usize, total, on)?;
+    if relink {
+        relift_cache::write_if_changed(&rsp, response.as_bytes())?;
         run(&mut cmd, "link", on, |_, _| false)?;
+        driver.record(&plan.output, &cmd, response.as_bytes())?;
         on(Event::Step {
             done: total,
             total,

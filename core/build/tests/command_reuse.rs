@@ -1,0 +1,330 @@
+use std::path::{Path, PathBuf};
+
+use relift_build::{Compile, Event, Graph, Link, Plan, build_graph, build_with, graph_steps};
+
+struct BuildDir(PathBuf);
+
+impl Drop for BuildDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn check_direct_reuse(use_graph: bool, switch_builder: bool) {
+    let Some(cc) = relift_build::find_tool("clang") else {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    };
+    let dir = BuildDir(Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
+        "command-reuse-{}-{use_graph}-{switch_builder}",
+        std::process::id()
+    )));
+    std::fs::create_dir_all(&dir.0).unwrap();
+    let compile = |name: &str, text: &str, flags| {
+        let src = dir.0.join(format!("{name}.c"));
+        relift_cache::write_if_changed(&src, text.as_bytes()).unwrap();
+        Compile {
+            src,
+            obj: dir.0.join(format!("{name}.o")),
+            flags,
+            stage: 0,
+            pool: None,
+        }
+    };
+    let mut plan = Plan {
+        cc: vec![cc.to_str().unwrap().into()],
+        asm: None,
+        compiles: vec![
+            compile(
+                "main",
+                "int main(void) { return WHICH; }\n",
+                vec!["-DWHICH=3".into()],
+            ),
+            compile("unused", "int unused(void) { return 0; }\n", vec![]),
+        ],
+        output: dir
+            .0
+            .join(format!("program{}", std::env::consts::EXE_SUFFIX)),
+        link_flags: vec![],
+        pools: vec![],
+        root: None,
+    };
+    let run = |plan: &Plan, ninja: Option<&Path>| {
+        let mut steps = Vec::new();
+        let mut on = |event: Event<'_>| {
+            if let Event::Step { what, .. } = event {
+                steps.push(what.starts_with("cc "));
+            }
+        };
+        let predicted = if use_graph {
+            let graph = Graph {
+                cc: plan.cc.clone(),
+                compiles: plan.compiles.clone(),
+                links: vec![Link {
+                    output: plan.output.clone(),
+                    inputs: plan.compiles.iter().map(|c| c.obj.clone()).collect(),
+                    flags: plan.link_flags.clone(),
+                }],
+                pools: vec![],
+            };
+            let predicted = graph_steps(&graph, &dir.0, ninja).unwrap().len();
+            build_graph(&graph, &dir.0, ninja, 1, &mut on).unwrap();
+            predicted
+        } else {
+            build_with(plan, &dir.0, ninja, 1, &mut on).unwrap();
+            steps.len()
+        };
+        let compiled = steps.iter().filter(|&&is_compile| is_compile).count();
+        assert_eq!(predicted, steps.len(), "dry run disagrees with real build");
+        let result = relift_proc::command(&plan.output).status().unwrap().code();
+        (compiled, steps.len() - compiled, result)
+    };
+    if switch_builder {
+        let Some(ninja) = relift_build::find_tool("ninja") else {
+            relift_build::skip_test("no ninja on PATH");
+            return;
+        };
+        let ninja = Some(ninja.as_path());
+        let mut direct = plan.clone();
+        direct.compiles[0].flags[0] = "-DWHICH=5".into();
+        assert_eq!(run(&plan, ninja), (2, 1, Some(3)));
+        assert_eq!(run(&direct, None).2, Some(5));
+        assert_eq!(
+            run(&plan, ninja).2,
+            Some(3),
+            "Ninja must not reuse direct outputs"
+        );
+        assert_eq!(
+            run(&direct, None).2,
+            Some(5),
+            "direct must not reuse Ninja outputs"
+        );
+        return;
+    }
+    let mut actual = Vec::new();
+    let mut run = |case, plan: &Plan| {
+        let (compiled, linked, result) = run(plan, None);
+        actual.push((case, compiled, linked, result));
+    };
+    run("initial", &plan);
+    run("unchanged", &plan);
+    plan.compiles[0].flags[0] = "-DWHICH=5".into();
+    run("compile flags", &plan);
+    let cpu = match std::env::consts::ARCH {
+        "x86_64" => "-march=x86-64-v2",
+        "aarch64" => "-mcpu=generic",
+        _ => "-O1",
+    };
+    plan.compiles[0].flags.push(cpu.into());
+    run("CPU flag", &plan);
+    plan.cc[0] = cc
+        .parent()
+        .unwrap()
+        .join(".")
+        .join(cc.file_name().unwrap())
+        .into_os_string()
+        .into_string()
+        .unwrap();
+    run("compiler program", &plan);
+    plan.link_flags.push("-g".into());
+    run("link flags", &plan);
+    plan.compiles.pop();
+    run("removed link input", &plan);
+    run("unchanged after changes", &plan);
+    relift_cache::write_if_changed(&plan.compiles[0].obj, b"not an object").unwrap();
+    run("replaced output", &plan);
+    run("unchanged after repair", &plan);
+    assert_eq!(
+        actual,
+        [
+            ("initial", 2, 1, Some(3)),
+            ("unchanged", 0, 0, Some(3)),
+            ("compile flags", 1, 1, Some(5)),
+            ("CPU flag", 1, 1, Some(5)),
+            ("compiler program", 2, 1, Some(5)),
+            ("link flags", 0, 1, Some(5)),
+            ("removed link input", 0, 1, Some(5)),
+            ("unchanged after changes", 0, 0, Some(5)),
+            ("replaced output", 1, 1, Some(5)),
+            ("unchanged after repair", 0, 0, Some(5)),
+        ]
+    );
+}
+
+#[test]
+fn direct_plan_tracks_compile_and_link_commands() {
+    check_direct_reuse(false, false);
+}
+
+#[test]
+fn direct_graph_tracks_compile_and_link_commands() {
+    check_direct_reuse(true, false);
+}
+
+#[test]
+fn switching_builders_keeps_commands_correct() {
+    check_direct_reuse(false, true);
+    check_direct_reuse(true, true);
+}
+
+// COFF linkers do not support the relocatable link used for the intermediate.
+#[cfg(not(windows))]
+fn chained_graph(dir: &Path, cc: &Path) -> Graph {
+    let compile = |name: &str, source: &str, flags| {
+        let src = dir.join(format!("{name}.c"));
+        relift_cache::write_if_changed(&src, source.as_bytes()).unwrap();
+        Compile {
+            src,
+            obj: dir.join(format!("{name}.o")),
+            flags,
+            pool: None,
+            stage: 0,
+        }
+    };
+    let leaf = compile(
+        "leaf",
+        "int leaf(void) { return WHICH; }\n",
+        vec!["-DWHICH=3".into()],
+    );
+    let main = compile(
+        "main",
+        "int leaf(void); int main(void) { return leaf(); }\n",
+        vec![],
+    );
+    let combined = dir.join("combined.o");
+    Graph {
+        cc: vec![cc.to_str().unwrap().into()],
+        links: vec![
+            Link {
+                inputs: vec![leaf.obj.clone()],
+                output: combined.clone(),
+                flags: vec!["-r".into(), "-nostdlib".into()],
+            },
+            Link {
+                inputs: vec![main.obj.clone(), combined],
+                output: dir.join("program"),
+                flags: vec![],
+            },
+        ],
+        compiles: vec![leaf, main],
+        pools: vec![],
+    }
+}
+
+#[cfg(not(windows))]
+fn run_chain(graph: &Graph, dir: &Path) -> (Vec<String>, Option<i32>) {
+    let predicted = graph_steps(graph, dir, None).unwrap();
+    let mut actual = Vec::new();
+    build_graph(graph, dir, None, 1, &mut |event| {
+        if let Event::Step { what, .. } = event {
+            actual.push(what.to_owned());
+        }
+    })
+    .unwrap();
+    assert_eq!(predicted, actual, "dry run and real steps disagree");
+    let exit = relift_proc::command(dir.join("program"))
+        .status()
+        .unwrap()
+        .code();
+    (actual, exit)
+}
+
+#[cfg(not(windows))]
+#[test]
+fn direct_graph_propagates_dirty_links_to_consumers() {
+    let Some(cc) = relift_build::find_tool("clang") else {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    };
+    let mut actual = Vec::new();
+    let mut expected = Vec::new();
+    for reverse in [false, true] {
+        for link_only in [false, true] {
+            let dir = BuildDir(Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
+                "chain-{}-{reverse}-{link_only}",
+                std::process::id()
+            )));
+            std::fs::create_dir_all(&dir.0).unwrap();
+            let mut graph = chained_graph(&dir.0, &cc);
+            assert_eq!(run_chain(&graph, &dir.0).1, Some(3));
+            assert_eq!(run_chain(&graph, &dir.0), (vec![], Some(3)));
+            let mut steps = Vec::new();
+            let exit = if link_only {
+                graph.links[0].flags.push("-g".into());
+                Some(3)
+            } else {
+                graph.compiles[0].flags[0] = "-DWHICH=5".into();
+                steps.push(format!("cc {}", graph.compiles[0].src.display()));
+                Some(5)
+            };
+            steps.extend(
+                graph
+                    .links
+                    .iter()
+                    .map(|l| format!("link {}", l.output.display())),
+            );
+            if reverse {
+                graph.links.reverse();
+            }
+            actual.push((reverse, link_only, run_chain(&graph, &dir.0)));
+            expected.push((reverse, link_only, (steps, exit)));
+        }
+    }
+    assert_eq!(actual, expected);
+}
+
+#[cfg(not(windows))]
+#[test]
+fn direct_graph_can_build_a_consumer_declared_before_its_input() {
+    let Some(cc) = relift_build::find_tool("clang") else {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    };
+    let dir = BuildDir(
+        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("fresh-chain-{}", std::process::id())),
+    );
+    std::fs::create_dir_all(&dir.0).unwrap();
+    let mut graph = chained_graph(&dir.0, &cc);
+    graph.links.reverse();
+    let (steps, exit) = run_chain(&graph, &dir.0);
+    assert_eq!(steps.len(), 4);
+    assert_eq!(exit, Some(3));
+    assert_eq!(run_chain(&graph, &dir.0), (vec![], Some(3)));
+}
+
+#[test]
+fn direct_graph_rejects_invalid_link_dependencies_before_execution() {
+    let dir = BuildDir(
+        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("bad-chain-{}", std::process::id())),
+    );
+    let a = dir.0.join("a.o");
+    let b = dir.0.join("b.o");
+    let mut graph = Graph {
+        cc: vec!["not-a-compiler".into()],
+        compiles: vec![],
+        links: vec![
+            Link {
+                inputs: vec![b.clone()],
+                output: a.clone(),
+                flags: vec![],
+            },
+            Link {
+                inputs: vec![a.clone()],
+                output: b,
+                flags: vec![],
+            },
+        ],
+        pools: vec![],
+    };
+    let check = |graph: &Graph, reason| {
+        let dry = graph_steps(graph, &dir.0, None).unwrap_err().to_string();
+        let actual = build_graph(graph, &dir.0, None, 1, &mut |_| {})
+            .unwrap_err()
+            .to_string();
+        assert!(dry.contains(reason), "{dry}");
+        assert_eq!(dry, actual);
+    };
+    check(&graph, "cycle");
+    graph.links[1].output = a;
+    check(&graph, "multiple links");
+}
