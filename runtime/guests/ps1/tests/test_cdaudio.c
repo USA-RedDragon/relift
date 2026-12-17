@@ -143,7 +143,7 @@ TEST(cd_audio_volumes_and_mutes)
 
 static char g_dir[512], g_cue[600], g_bin[600];
 
-/** @brief A 1x stream: a 2352-frame stereo XA sector every four sectors, with data between. */
+/** @brief A 1x stream: XA at sectors 1, 5, ...; sector 4 carries the license as data. */
 static bool make_xa_disc(void)
 {
     snprintf(g_dir, sizeof g_dir, "%s/rl_xa_XXXXXX", t_tmpdir());
@@ -157,9 +157,13 @@ static bool make_xa_disc(void)
     static uint8_t s[RL_PS1_SECTOR_SIZE];
     for (uint32_t i = 0; i < 20; i++) {
         xa_sector(s, true, 150 + i);
-        if (i & 3u) {
-            s[18] = 0x08;
-            s[19] = 0;
+        if ((i & 3u) != 1u) {
+            s[18] = s[22] = 0x08;
+            s[19] = s[23] = 0;
+        }
+        if (i == 4) {
+            static const char license[] = "Licensed by Sony Computer Entertainment America";
+            memcpy(s + 24, license, sizeof license - 1);
         }
         fwrite(s, 1, sizeof s, f);
     }
@@ -212,7 +216,7 @@ TEST(xa_sectors_go_to_the_decoder_by_setmode_and_setfilter)
         rl_ps1_write(m, RL_PS1_CDROM + 2, 1, 0x1F);
         cmd(m, k, 0x0E, &modes[t], 1);
         cmd(m, k, 0x0D, filt[t], 2);
-        static const uint8_t loc[3] = {0x00, 0x02, 0x00};
+        static const uint8_t loc[3] = {0x00, 0x02, 0x01};
         cmd(m, k, 0x02, loc, 3);
         cmd(m, k, 0x06, NULL, 0);
         rl_sched_stall(k, 784104);
@@ -252,7 +256,7 @@ TEST(xa_audio_uses_the_sector_deadline_when_the_cpu_is_late)
     rl_ps1_attach(m, s, k);
     rl_ps1_set_disc(m, d);
     static const uint8_t mode = 0x40;
-    static const uint8_t loc[3] = {0x00, 0x02, 0x00};
+    static const uint8_t loc[3] = {0x00, 0x02, 0x01};
     cmd(m, k, 0x0E, &mode, 1);
     cmd(m, k, 0x02, loc, 3);
     cmd(m, k, 0x06, NULL, 0);

@@ -112,6 +112,11 @@ fn test_disc(dir: &std::path::Path) -> PathBuf {
         for (j, b) in s[24..24 + 0x800].iter_mut().enumerate() {
             *b = (pos as usize + j) as u8;
         }
+        if pos == 154 {
+            // The license text a console checks before it reads the disc.
+            let text = b"          Licensed  by          Sony Computer Entertainment Inc.";
+            s[24..24 + text.len()].copy_from_slice(text);
+        }
         bin.extend_from_slice(&s);
     }
     relift_cache::write_if_changed(&dir.join("d.bin"), &bin).expect("writes the bin");

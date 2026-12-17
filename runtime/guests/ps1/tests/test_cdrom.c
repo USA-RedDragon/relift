@@ -455,6 +455,41 @@ TEST(cdrom_unlock_requires_order_and_locks_again)
     cd_close(&c);
 }
 
+static void expect_data_read(cd *c, uint8_t cmd, bool allowed)
+{
+    uint8_t r[16];
+    command(c, cmd, NULL, 0);
+    advance(c, ACK);
+    CHECK_EQ(int_type(c), allowed ? 3u : 5u);
+    CHECK_EQ(results(c, r), allowed ? 1u : 2u);
+    if (!allowed)
+        CHECK_EQ(r[1], 0x80u);
+    ack(c);
+}
+
+TEST(cdrom_readn_and_reads_require_license_or_unlock_for_each_disc)
+{
+    cd c;
+    CHECK(cd_open(&c, 20));
+    expect_data_read(&c, 0x06, true);
+    expect_data_read(&c, 0x1B, true);
+    cd_close(&c);
+
+    CHECK(cd_open(&c, 3)); /* No license sector. */
+    expect_data_read(&c, 0x06, false);
+    expect_data_read(&c, 0x1B, false);
+    for (uint8_t i = 0; i < 7; i++)
+        drive_unlock_command(&c, i);
+    expect_data_read(&c, 0x06, true);
+    expect_data_read(&c, 0x1B, true);
+    rl_ps1_cd_open_shell(c.m);
+    rl_ps1_cd_close_shell(c.m, c.d);
+    advance(&c, SPIN_UP);
+    expect_data_read(&c, 0x06, false);
+    expect_data_read(&c, 0x1B, false);
+    cd_close(&c);
+}
+
 TEST(cdrom_nop_acknowledges_after_the_response_time)
 {
     cd c;
