@@ -22,8 +22,8 @@
 
 #define MAX_PIECES (1u << NVN_POOL_SEARCH_STEPS)
 
-static bool write_slot_held(uint32_t slot);
-static bool write_pieces(uint32_t slot, nvn_span *sp, uint32_t n, uint64_t gen);
+static bool write_slot_held(uint32_t slot, nvn_rec_seg *seg);
+static bool write_pieces(uint32_t slot, nvn_span *sp, uint32_t n, uint64_t gen, nvn_rec_seg *seg);
 
 static struct {
     VkDescriptorSetLayout layout, empty;
@@ -656,7 +656,7 @@ static bool write_slot(uint32_t slot)
     if (NVN_OWNER("update pool descriptors"))
         return false;
     nvn_pools_hold();
-    bool ok = write_slot_held(slot);
+    bool ok = write_slot_held(slot, NULL);
     nvn_pools_release();
     return ok;
 }
@@ -688,7 +688,7 @@ static void pieces_dump(const nvn_pool_piece *pc, uint32_t n)
 
 /** @brief Writes slot's table and descriptors for the n spans sp (generation gen), which it frees.
  * With no sp, the last table already holds this generation's sorted pieces in its CPU page state. */
-static bool write_pieces(uint32_t slot, nvn_span *sp, uint32_t n, uint64_t gen)
+static bool write_pieces(uint32_t slot, nvn_span *sp, uint32_t n, uint64_t gen, nvn_rec_seg *seg)
 {
     if (NVN_OWNER("update pool descriptors"))
         return false;
@@ -702,9 +702,9 @@ static bool write_pieces(uint32_t slot, nvn_span *sp, uint32_t n, uint64_t gen)
         free(bi);
         return false;
     }
-    uint32_t np = P.pieces;
+    uint32_t np = P.pieces, dropped = P.dropped;
     if (sp)
-        np = nvn_pool_pieces(sp, n, range, g.storage_align, pc, cap, &P.dropped);
+        np = nvn_pool_pieces(sp, n, range, g.storage_align, pc, cap, &dropped);
     else
         memcpy(pc, P.pt[P.last].prev, np * sizeof *pc);
     uint32_t *w = (uint32_t *)(void *)P.table[slot].map;
@@ -733,6 +733,13 @@ static bool write_pieces(uint32_t slot, nvn_span *sp, uint32_t n, uint64_t gen)
         if (!pc[k].gpu)
             nvn_mirror_check_null("a pool table piece", NULL, 0, k, 0, pc[k].size, NULL);
     }
+    if (seg && !nvn_rec_insert_pool(seg, np ? 2 : 1, np ? wr : &wr[1])) {
+        free(sp);
+        free(pc);
+        free(bi);
+        return false;
+    }
+    P.dropped = dropped;
     pieces_dump(pc, np);
     P.regions = nvn_pool_table_words(w, pc, np, cap, NVN_POOL_INDEX_WORDS);
     if (w[2]) {
@@ -745,10 +752,8 @@ static bool write_pieces(uint32_t slot, nvn_span *sp, uint32_t n, uint64_t gen)
     } else {
         P.pt[slot].valid = false;
     }
-    if (np)
-        VK(vkUpdateDescriptorSets)(g.dev, 2, wr, 0, NULL);
-    else
-        VK(vkUpdateDescriptorSets)(g.dev, 1, &wr[1], 0, NULL);
+    if (!seg)
+        VK(vkUpdateDescriptorSets)(g.dev, np ? 2 : 1, np ? wr : &wr[1], 0, NULL);
     P.last = slot;
     P.gen[slot] = gen;
     P.written[slot] = true;
@@ -763,7 +768,7 @@ static bool write_pieces(uint32_t slot, nvn_span *sp, uint32_t n, uint64_t gen)
 void (*nvn_pools_between_hook)(void);
 
 /** @brief write_slot with the pool table's read lock held (nvn_pools_hold). */
-static bool write_slot_held(uint32_t slot)
+static bool write_slot_held(uint32_t slot, nvn_rec_seg *seg)
 {
     if (NVN_OWNER("update pool descriptors"))
         return false;
@@ -773,7 +778,7 @@ static bool write_slot_held(uint32_t slot)
      * On a page-state allocation failure prev is not usable, so take a fresh snapshot instead. */
     uint64_t gen = nvn_pool_generation();
     if (P.written[P.last] && P.gen[P.last] == gen && P.pt[P.last].valid)
-        return write_pieces(slot, NULL, P.spans, gen);
+        return write_pieces(slot, NULL, P.spans, gen, seg);
     nvn_pool_spans_held(NULL, 0, &n);
     nvn_span *sp = malloc((n ? n : 1) * sizeof *sp);
     if (!sp)
@@ -781,7 +786,18 @@ static bool write_slot_held(uint32_t slot)
     gen = nvn_pool_spans_held(sp, n, &n);
     if (nvn_pools_between_hook)
         nvn_pools_between_hook();
-    return write_pieces(slot, sp, n, gen);
+    return write_pieces(slot, sp, n, gen, seg);
+}
+
+/* Last preparation: generation check and snapshot are a single read-side
+ * critical section. A cold slot is private until its first committed bind. */
+bool nvn_pools_prepare_set(uint32_t slot, uint64_t generation, nvn_rec_seg *seg)
+{
+    nvn_pools_hold();
+    bool ok = slot < NVN_SLOTS && P.layout && !P.failed && P.set[slot] && generation == nvn_pool_generation() &&
+              (P.written[slot] ? P.gen[slot] == generation : write_slot_held(slot, seg));
+    nvn_pools_release();
+    return ok;
 }
 
 VkDescriptorSet nvn_pools_set(uint32_t slot)
@@ -796,6 +812,7 @@ VkDescriptorSet nvn_pools_set(uint32_t slot)
         /* A virgin batch slot already owns a stable VkDescriptorSet. Encoding
          * its handle needs no writes; initialize it on the owner before the
          * recorder sees the segment. Never reuse a stale written generation. */
+        nvn_rec_pool_point();
         nvn_spec_guard((nvn_effect){ .kind = NVN_POOL_BIND, .binding = { gen, slot } });
         return P.set[slot];
     }

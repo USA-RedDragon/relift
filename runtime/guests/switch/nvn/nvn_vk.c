@@ -14453,6 +14453,14 @@ typedef struct {
     uint8_t *host[NVN_STAGES][NVN_UBO_SLOTS];
 } bank_plan;
 
+static void gfx_discard(const bank_plan *p, const nvn_gfx *to)
+{
+    for (unsigned s = 0; s < NVN_STAGES; s++)
+        for (unsigned b = 0; b < NVN_UBO_SLOTS; b++)
+            if (!to->ubo_host[s][b])
+                free(p->host[s][b]);
+}
+
 static bool gfx_prepare(bank_plan *p, const nvn_gfx *to, const nvn_gfx *from)
 {
     memcpy(p->host, to->ubo_host, sizeof p->host);
@@ -14473,10 +14481,7 @@ static bool gfx_prepare(bank_plan *p, const nvn_gfx *to, const nvn_gfx *from)
         }
     return true;
 fail:
-    for (unsigned s = 0; s < NVN_STAGES; s++)
-        for (unsigned b = 0; b < NVN_UBO_SLOTS; b++)
-            if (!to->ubo_host[s][b])
-                free(p->host[s][b]);
+    gfx_discard(p, to);
     return false;
 }
 
@@ -16265,7 +16270,7 @@ static bool par_recordable(const nvn_cmd *e)
 typedef enum { PAR_REFUSED, PAR_ACCEPTED } par_result;
 
 /* One owner, one outstanding job. The mark staging arrays survive both outcomes;
- * the bank plan is prepared last, so successful allocations always transfer. */
+ * discard newly allocated banks if the final descriptor preparation fails. */
 typedef struct {
     uint64_t base;
     bool trim;
@@ -16300,13 +16305,17 @@ static const char *par_prepare(range_merge *m, vk_run *u)
         return "the counters' join";
     if (par.rc->binds_pool && par.rc->pool_binding.binding.generation != nvn_pool_generation())
         return "pool generation changed before join";
-    if (par.rc->binds_pool && !nvn_pools_set(par.rc->pool_binding.binding.slot))
-        return "pool descriptor initialization";
-    /* Reserve only after all segment fixups and descriptor initialization. */
+    /* Reserve ring space before any cold pool slot can be initialized. */
     if (!nvn_rec_seg_prepare(par.seg))
         return "recorder unavailable";
     if (!gfx_prepare(&m->banks, u->r.st, &par.wst))
         return "graphics bank allocation";
+    if (par.rc->binds_pool && !nvn_pools_prepare_set(par.rc->pool_binding.binding.slot,
+                                                   par.rc->pool_binding.binding.generation, par.seg)) {
+        gfx_discard(&m->banks, u->r.st);
+        return "pool descriptor initialization";
+    }
+    nvn_rec_seg_seal(par.seg);
     return NULL;
 }
 

@@ -143,6 +143,9 @@ uint32_t nvn_rec_seg_calls(const nvn_rec_seg *s);
 bool nvn_rec_seg_join(nvn_rec_seg *s);
 /* Owner only, no recorder calls between prepare and publish. Kick after commit. */
 bool nvn_rec_seg_prepare(nvn_rec_seg *s);
+void nvn_rec_pool_point(void);
+bool nvn_rec_insert_pool(nvn_rec_seg *s, uint32_t n, const VkWriteDescriptorSet *wr);
+void nvn_rec_seg_seal(nvn_rec_seg *s);
 void nvn_rec_seg_publish(nvn_rec_seg *s);
 void nvn_rec_kick(void);
 #ifdef RL_CHECKS

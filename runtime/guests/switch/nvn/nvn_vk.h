@@ -3316,6 +3316,7 @@ VkDescriptorSetLayout nvn_empty_layout(void);
  * change since it was last written rewrites it); NULL when it cannot be made.
  */
 VkDescriptorSet nvn_pools_set(uint32_t slot);
+bool nvn_pools_prepare_set(uint32_t slot, uint64_t generation, nvn_rec_seg *seg);
 /** @brief The pieces of the pool table as written last, and the spans left out of it (no room), for the log. */
 void nvn_pools_counts(uint32_t *pieces, uint32_t *spans, uint32_t *dropped);
 /** @brief The page table words written (nvn_pool_pages_update) and the table writes, since the start. */
