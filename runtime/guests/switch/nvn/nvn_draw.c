@@ -4760,7 +4760,10 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
                                mode, mods[0]->key, mods[1] ? mods[1]->key : "none", why);
         if (ordered && !mods[2] && mode == NVN_DRAW_POLYGON)
             k.provoking_last = 0; /* a polygon always provokes from vertex zero */
-        k.primitive_restart = 0;
+        /* Only the graphics list is already split by stage_draw. Compute consumes guest indices and
+         * must still split them at each marker, inside the per-instance loop. */
+        if (!gsc)
+            k.primitive_restart = 0;
     }
     nvn_motion_draw(r, k.depth_test, k.depth_func, k.blend[0].blendEnable, count);
     if (k.depth_test)
