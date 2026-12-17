@@ -124,13 +124,20 @@ static void pad_byte(ps1_sio_pad *p, uint8_t o)
 
 static void card_written(ps1_sio_card *c) { c->dirty++; }
 
-static void card_store(ps1_sio_card *c, uint32_t offset, const uint8_t *src, uint32_t size)
+static bool card_store(ps1_sio_card *c, uint32_t offset, const uint8_t *src, uint32_t size)
 {
     c->flag &= (uint8_t)~0x08u;
-    if (memcmp(c->data + offset, src, size) != 0) {
-        memcpy(c->data + offset, src, size);
-        card_written(c);
-    }
+    if (memcmp(c->data + offset, src, size) == 0)
+        return false;
+    memcpy(c->data + offset, src, size);
+    card_written(c);
+    return true;
+}
+
+static void card_store_sector(ps1_sio_card *c, uint32_t sector, const uint8_t *src)
+{
+    if (card_store(c, sector * 128u, src, 128))
+        c->raw_modified[sector] = c->dirty;
 }
 
 /** @brief The memory card takes byte o (psx-spx "Memory Card Read/Write Commands", a Sony card). */
@@ -256,7 +263,7 @@ static void card_byte(ps1_sio_card *c, uint8_t o)
             end = 0xFF;
         } else {
             end = 'G';
-            card_store(c, c->addr * 128u, c->pending, 128);
+            card_store_sector(c, c->addr, c->pending);
         }
         reply1(d, end);
         d->phase = -2;
@@ -594,6 +601,24 @@ bool rl_ps1_card_write_bytes(rl_ps1 *m, uint32_t slot, uint32_t offset, const ui
     if (size)
         card_store(&m->sio.card[slot], offset, src, size);
     return true;
+}
+
+bool rl_ps1_card_write_sector(rl_ps1 *m, uint32_t slot, uint32_t sector, const uint8_t *src)
+{
+    if (sector >= RL_PS1_CARD_SIZE / 128 || !rl_ps1_card_image(m, slot))
+        return false;
+    card_store_sector(&m->sio.card[slot], sector, src);
+    return true;
+}
+
+bool rl_ps1_card_raw_changed(const rl_ps1 *m, uint32_t slot, uint32_t sector, uint32_t count, uint64_t since)
+{
+    if (slot >= 2 || sector > RL_PS1_CARD_SIZE / 128 || count > RL_PS1_CARD_SIZE / 128 - sector)
+        return true;
+    for (uint32_t i = 0; i < count; ++i)
+        if (m->sio.card[slot].raw_modified[sector + i] > since)
+            return true;
+    return false;
 }
 
 bool rl_ps1_card_format_inserted(rl_ps1 *m, uint32_t slot)
