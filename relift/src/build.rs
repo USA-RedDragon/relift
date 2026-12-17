@@ -23,6 +23,8 @@ use crate::settings::Settings;
 use crate::switch::build::SWITCH_LAYERS;
 use crate::ui::Ui;
 
+mod web;
+
 /// The runtime sources this binary was built beside, used when the
 /// `runtime-dir` setting is empty.
 pub(crate) const RUNTIME_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../runtime");
@@ -3083,7 +3085,7 @@ pub fn run_build(
         // for a separate linker; keep the same notices available to it.
         crate::runtime_notices::stage_dir(Path::new("licenses"))?;
         if matches!(guest.map(|g| g.key), Some("gb" | "gba" | "n64")) {
-            crate::runtime_notices::stage_wasm_viewer(Path::new("."))?;
+            web::stage_viewer(Path::new("."))?;
         }
         return Ok(());
     }
