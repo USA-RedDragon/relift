@@ -322,7 +322,7 @@ impl Frontend for Gekko {
             let f = if name == RFI_WRITTEN {
                 "rl_gc_rfi_written"
             } else {
-                "rl_gc_msr_written"
+                "rl_gc_msr_written_v2"
             };
             return Some(format!(
                 "({BUDGET} = {f}(c, {BUDGET}, (uint64_t)({msr})), 0)"
@@ -633,7 +633,7 @@ mod tests {
             Gekko::default()
                 .intrinsic(MSR_WRITTEN, &["v7".into()])
                 .as_deref(),
-            Some("(budget = rl_gc_msr_written(c, budget, (uint64_t)(v7)), 0)")
+            Some("(budget = rl_gc_msr_written_v2(c, budget, (uint64_t)(v7)), 0)")
         );
     }
 
