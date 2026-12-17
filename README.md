@@ -1,15 +1,40 @@
 # <img src="assets/relift.svg" width="36" height="36" alt=""> relift
 
-relift is a static recompiler under the MIT license. It translates a game's
+relift is a compatibility tool for running executables and using libraries
+across source and host platforms. It translates supported
 machine code ahead of time into portable C11, which clang or `zig cc` builds
-into a native program. The program links against a C runtime that stands in
-for the original console: its operating system, its devices, or both. The
-core is host-agnostic: it names no console and no CPU. The tool is written
-in Rust.
+for the host. Its C runtime provides the source platform interfaces that
+the translated code needs. Static recompilation is the mechanism;
+compatibility depends on the instructions, interfaces and behavior each
+guest implements. The host-agnostic core names no operating system or CPU.
+The tool is written in Rust. relift's own code is MIT-licensed; included
+third-party components retain their own licenses and notices. See
+[Licensing](docs/project/license.md).
 
-**Status: early development.** Nothing is ready for players.
+**Status: early development.** Support varies by source platform and input;
+the coverage and status tables below describe the current limits.
 
 relift ships no game code, keys or data, and never will.
+
+## Start with your own code
+
+[Build and run a small Linux arm64 executable on Linux x86-64](docs/start/02-first-program.md).
+The walkthrough includes the C source and uses the same program as relift's
+Linux test corpus. It needs no console, cartridge or proprietary input.
+
+[Use an arm64 library from a Linux x86-64 C application](docs/start/03-first-library.md).
+The repository-owned Counter fixture demonstrates shared and static
+linking, an imported callback, state, initialization, teardown and error
+handling. This example is tested on Linux; the guide states the current
+CLI and launcher limitations rather than implying universal library
+support.
+
+Executable and library compatibility are separate workflows. A supported
+executable becomes a host program; a supported library can be rebuilt for
+use by a host application. Neither workflow implies that arbitrary inputs
+work. See [Using relift](docs/guides/usage.md) and the per-platform status
+below. Console-specific import, graphics and input features are documented
+in their guest guides.
 
 ## Guests
 
@@ -115,20 +140,32 @@ On supported Vulkan devices, open **Graphics**, set **Frame generation method** 
 
 ## Get started
 
-**Have a game and want to recompile it? Read [Recompile a game](docs/guides/workflow.md).** It answers whether your console is supported, what file to bring, what each command prints, and what to do when the program stops.
+Start with the [executable](docs/start/02-first-program.md) or
+[library](docs/start/03-first-library.md) walkthrough, both with source
+included. For a console input, the separate
+[game workflow](docs/guides/workflow.md) describes supported inputs,
+commands and stop reports.
 
 Build the tools, import a static arm64 Linux program and run it:
 
 ```sh
-cargo build --release -p relift -p relift-switch-tools -p relift-gb-tools -p relift-gba-tools
+repo=$PWD
+cargo build --release -p relift
 export PATH="$PWD/target/release:$PATH"
-mkdir hello-demo && cd hello-demo
-relift import ../hello   # a static arm64 Linux ELF; or a game dump, see below
-relift build      # a shipped, packaged build, named after the project
-relift run        # a dev build, run on this host
+mkdir ../hello-demo
+zig cc -target aarch64-linux-musl -static -O2 \
+  -o ../hello-demo/hello guests/linux/guest/corpus/hello/main.c
+cd ../hello-demo
+relift import hello
+relift --runtime-dir "$repo/runtime" build
+RELIFT_LOG=warn relift --runtime-dir "$repo/runtime" run
 ```
 
-[Install](docs/start/01-install.md) lists what you need, and [Recompile your first program](docs/start/02-first-program.md) goes through the commands. [Recompile your first game](docs/start/03-first-game.md) does the same for a game dump.
+This source-checkout recipe was checked on Linux x86-64. The sample prints
+to stdout and stderr and deliberately exits with status 3.
+[Install](docs/start/01-install.md) lists the tools, and the
+[executable walkthrough](docs/start/02-first-program.md) explains the
+commands. Console inputs use their separate guest guides.
 
 ## Tools
 
@@ -166,6 +203,8 @@ Before contributing, read [Contributing](CONTRIBUTING.md) and [Architecture](doc
 
 ## License
 
-MIT. See `LICENSE`.
+relift's own code is MIT-licensed. See `LICENSE`.
+Included third-party components retain their own licenses and notices;
+see [Licensing](docs/project/license.md).
 
 AMD's FidelityFX Frame Interpolation and Optical Flow are also MIT-licensed. See the [AMD license](runtime/third_party/ffxfi/LICENSE) and [source and modification notes](runtime/third_party/ffxfi/NOTICE).

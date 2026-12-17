@@ -5,13 +5,14 @@ This page lists the pages of the docs site in reading order, by section; the sit
 - [Overview](../README.md)
 - Get started
   - [Install](start/01-install.md)
-  - [Recompile your first program](start/02-first-program.md)
+  - [Run your first executable across architectures](start/02-first-program.md)
+  - [Use an arm64 library from a host C application](start/03-first-library.md)
   - [Recompile your first game](start/03-first-game.md)
   - [Next steps](start/04-next-steps.md)
 - Guides
   - [Recompile a game](guides/workflow.md)
   - [Use relift](guides/usage.md)
-  - [Package a game for each host](guides/packaging.md)
+  - [Packaging](guides/packaging.md)
   - [Debug a game with gdb](guides/debug-gdb.md)
   - [Capture a frame with RenderDoc](guides/debug-renderdoc.md)
   - [Take a snapshot of a running game](guides/debug-snapshot.md)
