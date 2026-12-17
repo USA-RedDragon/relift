@@ -389,6 +389,7 @@ static void groups_close_idle(uint64_t now);
 static VkResult create_graphics(VkGraphicsPipelineCreateInfo *ci, const char *what, VkPipeline *out,
                                 VkPipelineCache cache)
 {
+    nvn_vk_range_hazard(NVN_HZ_PIPELINE);
     bool probe = P.warmed && P.cache_ctl;
     uint64_t t0 = rl_clock_ns();
     VkPipelineCreateFlags flags = ci->flags;
