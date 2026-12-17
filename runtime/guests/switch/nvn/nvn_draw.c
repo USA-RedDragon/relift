@@ -2174,7 +2174,18 @@ _Static_assert(sizeof(nvn_buffer_write) == 32, "the key must have no padding");
 
 static set_entry set_cache[SET_CACHE];
 
-/** @brief Constant set lookups, writes to set 0 and set 1, and new set pairs made, for the draw phase line. */
+/**
+ * @brief A thread preparing replay ranges keeps its own set memo, of set_cache's size and indexing, valid for one range
+ * (t_set_gen steps at each range it begins, as g.memo_gen does at a range start): the same draws hit and miss as in a
+ * serial replay.
+ */
+static _Thread_local set_entry *t_sets;
+static _Thread_local uint64_t t_set_gen;
+
+void nvn_draw_range_begin(void) { t_set_gen++; }
+
+/** @brief Constant set lookups, writes to set 0 and set 1, and new set pairs made, for the draw phase line (any
+ * thread that prepares draws adds). */
 static uint64_t set_stat[4];
 
 /** @brief Descriptor sets allocated and descriptor writes made by draws and dispatches, since the start. */
@@ -2192,37 +2203,49 @@ void nvn_draw_set_counts(uint64_t *made, uint64_t *writes)
 static int constant_sets(replay *r, const VkDescriptorSetLayout *layouts_in, const nvn_buffer_write *key, uint32_t n,
                          VkDescriptorSet sets[3])
 {
+    /* The memo's index must not depend on where the range's uploads land: an arena write is hashed by the arena (real
+     * or the range's window) and its offset from the range's start, so a range prepared elsewhere fills and evicts the
+     * same entries as the same range replayed in place. */
     uint64_t h = 0xcbf29ce484222325ull ^ (uintptr_t)layouts_in[0] ^ ((uint64_t)(uintptr_t)layouts_in[1] << 7);
+    VkBuffer arena = nvn_vk_arena_buf();
+    uint64_t arena_base = nvn_vk_range_arena_base();
     for (uint32_t i = 0; i < n; i++) {
         const nvn_buffer_write *w = &key[i];
         uint64_t slot = w->binding | ((uint64_t)w->element << 32) | ((uint64_t)w->set << 48) | ((uint64_t)w->storage << 56);
-        h = (h ^ slot ^ (uint64_t)(uintptr_t)w->info.buffer) * 0x100000001b3ull;
-        h = (h ^ w->info.offset ^ (w->info.range << 17)) * 0x100000001b3ull;
-        set_stat[1 + w->set]++;
+        bool in_arena = w->info.buffer == arena;
+        uint64_t buf = in_arena ? 0xa7e2a7e2a7e2a7e2ull : (uint64_t)(uintptr_t)w->info.buffer;
+        uint64_t off = in_arena ? w->info.offset - arena_base : w->info.offset;
+        h = (h ^ slot ^ buf) * 0x100000001b3ull;
+        h = (h ^ off ^ (w->info.range << 17)) * 0x100000001b3ull;
+        __atomic_fetch_add(&set_stat[1 + w->set], 1, __ATOMIC_RELAXED);
     }
-    set_entry *e = &set_cache[(h ^ h >> 29) % SET_CACHE];
-    set_stat[0]++;
-    if (e->flushes == g.memo_gen && e->n == n && e->layout[0] == layouts_in[0] && e->layout[1] == layouts_in[1] &&
+    bool worker = nvn_vk_range_worker();
+    if (worker && !t_sets && !(t_sets = calloc(SET_CACHE, sizeof *t_sets)))
+        return nvn_vk_stop(r, "no memory for a range's set memo");
+    uint64_t gen = worker ? t_set_gen : g.memo_gen;
+    set_entry *e = &(worker ? t_sets : set_cache)[(h ^ h >> 29) % SET_CACHE];
+    __atomic_fetch_add(&set_stat[0], 1, __ATOMIC_RELAXED);
+    if (e->flushes == gen && e->n == n && e->layout[0] == layouts_in[0] && e->layout[1] == layouts_in[1] &&
         !memcmp(e->key, key, (size_t)n * sizeof key[0])) {
         sets[0] = e->set[0];
         sets[1] = e->set[1];
         return RL_OK;
     }
-    set_stat[3]++;
+    __atomic_fetch_add(&set_stat[3], 1, __ATOMIC_RELAXED);
     /* The recorder allocates and writes the sets and the batch binds the virtual sets it gives, or, when the recorder
      * is not recording, the sets are made at once from its pools. */
-    int vs = nvn_rec_sets(d.slot, layouts_in, n, key, sets);
+    int vs = nvn_rec_sets(worker ? nvn_vk_range_slot() : d.slot, layouts_in, n, key, sets);
     if (vs == NVN_REC_SETS_FULL) {
         /* The pools are full: the batch goes, which frees the sets and the arena the writes point into, so the stage
-         * runs again. */
+         * runs again (never on a thread preparing a range, whose sets go to its segment). */
         if (!nvn_vk_flush(r))
             return nvn_vk_stop(r, "cannot allocate descriptor sets");
         return RL_OK;
     }
     if (vs == NVN_REC_SETS_FAILED)
         return nvn_vk_stop(r, "the command recorder could not allocate a draw's descriptor sets");
-    sets_made += 2;
-    set_writes += n;
+    __atomic_fetch_add(&sets_made, 2, __ATOMIC_RELAXED);
+    __atomic_fetch_add(&set_writes, n, __ATOMIC_RELAXED);
     /* The entry's key keeps its room: a replaced entry is rewritten in place unless it needs more. */
     nvn_buffer_write *copy = e->key;
     uint32_t cap = e->cap;
@@ -2232,11 +2255,17 @@ static int constant_sets(replay *r, const VkDescriptorSetLayout *layouts_in, con
     }
     if (copy) {
         memcpy(copy, key, (size_t)n * sizeof key[0]);
-        *e = (set_entry){ g.memo_gen, { layouts_in[0], layouts_in[1] }, n, copy, cap, { sets[0], sets[1] } };
+        *e = (set_entry){ gen, { layouts_in[0], layouts_in[1] }, n, copy, cap, { sets[0], sets[1] } };
     } else {
         e->flushes = ~0ull;
     }
     return RL_OK;
+}
+
+int nvn_draw_test_sets(replay *r, const VkDescriptorSetLayout layouts[2], const nvn_buffer_write *key, uint32_t n,
+                       VkDescriptorSet sets[3])
+{
+    return constant_sets(r, layouts, key, n, sets);
 }
 
 /** @brief Bytes bind_user_textures copied from user banks, for the draw phase line. */

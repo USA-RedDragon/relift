@@ -689,6 +689,14 @@ void nvn_vk_range_hazard(uint32_t kind);
  */
 #define NVN_VK_VARENA ((VkBuffer)(uintptr_t)0xfff6000000000000ull)
 VkBuffer nvn_vk_arena_buf(void);
+/** @brief Whether the calling thread prepares a replay range (not the replay's own replay). */
+bool nvn_vk_range_worker(void);
+/** @brief Where the calling thread's range starts in the arena it uploads to (0 on a range worker's window). */
+uint64_t nvn_vk_range_arena_base(void);
+/** @brief The batch slot the calling thread's draws make sets for: its range's, or the batch's. */
+uint32_t nvn_vk_range_slot(void);
+/** @brief A thread begins preparing a range: its draw memos (the set memo) start empty (nvn_draw.c). */
+void nvn_draw_range_begin(void);
 /**
  * @brief Joins a range's upload window into the batch's arena, where a serial replay would have put it (the next
  * RANGE_ALIGN boundary), with the same dirty tracking, and moves every reference to it in seg's calls to the arena.
@@ -2556,6 +2564,9 @@ bool nvn_draw_slot_ready(uint32_t slot);
 void nvn_draw_slot(uint32_t slot);
 /** @brief Tests only: whether the batch slot draws record into has its descriptor pool. */
 bool nvn_draw_test_slot_has_pool(void);
+/** @brief Test hook: a draw's sets for its buffer writes as draw() makes them (the set memo, then nvn_rec_sets). */
+int nvn_draw_test_sets(replay *r, const VkDescriptorSetLayout layouts[2], const nvn_buffer_write *key, uint32_t n,
+                       VkDescriptorSet sets[3]);
 /** @brief Runs a recorded nvnCommandBufferEvaluateDlss with the player's upscaler (nvn_dlss.c); RL_OK or a pending stop. */
 int nvn_dlss_run(replay *r, const nvn_cmd *e);
 
