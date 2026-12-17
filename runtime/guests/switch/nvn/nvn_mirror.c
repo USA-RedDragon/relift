@@ -528,7 +528,7 @@ static void land_unit(nvn_track_shadow *s, uint64_t u, const uint8_t *dst, int c
         return;
     }
     const uint8_t *gpu = b->landed + p->rb, *base = b->base + p->rb;
-    uint8_t *d = dst + p->in;
+    const uint8_t *d = dst + p->in;
     uint64_t n = p->len;
     uint8_t k = p->kind;
     if (k != BASE_WHOLE && (__atomic_load_n(&mi.force, __ATOMIC_ACQUIRE) & NVN_CHECK_FORCE_NO_BASE))
