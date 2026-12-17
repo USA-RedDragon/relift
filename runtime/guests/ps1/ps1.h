@@ -188,6 +188,10 @@ RL_RUNTIME_API bool rl_ps1_write(rl_ps1 *m, uint32_t paddr, uint32_t size, uint3
  */
 RL_RUNTIME_API uint32_t rl_ps1_access_cycles(uint32_t paddr, uint32_t size);
 
+/** @brief Charges a 32-bit instruction fetch at virtual address addr and updates the modeled instruction cache. */
+RL_RUNTIME_API uint32_t rl_ps1_icache_fetch(rl_ps1 *m, uint32_t addr);
+/** @brief Invalidates all instruction cache lines. */
+RL_RUNTIME_API void rl_ps1_icache_flush(rl_ps1 *m);
 /** @brief The cache control register (0xFFFE0130). */
 RL_RUNTIME_API uint32_t rl_ps1_cache_control(const rl_ps1 *m);
 

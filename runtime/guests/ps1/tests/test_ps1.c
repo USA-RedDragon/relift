@@ -623,6 +623,30 @@ TEST(gpu_takes_a_linked_list_through_dma_channel_2)
     rl_ps1_destroy(m);
 }
 
+/** Instruction fetch timing follows Mednafen ReadInstruction. */
+TEST(icache_charges_first_fill_hits_crossings_and_uncached_fetches)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m != NULL);
+    CHECK_EQ(rl_ps1_icache_fetch(m, 0x80001000u), 4u); /* Disabled by default. */
+    CHECK_EQ(rl_ps1_icache_fetch(m, 0x80001000u), 4u);
+    CHECK(rl_ps1_write(m, RL_PS1_CACHE_CTRL, 4, 0x1E988u));
+    CHECK_EQ(rl_ps1_icache_fetch(m, 0x80001000u), 7u); /* First word fills all four. */
+    CHECK_EQ(rl_ps1_icache_fetch(m, 0x80001004u), 0u);
+    CHECK_EQ(rl_ps1_icache_fetch(m, 0x80001010u), 7u); /* Crosses a line. */
+    CHECK_EQ(rl_ps1_icache_fetch(m, 0x80001028u), 5u); /* Fills only the last two words. */
+    CHECK_EQ(rl_ps1_icache_fetch(m, 0x8000102Cu), 0u);
+    CHECK_EQ(rl_ps1_icache_fetch(m, 0x80001024u), 6u);
+    CHECK_EQ(rl_ps1_icache_fetch(m, 0xA0001000u), 4u); /* KSEG1 cannot warm a line. */
+    CHECK_EQ(rl_ps1_icache_fetch(m, 0xA0001000u), 4u);
+    CHECK_EQ(rl_ps1_icache_fetch(m, 0x80001000u), 0u);
+    CHECK_EQ(rl_ps1_icache_fetch(m, 0x80002000u), 7u); /* Same direct-mapped index. */
+    CHECK_EQ(rl_ps1_icache_fetch(m, 0x80001000u), 7u);
+    rl_ps1_icache_flush(m);
+    CHECK_EQ(rl_ps1_icache_fetch(m, 0x80001004u), 6u);
+    rl_ps1_destroy(m);
+}
+
 /** ps1-tests cpu/access-time (hardware log), rounded to whole cycles. */
 TEST(access_cycles_follow_the_hardware_log)
 {

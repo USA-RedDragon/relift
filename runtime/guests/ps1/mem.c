@@ -56,6 +56,7 @@ rl_ps1 *rl_ps1_create(void)
     static const uint8_t reset[4] = {0x13, 0x00, 0x08, 0x3C};
     memcpy(m->bios, reset, sizeof reset);
     memcpy(m->mc1, mc1_reset, sizeof m->mc1);
+    rl_ps1_icache_flush(m);
     ps1_timers_reset(m);
     ps1_dma_reset(m);
     ps1_gpu_reset(m);
@@ -112,6 +113,27 @@ void rl_ps1_set_io(rl_ps1 *m, const rl_ps1_io *io)
 void rl_ps1_set_isolated(rl_ps1 *m, bool isolated)
 {
     m->isolated = isolated;
+}
+
+void rl_ps1_icache_flush(rl_ps1 *m)
+{
+    for (uint32_t i = 0; i < 1024; i++)
+        m->icache_tv[i] = 2; /* Low bit 1 never occurs in an aligned address. */
+}
+
+uint32_t rl_ps1_icache_fetch(rl_ps1 *m, uint32_t addr)
+{
+    /* Mednafen ReadInstruction: uncached access, direct-map hit or fill
+     * from the addressed word through the end of the 16-byte line. */
+    if (addr >= 0xA0000000u || !(m->cache_ctrl & 0x800u))
+        return 4;
+    if (m->icache_tv[(addr & 0xFFCu) >> 2] == addr)
+        return 0;
+    uint32_t *line = &m->icache_tv[(addr & 0xFF0u) >> 2];
+    uint32_t first = (addr & 0xCu) >> 2;
+    for (uint32_t i = 0; i < 4; i++)
+        line[i] = (addr & ~0xFu) | (i << 2) | (i < first ? 2u : 0u);
+    return 3u + (4u - first);
 }
 
 uint32_t rl_ps1_cache_control(const rl_ps1 *m)
