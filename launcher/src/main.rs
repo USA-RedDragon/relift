@@ -373,6 +373,37 @@ impl ApplicationHandler for App {
 
 #[cfg(not(target_os = "android"))]
 fn main() {
+    // Keep this before staging, backend creation, downloads, and the window loop:
+    // the standalone Windows executable has no adjacent license directory.
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--licenses")) {
+        use std::io::Write;
+        let mut out = std::io::stdout().lock();
+        for (name, text) in [
+            ("FONT-NOTICES", include_str!("../licenses/FONT-NOTICES")),
+            (
+                "verbatimfonttexts/UFL.txt",
+                include_str!("../licenses/verbatimfonttexts/UFL.txt"),
+            ),
+            (
+                "verbatimfonttexts/OFL.txt",
+                include_str!("../licenses/verbatimfonttexts/OFL.txt"),
+            ),
+            (
+                "verbatimfonttexts/Hack-Regular.txt",
+                include_str!("../licenses/verbatimfonttexts/Hack-Regular.txt"),
+            ),
+            (
+                "verbatimfonttexts/emoji-icon-font-mit-license.txt",
+                include_str!("../licenses/verbatimfonttexts/emoji-icon-font-mit-license.txt"),
+            ),
+        ] {
+            if let Err(e) = writeln!(out, "===== {name} =====\n{text}") {
+                eprintln!("Could not print licenses: {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     #[cfg(target_os = "linux")]
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--stage-copy")) {
         if let Err(e) = relift_launcher::stage_copy() {
