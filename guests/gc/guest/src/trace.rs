@@ -116,6 +116,14 @@ fn in_vectors(addr: u64, n: u64) -> bool {
         && phys + n > u64::from(VECTORS.0)
 }
 
+/// Whether the program has put a handler at `vector` (its first word is no
+/// longer zero).
+fn handler_installed(bus: &Bus, vector: usize) -> bool {
+    bus.mem1
+        .get(vector..vector + 4)
+        .is_some_and(|w| w != [0; 4])
+}
+
 fn unwatched(addr: u64, n: u64) -> Result<(), Error> {
     if in_vectors(addr, n) {
         return Err(Error::Invalid(format!(
@@ -290,16 +298,20 @@ pub fn trace(file: &[u8]) -> Result<Boot, TraceFailure> {
         &mut stop,
         BOUND,
         &mut |pc, code, state| {
-            if code != 0x100 {
-                return None;
-            }
-            // SC saves the following instruction. The installed handler and
-            // its rfi then execute through the ordinary lifted IR.
+            // SC saves the following instruction; FP unavailable (a Wii
+            // SDK's lazy FP switching) the faulting one, which the handler's
+            // rfi runs again once it has set MSR[FP]. The installed handler
+            // and its rfi then execute through the ordinary lifted IR.
+            let (vector, srr0) = match code {
+                0x100 => (0xc00, pc + 4),
+                0x800 if handler_installed(&bus.borrow(), 0x800) => (0x800, pc),
+                _ => return None,
+            };
             let msr = state.regs[regs::MSR.index()];
-            state.regs[regs::spr(spr_slot(26)).index()] = u128::from(pc + 4);
+            state.regs[regs::spr(spr_slot(26)).index()] = u128::from(srr0);
             state.regs[regs::spr(spr_slot(27)).index()] = msr & 0x87c0_ffff;
             state.regs[regs::MSR.index()] = (msr & !0x0004_ef33) | ((msr >> 16) & 1);
-            Some(0xc00)
+            Some(vector)
         },
     )
     .map_err(TraceFailure::Trace)?;

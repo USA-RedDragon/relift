@@ -46,6 +46,46 @@ fn boot_trace_enters_the_installed_system_call_vector_then_returns() {
     assert_eq!(trace.code[&0xc00], 0x4c00_0064u32.to_be_bytes());
 }
 
+/// A Wii SDK switches floating point off (lazy FP context switching) and
+/// relies on its FP-unavailable handler at 0x800 to switch it back on: the
+/// trace enters the installed handler with SRR0 at the faulting
+/// instruction, and the handler's rfi runs that instruction again.
+#[test]
+fn boot_trace_enters_the_installed_fp_unavailable_vector_and_retries() {
+    let code: [u32; 16] = [
+        // 0x800: mfsrr1 r5; ori r5,r5,0x2000 (FP); mtsrr1 r5; rfi
+        0x3c60_7cbb, // lis r3,0x7cbb
+        0x6063_02a6, // ori r3,r3,0x02a6 (mfspr r5,SRR1)
+        0x9060_0800, // stw r3,0x800(0)
+        0x3c60_60a5, // lis r3,0x60a5
+        0x6063_2000, // ori r3,r3,0x2000 (ori r5,r5,0x2000)
+        0x9060_0804, // stw r3,0x804(0)
+        0x3c60_7cbb, // lis r3,0x7cbb
+        0x6063_03a6, // ori r3,r3,0x03a6 (mtspr SRR1,r5)
+        0x9060_0808, // stw r3,0x808(0)
+        0x3c60_4c00, // lis r3,0x4c00
+        0x6063_0064, // ori r3,r3,0x64 (rfi)
+        0x9060_080c, // stw r3,0x80c(0)
+        0x3880_0032, // li r4,0x32: MSR without FP
+        0x7c80_0124, // mtmsr r4
+        0xfc20_0890, // fmr f1,f1: FP unavailable
+        0x4800_0000, // b .
+    ];
+    let mut dol = vec![0u8; 0x100];
+    for (off, value) in [
+        (0, 0x100),
+        (0x48, 0x8000_3100),
+        (0x90, 64),
+        (0xe0, 0x8000_3100u32),
+    ] {
+        dol[off..off + 4].copy_from_slice(&value.to_be_bytes());
+    }
+    dol.extend(code.into_iter().flat_map(u32::to_be_bytes));
+    let trace = relift_gc::trace::trace(&dol).unwrap();
+    assert_eq!(trace.stop, 0x8000_313c);
+    assert_eq!(trace.code[&0x800][12..16], 0x4c00_0064u32.to_be_bytes());
+}
+
 #[test]
 fn first_sc_return_after_irq_installation_is_a_vector_snapshot() {
     // Once the system-call, external and decrementer handlers are in use,
