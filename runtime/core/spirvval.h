@@ -18,8 +18,11 @@
 /**
  * @brief Opt in to a validation cache in an existing trusted private directory (Linux desktop only).
  * RELIFT_SPIRV_VAL must be an absolute ELF executable path with no shell syntax, optionally followed by
- * ` --target-env vulkan1.3 -`. Other commands always validate. Exact module bytes, command and executable content
- * select entries. Use a fresh directory when the validator's shared libraries or validation environment change.
+ * ` --target-env vulkan1.3 -`. Other commands always validate. Exact module bytes, command, executable content and
+ * the resolved paths and contents of its glibc startup dependencies select entries, along with LD_LIBRARY_PATH
+ * (unset and empty are distinct). If dependency resolution is not supported or fails, always validate. Use this
+ * only with a trusted validator and loader search path. Do not change the loader inputs during a check or use this
+ * cache with validators whose results depend on runtime-loaded plugins.
  */
 #define RL_SPIRV_VAL_CACHE_ENV "RELIFT_SPIRV_VAL_CACHE"
 
