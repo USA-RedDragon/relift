@@ -5,6 +5,7 @@
 
 #define NVN_CFG_NATIVE_ORIGIN (hos.cfg.native_origin)
 #define NVN_LOCK (hos.lock)
+#define NVN_VM_CODE_END (hos.lay.code_end)
 #define NVN_VM_BASE ((const uint8_t *)hos.vm.base)
 #define NVN_VM_CHANGE_HOOK (hos.vm.change_hook)
 #define NVN_VM_CHANGES (hos.vm.changes)

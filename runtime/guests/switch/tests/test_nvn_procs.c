@@ -7,6 +7,7 @@
 #include "nvn/nvn_async.h"
 #include "nvn/nvn_priv.h"
 #include "nvn/nvn_vk.h"
+#include "hos.h"
 
 #include <pthread.h>
 #include <stdatomic.h>
@@ -902,4 +903,68 @@ TEST(nvn_the_shared_getter_memo_answers_right_under_four_threads)
     /* far fewer driver calls than the 1600 asked: the threads answered each other */
     CHECK(__atomic_load_n(&getter_calls, __ATOMIC_RELAXED) < 400u);
     h->defined(h->user, "nvnBootstrapLoaderInternal", 0);
+}
+
+/* ---- Guest stacks of the threads that prepare replay ranges: reserved where the game never allocates. ---- */
+
+/**
+ * @brief The guest map the game can see: heap size and every region svcQueryMemory reports (MemoryInfo, written to
+ * info in guest memory: base, size, state, attribute, permission).
+ */
+static uint64_t game_view(uint64_t info, uint64_t from, uint64_t to)
+{
+    uint8_t *mem = t_mem();
+    uint64_t h = 0xcbf29ce484222325ull ^ hos.heap_size;
+    for (uint64_t a = from; a < to;) {
+        uint32_t page = 0;
+        if (hos_query_memory(info, a, &page) != KR_SUCCESS)
+            break;
+        uint64_t base = rl_ld64(mem, info), size = rl_ld64(mem, info + 8);
+        if (!size)
+            break;
+        h = (h ^ base ^ size * 31 ^ rl_ld32(mem, info + 16) * 131ull ^ rl_ld32(mem, info + 20) * 7ull ^
+             rl_ld32(mem, info + 24)) *
+            0x100000001b3ull;
+        a = base + size;
+    }
+    return h;
+}
+
+TEST(nvn_replay_worker_stacks_leave_the_games_memory_as_it_is)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000);
+    const rl_switch_hook *h = rl_nvn_switch_hook();
+    uint64_t code_free = 0x9000000ull;
+    CHECK_EQ(h->start(h->user, &code_free), 0);
+    uint32_t n = nvn_par_stacks();
+    CHECK(n >= 1);
+    uint64_t lo, hi;
+    nvn_par_stack_block(&lo, &hi);
+    /* the block is at the code region's top, past what the hooks placed (code_free did not move for it), and outside
+     * the heap */
+    CHECK(lo >= code_free && hi <= hos.lay.code_end);
+    CHECK(hi <= hos.lay.heap_start || lo >= hos.lay.heap_end);
+    uint64_t info = heap + 0x1000;
+    uint64_t view0 = game_view(info, hos.lay.as_start, hos.lay.as_end);
+    uint64_t heap0 = hos.heap_size;
+    /* 4 worker contexts (or as many as the host has stacks for): distinct stacks, all inside the block */
+    static rl_ctx w[4];
+    uint32_t made = n < 4 ? n : 4;
+    for (uint32_t i = 0; i < made; i++) {
+        CHECK(nvn_par_ctx_init(&w[i], c, i));
+        CHECK(w[i].sp > lo && w[i].sp <= hi);
+        for (uint32_t k = 0; k < i; k++)
+            CHECK(w[i].sp - w[k].sp >= 4 * HOS_PAGE || w[k].sp - w[i].sp >= 4 * HOS_PAGE);
+    }
+    CHECK(!nvn_par_ctx_init(&w[0], c, n));
+    /* making them changed nothing the game sees */
+    CHECK_EQ(hos.heap_size, heap0);
+    CHECK_EQ(game_view(info, hos.lay.as_start, hos.lay.as_end), view0);
+    /* and a stack's bytes are writable guest memory below its top */
+    if (made) {
+        uint8_t *mem = t_mem();
+        memset(mem + w[0].sp - 512, 0x5a, 512);
+        CHECK_EQ(mem[w[0].sp - 1], 0x5au);
+    }
 }

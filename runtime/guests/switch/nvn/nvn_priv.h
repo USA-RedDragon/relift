@@ -2337,6 +2337,14 @@ void nvn_obj_release(nvn_obj *o);
  * stops the game.
  */
 int nvn_driver_call(rl_ctx *c, const uint8_t *mem, const char *name, const uint64_t *args, unsigned n, uint64_t *ret);
+/**
+ * @brief The guest stacks of the threads that prepare replay ranges, reserved at start-up in the code region (one per
+ * host thread, whatever the replay starts): their count, and the block they fill.
+ */
+uint32_t nvn_par_stacks(void);
+void nvn_par_stack_block(uint64_t *lo, uint64_t *hi);
+/** @brief out becomes a copy of from with its stack pointer at the top of worker i's stack; false past the last. */
+bool nvn_par_ctx_init(rl_ctx *out, const rl_ctx *from, uint32_t i);
 
 
 /** @brief The NVN generation of the program's driver (nvn_version.c): 1 or 2 (also without a build record). */
