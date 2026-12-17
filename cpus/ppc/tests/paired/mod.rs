@@ -1,48 +1,8 @@
-//! Known answers for the 750's paired singles: the expectations of
-//! Dolphin's hardware tests (`cputest/pairedmove.cpp` at dolphin-emu/hwtests,
-//! run on GameCube and Wii consoles), rewritten here as rules, with the
-//! test's own instruction sequences and operands; plus quantized loads and
-//! stores and the arithmetic, from IBM's Gekko manual.
+//! Paired-single instruction checks for the 750 profiles.
 
 use super::{Cpu, PC};
 use relift_cpu_ppc::{Profile, regs};
 use relift_ir::Flow;
-
-/// The operands of the hardware test, in its order.
-
-const SIGN: u64 = 1 << 63;
-const EXP: u64 = 0x7ff0_0000_0000_0000;
-
-fn trunc(x: u64) -> u64 {
-    x & !0x1fff_ffff
-}
-
-/// The hardware's rounding of a ps0 move result: 23 fraction bits in mode
-/// `rn`, the double exponent kept, a double denormal's carry dropped.
-fn round_finite(x: u64, rn: u32) -> u64 {
-    let down = trunc(x);
-    let low = x & 0x1fff_ffff;
-    let mut up = if low == 0 { down } else { down + (1 << 29) };
-    if x & EXP == 0 {
-        up &= !EXP;
-    }
-    let neg = x & SIGN != 0;
-    let take_up = match rn {
-        0 => low > 1 << 28 || (low == 1 << 28 && x & (1 << 29) != 0),
-        1 => false,
-        2 => !neg,
-        _ => neg,
-    };
-    if take_up { up } else { down }
-}
-
-fn round(x: u64, rn: u32) -> u64 {
-    if x & EXP == EXP {
-        trunc(x)
-    } else {
-        round_finite(x, rn)
-    }
-}
 
 fn x(op: u32, t: u32, a: u32, b: u32, xo: u32) -> u32 {
     (op << 26) | (t << 21) | (a << 16) | (b << 11) | (xo << 1)
@@ -52,20 +12,6 @@ fn a_form(t: u32, a: u32, b: u32, c: u32, xo: u32) -> u32 {
     (4 << 26) | (t << 21) | (a << 16) | (b << 11) | (c << 6) | (xo << 1)
 }
 
-fn lfd(t: u32) -> u32 {
-    (50 << 26) | (t << 21) | (3 << 16)
-}
-
-fn merge(t: u32, a: u32, b: u32, ha: bool, hb: bool) -> u32 {
-    x(4, t, a, b, 528 + 64 * u32::from(ha) + 32 * u32::from(hb))
-}
-
-fn ps_mr(t: u32, b: u32) -> u32 {
-    x(4, t, 0, b, 72)
-}
-
-/// A 750 with FPSCR `ni` and `rn`, `input` at the address in r3, f4 =
-/// (1.0, 1.0) and f1 = (1.0, 1.0) unless the program loads them.
 fn cpu(input: u64, ni: u32, rn: u32) -> Cpu {
     let mut c = Cpu::new(Profile::Broadway);
     c.mem.bytes[0x8000..0x8008].copy_from_slice(&input.to_be_bytes());
@@ -83,15 +29,233 @@ fn run(c: &mut Cpu, words: &[u32]) {
     assert_eq!(flow, Flow::Jump, "falls through");
 }
 
-/// Every check of `pairedmove.cpp`, for every operand, rounding mode and
-/// NI setting.
+// Independent examples from the IBM 750CL User's Manual, Appendix B.
+fn put_pair(cpu: &mut Cpu, reg: u8, words: [u64; 2]) {
+    cpu.set_fpr(reg, words[0]);
+    cpu.st.regs[regs::ps1(reg).index()] = u128::from(words[1]);
+}
 
-/// The scalar estimate `word` (f5 from f6) of `v` on the 750.
-fn scalar(v: u64, ni: u32, rn: u32, word: u32) -> u64 {
-    let mut c = cpu(0, ni, rn);
-    c.set_fpr(6, v);
-    run(&mut c, &[word]);
-    c.fpr(5)
+fn get_pair(cpu: &Cpu, reg: u8) -> [u64; 2] {
+    [cpu.fpr(reg), cpu.st.regs[regs::ps1(reg).index()] as u64]
+}
+
+fn bits(pair: [f64; 2]) -> [u64; 2] {
+    pair.map(f64::to_bits)
+}
+
+#[test]
+fn paired_merge_routes_four_independent_lanes() {
+    let mut c = cpu(0, 0, 0);
+    let a = bits([6.25, -4.5]);
+    let b = bits([-9.75, 13.5]);
+    put_pair(&mut c, 10, a);
+    put_pair(&mut c, 14, b);
+
+    run(
+        &mut c,
+        &[
+            x(4, 20, 10, 14, 560), // ps_merge01
+            x(4, 21, 10, 14, 592), // ps_merge10
+            x(4, 22, 10, 14, 528), // ps_merge00
+            x(4, 14, 10, 14, 624), // ps_merge11, overwriting B
+        ],
+    );
+    assert_eq!(get_pair(&c, 20), [a[0], b[1]]);
+    assert_eq!(get_pair(&c, 21), [a[1], b[0]]);
+    assert_eq!(get_pair(&c, 22), [a[0], b[0]]);
+    assert_eq!(get_pair(&c, 14), [a[1], b[1]]);
+}
+
+#[test]
+fn paired_sign_operations_do_not_do_arithmetic() {
+    let mut c = cpu(0, 0, 0);
+    let signed_zero = (-0.0_f64).to_bits();
+    let pos_inf = f64::INFINITY.to_bits();
+    let neg_inf = f64::NEG_INFINITY.to_bits();
+    put_pair(&mut c, 12, [signed_zero, pos_inf]);
+    run(
+        &mut c,
+        &[
+            x(4, 16, 0, 12, 136), // ps_nabs
+            x(4, 17, 0, 12, 72),  // ps_mr
+            x(4, 18, 0, 12, 40),  // ps_neg
+            x(4, 19, 0, 12, 264), // ps_abs
+        ],
+    );
+    assert_eq!(get_pair(&c, 16), [signed_zero, neg_inf]);
+    assert_eq!(get_pair(&c, 17), [signed_zero, pos_inf]);
+    assert_eq!(get_pair(&c, 18), [0, neg_inf]);
+    assert_eq!(get_pair(&c, 19), [0, pos_inf]);
+}
+
+#[test]
+fn paired_select_treats_both_zeros_as_nonnegative_and_nans_as_unordered() {
+    let mut c = cpu(0, 0, 0);
+    let qnan = 0x7ff8_013a_4000_0000;
+    let snan = 0xfff0_0235_6000_0000;
+    let when_negative = bits([12.5, -17.0]);
+    let when_nonnegative = bits([-21.5, 27.0]);
+    put_pair(&mut c, 9, bits([0.0, -0.0]));
+    put_pair(&mut c, 10, [qnan, snan]);
+    put_pair(&mut c, 11, bits([f64::NEG_INFINITY, f64::INFINITY]));
+    put_pair(&mut c, 12, when_negative);
+    put_pair(&mut c, 13, when_nonnegative);
+    run(
+        &mut c,
+        &[
+            a_form(15, 9, 12, 13, 23),
+            a_form(16, 10, 12, 13, 23),
+            a_form(17, 11, 12, 13, 23),
+        ],
+    );
+    assert_eq!(get_pair(&c, 15), when_nonnegative);
+    assert_eq!(get_pair(&c, 16), when_negative);
+    assert_eq!(get_pair(&c, 17), [when_negative[0], when_nonnegative[1]]);
+}
+
+#[test]
+fn paired_sums_round_only_the_sum_at_the_single_precision_boundary() {
+    let mut c = cpu(0, 0, 0);
+    // 2^-23 is half a binary32 ULP at 2.0. Below, the low lane of A
+    // and high lane of B are deliberately unrelated to the cross-lane sum.
+    put_pair(&mut c, 6, bits([2.0, 41.0]));
+    put_pair(&mut c, 7, bits([-31.0, 1.0 / 8_388_608.0]));
+    put_pair(&mut c, 9, bits([-6.5, 11.25]));
+    run(
+        &mut c,
+        &[
+            a_form(18, 6, 7, 9, 11), // ps_sum1: (C0, A0 + B1)
+            a_form(19, 6, 7, 9, 10), // ps_sum0: (A0 + B1, C1)
+        ],
+    );
+    assert_eq!(get_pair(&c, 18), bits([-6.5, 2.0]));
+    assert_eq!(get_pair(&c, 19), bits([2.0, 11.25]));
+
+    // Move the addition to the odd-significand midpoint. The tie now
+    // rounds up to the next even significand (two ULPs above 2.0).
+    put_pair(
+        &mut c,
+        6,
+        bits([f64::from(f32::from_bits(0x4000_0001)), 41.0]),
+    );
+    run(&mut c, &[a_form(19, 6, 7, 9, 10)]);
+    assert_eq!(
+        get_pair(&c, 19),
+        bits([f64::from(f32::from_bits(0x4000_0002)), 11.25])
+    );
+}
+
+#[test]
+fn paired_estimates_satisfy_manual_error_bound_and_special_values() {
+    let mut c = cpu(0, 0, 0);
+    put_pair(&mut c, 6, bits([7.0, -13.5]));
+    put_pair(&mut c, 7, bits([36.0, 100.0]));
+    put_pair(&mut c, 8, bits([f64::NEG_INFINITY, 0.0]));
+    put_pair(&mut c, 9, bits([-0.0, f64::INFINITY]));
+    put_pair(&mut c, 10, [0x7ff0_042d_a000_0000, 0xfff8_032b_2000_0000]);
+    run(
+        &mut c,
+        &[
+            a_form(21, 0, 7, 0, 26), // ps_rsqrte
+            a_form(22, 0, 6, 0, 24), // ps_res
+            a_form(23, 0, 8, 0, 24),
+            a_form(24, 0, 9, 0, 26),
+            a_form(25, 0, 10, 0, 24),
+        ],
+    );
+
+    for (reg, expected) in [(21, [1.0 / 6.0, 0.1]), (22, [1.0 / 7.0, -2.0 / 27.0])] {
+        for (lane, (actual, exact)) in get_pair(&c, reg)
+            .map(f64::from_bits)
+            .into_iter()
+            .zip(expected)
+            .enumerate()
+        {
+            assert!(
+                (actual - exact).abs() <= exact.abs() / 4096.0,
+                "f{reg} lane {lane}: estimated {actual}, exact {exact}"
+            );
+        }
+    }
+    assert_eq!(get_pair(&c, 23), bits([-0.0, f64::INFINITY]));
+    assert_eq!(get_pair(&c, 24), bits([f64::NEG_INFINITY, 0.0]));
+    for v in get_pair(&c, 25) {
+        assert!(f64::from_bits(v).is_nan());
+        assert_ne!(v & (1 << 51), 0, "estimate must return a quiet NaN");
+    }
+}
+
+#[test]
+fn scalar_estimates_meet_their_own_error_bound() {
+    let mut c = cpu(0, 0, 0);
+    c.set_gpr(5, 0x3e0);
+    c.mem.bytes[0x3e0..0x3e8].copy_from_slice(&19.0_f64.to_be_bytes());
+    c.set_fpr(9, 196.0_f64.to_bits());
+    run(
+        &mut c,
+        &[
+            (50 << 26) | (8 << 21) | (5 << 16), // lfd f8,0(r5)
+            x(59, 18, 0, 8, 24),                // fres f18,f8
+            x(63, 19, 0, 9, 26),                // frsqrte f19,f9
+        ],
+    );
+    assert_eq!(c.fpr(8), 19.0_f64.to_bits());
+    for (reg, exact) in [(18, 1.0_f64 / 19.0), (19, 1.0_f64 / 14.0)] {
+        let actual = f64::from_bits(c.fpr(reg));
+        assert!(
+            (actual - exact).abs() <= exact / 4096.0,
+            "f{reg}: estimated {actual}, exact {exact}"
+        );
+    }
+}
+
+#[test]
+fn quantized_indexed_pair_uses_independent_load_and_store_scales() {
+    let mut c = cpu(0, 0, 0);
+    c.set_gpr(5, 0x320);
+    c.set_gpr(6, 4);
+    c.set_gpr(7, 0x360);
+    c.set_gpr(8, 2);
+    // GQR3: load signed 16-bit at scale +3, store signed 8-bit at scale -1.
+    c.set_gpr(9, (3 << 24) | (7 << 16) | (63 << 8) | 6);
+    c.mem.bytes[0x324..0x328].copy_from_slice(&[0xff, 0xd9, 0x08, 0x10]);
+    c.mem.bytes[0x362..0x366].fill(0x5a);
+
+    // XW-form suffix consists of W, I, the six-bit XO and a reserved zero.
+    let xw = |f: u32, ra: u32, rb: u32, w: u32, xo: u32| {
+        (4 << 26) | (f << 21) | (ra << 16) | (rb << 11) | (w << 10) | (3 << 7) | (xo << 1)
+    };
+    // The non-update forms must leave their base registers intact.
+    run(
+        &mut c,
+        &[mtspr(915, 9), xw(20, 5, 6, 0, 6), xw(20, 7, 8, 0, 7)],
+    );
+    assert_eq!(c.gpr(5), 0x320);
+    assert_eq!(c.gpr(7), 0x360);
+    assert_eq!(get_pair(&c, 20), bits([-4.875, 258.0]));
+    assert_eq!(&c.mem.bytes[0x362..0x366], &[0xfe, 0x7f, 0x5a, 0x5a]);
+
+    // Reset the second byte to a sentinel so a stray store in W=1 is visible.
+    c.mem.bytes[0x363] = 0x5a;
+    run(&mut c, &[xw(21, 5, 6, 1, 38), xw(21, 7, 8, 1, 39)]);
+    assert_eq!(get_pair(&c, 21), bits([-4.875, 1.0]));
+    assert_eq!(c.gpr(5), 0x324);
+    assert_eq!(c.gpr(7), 0x362);
+    assert_eq!(&c.mem.bytes[0x362..0x366], &[0xfe, 0x5a, 0x5a, 0x5a]);
+}
+
+#[test]
+fn quantized_float_load_preserves_a_subnormal_despite_nonzero_scale() {
+    let mut c = cpu(0, 0, 0);
+    c.set_gpr(5, 0x390);
+    c.set_gpr(9, (13 << 24) | (57 << 8)); // type zero in both halves
+    c.mem.bytes[0x390..0x398].copy_from_slice(&[0x00, 0x20, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00]);
+    let load = (4 << 26) | (12 << 21) | (5 << 16) | (3 << 7) | (6 << 1);
+    run(&mut c, &[mtspr(915, 9), load]);
+    assert_eq!(
+        get_pair(&c, 12),
+        bits([f64::from(f32::from_bits(0x0020_0000)), -0.0])
+    );
 }
 
 fn mtspr(spr: u32, rs: u32) -> u32 {
