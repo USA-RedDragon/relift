@@ -285,6 +285,41 @@ TEST(nvn_xfb_restarted_quads_complete_each_instance_before_the_next)
         CHECK_EQ(rl_ld32(t_mem(), f.at + 4 * i), 200 + 100 * (i / 16) + 10 * (i / 8 % 2) + quad[i % 8]);
 }
 
+TEST(nvn_xfb_expanded_quads_skip_large_restart_in_integer_stream)
+{
+    capture f = { 0 };
+    setup(&f);
+    if (!f.r.st)
+        return;
+    rl_st32(t_mem(), f.st.code[0] + 12, 5); /* Capture the bits of attribute zero. */
+    /* Seed the decoded guest state: R32_UINT at offset zero, stream zero, per vertex. */
+    f.st.attrib_state = f.st.stream_state = 1;
+    f.st.gen_attribs[0] = f.st.gen_streams[0] = 1;
+    f.st.dec.afmt[0] = (nvn_sdec){ .m.at = 1, .out = { 11, 0 } };
+    f.st.dec.astream[0] = (nvn_sdec){ .m.at = 1 };
+    f.st.dec.stride[0] = (nvn_sdec){ .m.at = 1, .ret = 4 };
+    f.st.dec.div[0] = (nvn_sdec){ .m.at = 1 };
+    f.st.vb[0].addr = f.gpu + 640;
+    f.st.vb[0].size = 32;
+    for (uint32_t i = 0; i < 8; i++)
+        rl_st32(t_mem(), f.at + 640 + 4 * i, 0x41200000 + i);
+    const uint32_t indices[] = { 0, 1, 2, 3, 0xfffffffe, 4, 5, 6, 7 };
+    memcpy(t_mem() + f.at + 512, indices, sizeof indices);
+    const nvn_cmd cmds[] = {
+        { .op = NVN_CMD_SET_PRIMITIVE_RESTART, .x = { 0, 1, 0xfffffffe } },
+        { .op = NVN_CMD_BEGIN_TRANSFORM_FEEDBACK },
+        { .op = NVN_CMD_DRAW_ELEMENTS, .x = { 0, 7, 2, 9, f.gpu + 512 } },
+        { .op = NVN_CMD_END_TRANSFORM_FEEDBACK, .x = { 0, f.gpu + 576 } },
+    };
+    for (uint32_t i = 0; i < sizeof cmds / sizeof cmds[0]; i++)
+        CHECK_EQ(nvn_draw_cmd(&f.r, &cmds[i]), RL_OK);
+    finish(&f);
+    CHECK_EQ(rl_ld32(t_mem(), f.at + 580), 64u);
+    const uint32_t quad[] = { 0, 1, 1, 2, 0, 2, 2, 3 };
+    for (uint32_t i = 0; i < 16; i++)
+        CHECK_EQ(rl_ld32(t_mem(), f.at + 4 * i), 0x41200000 + 4 * (i / 8) + quad[i % 8]);
+}
+
 static void recapture(bool mirror)
 {
     capture f = { 0 };
