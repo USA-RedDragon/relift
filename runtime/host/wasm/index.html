@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; worker-src blob:; connect-src 'self'; style-src 'unsafe-inline'">
 <title>relift | WebAssembly</title>
 <style>
 body { max-width: 42rem; margin: 8vh auto; padding: 1rem; background:#101920; color:#e5edf0; font:1rem/1.5 system-ui }
@@ -10,14 +10,212 @@ input,output { display:block; margin: .5rem 0 1rem; font:inherit }
 input { max-width:95%; padding:.4rem; color:inherit; background:#20333f; border:1px solid #55727e }
 canvas { width:min(100%,480px); image-rendering:pixelated }
 output { color:#8ae7bf } pre { white-space:pre-wrap; overflow-wrap:anywhere }
+#game-menu { box-sizing:border-box; margin:0; border:0; max-width:none; max-height:none; width:100vw; height:100dvh;
+    background:#14161a; color:#fff; padding:0; font:clamp(18px,1.58vw,30px)/1.48 system-ui,sans-serif }
+#game-menu[open] { display:grid; grid-template-rows:auto minmax(0,1fr) auto }
+#game-menu [hidden] { display:none }
+#game-menu h2,#game-menu h3,#game-menu p { margin:0 }
+#game-menu header { padding:13px 25px; border-bottom:1px solid #2f333b }
+#notice-heading { display:inline; font-size:clamp(28px,2.55vw,49px); line-height:1.19; letter-spacing:-.025em }
+#game-menu button { cursor:pointer; color:inherit; font:inherit; background:none; border:none; border-radius:8px; min-height:44px }
+#game-menu button:focus-visible,#game-menu [tabindex]:focus-visible,#game-menu a:focus-visible { outline:2px solid #8ab4ff; outline-offset:-2px }
+#game-menu #resume-game { float:right; background:#8ab4ff; color:#0b1a33; padding:6px 18px; border-radius:999px; font-size:.9em; font-weight:700 }
+#notice-back { width:36px; margin-right:4px }
+#notice-sub { color:#9aa1ad; font-size:.86em }
+#notice-links { display:flex; gap:8px 18px; flex-wrap:wrap; font-size:.82em; font-weight:600 }
+#notice-links a { display:inline-flex; align-items:center; min-height:44px; color:#8ab4ff }
+#notice-list,#notice-reader { overflow:auto; overscroll-behavior:contain; scrollbar-color:#8ab4ff #3a3f48; scrollbar-width:thin; scrollbar-gutter:stable; margin:10px 25px }
+#notice-list h3 { color:#9aa1ad; font-size:.8em; margin:12px 0 6px }
+#game-menu #notice-list button,#game-menu #game-licenses { display:block; width:100%; text-align:left; background:#1e2127; border-radius:13px; padding:11px 18px; min-height:56px; margin-bottom:8px }
+#game-menu #game-licenses { width:calc(100% - 50px); margin:14px 25px; align-self:start }
+#notice-list small { display:block; color:#9aa1ad; font-size:.77em }
+#notice-reader { border-radius:13px; background:#1e2127; color:#d5d9e0; padding:19px 24px; line-height:1.52 }
+#notice-reader p { max-width:79ch; margin-bottom:1em; white-space:pre-wrap; overflow-wrap:anywhere }
+#notice-hint { border-top:1px solid #2f333b; color:#9aa1ad; padding:8px 25px; font-size:clamp(13px,1.16vw,22px) }
+@media(max-width:650px) {
+  #game-menu header { padding:13px 14px }
+  #game-menu #resume-game { display:none }
+  #notice-sub { font-size:15px }
+  #notice-list,#notice-reader { margin:10px 14px }
+  #notice-reader { font-size:17px; padding:14px; line-height:1.5 }
+  #notice-hint { font-size:12px; padding:10px 12px }
+}
 </style>
 <h1>relift · WebAssembly</h1>
 <p>Choose a trusted local module built by relift. No files are uploaded.</p>
 <label>Command arguments (space-separated)<input id="args"></label>
 <label>Program<input id="file" type="file" accept=".wasm"></label>
+<label>Bundled licenses (optional; choose <code>licenses/runtime-NOTICES</code> beside a local module)
+    <input id="notices-file" type="file"></label>
 <output>Waiting for a module</output>
+<button type="button" id="game-settings" hidden>Settings</button>
+<dialog id="game-menu" aria-labelledby="notice-heading">
+    <header><button type="button" id="notice-back" aria-label="Back">‹</button><h2 id="notice-heading">Settings</h2>
+        <button type="button" id="resume-game">Back to game</button>
+        <p id="notice-sub"></p><div id="notice-links"></div>
+    </header>
+    <button type="button" id="game-licenses">Licenses</button>
+    <section id="notice-list" aria-label="License groups" hidden></section>
+    <article id="notice-reader" tabindex="0" aria-label="License notice text" hidden></article>
+    <footer id="notice-hint"></footer>
+</dialog>
 <canvas hidden width="160" height="144"></canvas>
 <pre></pre>
+<script id="notice-parser">
+const noticeGroups = ['Screen shaders', 'Game fonts', 'Game components', 'Other game notices'];
+function parseRuntimeNotices(bytes) {
+    if (bytes === null) return null;
+    if (!bytes || bytes.length > 16 * 1024 * 1024 || bytes.includes('\0')) throw Error('The bundled license notices could not be read.');
+    const rows = [];
+    let row, meta = false, body = [];
+    function finish() {
+        if (row) { row.body = body.join('\n'); rows.push(row); }
+        body = [];
+    }
+    for (const line of bytes.split(/\r?\n/)) {
+        const section = /^===== (.+) =====$/.exec(line);
+        if (section) {
+            finish();
+            row = { title: section[1], group: 'Game components', license: '', links: [] };
+            meta = true;
+        } else if (row) {
+            if (meta && line.startsWith('Group: ')) {
+                const group = line.slice(7);
+                if (noticeGroups.includes(group)) row.group = group;
+            } else if (meta && line.startsWith('License: ')) {
+                row.license = line.slice(9);
+            } else if (meta && line.startsWith('Link: ')) {
+                const link = /^Link: (.+?) \| (https:\/\/[^/\s\\][^\s\\]*)$/.exec(line);
+                if (link) row.links.push(link.slice(1));
+            } else if (meta && line.startsWith('Source in relift: ')) {
+                continue;
+            } else {
+                if (!meta || line !== '') body.push(line);
+                meta = false;
+            }
+        }
+    }
+    finish();
+    if (!rows.length) throw Error('The bundled license notices could not be read.');
+    return rows.sort((a,b) => noticeGroups.indexOf(a.group) - noticeGroups.indexOf(b.group));
+}
+</script>
+<script>
+const gameMenu = document.querySelector('#game-menu'), settingsButton = document.querySelector('#game-settings');
+const licenseButton = document.querySelector('#game-licenses'), noticeBack = document.querySelector('#notice-back');
+const noticeHeading = document.querySelector('#notice-heading'), noticeSub = document.querySelector('#notice-sub');
+const noticeLinks = document.querySelector('#notice-links'), noticeList = document.querySelector('#notice-list');
+const noticeReader = document.querySelector('#notice-reader'), noticeHint = document.querySelector('#notice-hint');
+const noticePicker = document.querySelector('#notices-file');
+let noticeState = 'settings', noticeFocus, noticeData = null, noticeError = '', noticePad = '', noticeRepeat = 0;
+function element(tag, content) {
+    const node = document.createElement(tag);
+    node.textContent = content;
+    return node;
+}
+function setNotices(text) {
+    try { noticeData = parseRuntimeNotices(text); noticeError = ''; }
+    catch (e) { noticeData = null; noticeError = String(e.message); }
+}
+function noticePage(state, row) {
+    noticeState = state;
+    const reading = state === 'reader', listing = state === 'list';
+    noticeHeading.textContent = reading ? row.title : listing ? 'Licenses' : 'Settings';
+    noticeSub.textContent = reading ? row.license : listing ? 'Third-party software, fonts and shaders. Not every game uses every component.' : '';
+    noticeHint.textContent = reading ? 'Right stick Scroll text · A Choose · B Back' : 'D-pad Move · A Choose · B Back';
+    licenseButton.hidden = state !== 'settings';
+    noticeList.hidden = !listing;
+    noticeReader.hidden = !reading;
+    noticeLinks.replaceChildren();
+    if (reading) {
+        for (const [label, url] of row.links) {
+            const a = element('a', label + ' ↗');
+            a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+            noticeLinks.append(a);
+        }
+        noticeReader.replaceChildren();
+        for (const paragraph of row.body.trim().split(/\n[ \t]*\n+/)) {
+            const structured = /\n {2,}\S|^Copyright\b|^[-*] |^\d+[.)] |^\s*(?:https?:\/\/|[=-]{5,})/m.test(paragraph);
+            noticeReader.append(element('p', structured ? paragraph : paragraph.split('\n').map(line => line.trim()).join(' ')));
+        }
+        noticeReader.scrollTop = 0;
+        noticeReader.focus({ preventScroll: true });
+    } else if (listing) {
+        (noticeFocus ?? noticeList.querySelector('button') ?? noticeBack).focus({ preventScroll: true });
+    } else {
+        licenseButton.focus();
+    }
+}
+function listNotices() {
+    noticeFocus = null;
+    noticeList.replaceChildren();
+    if (!noticeData) noticeList.append(element('p', noticeError || 'The bundled license notices file is missing.'));
+    let group;
+    for (const row of noticeData ?? []) {
+        if (group !== row.group) noticeList.append(element('h3', group = row.group));
+        const btn = element('button', row.title);
+        btn.append(element('small', row.license));
+        btn.onclick = () => { noticeFocus = btn; noticePage('reader', row); };
+        noticeList.append(btn);
+    }
+    noticePage('list');
+}
+function openGameMenu() {
+    if (gameMenu.open || settingsButton.hidden) return;
+    gameMenu.showModal();
+    noticePage('settings');
+}
+function noticeGoBack() {
+    if (noticeState === 'reader') noticePage('list');
+    else if (noticeState === 'list') noticePage('settings');
+    else gameMenu.close();
+}
+settingsButton.onclick = openGameMenu;
+licenseButton.onclick = listNotices;
+noticeBack.onclick = noticeGoBack;
+document.querySelector('#resume-game').onclick = () => gameMenu.close();
+gameMenu.addEventListener('cancel', e => { e.preventDefault(); noticeGoBack(); });
+function noticeNav(key) {
+    if (key === 'Back') { noticeGoBack(); return true; }
+    if (key === 'Choose') { document.activeElement?.click(); return true; }
+    if (!['Up','Down','PageUp','PageDown','Left','Right'].includes(key)) return false;
+    if (noticeState === 'reader') {
+        const delta = key === 'Up' ? -44 : key === 'Down' ? 44
+            : key === 'PageUp' ? -noticeReader.clientHeight * .85 : key === 'PageDown' ? noticeReader.clientHeight * .85 : 0;
+        if (delta) {
+            noticeReader.focus({ preventScroll: true });
+            noticeReader.scrollBy(0, delta);
+        } else {
+            const targets = [noticeReader, ...noticeLinks.querySelectorAll('a')];
+            const i = targets.indexOf(document.activeElement);
+            targets[Math.min(targets.length - 1,Math.max(0,i + (key === 'Right' ? 1 : -1)))].focus();
+        }
+    } else if (noticeState === 'list') {
+        const rows = Array.from(noticeList.querySelectorAll('button'));
+        const i = rows.indexOf(document.activeElement), move = key === 'Up' || key === 'Left' || key === 'PageUp' ? -1 : 1;
+        rows[Math.min(rows.length - 1,Math.max(0,i + move))]?.focus();
+    }
+    return true;
+}
+function tickNoticeMenu(t) {
+    if (settingsButton.hidden) return;
+    const p = Array.from(navigator.getGamepads?.() ?? []).find(p => p?.connected && p.mapping === 'standard');
+    const b = i => p?.buttons[i]?.pressed;
+    const y = noticeState === 'reader' && Math.abs(p?.axes[3] || 0) > .62 ? p.axes[3] : p?.axes[1] || 0;
+    const x = p?.axes[0] || 0;
+    const key = b(16) ? 'Menu' : b(1) ? 'Back' : b(0) ? 'Choose' : b(12) || y < -.62 ? 'Up'
+        : b(13) || y > .62 ? 'Down' : b(14) || x < -.62 ? 'Left' : b(15) || x > .62 ? 'Right' : '';
+    if (key !== noticePad) {
+        noticePad = key;
+        noticeRepeat = t + 385;
+        if (key === 'Menu') gameMenu.open ? gameMenu.close() : openGameMenu();
+        else if (gameMenu.open && key) noticeNav(key);
+    } else if (gameMenu.open && ['Up','Down','Left','Right'].includes(key) && t >= noticeRepeat) {
+        noticeRepeat = t + 75;
+        noticeNav(key);
+    }
+}
+</script>
 <script type="text/plain" id="stream-worker">
 'use strict';
 // A blocking program: its own loop, never returning per frame. Its host channel is two files in /relift:
@@ -130,6 +328,17 @@ const log = document.querySelector('pre'), picker = document.querySelector('#fil
 const keys = ['KeyZ','KeyX','ShiftRight','Enter','ArrowRight','ArrowLeft','ArrowUp','ArrowDown','KeyS','KeyA'];
 let loaded, pad = 0, animation, worker;
 function key(event) {
+    if (event.defaultPrevented) return;
+    if (event.code === 'F1' && event.type === 'keydown' && !settingsButton.hidden) {
+        event.preventDefault();
+        if (!event.repeat) gameMenu.open ? gameMenu.close() : openGameMenu();
+        return;
+    }
+    if (gameMenu.open) {
+        const nav = event.key.startsWith('Arrow') ? event.key.slice(5) : event.key;
+        if (event.type === 'keydown' && noticeNav(nav)) event.preventDefault();
+        return;
+    }
     const bit = keys.indexOf(event.code);
     if (canvas.hidden || bit < 0) return;
     event.preventDefault();
@@ -139,6 +348,8 @@ function key(event) {
 addEventListener('keydown', key);
 addEventListener('keyup', key);
 addEventListener('blur', () => pad = 0);
+settingsButton.addEventListener('click', () => pad = 0);
+gameMenu.addEventListener('close', () => pad = 0);
 
 // A blocking program in a worker: the page answers each input request at the program's frame rate,
 // so the program's own loop never has to return. Needs a cross-origin isolated page (shared memory).
@@ -158,7 +369,7 @@ async function stream(bytes, name, extra) {
     worker.onerror = e => { statusLine.textContent = 'Worker failed: ' + e.message; };
     worker.onmessage = ({data}) => {
         if (data.ready) {
-            canvas.width = data.w; canvas.height = data.h; canvas.hidden = false; interval = data.ms;
+            canvas.width = data.w; canvas.height = data.h; canvas.hidden = settingsButton.hidden = false; interval = data.ms;
             image = ctx.createImageData(data.w, data.h);
             statusLine.textContent = 'Arrows · Z / X for A / B · Right Shift for Select · Enter for Start · S / A for R / L';
         } else if (data.video) {
@@ -174,13 +385,14 @@ async function stream(bytes, name, extra) {
         } else if (data.want) {
             waiting = true;
         } else if (data.log) log.textContent += data.log;
-        else if ('exit' in data) statusLine.textContent = `Exit ${data.exit}`;
+        else if ('exit' in data) { gameMenu.close(); settingsButton.hidden = true; statusLine.textContent = `Exit ${data.exit}`; }
         else if (data.error) statusLine.textContent = data.error;
     };
     let frames = 0;
     window.relift = {get frames() { return frames; }};
     function tick(t) {
-        if (waiting && t >= next) { next = Math.max(t, next + interval); release(); }
+        tickNoticeMenu(t);
+        if (!gameMenu.open && waiting && t >= next) { next = Math.max(t, next + interval); release(); }
         animation = requestAnimationFrame(tick);
     }
     worker.postMessage({bytes, args: [name, ...extra], sab});
@@ -188,7 +400,9 @@ async function stream(bytes, name, extra) {
 }
 async function run(file) {
     cancelAnimationFrame(animation);
-    canvas.hidden = true;
+    worker?.terminate();
+    canvas.hidden = settingsButton.hidden = true;
+    gameMenu.close();
     pad = 0;
     log.textContent = '';
     statusLine.textContent = 'Loading';
@@ -243,16 +457,17 @@ async function run(file) {
         statusLine.textContent=`Exit ${exit.code ?? 0}`;
         return;
     }
-    canvas.hidden=false;
+    canvas.hidden = settingsButton.hidden = false;
     statusLine.textContent='Arrows · Z / X for A / B · Right Shift for Select · Enter for Start';
     const ctx=canvas.getContext('2d'), image=ctx.createImageData(160,144);
     const interval = 1000*70224/4194304;
     let next=performance.now();
     function frame(t) {
-        if (t>=next) {
+        tickNoticeMenu(t);
+        if (!gameMenu.open && t>=next) {
             next=Math.max(t,next+interval);
             const p=instance.exports.relift_frame(pad);
-            if (!p) {statusLine.textContent='Program stopped'; return;}
+            if (!p) { settingsButton.hidden = true; statusLine.textContent='Program stopped'; return; }
             const rgb=new Uint8Array(memory.buffer,p,160*144*3);
             for (let i=0,j=0;i<rgb.length;) {
                 image.data[j++]=rgb[i++]; image.data[j++]=rgb[i++]; image.data[j++]=rgb[i++]; image.data[j++]=255;
@@ -263,10 +478,31 @@ async function run(file) {
     }
     frame(performance.now());
 }
-picker.onchange=()=>{
+async function readNoticeFile(file) {
+    if (file && file.size > 16 * 1024 * 1024) { setNotices('Invalid notice'); return; }
+    setNotices(file ? await file.text() : null);
+    if (gameMenu.open && noticeState !== 'settings') listNotices();
+}
+noticePicker.onchange = () => readNoticeFile(noticePicker.files[0]).catch(e => { noticeError = String(e); });
+picker.onchange = () => {
     if (!picker.files.length) return;
-    picker.disabled=true;
-    loaded=run(picker.files[0]).catch(e=>{statusLine.textContent=String(e); throw e;}).finally(()=>picker.disabled=false);
+    picker.disabled = true;
+    loaded = readNoticeFile(noticePicker.files[0]).then(() => run(picker.files[0]))
+        .catch(e => { statusLine.textContent = String(e); }).finally(() => picker.disabled = false);
 };
+// A served module can read its own sibling notice; a file selected by the user cannot read its siblings.
+const param = new URL(location.href).searchParams.get('module');
+if (param && /^https?:$/.test(location.protocol)) {
+    const moduleURL = new URL(param, location.href);
+    if (moduleURL.origin === location.origin) {
+        Promise.all([
+            fetch(moduleURL).then(r => { if (!r.ok) throw Error(`Module: ${r.status}`); return r.blob(); }),
+            fetch(new URL('licenses/runtime-NOTICES', moduleURL)).then(r => r.ok ? r.blob() : null).catch(() => null),
+        ]).then(async ([module, notices]) => {
+            await readNoticeFile(notices);
+            await run(new File([module], moduleURL.pathname.split('/').pop()));
+        }).catch(e => { statusLine.textContent = String(e); });
+    }
+}
 </script>
 </html>
