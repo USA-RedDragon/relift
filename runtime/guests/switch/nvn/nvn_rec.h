@@ -98,6 +98,48 @@ bool nvn_rec_pipe_failed(void);
 /** @brief Test hook: RELIFT_NVN_SPLIT_PIPE forced on (1), off (0) or read (-1). */
 void nvn_rec_split_pipe_test_mode(int on);
 
+/**
+ * @brief A segment: the calls one thread encodes for a range of a batch, recorded apart and joined into the batch in
+ * range order (parallel replay preparation). While a thread records into a segment, every call it makes through VK()
+ * on the batch's command buffer is encoded into the segment's own buffer instead of the ring; nvn_rec_seg_join, on
+ * the thread that records the batch, hands the whole segment to the recorder as one record, which makes its calls in
+ * the order they were encoded. Joining segments in range order gives the driver the calls of a serial replay in the
+ * same order with the same arguments. Check mode hashes a joined segment's calls as if they had been encoded in place.
+ */
+typedef struct nvn_rec_seg nvn_rec_seg;
+/** @brief A new, empty segment (NULL when out of memory). Any thread; free with nvn_rec_seg_free once joined and drained. */
+nvn_rec_seg *nvn_rec_seg_new(void);
+void nvn_rec_seg_free(nvn_rec_seg *s);
+/**
+ * @brief On the thread that records the batch: whether segments can be joined into the batch now (it is recorded with
+ * the recorder, outside the RELIFT_NVN_SPLIT modes); when false, ranges are replayed in place, serially.
+ */
+bool nvn_rec_seg_ready(void);
+/**
+ * @brief Readies s for a range of the batch on command buffer cb (the owner calls it when it hands the range out); a
+ * segment that has been joined must be drained (nvn_rec_seg_done) before it is used again.
+ */
+void nvn_rec_seg_reset(nvn_rec_seg *s, VkCommandBuffer cb);
+/** @brief The calling thread's VK() calls go to s until nvn_rec_seg_end (worker threads). */
+void nvn_rec_seg_begin(nvn_rec_seg *s);
+void nvn_rec_seg_end(void);
+/** @brief Whether the calling thread records into a segment. */
+bool nvn_rec_seg_active(void);
+/**
+ * @brief Whether s holds all of its range's calls: false when a call could not be encoded (another command buffer or a
+ * record too big; nothing reached the driver), and then s must not be joined: the owner replays the range in place. A
+ * vkCmd* with no encoder, a command buffer's begin, end or reset, or a call that drains the recorder made while a
+ * thread records into a segment is a fault of the range's split: it is reported and the process stops, since the
+ * call reached the driver out of order.
+ */
+bool nvn_rec_seg_ok(const nvn_rec_seg *s);
+/** @brief Calls encoded in s. */
+uint32_t nvn_rec_seg_calls(const nvn_rec_seg *s);
+/** @brief On the thread that records the batch: puts s's calls into the batch after every call before (false: not ready). */
+bool nvn_rec_seg_join(nvn_rec_seg *s);
+/** @brief Whether the recorder has made every call of joined segment s (it may be reset or freed). */
+bool nvn_rec_seg_done(const nvn_rec_seg *s);
+
 /** @brief The recorder's counts since the start. */
 typedef struct nvn_rec_stats {
     /** @brief Batches started with the recorder, calls encoded, calls made at once, drains that waited, waits for the recorder. */
