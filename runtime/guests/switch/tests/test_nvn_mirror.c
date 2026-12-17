@@ -6137,8 +6137,10 @@ TEST(nvn_memory_reporting_preserves_pool_migration)
     CHECK(nvn_pools_may_mirror(true));
     CHECK_EQ(rl_settings_set("gpu.profile", "true"), RL_SETTING_OK);
     CHECK_EQ(rl_settings_set("gpu.profile_memory", "true"), RL_SETTING_OK);
-    rl_gpumem_reset();
+    /* A reset disables accounting until timestamp pools are ready. */
     nvn_gpuprof_reset();
+    CHECK(!rl_gpumem_on());
+    CHECK(nvn_gpuprof_on());
     CHECK(rl_gpumem_on());
     CHECK(nvn_pools_may_mirror(true));
     nvn_pool_migrate_force(0);
