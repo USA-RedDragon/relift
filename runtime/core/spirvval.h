@@ -16,6 +16,14 @@
 #define RL_SPIRV_VAL_ENV "RELIFT_SPIRV_VAL"
 
 /**
+ * @brief Opt in to a validation cache in an existing trusted private directory (Linux desktop only).
+ * RELIFT_SPIRV_VAL must be an absolute ELF executable path with no shell syntax, optionally followed by
+ * ` --target-env vulkan1.3 -`. Other commands always validate. Exact module bytes, command and executable content
+ * select entries. Use a fresh directory when the validator's shared libraries or validation environment change.
+ */
+#define RL_SPIRV_VAL_CACHE_ENV "RELIFT_SPIRV_VAL_CACHE"
+
+/**
  * @brief Pipes the n words at w to the validator RELIFT_SPIRV_VAL names and aborts with what's name when it rejects
  * them. Does nothing without RL_CHECKS, without the variable, or on hosts that cannot start a process.
  */
