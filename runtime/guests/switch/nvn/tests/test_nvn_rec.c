@@ -1133,3 +1133,143 @@ TEST(nvn_recorder_segments_stay_in_order_over_many_parallel_batches)
     }
     g.fns = saved;
 }
+
+/* ---- Segments with sets made on the recorder: segment-local ids, a block of the batch's ids at the join ---- */
+
+#define SSEG_DRAWS 24u
+
+/** @brief Draw i of batch b as split_scene makes it (sets new, or the sets of two draws before bound again). */
+static void sseg_draw(VkCommandBuffer cb, uint32_t b, uint32_t i, uint32_t k, VkDescriptorSet keep[][2])
+{
+    static const VkDescriptorSetLayout lay[2] = { (VkDescriptorSetLayout)(uintptr_t)0x41, (VkDescriptorSetLayout)(uintptr_t)0x42 };
+    VkDescriptorSet sets[3] = { NULL, NULL, (VkDescriptorSet)H(0x600) };
+    if (i % 3 == 2) {
+        sets[0] = keep[i - 2][0], sets[1] = keep[i - 2][1];
+    } else {
+        nvn_buffer_write writes[3];
+        VkDescriptorBufferInfo bufs[3] = { { (VkBuffer)H(0x1200), k * 256ull, 256 },
+                                           { (VkBuffer)H(0x1201), k * 16ull, 64 },
+                                           { (VkBuffer)H(0x1202), 0, VK_WHOLE_SIZE } };
+        static const uint8_t which[3] = { 0, 1, 1 };
+        for (uint32_t w = 0; w < 3; w++)
+            writes[w] = (nvn_buffer_write){ bufs[w], w, 0, which[w], w == 2 };
+        CHECK_EQ(nvn_rec_sets(b % 2, lay, 3, writes, sets), NVN_REC_SETS_OK);
+    }
+    keep[i][0] = sets[0], keep[i][1] = sets[1];
+    VK(vkCmdBindDescriptorSets)(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, (VkPipelineLayout)H(0x700), 0, 3, sets, 0, NULL);
+    VK(vkCmdDraw)(cb, 3, 1, k, 0);
+}
+
+typedef struct {
+    VkCommandBuffer cb;
+    uint32_t b, w, nranges;
+    nvn_rec_seg **segs;
+    int *ready;
+} sseg_job;
+
+static void *sseg_worker(void *arg)
+{
+    sseg_job *j = arg;
+    for (uint32_t r = j->w; r < j->nranges; r += SEG_WORKERS) {
+        VkDescriptorSet keep[SSEG_DRAWS][2];
+        nvn_rec_seg_begin(j->segs[r]);
+        for (uint32_t i = 0; i < SSEG_DRAWS; i++)
+            sseg_draw(j->cb, j->b, i, j->b * 10000 + r * SSEG_DRAWS + i, keep);
+        nvn_rec_seg_end();
+        __atomic_store_n(&j->ready[r], 1, __ATOMIC_RELEASE);
+    }
+    return NULL;
+}
+
+/** @brief 4 batches of ranges of 24 draws, serially or on SEG_WORKERS threads; the driver hash and the draws' sets. */
+static void sseg_run(bool par, uint64_t *h, uint64_t *seen, uint32_t *draws)
+{
+    enum { RANGES = 20 };
+    memset(&drv, 0, sizeof drv);
+    memset(&ds, 0, sizeof ds);
+    drv.h = 0xcbf29ce484222325ull;
+    drv.main = pthread_self();
+    nvn_rec_test_mode(1, true);
+    nvn_rec_split_test_mode(1);
+    static nvn_rec_seg *segs[RANGES];
+    static int ready[RANGES];
+    for (uint32_t r = 0; r < RANGES; r++)
+        if (!segs[r])
+            CHECK((segs[r] = nvn_rec_seg_new()) != NULL);
+    for (uint32_t b = 0; b < 4; b++) {
+        VkCommandBuffer cb = (VkCommandBuffer)H(0x77 + b % 2);
+        VkCommandBufferBeginInfo bi = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
+        nvn_rec_sets_reset(b % 2);
+        VK(vkResetCommandBuffer)(cb, 0);
+        VK(vkBeginCommandBuffer)(cb, &bi);
+        nvn_rec_start(cb);
+        if (!par) {
+            for (uint32_t r = 0; r < RANGES; r++) {
+                VkDescriptorSet keep[SSEG_DRAWS][2];
+                for (uint32_t i = 0; i < SSEG_DRAWS; i++)
+                    sseg_draw(cb, b, i, b * 10000 + r * SSEG_DRAWS + i, keep);
+            }
+        } else {
+            CHECK(nvn_rec_seg_ready());
+            for (uint32_t r = 0; r < RANGES; r++) {
+                CHECK(nvn_rec_seg_done(segs[r]));
+                nvn_rec_seg_reset(segs[r], cb);
+                ready[r] = 0;
+            }
+            pthread_t th[SEG_WORKERS];
+            sseg_job jobs[SEG_WORKERS];
+            for (uint32_t w = 0; w < SEG_WORKERS; w++) {
+                jobs[w] = (sseg_job){ cb, b, w, RANGES, segs, ready };
+                CHECK_EQ(pthread_create(&th[w], NULL, sseg_worker, &jobs[w]), 0);
+            }
+            for (uint32_t r = 0; r < RANGES; r++) {
+                while (!__atomic_load_n(&ready[r], __ATOMIC_ACQUIRE))
+                    sched_yield();
+                CHECK(nvn_rec_seg_ok(segs[r]));
+                CHECK(nvn_rec_seg_join(segs[r]));
+            }
+            for (uint32_t w = 0; w < SEG_WORKERS; w++)
+                pthread_join(th[w], NULL);
+        }
+        VK(vkEndCommandBuffer)(cb);
+    }
+    *h = drv.h;
+    *draws = ds.draws;
+    memcpy(seen, ds.seen, sizeof ds.seen);
+    nvn_rec_split_test_mode(-1);
+    nvn_rec_test_mode(-1, true);
+}
+
+/** Sets a worker's segment makes on the recorder get the same real sets, in the same order, as made in place. */
+TEST(nvn_recorder_segment_sets_take_the_batch_ids_of_their_place)
+{
+    vkf_fns saved = g.fns;
+    install();
+    SET(vkCreateDescriptorPool, f_create_pool);
+    SET(vkResetDescriptorPool, f_reset_pool);
+    SET(vkAllocateDescriptorSets, f_alloc_sets);
+    SET(vkUpdateDescriptorSets, f_update_sets);
+    SET(vkCmdBindDescriptorSets, f_bind_sets2);
+    SET(vkCmdDraw, f_draw2);
+    static uint64_t s_ser[4096], s_par[4096];
+    uint64_t h_ser, h_par;
+    uint32_t d_ser, d_par;
+    sseg_run(false, &h_ser, s_ser, &d_ser);
+    uint32_t virt_ser = ds.virt;
+    for (int it = 0; it < 10; it++) {
+        sseg_run(true, &h_par, s_par, &d_par);
+        CHECK_EQ(d_par, d_ser);
+        CHECK_EQ(h_par, h_ser);
+        CHECK_EQ(ds.virt, 0u);
+        CHECK(!memcmp(s_par, s_ser, sizeof s_ser));
+    }
+    g.fns = saved;
+    CHECK_EQ(d_ser, 4u * 20u * SSEG_DRAWS);
+    CHECK_EQ(virt_ser, 0u);
+    /* each draw bound the set holding its own offset, or the one of two draws before */
+    for (uint32_t i = 0; i < d_ser && i < 4096; i++) {
+        uint32_t k = (i / (20 * SSEG_DRAWS)) * 10000 + i % (20 * SSEG_DRAWS);
+        uint32_t own = i % 3 == 2 ? k - 2 : k;
+        CHECK_EQ(s_ser[i], own * 256ull);
+    }
+}
