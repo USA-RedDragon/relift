@@ -522,6 +522,8 @@ static void enter(rl_ctx *c, uint64_t next)
 /* Most interrupt entries open at once (a handler that never returns to the
  * code it interrupted and never switches threads). */
 #define IRQ_DEPTH 32u
+#define GC_RFI_CLOSE UINT32_C(0x4743434c)
+#define GC_IRQ_SWITCH UINT32_C(0x47435357)
 static uint32_t g_irq_depth;
 /* The RFI exit Sync must account time, but its IRQ is taken by the entry
  * close after the handler has returned, not recursively inside that Sync. */
@@ -542,9 +544,24 @@ static uint32_t interrupt_vector(void)
     return vector;
 }
 
+static uint64_t irq_redirect(rl_ctx *c, uint64_t target, uint32_t kind)
+{
+    c->pend.kind = RL_PEND_REDIRECT;
+    c->pend.pc = target;
+    c->pend.sp = RL_SP_NONE;
+    c->pend.code = kind;
+    return RL_IRQ_REDIRECT;
+}
+
 uint64_t rl_gc_irq(rl_ctx *c, uint8_t *mem, uint64_t next)
 {
-    if (!(c->msr & MSR_EE) || (g_rfi_close_depth && g_rfi_close_depth == g_irq_depth))
+    /* A marked RFI exit Sync has already advanced devices. Unwind its
+     * lifted callers before sampling another IRQ, including with EE clear. */
+    if (g_rfi_close_depth && g_rfi_close_depth == g_irq_depth) {
+        g_rfi_close_depth = 0;
+        return irq_redirect(c, next, GC_RFI_CLOSE);
+    }
+    if (!(c->msr & MSR_EE))
         return RL_NO_IRQ;
     uint32_t vector = interrupt_vector();
     return vector ? exception(c, mem, next, vector, 0) : RL_NO_IRQ;
@@ -552,71 +569,81 @@ uint64_t rl_gc_irq(rl_ctx *c, uint8_t *mem, uint64_t next)
 
 static uint64_t exception(rl_ctx *c, uint8_t *mem, uint64_t next, uint32_t vector, uint32_t cause)
 {
-retry_exception:
-    if (g_irq_depth >= IRQ_DEPTH) {
-        rl_guest_fatal(c, "gc", "%u interrupt entries are open at once; a handler neither returns nor switches threads", g_irq_depth);
-        return RL_IRQ_REDIRECT;
-    }
-    enter(c, next);
-    c->spr[spr_slot(27)] |= cause;
-    /* BS2 installs single-instruction rfi stubs until the guest copies its
-     * own handlers. Never skip a guest handler at the same address. */
-    const uint8_t *p = rl_gc_mem1(g_m) + vector;
-    if (p[0] == 0x4c && !p[1] && !p[2] && p[3] == 0x64) {
-        c->msr = (c->msr & 0x783f0000u) | (c->spr[spr_slot(27)] & 0x87c0ffffu);
-        c->msr &= ~0x40000u;
-        c->pc = next;
-        return RL_NO_IRQ;
-    }
-    /* The handler runs as a nested call. Its rfi is a return (the Gekko
-     * frontend lifts it so): to next closes the entry; anywhere else is a
-     * thread switch, which drops every host frame above the run loop and goes
-     * on at the target (docs/abi.md, "The Gekko"). */
-    g_irq_depth++;
-    uint64_t pc = vector;
-    uint64_t to;
+    const uint64_t host_resume = next;
+    uint64_t resume = next;
+    bool leave_host = false;
     for (;;) {
-        c->pc = pc;
-        to = rl_lookup(c, pc)(c, mem);
-        if (to == RL_PENDING && c->pend.kind == RL_PEND_REDIRECT) {
-            pc = c->pend.pc;
-            c->pend.kind = RL_PEND_NONE;
-            continue;
+        if (g_irq_depth >= IRQ_DEPTH) {
+            rl_guest_fatal(c, "gc", "%u interrupt entries are open at once; a handler neither returns nor switches threads", g_irq_depth);
+            return RL_IRQ_REDIRECT;
         }
-        break;
-    }
-    if (g_rfi_close_depth == g_irq_depth)
-        g_rfi_close_depth = 0;
-    g_irq_depth--;
-    if (to == RL_PENDING)
-        return RL_IRQ_REDIRECT;
-    if (to == next) {
-        c->pc = next;
-        /* The handler's rfi set MSR from SRR1: an interrupt still raised (another source, or one that came during
-         * the handler) goes in now, before the instruction at next, as on the 750. */
+        enter(c, resume);
+        c->spr[spr_slot(27)] |= cause;
+        /* BS2's literal RFI cannot acknowledge a level source. Retire it once,
+         * preserving an already-required host unwind rather than spinning. */
+        const uint8_t *p = rl_gc_mem1(g_m) + vector;
+        if (p[0] == 0x4c && !p[1] && !p[2] && p[3] == 0x64) {
+            c->msr = (c->msr & 0x783f0000u) | (c->spr[spr_slot(27)] & 0x87c0ffffu);
+            c->msr &= ~0x40000u;
+            c->pc = resume;
+            break;
+        }
+        g_irq_depth++;
+        uint64_t pc = vector, to;
+        bool inherited_switch = false;
+        for (;;) {
+            c->pc = pc;
+            to = rl_lookup(c, pc)(c, mem);
+            if (to == RL_PENDING && c->pend.kind == RL_PEND_REDIRECT) {
+                if (c->pend.code == GC_RFI_CLOSE || c->pend.code == GC_IRQ_SWITCH) {
+                    inherited_switch = c->pend.code == GC_IRQ_SWITCH;
+                    to = c->pend.pc;
+                    c->pend.kind = RL_PEND_NONE;
+                    c->pend.code = 0;
+                    break;
+                }
+                /* An ordinary local branch is not an architectural RFI. */
+                pc = c->pend.pc;
+                c->pend.kind = RL_PEND_NONE;
+                continue;
+            }
+            break;
+        }
+        if (g_rfi_close_depth == g_irq_depth)
+            g_rfi_close_depth = 0;
+        g_irq_depth--;
+        if (to == RL_PENDING)
+            return RL_IRQ_REDIRECT;
+        leave_host |= inherited_switch || to != resume;
+        resume = to;
+        c->pc = resume;
+        /* A nested switch first unwinds every older interrupt entry. Each
+         * frame pops once; the outermost closed entry owns the next pump. */
+        if (leave_host && g_irq_depth)
+            return irq_redirect(c, resume, GC_IRQ_SWITCH);
         if ((c->msr & MSR_EE) && (vector = interrupt_vector()) != 0) {
             cause = 0;
-            goto retry_exception;
+            continue;
         }
         if (rl_gc_external(g_m) || g_dec_pending)
             rl_sched_break(g_k);
+        break;
+    }
+    if (!leave_host) {
+        c->pc = host_resume;
         return RL_NO_IRQ;
     }
     g_stats.switches++;
-    g_irq_depth = 0;
-    c->pend.kind = RL_PEND_REDIRECT;
-    c->pend.pc = to;
-    c->pend.sp = RL_SP_NONE;
-    c->pend.code = 0;
-    return RL_IRQ_REDIRECT;
+    return irq_redirect(c, resume, g_irq_depth ? GC_IRQ_SWITCH : 0);
 }
 
 int64_t rl_gc_rfi_written(rl_ctx *c, int64_t budget, uint64_t msr)
 {
     /* Inside an interrupt entry the entry's close takes what the return lets in (exception, below). */
-    if (g_irq_depth) {
+    if (g_irq_depth && g_k) {
         g_rfi_close_depth = g_irq_depth;
-        return budget;
+        c->time.deadline -= (uint64_t)budget;
+        return 0;
     }
     return rl_gc_msr_written_v2(c, budget, msr);
 }

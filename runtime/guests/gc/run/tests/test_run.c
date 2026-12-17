@@ -1050,6 +1050,106 @@ TEST(gc_run_an_interrupt_still_pending_when_a_handler_returns_is_taken_before_th
     rl_gc_destroy(m);
 }
 
+static int64_t switch_rfi_budget;
+static bool switch_masked, switch_via_bl, switch_nested;
+static uint64_t switch_dec_to, switch_bl_ra;
+
+static uint64_t switch_ext_vec(rl_ctx *c, uint8_t *mem)
+{
+    rl_gc_write(rl_gc_run_machine(), RL_GC_PI_INTMR, 4, 0);
+    g_seen_ext++;
+    if (switch_nested) {
+        uint32_t enabled = c->msr | 0x8000u;
+        budget_from_now(c, 1);
+        int64_t left = rl_gc_msr_written_v2(c, 1, enabled);
+        c->msr = enabled;
+        c->time.budget = left - 1;
+        if (rl_sync(c, mem, 0x504) != RL_OK)
+            return RL_PENDING;
+        c->r[6]++; /* a nested context switch must abandon this continuation */
+    }
+    c->spr[spr_slot_of(26)] = 0x80003600u;
+    if (switch_masked)
+        c->spr[spr_slot_of(27)] &= ~0x8000u;
+    budget_from_now(c, switch_rfi_budget);
+    uint64_t to = rfi_prog(c, mem);
+    if (!switch_via_bl)
+        return to;
+    /* The emitted BL caller tests the raw callee result before falling
+     * through. A tagged close must propagate even when SRR0 equals its RA. */
+    if (to != switch_bl_ra)
+        return rl_ppc_ret_elsewhere(c, to, 0x500);
+    c->r[5]++;
+    return srr0_of(c);
+}
+
+static uint64_t switch_dec_vec(rl_ctx *c, uint8_t *mem)
+{
+    g_seen_srr0 = srr0_of(c);
+    g_seen_r3 = c->r[3];
+    g_seen++;
+    c->spr[spr_slot_of(26)] = switch_dec_to;
+    return rfi_prog(c, mem);
+}
+
+static uint64_t switch_target_a(rl_ctx *c, uint8_t *mem)
+{
+    c->r[4] = 1;
+    return rfi_target(c, mem);
+}
+
+static uint64_t switch_target_c(rl_ctx *c, uint8_t *mem)
+{
+    c->r[4] = 2;
+    return rfi_target(c, mem);
+}
+
+TEST(gc_run_rfi_redirect_takes_pending_irq_before_the_new_target)
+{
+    static const rl_fn_entry switch_fns[] = {
+        {0x500, 4, 0, switch_ext_vec}, {0x900, 4, 0, switch_dec_vec},
+        {0x80003600, 8, 0, rfi_target}, {0x80003700, 8, 0, chain_prog},
+        {0x80003704, 4, 0, switch_target_a}, {0x80003800, 4, 0, switch_target_c}
+    };
+    for (unsigned scenario = 0; scenario < 8; scenario++) {
+        rl_gc *m;
+        rl_ctx *c;
+        rl_sched *s;
+        rfi_setup(switch_fns, 6, &m, &c, &s);
+        switch_rfi_budget = scenario == 0 || scenario == 6 ? 1 : 17;
+        switch_masked = scenario == 4;
+        switch_via_bl = scenario == 5 || scenario == 6;
+        switch_nested = scenario == 7;
+        switch_bl_ra = scenario == 5 ? 0x80003600 : 0x80003800;
+        switch_dec_to = scenario == 2 || scenario == 7 ? 0x80003800 :
+                        scenario == 3 ? 0x80003704 : 0x80003600;
+        rl_ppc_sup(c, g_space, RL_PPC_SUP_DEC_WRITE, 0, 1);
+        rl_sched_stall(g_rfi_clock, 1000);
+        rl_gc_write(m, RL_GC_PI_INTMR, 4, RL_GC_PI_PE_FINISH);
+        rl_gc_write(m, RL_GC_PE_CTRL, 2, 2);
+        rl_gc_pe_finish(m);
+        c->msr = 0xa032;
+        c->lr = 0x9000;
+        c->r[3] = 0;
+        g_seen = g_seen_ext = 0;
+        budget_from_now(c, 1);
+        CHECK_EQ(rl_call_guest(c, g_space, 0x80003700), RL_OK);
+        CHECK_EQ(g_seen_ext, 1);
+        CHECK_EQ(g_seen, switch_masked ? 0 : 1);
+        if (!switch_masked) {
+            CHECK_EQ(g_seen_srr0, switch_nested ? 0x504 : 0x80003600);
+            CHECK_EQ(g_seen_r3, 0);
+        }
+        CHECK_EQ(c->r[3], 1);
+        CHECK_EQ(c->r[4], scenario == 2 || scenario == 7 ? 2 : scenario == 3 ? 1 : 0);
+        CHECK_EQ(c->r[5], 0);
+        CHECK_EQ(c->r[6], 0);
+        rl_gc_run_clock(NULL);
+        rl_sched_destroy(s);
+        rl_gc_destroy(m);
+    }
+}
+
 static unsigned level_returns;
 static uintptr_t level_low, level_high;
 
