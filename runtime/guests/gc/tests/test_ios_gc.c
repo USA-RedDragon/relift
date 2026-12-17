@@ -3,6 +3,7 @@
 #include "runner.h"
 #include "ios.h"
 #include "hollywood.h"
+#include "gc_int.h"
 #include <relift/settings.h>
 #include <stdlib.h>
 
@@ -36,6 +37,9 @@ TEST(wii_ios_hollywood)
         rl_gc_write(m,ipc+4,4,1);
         CHECK_EQ(rl_gc_read(m,ipc+4,4)&6,2);
         rl_gc_write(m,ipc+4,4,2);
+        /* The reply comes 4000 time base ticks after the request. */
+        CHECK_EQ(rl_gc_read(m,ipc+4,4)&6,0);
+        rl_gc_set_now(m,rl_ios_next(m->ios));
         CHECK_EQ(rl_gc_read(m,ipc+4,4)&6,4);
         CHECK_EQ(rl_gc_read(m,ipc+8,4),req);
         CHECK_EQ(p[3],8);CHECK_EQ(p[7],fd);CHECK_EQ(p[11],1);

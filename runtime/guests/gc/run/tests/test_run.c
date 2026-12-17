@@ -677,16 +677,19 @@ TEST(gc_run_a_physical_address_runs_the_lifted_code_of_its_cached_alias)
 }
 
 /* SRR0 and the interrupt count seen by the decrementer vector below. */
-static uint64_t g_seen_srr0;
-static int g_seen;
+static uint64_t g_seen_srr0, g_seen_r3;
+static int g_seen, g_seen_ext;
 
-static uint64_t srr0_of(const rl_ctx *c)
+/* The rl_ctx.spr slot of SPR number n. */
+static int spr_slot_of(unsigned n)
 {
-#define X(k, name, num) if ((num) == 26) return c->spr[(k)];
+#define X(k, name, num) if ((num) == n) return (k);
     RL_PPC_SPR_SLOTS(X)
 #undef X
     return 0;
 }
+
+static uint64_t srr0_of(const rl_ctx *c) { return c->spr[spr_slot_of(26)]; }
 
 /* Two guest threads share a CPU. Their scheduler clears MSR[FP] on switching;
  * only the guest's unavailable handler saves the previous owner's FP state. */
@@ -777,8 +780,9 @@ static uint64_t dec_vec(rl_ctx *c, uint8_t *mem)
 
 /* 0x80003300, shaped as the emitter writes it: 200 cycles with MSR[EE]
  * clear, a sync point (the decrementer fires there but is not taken), then
- * `mtmsr` setting EE with the intrinsic after it and its sync point, then
- * one more instruction (r3 += 1) and a return to LR. */
+ * `mtmsr` setting EE with its sync point, then one more instruction (r3 += 1)
+ * and a return to LR. The emitter writes an instruction's registers back
+ * after its intrinsics, so the intrinsic runs before the new MSR is stored. */
 static uint64_t ee_prog(rl_ctx *c, uint8_t *mem)
 {
     int64_t budget = c->time.budget;
@@ -789,8 +793,8 @@ static uint64_t ee_prog(rl_ctx *c, uint8_t *mem)
             return RL_PENDING;
         budget = c->time.budget;
     }
+    budget = rl_gc_msr_written(c, budget, c->msr | 0x8000u);
     c->msr |= 0x8000u;
-    budget = rl_gc_msr_written(c, budget);
     budget -= 1;
     if (budget <= 0) {
         c->time.budget = budget;
@@ -851,6 +855,177 @@ TEST(gc_run_an_interrupt_pending_when_mtmsr_sets_ee_is_taken_at_the_next_instruc
     rl_gc_destroy(m);
 }
 
+/* 0x80003500, shaped as the emitter writes an rfi outside an interrupt entry (libogc's __PPCContextJump in thread
+ * context): MSR from SRR1 with EE set, the rfi check, then the block's exit sync at the rfi's target (SRR0), and a
+ * return there. 0x80003600: r3 += 1, then a return to LR. */
+static uint64_t rfi_prog(rl_ctx *c, uint8_t *mem)
+{
+    int64_t budget = c->time.budget;
+    uint64_t msr = c->spr[spr_slot_of(27)], target = c->spr[spr_slot_of(26)];
+    budget = rl_gc_rfi_written(c, budget, msr);
+    c->msr = msr;
+    budget -= 1;
+    if (budget <= 0) {
+        c->time.budget = budget;
+        if (rl_sync(c, mem, target) != RL_OK)
+            return RL_PENDING;
+        budget = c->time.budget;
+    }
+    c->time.budget = budget;
+    return target;
+}
+static uint64_t rfi_target(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    c->r[3] += 1;
+    c->time.budget -= 1;
+    return c->lr;
+}
+/* The decrementer vector: records SRR0 and r3 (whether the target ran first), then rfi's back. */
+static uint64_t dec_vec_r3(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    g_seen_srr0 = srr0_of(c);
+    g_seen_r3 = c->r[3];
+    g_seen++;
+    c->msr = c->spr[spr_slot_of(27)]; /* rfi: MSR from SRR1 */
+    return g_seen_srr0;
+}
+
+static const rl_fn_entry rfi_fns[] = {
+    {0x00000900u, 4, 0, dec_vec_r3}, {0x80003500u, 4, 0, rfi_prog}, {0x80003600u, 8, 0, rfi_target}};
+
+static rl_sched_cpu *g_rfi_clock;
+
+/* A budget of n cycles from the clock's present cycle (the cycle is deadline - budget, so both move together). */
+static void budget_from_now(rl_ctx *c, int64_t n)
+{
+    uint64_t now = rl_sched_cycles(g_rfi_clock);
+    c->time.deadline = now + (uint64_t)n;
+    c->time.budget = n;
+}
+static void rfi_setup(const rl_fn_entry *entries, uint32_t count, rl_gc **mp, rl_ctx **cp, rl_sched **schedp)
+{
+    static const rl_guest_desc desc = {.name = "gc-test", .page_size = 0x1000, .address_bits = 32, .tick_hz = RL_GC_CPU_HZ};
+    CHECK_EQ(rl_core_init(&desc, rl_ppc_cpu()), 0);
+    rl_units_reset();
+    static rl_unit u;
+    memset(&u, 0, sizeof u);
+    u.abi_version = RL_ABI_VERSION;
+    u.ctx_size = sizeof(rl_ctx);
+    u.fn_count = count;
+    u.fns = entries;
+    u.name = "gc-test-rfi";
+    static const rl_unit *list[1];
+    list[0] = &u;
+    CHECK_EQ(rl_units_register(list, 1), 0);
+    struct rl_thread *t = rl_thread_alloc();
+    rl_thread_bind(t);
+    rl_gc *m = rl_gc_create();
+    rl_gc_run_attach(m);
+    CHECK_EQ(rl_gc_code_init(list, 1, NULL, 0), 0);
+    rl_sched_config cfg = {.slice = 1000000u};
+    rl_sched *s = rl_sched_create(&cfg);
+    rl_sched_cpu *k = rl_sched_add_cpu(s, 1);
+    CHECK(k != NULL);
+    CHECK_EQ(rl_sched_attach(k, t), 0);
+    rl_gc_run_clock(k);
+    rl_sched_run(k);
+    g_rfi_clock = k;
+    *mp = m;
+    *cp = t->ctx;
+    *schedp = s;
+}
+
+TEST(gc_run_an_interrupt_pending_when_rfi_sets_ee_is_taken_at_its_target)
+{
+    rl_gc *m;
+    rl_ctx *c;
+    rl_sched *s;
+    rfi_setup(rfi_fns, 3, &m, &c, &s);
+    c->msr = 0x2032u;
+    /* The decrementer passes 0 well before the rfi: it waits, MSR[EE] clear. */
+    rl_ppc_sup(c, g_space, RL_PPC_SUP_DEC_WRITE, 0, 1);
+    rl_sched_stall(g_rfi_clock, 1000u);
+    budget_from_now(c, 0);
+    CHECK_EQ(rl_sync(c, g_space, 0x80003500u), RL_OK);
+    CHECK_EQ(g_seen, 0); /* waiting: MSR[EE] is clear */
+    budget_from_now(c, 1000);
+    c->spr[spr_slot_of(26)] = 0x80003600u;
+    c->spr[spr_slot_of(27)] = 0xa032u;
+    g_seen = 0;
+    c->lr = 0x9000;
+    c->r[3] = 0;
+    CHECK_EQ(rl_call_guest(c, g_space, 0x80003500u), RL_OK);
+    CHECK_EQ(g_seen, 1);
+    CHECK_EQ(g_seen_srr0, 0x80003600u); /* at the rfi's target, not after the rfi */
+    CHECK_EQ(g_seen_r3, 0);              /* before the target's first instruction */
+    CHECK_EQ(c->r[3], 1);
+    rl_gc_run_clock(NULL);
+    rl_sched_destroy(s);
+    rl_gc_destroy(m);
+}
+
+/* 0x00000500: the external vector clears the PI mask (its source stays raised) and records r3, then rfi's back. */
+static uint64_t ext_vec(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    rl_gc_write(rl_gc_run_machine(), RL_GC_PI_INTMR, 4, 0);
+    g_seen_ext++;
+    c->msr = c->spr[spr_slot_of(27)];
+    return srr0_of(c);
+}
+/* 0x80003700: r3 += 1 and a return to LR; the interrupts arrive at its first sync point. */
+static uint64_t chain_prog(rl_ctx *c, uint8_t *mem)
+{
+    int64_t budget = c->time.budget - 1;
+    if (budget <= 0) {
+        c->time.budget = budget;
+        if (rl_sync(c, mem, 0x80003704u) != RL_OK)
+            return RL_PENDING;
+        budget = c->time.budget;
+    }
+    c->r[3] += 1;
+    c->time.budget = budget - 1;
+    return c->lr;
+}
+static const rl_fn_entry chain_fns[] = {
+    {0x00000500u, 4, 0, ext_vec}, {0x00000900u, 4, 0, dec_vec_r3}, {0x80003700u, 8, 0, chain_prog}};
+
+TEST(gc_run_an_interrupt_still_pending_when_a_handler_returns_is_taken_before_the_next_instruction)
+{
+    rl_gc *m;
+    rl_ctx *c;
+    rl_sched *s;
+    rfi_setup(chain_fns, 3, &m, &c, &s);
+    const uint64_t tbc = RL_GC_CPU_HZ / (RL_GC_BUS_HZ / 4u);
+    c->msr = 0xa032u;
+    /* A display interrupt raised and the decrementer past 0, both when the program's first sync point runs: the
+     * external one is taken first; when its handler returns to 0x80003704 with EE set, the decrementer's goes in at
+     * once, with SRR0 0x80003704, before the instruction there runs. */
+    rl_gc_set_now(m, 0);
+    rl_gc_write(m, RL_GC_PI_INTMR, 4, RL_GC_PI_VI);
+    rl_gc_write(m, RL_GC_VI_HTR0_LO, 2, 429u);
+    rl_gc_write(m, RL_GC_VI_DI0, 4, 0x10000000u | 263u << 16 | 430u);
+    rl_ppc_sup(c, g_space, RL_PPC_SUP_DEC_WRITE, 0x80000000u, 1);
+    rl_sched_stall(g_rfi_clock, 600u * RL_GC_VI_HALF_LINE * tbc);
+    rl_ppc_sup(c, g_space, RL_PPC_SUP_DEC_WRITE, 0, 1);
+    rl_sched_stall(g_rfi_clock, 1000u);
+    budget_from_now(c, 1);
+    g_seen = g_seen_ext = 0;
+    c->lr = 0x9000;
+    c->r[3] = 0;
+    CHECK_EQ(rl_call_guest(c, g_space, 0x80003700u), RL_OK);
+    CHECK_EQ(g_seen_ext, 1);
+    CHECK_EQ(g_seen, 1);
+    CHECK_EQ(g_seen_srr0, 0x80003704u);
+    CHECK_EQ(g_seen_r3, 0);
+    CHECK_EQ(c->r[3], 1);
+    rl_gc_run_clock(NULL);
+    rl_sched_destroy(s);
+    rl_gc_destroy(m);
+}
+
 TEST(gc_run_the_decrementer_and_time_base_count_at_the_bus_clock_over_four)
 {
     rl_gc *m = rl_gc_create();
@@ -901,6 +1076,41 @@ TEST(gc_run_the_idle_loop_waits_to_the_next_display_interrupt_line)
     CHECK_EQ(c->pend.kind, RL_PEND_REDIRECT);
     CHECK_EQ(rl_sched_cycles(k) / tbc, 525u * RL_GC_VI_HALF_LINE);
     CHECK(rl_gc_external(m));
+    rl_gc_run_clock(NULL);
+    rl_sched_destroy(s);
+    rl_gc_destroy(m);
+}
+
+static uint64_t g_ios_due;
+static uint64_t ios_next(void *user) { (void)user; return g_ios_due; }
+
+TEST(wii_run_the_idle_loop_wakes_when_the_next_ios_reply_is_due)
+{
+    static const rl_guest_desc guest = {.name = "gc-test", .page_size = 0x1000, .address_bits = 32, .tick_hz = RL_GC_CPU_HZ};
+    CHECK_EQ(rl_core_init(&guest, rl_ppc_cpu()), 0);
+    struct rl_thread *t = rl_thread_alloc();
+    rl_thread_bind(t);
+    rl_gc *m = rl_gc_create_model(RL_GC_WII);
+    rl_gc_run_attach(m);
+    rl_sched_config cfg = {.slice = 1000000u};
+    rl_sched *s = rl_sched_create(&cfg);
+    rl_sched_cpu *k = rl_sched_add_cpu(s, 1);
+    CHECK(k != NULL);
+    CHECK_EQ(rl_sched_attach(k, t), 0);
+    rl_gc_run_clock(k);
+    rl_sched_run(k);
+    rl_ctx *c = t->ctx;
+    const uint64_t tbc = RL_WII_CPU_HZ / (RL_WII_BUS_HZ / 4u);
+    rl_gc_set_now(m, 0);
+    /* No display interrupt, the decrementer off: only an IOS reply 4000 ticks out can end the wait. */
+    rl_ppc_sup(c, g_space, RL_PPC_SUP_DEC_WRITE, 0x80000000u, 1);
+    rl_gc_ipc_bind_next(m, NULL, ios_next);
+    g_ios_due = 4000;
+    c->msr = 0x2032u | 0x8000u;
+    c->pc = 0x80003100u;
+    CHECK_EQ(rl_gc_halt(c, g_space), RL_PENDING);
+    CHECK_EQ(rl_sched_cycles(k) / tbc, 4000u);
+    rl_gc_ipc_bind_next(m, NULL, NULL);
     rl_gc_run_clock(NULL);
     rl_sched_destroy(s);
     rl_gc_destroy(m);

@@ -76,6 +76,9 @@ impl Default for Gekko {
 /// The intrinsic after an MSR write: ends the budget when the write lets
 /// a pending interrupt in (`rl_gc_msr_written`).
 pub const MSR_WRITTEN: &str = "gc.msr_written";
+/// After rfi writes MSR (the value as its one argument): the run layer's
+/// rl_gc_rfi_written.
+pub const RFI_WRITTEN: &str = "gc.rfi_written";
 
 /// Identity on the loaded word; generated code can also advance its clock.
 pub const POLL_ZERO: &str = "gc.poll_zero";
@@ -199,12 +202,22 @@ impl Frontend for Gekko {
         // An MSR write that enables an interrupt already pending is taken at
         // the next instruction: the intrinsic ends the budget then, so the
         // sync point below enters it (as hardware does after mtmsr).
-        if b.insts
-            .iter()
-            .any(|i| matches!(i.op, Op::Set(r, _) if r == relift_cpu_ppc::regs::MSR))
-        {
+        // It gets the value written: lifted code stores an instruction's
+        // registers after its intrinsics, so MSR itself is still the old one.
+        // rfi gets its own check: its block's exit sync point is at its
+        // target (SRR0), where an interrupt it lets in is taken outside an
+        // interrupt entry; inside one, the run layer's close takes it.
+        if let Some(msr) = b.insts.iter().rev().find_map(|i| match i.op {
+            Op::Set(r, v) if r == relift_cpu_ppc::regs::MSR => Some(v),
+            _ => None,
+        }) {
+            let name = if word.is_some_and(is_rfi) {
+                RFI_WRITTEN
+            } else {
+                MSR_WRITTEN
+            };
             b.insts.push(Inst {
-                op: Op::intrinsic(MSR_WRITTEN, Vec::new()),
+                op: Op::intrinsic(name, vec![msr]),
                 width: None,
             });
         }
@@ -305,8 +318,15 @@ impl Frontend for Gekko {
         {
             return Some(expr);
         }
-        if name == MSR_WRITTEN {
-            return Some(format!("({BUDGET} = rl_gc_msr_written(c, {BUDGET}), 0)"));
+        if let (MSR_WRITTEN | RFI_WRITTEN, [msr]) = (name, args) {
+            let f = if name == RFI_WRITTEN {
+                "rl_gc_rfi_written"
+            } else {
+                "rl_gc_msr_written"
+            };
+            return Some(format!(
+                "({BUDGET} = {f}(c, {BUDGET}, (uint64_t)({msr})), 0)"
+            ));
         }
         // The quantized loads and stores (and the byte-wise ones) reach the
         // machine's devices too: psq_st to the gather pipe is how libogc
@@ -326,7 +346,7 @@ impl Frontend for Gekko {
     }
 
     fn clocked_intrinsic(&self, name: &str) -> bool {
-        matches!(name, MSR_WRITTEN | POLL_ZERO)
+        matches!(name, MSR_WRITTEN | RFI_WRITTEN | POLL_ZERO)
     }
 
     fn intrinsic_list(&self) -> &'static [IntrinsicSig] {
@@ -342,11 +362,13 @@ impl Frontend for Gekko {
                         result: true,
                     }),
             );
-            v.push(IntrinsicSig {
-                name: MSR_WRITTEN,
-                args: 0,
-                result: false,
-            });
+            for name in [MSR_WRITTEN, RFI_WRITTEN] {
+                v.push(IntrinsicSig {
+                    name,
+                    args: 1,
+                    result: false,
+                });
+            }
             v.push(IntrinsicSig {
                 name: POLL_ZERO,
                 args: 2,
@@ -583,6 +605,61 @@ mod tests {
             other[index] = replacement;
             assert!(!skips(&other));
         }
+    }
+
+    /// The emitter stores an instruction's registers after its intrinsics,
+    /// so the MSR-written check gets the value mtmsr writes, not MSR.
+    #[test]
+    fn the_msr_written_check_receives_the_value_mtmsr_writes() {
+        let b = lift(0x7C80_0124); // mtmsr r4
+        let set = b
+            .insts
+            .iter()
+            .find_map(|i| match i.op {
+                Op::Set(r, v) if r == relift_cpu_ppc::regs::MSR => Some(v),
+                _ => None,
+            })
+            .expect("mtmsr sets MSR");
+        let call = b
+            .insts
+            .iter()
+            .find_map(|i| match &i.op {
+                Op::Intrinsic(call) if call.name == MSR_WRITTEN => Some(call.args.clone()),
+                _ => None,
+            })
+            .expect("the check");
+        assert_eq!(call, [set]);
+        assert_eq!(
+            Gekko::default()
+                .intrinsic(MSR_WRITTEN, &["v7".into()])
+                .as_deref(),
+            Some("(budget = rl_gc_msr_written(c, budget, (uint64_t)(v7)), 0)")
+        );
+    }
+
+    /// rfi sets MSR from SRR1 and gets its own check: outside an interrupt
+    /// entry the block's exit sync point, at the rfi's target (SRR0), takes
+    /// an interrupt the new MSR lets in; inside one the entry's close does.
+    #[test]
+    fn rfi_checks_the_msr_it_writes_with_the_rfi_check() {
+        let b = lift(0x4C00_0064);
+        let names: Vec<_> = b
+            .insts
+            .iter()
+            .filter_map(|i| match &i.op {
+                Op::Intrinsic(call) => Some(call.name),
+                _ => None,
+            })
+            .collect();
+        assert!(names.contains(&RFI_WRITTEN));
+        assert!(!names.contains(&MSR_WRITTEN));
+        assert_eq!(
+            Gekko::default()
+                .intrinsic(RFI_WRITTEN, &["v3".into()])
+                .as_deref(),
+            Some("(budget = rl_gc_rfi_written(c, budget, (uint64_t)(v3)), 0)")
+        );
+        assert!(Gekko::default().clocked_intrinsic(RFI_WRITTEN));
     }
 
     #[test]
