@@ -200,7 +200,7 @@ impl Review {
                 1,
             ),
             (
-                "Game features",
+                "Program features",
                 if info.is_project {
                     "Project settings"
                 } else if guest == "linux" {

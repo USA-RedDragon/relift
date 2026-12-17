@@ -383,11 +383,20 @@ fn balanced_title(p: &egui::Painter, title: &str, font: &egui::FontId, width: f3
 
 type Action = (&'static str, fn(String) -> QueueEvent);
 const ACTIONS: [Action; 4] = [
-    ("Game settings", QueueEvent::GameSettings),
+    ("Program settings", QueueEvent::GameSettings),
     ("Mods", QueueEvent::Mods),
     ("Build settings", QueueEvent::BuildSettings),
     ("Runtime", QueueEvent::Runtime),
 ];
+
+#[test]
+fn executable_actions_use_program_settings_without_changing_the_actions() {
+    assert_eq!(ACTIONS[0].0, "Program settings");
+    assert!(matches!(
+        (ACTIONS[0].1)("example".into()),
+        QueueEvent::GameSettings(_)
+    ));
+}
 
 mod components_view;
 pub(crate) mod gamepad;

@@ -197,7 +197,7 @@ fn library_activity_and_preferences() {
         w.press(DPadRight);
         w.check("grid", "Project 2");
         w.press(West);
-        w.check("game-settings-menu", "Game settings");
+        w.check("game-settings-menu", "Program settings");
         w.press(South);
         w.check("game-settings-no-profile", "Done");
         assert_eq!(w.jobs.1.pop(), Some(QueueEvent::GameSettings("2".into())));
