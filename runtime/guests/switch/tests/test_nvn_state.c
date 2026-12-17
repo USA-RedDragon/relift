@@ -1745,8 +1745,10 @@ TEST(nvn_worker_pool_migration_precedes_the_next_range)
     nvn_vk_par_counts(&t1, &j1);
     CHECK_EQ(nvn_pool_stored_setting_reads() - reads, 1u);
     CHECK(!due[0] && !due[1]);
-    CHECK_EQ(t1 - t0, 2u);
-    CHECK_EQ(joins[0], 0u);
+    /* The first submission splits after the store; only its tail may
+     * join. The next submission can join both fills as a single range. */
+    CHECK_EQ(t1 - t0, 3u);
+    CHECK_EQ(joins[0], NVN_TEST_JOINS(1));
     CHECK_EQ(joins[1], NVN_TEST_JOINS(1));
 }
 
@@ -2149,7 +2151,15 @@ static void array_pixels(rl_ctx *c, uint64_t heap, uint64_t cb, uint64_t gpu, ui
             nvn_rec_test_mode(2, true);
             nvn_vk_test_join_failure(true);
             int rc = nvn_vk_run(c, t_mem(), heap + 0x800, s);
+            /* A failed scheduler item remains queued. A subsequent pump
+             * must not send it to the worker (or to serial replay) again. */
+            uint64_t t0, j0, t1, j1;
+            nvn_vk_par_counts(&t0, &j0);
+            int again = NVN_TEST_JOINS(1) ? nvn_vk_run(c, t_mem(), heap + 0x800, s) : RL_OK;
+            nvn_vk_par_counts(&t1, &j1);
             unsigned reentries = nvn_vk_test_join_failure(false);
+            CHECK_EQ(t0, t1);
+            CHECK_EQ(again, rc);
             nvn_rec_test_mode(-1, true);
             nvn_vk_par_force(-1, 1);
             CHECK_EQ(reentries, 0u);
