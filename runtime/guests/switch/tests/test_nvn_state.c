@@ -1738,6 +1738,8 @@ TEST(nvn_worker_pool_migration_precedes_the_next_range)
         nvn_test_store_gpu = i ? 0 : gpu;
         CHECK_EQ(par_replay(c, heap, s, mem, true, &hash, &joins[i], &batches, &mismatches), RL_OK);
         due[i] = nvn_pool_migrations_due();
+        CHECK_EQ(rl_ld32(t_mem(), mem), 11u);
+        CHECK_EQ(rl_ld32(t_mem(), mem + 4), 22u);
         CHECK_EQ(mismatches, 0u);
         printf("range %u joins=%llu due=%d reads=%llu\n", i, (unsigned long long)joins[i], due[i],
                (unsigned long long)(nvn_pool_stored_setting_reads() - reads));
