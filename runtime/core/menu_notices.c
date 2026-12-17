@@ -102,6 +102,131 @@ static bool finish(rl_notice *section, const char *end)
     return false;
 }
 
+/* Parse the docgen output, not arbitrary Markdown. Fenced bytes are opaque to the metadata parser. */
+static const char k_md_title[] = "# Third-party licenses\n";
+static const char k_md_open[] = "<!-- docgen:output exec=\"scripts/licenses/render.sh\" code=false -->";
+static const char k_md_close[] = "<!-- /docgen:output -->";
+
+static bool is_line(const char *line, const char *e, const char *text)
+{
+    return (size_t)(e - line) == strlen(text) && starts(line, e, text);
+}
+
+static bool runtime_artifact(const char *p)
+{
+    while (*p) {
+        while (*p == ' ' || *p == ',')
+            p++;
+        const char *end = strchr(p, ',');
+        if (!end)
+            end = p + strlen(p);
+        const char *item_end = end;
+        while (item_end > p && item_end[-1] == ' ')
+            item_end--;
+        if (is_line(p, item_end, "runtime"))
+            return true;
+        p = end;
+    }
+    return false;
+}
+
+static bool component_id(const char *p, const char *e)
+{
+    static const char alnum[] = "abcdefghijklmnopqrstuvwxyz0123456789";
+    return p < e && strchr(alnum, *p) && strspn(p, "abcdefghijklmnopqrstuvwxyz0123456789.-") == (size_t)(e - p);
+}
+
+static bool parse_markdown(rl_notices *n, char *data, const char *end)
+{
+    size_t capacity = 0;
+    char *p = data, *e;
+    bool page = starts(data, end, k_md_title), entered = !page, closed = false;
+    for (; p < end; p = e + 1) {
+        e = line_end(p, end);
+        capacity += starts(p, e, "## ");
+    }
+    if (!capacity)
+        return false;
+    n->items = calloc(capacity, sizeof *n->items);
+    n->links = calloc(capacity, sizeof *n->links);
+    if (!n->items || !n->links)
+        return false;
+
+    const char *id = NULL, *source = NULL;
+    bool version = false, have_artifacts = false, runtime = false, inventory = false;
+    size_t fence = 0;
+    rl_notice doc = { 0 };
+    for (p = data; p < end; p = e + 1) {
+        e = line_end(p, end);
+        if (!entered) {
+            if (is_line(p, e, k_md_open))
+                entered = true;
+            continue;
+        }
+        if (fence) {
+            if ((size_t)(e - p) != fence || strspn(p, "`") != fence)
+                continue;
+            if (!inventory && !finish(&doc, p))
+                return false;
+            if (!inventory && runtime) {
+                if (https(source)) {
+                    doc.first_link = n->nlinks;
+                    doc.nlinks = 1;
+                    n->links[n->nlinks++] = (rl_notice_link){ "Source", source };
+                }
+                n->items[n->count++] = doc;
+            }
+            fence = 0;
+            id = NULL;
+        } else if (p == e) {
+            continue;
+        } else if (closed) {
+            return false;
+        } else if (!id && page && is_line(p, e, k_md_close)) {
+            closed = true;
+        } else if (!id && starts(p, e, "## ") && e - p > 3) {
+            /* Rust inventory headings are prose; C component headings are slug IDs. */
+            inventory = !component_id(p + 3, e);
+            if (inventory)
+                continue;
+            id = line_value(p + 3, e);
+            doc = (rl_notice){ .group = !strcmp(id, "screen-shaders") ? NOTICE_SHADERS :
+                                       !strcmp(id, "noto-cjk") || !strncmp(id, "noto-cjk-", 9) ? NOTICE_FONTS :
+                                       NOTICE_COMPONENTS };
+            source = NULL;
+            version = have_artifacts = runtime = false;
+        } else if (inventory) {
+            size_t ticks = strspn(p, "`");
+            if (ticks >= 3 && is_line(p + ticks, e, "text"))
+                fence = ticks;
+        } else if (id && !doc.title && (is_line(p, e, "Inventory: cargo") ||
+                                       is_line(p, e, "Inventory: rust-toolchain"))) {
+            inventory = true;
+            id = NULL;
+        } else if (!id) {
+            return false;
+        } else if (!doc.title && e - p > 6 && starts(p, e, "Name: ")) {
+            doc.title = line_value(p + 6, e);
+        } else if (!version && e - p > 9 && starts(p, e, "Version: ")) {
+            version = true;
+        } else if (!doc.license && e - p > 6 && starts(p, e, "SPDX: ")) {
+            doc.license = line_value(p + 6, e);
+        } else if (!source && e - p > 8 && starts(p, e, "Source: ")) {
+            source = line_value(p + 8, e);
+        } else if (!have_artifacts && e - p > 11 && starts(p, e, "Artifacts: ")) {
+            have_artifacts = true;
+            runtime = runtime_artifact(line_value(p + 11, e));
+        } else {
+            size_t ticks = strspn(p, "`");
+            if (ticks < 3 || !is_line(p + ticks, e, "text") || !doc.title || !doc.license || !version || !source)
+                return false;
+            fence = ticks;
+            doc.body = e + 1;
+        }
+    }
+    return n->count > 0 && !id && !fence && (!page || closed);
+}
+
 bool rl_notices_parse(rl_notices *n, const char *text, size_t len)
 {
     clear(n);
@@ -129,6 +254,11 @@ bool rl_notices_parse(rl_notices *n, const char *text, size_t len)
     }
     data[len] = 0;
     const char *end = data + len;
+    if (starts(data, end, k_md_title) || starts(data, end, "## ")) {
+        if (!parse_markdown(n, data, end))
+            goto invalid;
+        goto parsed;
+    }
     size_t sections = 0, links = 0;
     char *line, *e;
     for (line = data; line < end; line = e < end ? e + 1 : e) {
@@ -189,6 +319,7 @@ bool rl_notices_parse(rl_notices *n, const char *text, size_t len)
     }
     if (!finish(cur, end))
         goto invalid;
+parsed:
     qsort(n->items, (size_t)n->count, sizeof *n->items, by_group);
     n->invalid = false;
     return true;

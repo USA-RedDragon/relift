@@ -362,6 +362,46 @@ TEST(menu_licenses_rejects_crlf_cut_off_at_a_complete_line)
     CHECK(!valid);
 }
 
+static const char markdown_notices[] =
+    "# Third-party licenses\n\nText outside the generated section.\n\n"
+    "<!-- docgen:output exec=\"scripts/licenses/render.sh\" code=false -->\n"
+    "## screen-shaders\n\nName: Filter Collection\nVersion: 1.2\nSPDX: MIT\n"
+    "Source: https://example.org/filters\nArtifacts: cli, runtime\n\n"
+    "````text\nPermission.\n## Not a heading\n```\n<!-- /docgen:output -->\n````\n\n"
+    "## launcher-ui\n\nName: Launcher only\nVersion: 3\nSPDX: MIT\n"
+    "Source: https://example.org/launcher\nArtifacts: launcher\n\n```text\nSome text.\n```\n\n"
+    "## Relift CLI Rust dependencies\n\nInventory: cargo\n\n"
+    "| Name | Version | License expression |\n| --- | --- | --- |\n"
+    "\n### cli text 001\n\nSources: LICENSE-MIT\n\n"
+    "````text\n## not-a-component\n<!-- /docgen:output -->\n```\n````\n"
+    "<!-- /docgen:output -->\n";
+
+TEST(menu_licenses_reads_the_canonical_fenced_markdown)
+{
+    static const char expected[] = "Permission.\n## Not a heading\n```\n<!-- /docgen:output -->\n";
+    rl_notices notices = { 0 };
+    CHECK(rl_notices_parse(&notices, markdown_notices, sizeof markdown_notices - 1));
+    CHECK_EQ(notices.count, 1);
+    const rl_notice *doc = &notices.items[0];
+    CHECK(!strcmp(doc->title, "Filter Collection"));
+    CHECK(!strcmp(doc->license, "MIT"));
+    CHECK_EQ(doc->group, NOTICE_SHADERS);
+    CHECK_EQ(doc->body_len, sizeof expected - 1);
+    CHECK(!memcmp(doc->body, expected, sizeof expected - 1));
+    CHECK_EQ(doc->nlinks, 1);
+    CHECK(!strcmp(notices.links[doc->first_link].url, "https://example.org/filters"));
+    rl_notices_parse(&notices, NULL, 0);
+}
+
+TEST(menu_licenses_rejects_markdown_cut_off_after_a_complete_component)
+{
+    size_t length = sizeof markdown_notices - sizeof "<!-- /docgen:output -->\n";
+    rl_notices notices = { 0 };
+    bool valid = rl_notices_parse(&notices, markdown_notices, length);
+    rl_notices_parse(&notices, NULL, 0);
+    CHECK(!valid);
+}
+
 static void check_notice_repeat_stops_on_pointer_exit(bool sidebar)
 {
     fresh(false, sidebar ? "licenses_repeat_sidebar" : "licenses_repeat_arrow");
