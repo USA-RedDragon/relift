@@ -121,6 +121,79 @@ TEST(gp1_08_shorter_overdue_frame_uses_one_future_edge_for_irq_and_timer1)
     alarm(0);
 }
 
+TEST(gp1_00_soft_reset_preserves_elapsed_timer0_dots)
+{
+    alarm(10);
+    rl_ps1 *m = rl_ps1_create();
+    rl_sched *s = rl_sched_create(NULL);
+    CHECK(m && s);
+    rl_sched_cpu *k = rl_sched_add_cpu(s, 1);
+    CHECK(k);
+    rl_ps1_gp1(m, 0x08000009u); /* PAL, 320 wide: one dot per 8 video clocks */
+    rl_ps1_attach(m, s, k);
+    CHECK(rl_ps1_write(m, 0x1F801108u, 4, 300u));
+    CHECK(rl_ps1_write(m, 0x1F801104u, 4, 0x0110u)); /* dot source, target IRQ */
+    run_to(k, 1000u);
+    rl_ps1_gp1(m, 0x00000000u); /* NTSC, 256 wide: one dot per 10 video clocks */
+    CHECK_EQ(rl_ps1_timer_counter(m, 0), 196u); /* floor(1000 * 53203425 / (33868800 * 8)) */
+    /* 158 NTSC dots have elapsed at reset; the 104 remaining ticks hit
+     * target at NTSC dot 262, not the original PAL deadline. */
+    uint64_t edge = cpu_at(2u * 10u * 262u, 53693175ull);
+    run_to(k, edge - 1);
+    CHECK_EQ(rl_ps1_irq_stat(m) & RL_PS1_IRQ_TMR0, 0u);
+    run_to(k, edge);
+    CHECK_EQ(rl_ps1_irq_stat(m) & RL_PS1_IRQ_TMR0, RL_PS1_IRQ_TMR0);
+    rl_sched_destroy(s);
+    rl_ps1_destroy(m);
+    alarm(0);
+}
+
+TEST(gp1_00_soft_reset_reposts_timer1_hblank_irq)
+{
+    alarm(10);
+    rl_ps1 *m = rl_ps1_create();
+    rl_sched *s = rl_sched_create(NULL);
+    CHECK(m && s);
+    rl_sched_cpu *k = rl_sched_add_cpu(s, 1);
+    CHECK(k);
+    rl_ps1_gp1(m, 0x08000008u);
+    rl_ps1_attach(m, s, k);
+    CHECK(rl_ps1_write(m, 0x1F801118u, 4, 1u));
+    CHECK(rl_ps1_write(m, 0x1F801114u, 4, 0x0110u)); /* HBlank source, target IRQ */
+    run_to(k, 1000u);
+    rl_ps1_gp1(m, 0x00000000u);
+    uint64_t edge = cpu_at(6825u, 53693175ull); /* NTSC line ends earlier than the PAL line */
+    run_to(k, edge - 1);
+    CHECK_EQ(rl_ps1_irq_stat(m) & RL_PS1_IRQ_TMR1, 0u);
+    run_to(k, edge);
+    CHECK_EQ(rl_ps1_irq_stat(m) & RL_PS1_IRQ_TMR1, RL_PS1_IRQ_TMR1);
+    rl_sched_destroy(s);
+    rl_ps1_destroy(m);
+    alarm(0);
+}
+
+TEST(gp1_00_soft_reset_rephases_vblank_when_it_restores_ntsc)
+{
+    alarm(10);
+    rl_ps1 *m = rl_ps1_create();
+    rl_sched *s = rl_sched_create(NULL);
+    CHECK(m && s);
+    rl_sched_cpu *k = rl_sched_add_cpu(s, 1);
+    CHECK(k);
+    rl_ps1_gp1(m, 0x08000008u);
+    rl_ps1_attach(m, s, k);
+    run_to(k, 300000u);
+    rl_ps1_gp1(m, 0x00000000u);
+    uint64_t edge = 6825ull * 263u * CPU_HZ / (2u * 53693175ull);
+    run_to(k, edge - 1);
+    CHECK_EQ(rl_ps1_vblanks(m), 0u);
+    run_to(k, edge);
+    CHECK_EQ(rl_ps1_vblanks(m), 1u);
+    rl_sched_destroy(s);
+    rl_ps1_destroy(m);
+    alarm(0);
+}
+
 TEST(timer1_hblank_source_counts_ntsc_lines)
 {
     rl_ps1 *m = rl_ps1_create();
