@@ -96,6 +96,141 @@ TEST(gpumem_splits_time_by_where_the_memory_lives)
     CHECK(has(&l, "pool D (device-local, 1.0 MiB): 4.0 KiB bound, store"));
 }
 
+TEST(gpumem_disabled_timestamps_drop_state_and_stop_collection)
+{
+    start();
+    rl_gpumem_bind(3, "old", RL_GPUMEM_HOST, 4096, 4, RL_GPUMEM_LOAD);
+    CHECK(rl_gpumem_mark("old"));
+    rl_gpumem_set_ready(false);
+    CHECK(!rl_gpumem_on());
+    for (unsigned i = 0; i < 8192; i++) {
+        rl_gpumem_command();
+        rl_gpumem_bind(42, "off", RL_GPUMEM_DEVICE, 4096 + i % 2, 4, RL_GPUMEM_LOAD);
+    }
+    CHECK_EQ(rl_gpumem_mark("off"), 0);
+    rl_gpumem_set_ready(true);
+    CHECK(rl_gpumem_on());
+    CHECK_EQ(rl_gpumem_mark("restart"), 0);
+    lines l = { 0 };
+    rl_gpumem_report(1, take, &l);
+    CHECK(!has(&l, "GPU memory pool"));
+}
+
+TEST(gpumem_failed_queries_release_handles_without_charging_time)
+{
+    start();
+    rl_gpumem_bind(1, "pending", RL_GPUMEM_HOST, 4096, 4, RL_GPUMEM_LOAD);
+    uint32_t pending = rl_gpumem_mark("pending");
+    for (unsigned i = 0; i < 8192; i++) {
+        rl_gpumem_bind(1, "lost", RL_GPUMEM_DEVICE, 4096 + i % 2, 4, RL_GPUMEM_LOAD);
+        uint32_t id = rl_gpumem_mark("lost");
+        CHECK(id && id != pending);
+        rl_gpumem_discard(id);
+        rl_gpumem_time("discarded", id, 1e6);
+    }
+    lines l = { 0 };
+    rl_gpumem_report(1, take, &l);
+    CHECK(has(&l, "8192 intervals dropped"));
+    CHECK(has(&l, "0.00 ms summed"));
+    l.n = 0;
+    rl_gpumem_bind_anywhere(RL_GPUMEM_STORE);
+    rl_gpumem_time("kept", rl_gpumem_mark_live("kept", true), 2e6);
+    rl_gpumem_cpu_pages(1, "removed", RL_GPUMEM_HOST, 4096, 1);
+    rl_gpumem_bind_anywhere(RL_GPUMEM_STORE);
+    rl_gpumem_time("gone", rl_gpumem_mark_live("gone", false), 3e6);
+    rl_gpumem_time("pending", pending, 1e6);
+    rl_gpumem_report(1, take, &l);
+    CHECK(has(&l, "host memory with stores or atomics 2.00 ms, host memory loads only 1.00 ms, device memory only 3.00 ms"));
+    CHECK(has(&l, "pending (host,"));
+    CHECK(!has(&l, "intervals dropped"));
+}
+
+TEST(gpumem_report_releases_completed_keys)
+{
+    start();
+    lines l = { 0 };
+    for (unsigned i = 0; i < 8192; i++) {
+        rl_gpumem_command();
+        rl_gpumem_bind(i, "expired", RL_GPUMEM_DEVICE, 4096, 4, RL_GPUMEM_LOAD);
+        rl_gpumem_time("x", rl_gpumem_mark("x"), 1e6);
+        if (i % 128 == 127)
+            rl_gpumem_report(1, take, &l);
+    }
+    l.n = 0;
+    rl_gpumem_command();
+    rl_gpumem_bind(0, "fresh", RL_GPUMEM_DEVICE, 4096, 4, RL_GPUMEM_LOAD);
+    rl_gpumem_time("x", rl_gpumem_mark("x"), 1e6);
+    rl_gpumem_report(1, take, &l);
+    CHECK(has(&l, "fresh (device-local"));
+    CHECK(!has(&l, "expired"));
+}
+
+TEST(gpumem_pending_bindings_survive_pool_pressure)
+{
+    start();
+    for (uint64_t i = 1; i <= 511; i++)
+        rl_gpumem_cpu_pages(i, "filler", RL_GPUMEM_DEVICE, 4096, 1);
+    rl_gpumem_command();
+    rl_gpumem_bind(512, "original", RL_GPUMEM_HOST, 4096, 4096, RL_GPUMEM_STORE);
+    uint32_t old = rl_gpumem_mark("old");
+    CHECK(old);
+    rl_gpumem_cpu_pages(513, "unrelated", RL_GPUMEM_DEVICE, 8192, 1);
+    rl_gpumem_time("old", old, 1e6);
+    lines first = { 0 };
+    rl_gpumem_report(1, take, &first);
+    CHECK(has(&first, "host memory with stores or atomics 1.00 ms, host memory loads only 0.00 ms, device memory only 0.00 ms"));
+    CHECK(has(&first, "original (host, 4.0 KiB): 4.0 KiB bound, store"));
+    CHECK(has(&first, "pool original (host): GPU reads 0.0 (0 B bound), GPU writes 1.0 (4.0 KiB bound)"));
+    CHECK(has(&first, "512 pools, CPU pages written 512.0"));
+}
+
+TEST(gpumem_retired_pool_survives_a_report_and_out_of_order_timestamps)
+{
+    start();
+    rl_gpumem_command();
+    rl_gpumem_bind(512, "original", RL_GPUMEM_HOST, 4096, 4096, RL_GPUMEM_STORE);
+    uint32_t old = rl_gpumem_mark("old");
+    CHECK(old);
+    rl_gpumem_cpu_pages(512, "replacement", RL_GPUMEM_DEVICE, 8192, 1);
+    lines first = { 0 };
+    rl_gpumem_report(1, take, &first);
+    CHECK(has(&first, "pool original (host): GPU reads 0.0 (0 B bound), GPU writes 1.0 (4.0 KiB bound)"));
+    CHECK(has(&first, "1 pools, CPU pages written 1.0"));
+    rl_gpumem_command();
+    rl_gpumem_bind(512, "replacement", RL_GPUMEM_DEVICE, 8192, 8192, RL_GPUMEM_LOAD);
+    rl_gpumem_time("new", rl_gpumem_mark("new"), 2e6);
+    rl_gpumem_time("old", old, 1e6);
+    rl_gpumem_cpu_pages(512, "resized", RL_GPUMEM_DEVICE, 16384, 1);
+    lines second = { 0 };
+    rl_gpumem_report(1, take, &second);
+    CHECK(has(&second, "host memory with stores or atomics 1.00 ms, host memory loads only 0.00 ms, device memory only 2.00 ms"));
+    CHECK(has(&second, "original (host, 4.0 KiB): 4.0 KiB bound, store"));
+    CHECK(has(&second, "replacement (device-local, 8.0 KiB): 8.0 KiB bound, load"));
+    CHECK(!has(&second, "resized"));
+}
+
+TEST(gpumem_class_is_fixed_at_mark_even_when_binding_details_are_full)
+{
+    start();
+    rl_gpumem_command();
+    rl_gpumem_bind_anywhere(RL_GPUMEM_STORE);
+    uint32_t device = rl_gpumem_mark("device");
+    rl_gpumem_command();
+    for (uint64_t i = 0; i < 24; i++)
+        rl_gpumem_bind(i, "filler", RL_GPUMEM_DEVICE, 4096, 4096, RL_GPUMEM_LOAD);
+    rl_gpumem_bind(24, "moving", RL_GPUMEM_HOST, 4096, 4096, RL_GPUMEM_LOAD);
+    uint32_t host = rl_gpumem_mark("host");
+    rl_gpumem_time("device", device, 2e6);
+    rl_gpumem_cpu_pages(24, "moving", RL_GPUMEM_DEVICE, 4096, 1);
+    rl_gpumem_bind_anywhere(RL_GPUMEM_STORE);
+    rl_gpumem_time("migrated", rl_gpumem_mark("migrated"), 3e6);
+    rl_gpumem_time("host", host, 1e6);
+    lines l = { 0 };
+    rl_gpumem_report(1, take, &l);
+    CHECK(has(&l, "host memory with stores or atomics 0.00 ms, host memory loads only 1.00 ms, device memory only 5.00 ms"));
+    CHECK(has(&l, "and 1 more bindings"));
+}
+
 TEST(gpumem_counts_reads_and_writes_per_command_and_cpu_pages)
 {
     start();

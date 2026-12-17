@@ -256,6 +256,11 @@ static struct {
     uint64_t cuts;
 } g_pools = { PTHREAD_RWLOCK_INITIALIZER, NULL, 0, 0, 0, 0, 0 };
 
+/* Span writers serialize under g_pools.lock. A kept import still counts after guest finalize. */
+static atomic_uint host_spans;
+
+bool nvn_pool_has_host(void) { return atomic_load_explicit(&host_spans, memory_order_relaxed) != 0; }
+
 size_t nvn_pool_name(uint64_t gpu, char *out, size_t n)
 {
     size_t w = 0;
@@ -374,6 +379,8 @@ static void pools_add(uint64_t gpu, uint64_t size, uint64_t memory, void *buf, u
     g_pools.v[i].base = base;
     g_pools.v[i].where = where;
     g_pools.v[i].backend = backend;
+    if (where == RL_GPUMEM_HOST)
+        atomic_fetch_add_explicit(&host_spans, 1, memory_order_relaxed);
     g_pools.v[i].owner = 0;
     g_pools.v[i].flags = 0;
     g_pools.v[i].migrate = 0;
@@ -657,6 +664,8 @@ static void pools_remove(uint64_t gpu, uint64_t size, void *buf)
     for (uint32_t i = 0; i < g_pools.n; i++)
         if (g_pools.v[i].buf == buf && g_pools.v[i].gpu == gpu && g_pools.v[i].size == size) {
             g_freed[g_freed_n++ % FREED_MAX] = g_pools.v[i];
+            if (g_pools.v[i].where == RL_GPUMEM_HOST)
+                atomic_fetch_sub_explicit(&host_spans, 1, memory_order_relaxed);
             memmove(&g_pools.v[i], &g_pools.v[i + 1], (g_pools.n - i - 1) * sizeof *g_pools.v);
             g_pools.n--;
             __atomic_add_fetch(&g_pools.gen, 1, __ATOMIC_RELEASE);
@@ -761,6 +770,12 @@ static void span_rebind(uint64_t gpu, uint64_t size, void *from, void *to, uint8
     for (uint32_t i = 0; i < g_pools.n; i++)
         if (g_pools.v[i].buf == from && g_pools.v[i].gpu == gpu && g_pools.v[i].size == size) {
             g_pools.v[i].buf = to;
+            if (g_pools.v[i].where != where) {
+                if (where == RL_GPUMEM_HOST)
+                    atomic_fetch_add_explicit(&host_spans, 1, memory_order_relaxed);
+                else if (g_pools.v[i].where == RL_GPUMEM_HOST)
+                    atomic_fetch_sub_explicit(&host_spans, 1, memory_order_relaxed);
+            }
             g_pools.v[i].where = where;
             g_pools.v[i].backend = backend;
             g_pools.v[i].migrate = 2;

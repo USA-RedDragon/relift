@@ -29,6 +29,7 @@
 #include <relift/settings.h>
 
 #include <stdarg.h>
+#include <stdatomic.h>
 #include <time.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -47,8 +48,11 @@
 #define RECS 2048u
 #define SPANS 65536u
 
+/* Keep publication separate from the state cleared on reset. Recording and
+ * slot settlement already run under the NVN lock; observers need no device. */
+static atomic_int profile_state;
+static pthread_mutex_t init_mu = PTHREAD_MUTEX_INITIALIZER;
 static struct {
-    int on;
     /** @brief RELIFT_GPU_PROFILE_DRAWS: a timestamp after every draw, named by its programs and target size. */
     bool draws;
     /** @brief RELIFT_GPU_PROFILE_DRAWS=2: the label also names the draw's vertex count, so meshes rank apart. */
@@ -125,30 +129,53 @@ static int thread_tag(void)
     return tag;
 }
 
+bool nvn_gpuprof_active(void)
+{
+    return atomic_load_explicit(&profile_state, memory_order_acquire) > 0;
+}
+
 bool nvn_gpuprof_on(void)
 {
-    if (!gp.on) {
-        gp.on = rl_setting_bool("gpu.profile") && g.timestamp_period_ns > 0 ? 1 : -1;
+    int state = atomic_load_explicit(&profile_state, memory_order_acquire);
+    if (state)
+        return state > 0;
+    pthread_mutex_lock(&init_mu);
+    state = atomic_load_explicit(&profile_state, memory_order_relaxed);
+    if (!state) {
+        state = rl_setting_bool("gpu.profile") && g.timestamp_period_ns > 0 ? 1 : -1;
         const char *d = getenv("RELIFT_GPU_PROFILE_DRAWS");
-        gp.draws = gp.on > 0 && d && *d && *d != '0';
+        gp.draws = state > 0 && d && *d && *d != '0';
         gp.by_count = gp.draws && *d == '2';
-        if (gp.on > 0) {
+        if (state > 0) {
             VkQueryPoolCreateInfo qi = { .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
                                          .queryType = VK_QUERY_TYPE_TIMESTAMP,
                                          .queryCount = MARKS };
-            for (uint32_t i = 0; i < NVN_SLOTS && gp.on > 0; i++)
-                if (VK(vkCreateQueryPool)(g.dev, &qi, NULL, &gp.pool[i]) != VK_SUCCESS)
-                    gp.on = -1;
+            for (uint32_t i = 0; i < NVN_SLOTS; i++) {
+                VkQueryPool pool;
+                if (VK(vkCreateQueryPool)(g.dev, &qi, NULL, &pool) != VK_SUCCESS) {
+                    for (uint32_t j = 0; j < i; j++) {
+                        VK(vkDestroyQueryPool)(g.dev, gp.pool[j], NULL);
+                        gp.pool[j] = 0;
+                    }
+                    state = -1;
+                    break;
+                }
+                gp.pool[i] = pool;
+            }
             gp.period_ns = g.timestamp_period_ns;
-            if (gp.on > 0)
+            if (state > 0)
                 hos_block_span = block_span;
-            rl_log(gp.on > 0 ? RL_LOG_INFO : RL_LOG_WARN, "nvn", "GPU profile %s",
-                   gp.on > 0 ? "on: every batch is timed by its parts" : "is off: no timestamp query pool");
-            if (gp.on > 0)
+            rl_log(state > 0 ? RL_LOG_INFO : RL_LOG_WARN, "nvn", "GPU profile %s",
+                   state > 0 ? "on: every batch is timed by its parts" : "is off: no timestamp query pool");
+            if (state > 0)
                 (void)nvn_gpucount_on();
         }
+        /* No batch may take a record ID until set_ready has reset the ID space. */
+        rl_gpumem_set_ready(state > 0);
+        atomic_store_explicit(&profile_state, state, memory_order_release);
     }
-    return gp.on > 0;
+    pthread_mutex_unlock(&init_mu);
+    return state > 0;
 }
 
 void nvn_gpuprof_batch_begin(void)
@@ -156,6 +183,7 @@ void nvn_gpuprof_batch_begin(void)
     if (!nvn_gpuprof_on())
         return;
     uint32_t s = g.slot;
+    nvn_gpuprof_abandon(s);
     VK(vkResetQueryPool)(g.dev, gp.pool[s], 0, MARKS);
     VK(vkCmdWriteTimestamp)(g.cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, gp.pool[s], 0);
     gp.n[s] = 1;
@@ -176,19 +204,19 @@ int64_t nvn_gpuprof_now(void)
 
 void nvn_gpuprof_queued(uint32_t s)
 {
-    if (gp.on > 0)
+    if (nvn_gpuprof_active())
         gp.queued_ns[s] = nvn_gpuprof_now();
 }
 
 void nvn_gpuprof_entered(uint32_t s)
 {
-    if (gp.on > 0)
+    if (nvn_gpuprof_active())
         __atomic_store_n(&gp.entered_ns[s], nvn_gpuprof_now(), __ATOMIC_RELEASE);
 }
 
 void nvn_gpuprof_handed(uint32_t s)
 {
-    if (gp.on > 0)
+    if (nvn_gpuprof_active())
         __atomic_store_n(&gp.handed_ns[s], nvn_gpuprof_now(), __ATOMIC_RELEASE);
 }
 
@@ -201,7 +229,7 @@ static uint32_t nenders;
 
 void nvn_gpuprof_batch_site(void)
 {
-    if (gp.on <= 0)
+    if (!nvn_gpuprof_active())
         return;
     const char *site = nvn_wait_site ? nvn_wait_site : "(no site)";
     uint32_t i = 0;
@@ -241,7 +269,7 @@ bool nvn_gpuprof_wait_count(const char *site, double *ns, uint64_t *count)
 
 void nvn_gpuprof_waited(int64_t start_ns, int64_t end_ns)
 {
-    if (gp.on <= 0)
+    if (!nvn_gpuprof_active())
         return;
     nvn_gpuprof_span(SPAN_WAIT, start_ns, end_ns);
     const char *site = nvn_wait_site ? nvn_wait_site : "(no site)";
@@ -263,11 +291,11 @@ void nvn_gpuprof_waited(int64_t start_ns, int64_t end_ns)
 
 void nvn_gpuprof_span(int kind, int64_t lo, int64_t hi)
 {
-    if (gp.on <= 0 || hi <= lo)
+    if (!nvn_gpuprof_active() || hi <= lo)
         return;
     int tid = thread_tag();
     pthread_mutex_lock(&span_mu);
-    if (gp.nspans < SPANS)
+    if (nvn_gpuprof_active() && gp.nspans < SPANS)
         gp.spans[gp.nspans++] = (struct span){ lo, hi, tid, kind };
     pthread_mutex_unlock(&span_mu);
 }
@@ -366,7 +394,7 @@ static void gap_report(double frames)
 
 void nvn_gpuprof_note(const char *kind)
 {
-    if (gp.on <= 0 || strstr(gp.kinds, kind))
+    if (!nvn_gpuprof_active() || strstr(gp.kinds, kind))
         return;
     size_t l = strlen(gp.kinds);
     snprintf(gp.kinds + l, LABEL - l, "%s%s", l ? "+" : "", kind);
@@ -377,7 +405,7 @@ static void mark(const char *lab)
 {
     uint32_t s = g.slot;
     snprintf(gp.lab[s][gp.n[s] - 1], LABEL, "%s", lab);
-    gp.memrec[s][gp.n[s] - 1] = rl_gpumem_mark(lab);
+    gp.memrec[s][gp.n[s] - 1] = rl_gpumem_mark_live(lab, nvn_pool_has_host());
     gp.kinds[0] = 0;
     VK(vkCmdWriteTimestamp)(g.cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, gp.pool[s], gp.n[s]);
     gp.n[s]++;
@@ -385,7 +413,7 @@ static void mark(const char *lab)
 
 void nvn_gpuprof_mark(const char *fmt, ...)
 {
-    if (gp.on <= 0 || !gp.n[g.slot] || gp.n[g.slot] >= MARKS)
+    if (!nvn_gpuprof_active() || !gp.n[g.slot] || gp.n[g.slot] >= MARKS)
         return;
     char lab[LABEL];
     va_list ap;
@@ -397,7 +425,7 @@ void nvn_gpuprof_mark(const char *fmt, ...)
 
 void nvn_gpuprof_draw(const char *vs, const char *fs, uint32_t w, uint32_t h, uint32_t count)
 {
-    if (gp.on <= 0 || !gp.draws || !gp.n[g.slot] || gp.n[g.slot] >= MARKS)
+    if (!nvn_gpuprof_active() || !gp.draws || !gp.n[g.slot] || gp.n[g.slot] >= MARKS)
         return;
     char lab[LABEL];
     int o = snprintf(lab, sizeof lab, "draw %ux%u vs %.8s fs %.8s", w, h, vs ? vs : "-", fs ? fs : "-");
@@ -408,7 +436,7 @@ void nvn_gpuprof_draw(const char *vs, const char *fs, uint32_t w, uint32_t h, ui
 
 void nvn_gpuprof_mark_kinds(void)
 {
-    if (gp.on <= 0 || !gp.n[g.slot] || gp.n[g.slot] >= MARKS)
+    if (!nvn_gpuprof_active() || !gp.n[g.slot] || gp.n[g.slot] >= MARKS)
         return;
     char lab[LABEL];
     snprintf(lab, sizeof lab, "%s", gp.kinds[0] ? gp.kinds : "other");
@@ -488,13 +516,21 @@ static void dump_batch(const uint64_t *ts, uint32_t n, uint32_t s)
     fflush(f);
 }
 
+void nvn_gpuprof_abandon(uint32_t s)
+{
+    for (uint32_t i = 0; i + 1 < gp.n[s]; i++)
+        rl_gpumem_discard(gp.memrec[s][i]);
+    gp.n[s] = 0;
+}
+
 void nvn_gpuprof_done(uint32_t s)
 {
     nvn_gpucount_done(s);
     uint32_t n = gp.n[s];
-    gp.n[s] = 0;
-    if (gp.on <= 0 || n < 2)
+    if (!nvn_gpuprof_active() || n < 2) {
+        nvn_gpuprof_abandon(s);
         return;
+    }
     static uint64_t ts[MARKS];
     /* The batch's fence has signaled; WAIT covers a driver (MoltenVK) that makes the query results available a moment
        after it, and a failure is said, not dropped. */
@@ -502,8 +538,10 @@ void nvn_gpuprof_done(uint32_t s)
                                             VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
     if (vr != VK_SUCCESS) {
         rl_log(RL_LOG_WARN, "nvn", "gpu.profile: the batch's timestamps could not be read (VkResult %d)", (int)vr);
+        nvn_gpuprof_abandon(s);
         return;
     }
+    gp.n[s] = 0;
     dump_batch(ts, n, s);
     for (uint32_t i = 0; i + 1 < n; i++) {
         add(gp.lab[s][i], (double)(ts[i + 1] - ts[i]) * gp.period_ns);
@@ -539,15 +577,22 @@ void nvn_gpuprof_sums(double *span_ns, double *parts_ns, double *between_ns)
 
 void nvn_gpuprof_reset(void)
 {
+    pthread_mutex_lock(&init_mu);
+    atomic_store_explicit(&profile_state, 0, memory_order_release);
     for (uint32_t i = 0; i < NVN_SLOTS; i++)
         if (gp.pool[i])
             VK(vkDestroyQueryPool)(g.dev, gp.pool[i], NULL);
+    /* Guest threads can report spans outside the NVN lock. */
+    pthread_mutex_lock(&span_mu);
     memset(&gp, 0, sizeof gp);
+    pthread_mutex_unlock(&span_mu);
+    rl_gpumem_set_ready(false);
+    pthread_mutex_unlock(&init_mu);
 }
 
 void nvn_gpuprof_report(double frames)
 {
-    if (gp.on <= 0 || frames <= 0)
+    if (!nvn_gpuprof_active() || frames <= 0)
         return;
     nvn_vk_alias_report(frames);
     static uint64_t ticks0, n0;
