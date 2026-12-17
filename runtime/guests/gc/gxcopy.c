@@ -173,6 +173,19 @@ static void pack(uint8_t *tile, unsigned i, unsigned format, const uint8_t p[4])
     tile[2 * i + 1] = (uint8_t)word;
 }
 
+/* Leave sixteen bits per channel: three taps with a total weight <= 64 cannot
+ * carry from blue into red. The shifted copies replicate each six-bit channel's top bits. */
+static inline uint32_t rgba6_rb(uint32_t word)
+{
+    uint32_t rb = (word & 0xfc0000u) | ((word >> 4) & 0xfcu);
+    return rb | ((rb >> 6) & 0x30003u);
+}
+
+static inline uint32_t rgba6_g(uint32_t word)
+{
+    return ((word >> 10) & 0xfcu) | ((word >> 16) & 3u);
+}
+
 /* Full, unscaled tiles: filter straight into the two-byte destination.
  * With a tap sum <= 64 no channel can overflow the 8-bit output. Keep
  * the source and destination formats constant within each tile loop. */
@@ -181,23 +194,29 @@ static inline void filtered_tiles(uint8_t *out, const gx_source *s, unsigned y, 
     const uint8_t *top = source_row(s, (int)y - 1);
     const uint8_t *mid = source_row(s, (int)y);
     const uint8_t *bot = source_row(s, (int)y + 1);
-    const uint32_t *f = s->copy->filter;
-    for (unsigned x = 0; x < s->width; x += 4, out += 32) {
+    const uint32_t f0 = s->copy->filter[0], f1 = s->copy->filter[1], f2 = s->copy->filter[2];
+    for (unsigned x = 0; x < s->width; x += 4) {
+        uint8_t *tile = out + 8 * x;
         for (unsigned i = 0; i < 4; i++) {
-            uint8_t a[4], b[4], c[4];
-            unsigned fmt = rgb565 ? 1 : 3;
-            unpack(top, x + i, fmt, a);
-            unpack(mid, x + i, fmt, b);
-            unpack(bot, x + i, fmt, c);
-            unsigned r = (a[0] * f[0] + b[0] * f[1] + c[0] * f[2]) >> 6;
-            unsigned g = (a[1] * f[0] + b[1] * f[1] + c[1] * f[2]) >> 6;
+            unsigned at = 4 * (x + i);
             if (rgb565) {
-                unsigned blue = (a[2] * f[0] + b[2] * f[1] + c[2] * f[2]) >> 6;
-                out[2 * i] = (uint8_t)((r & 0xf8) | (g >> 5));
-                out[2 * i + 1] = (uint8_t)(((g & 0x1c) << 3) | (blue >> 3));
+                uint32_t a, b, c;
+                memcpy(&a, top + at, 4);
+                memcpy(&b, mid + at, 4);
+                memcpy(&c, bot + at, 4);
+                uint32_t rb = rgba6_rb(a) * f0 + rgba6_rb(b) * f1 + rgba6_rb(c) * f2;
+                uint32_t g = rgba6_g(a) * f0 + rgba6_g(b) * f1 + rgba6_g(c) * f2;
+                /* The filter drops six low bits, then RGB565 drops three/two/three. */
+                uint32_t word = ((rb >> 14) & 0xf800u) | ((g >> 3) & 0x7e0u) | ((rb >> 9) & 31u);
+                tile[2 * i] = (uint8_t)(word >> 8);
+                tile[2 * i + 1] = (uint8_t)word;
             } else {
-                out[2 * i] = (uint8_t)g;
-                out[2 * i + 1] = (uint8_t)r;
+                uint8_t a[4], b[4], c[4];
+                unpack(top, x + i, 3, a);
+                unpack(mid, x + i, 3, b);
+                unpack(bot, x + i, 3, c);
+                tile[2 * i] = (uint8_t)((a[1] * f0 + b[1] * f1 + c[1] * f2) >> 6);
+                tile[2 * i + 1] = (uint8_t)((a[0] * f0 + b[0] * f1 + c[0] * f2) >> 6);
             }
         }
     }
