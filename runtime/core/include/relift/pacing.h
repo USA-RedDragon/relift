@@ -48,15 +48,6 @@ static inline uint64_t rl_pacing_frame_wait_ratio_ns(rl_pacing_frame_clock *cloc
     return clock->deadline_ns > now_ns ? clock->deadline_ns - now_ns : 0;
 }
 
-/** @brief Compatibility entry point for callers that only supply whole nanoseconds. */
-static inline uint64_t rl_pacing_frame_wait_ns(uint64_t *deadline_ns, uint64_t now_ns, uint64_t interval_ns)
-{
-    rl_pacing_frame_clock clock = {.deadline_ns = *deadline_ns};
-    uint64_t wait = rl_pacing_frame_wait_ratio_ns(&clock, now_ns, interval_ns, 1u);
-    *deadline_ns = clock.deadline_ns;
-    return wait;
-}
-
 /** @brief Index of the latest boundary at or before elapsed_ns on a fixed rational grid.
  * Boundary i is floor(i * numerator_ns / denominator). Downward rounding of a
  * fractional boundary still makes it visible in that nanosecond. The period
@@ -71,15 +62,6 @@ static inline uint64_t rl_pacing_period_index_ns(uint64_t elapsed_ns, uint64_t n
 static inline uint64_t rl_pacing_period_elapsed_ns(uint64_t index, uint64_t numerator_ns, uint32_t denominator)
 {
     return (uint64_t)((rl_u128)index * numerator_ns / denominator);
-}
-
-/** @brief Boundary of a fixed presentation clock, not an accumulated simulation deadline.
- * With next=true, ask for the strictly following boundary even when now is on it.
- * The caller supplies a nonzero period. Keep elapsed time unsigned as on the host clock.
- */
-static inline uint64_t rl_pacing_period_boundary_ns(uint64_t epoch_ns, uint64_t now_ns, uint64_t period_ns, bool next)
-{
-    return epoch_ns + ((now_ns - epoch_ns) / period_ns + next) * period_ns;
 }
 
 #endif
