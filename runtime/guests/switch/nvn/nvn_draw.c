@@ -1480,19 +1480,9 @@ static int read_multisample(replay *r, ms_read *out)
     }
     memset(out->locations, 0, sizeof out->locations);
     out->locations_on = (v[8] & 0xff) != 0;
-    for (uint32_t i = 0; out->locations_on && i < 16; i += 2) {
-        uint64_t args[2] = { i, 2 };
-        uint32_t f[4];
-        int rc = nvn_vk_getter(r, "nvnMultisampleStateGetSampleLocations", st->multisample, 24, args, 2, 1, f, NULL);
-        if (rc != RL_OK)
-            return rc;
-        for (uint32_t k = 0; k < 2; k++) {
-            float x, y;
-            memcpy(&x, &f[2 * k], 4);
-            memcpy(&y, &f[2 * k + 1], 4);
-            out->locations[i + k] = (uint8_t)((uint32_t)(x * 16.0f) | (uint32_t)(y * 16.0f) << 4);
-        }
-    }
+    /* The packed locations are already in the BindMultisampleState snapshot. Some SDKs have no getter. */
+    if (out->locations_on)
+        memcpy(out->locations, st->multisample + NVN_SAMPLE_LOCATIONS_OFFSET, sizeof out->locations);
     out->samples = (uint32_t)v[0] > 1 ? (uint32_t)v[0] : 1;
     uint32_t n = out->raster > out->samples ? out->raster : out->samples;
     out->grid = (v[7] & 0xff) && out->locations_on && n > 1 && !nvn_ms_grid_is_plain(out->locations, n);
