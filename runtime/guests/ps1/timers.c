@@ -165,91 +165,87 @@ static uint64_t to_next_irq(const ps1_timer *t)
     return best;
 }
 
-/**
- * @brief The blank period of timer n's sync signal (hblank for timer 0, vblank for timer 1) at or after CPU cycle c:
- * returns whether c is inside it, and its [*s, *e) in CPU cycles (the next one when c is outside).
- * Hblank: each line (3412.5 or 3405 video clocks from video cycle 0) is displayed from GP1(06h) x1 to x2 and blank from
- * x2 to the next line's x1; an empty range is blank forever. Vblank: the lines of the frame outside the y2 - y1
- * displayed lines, from the frame edge (psx-spx "GPU Display Control Commands" GP1(06h), GP1(07h)).
- */
-static bool blank_at(const rl_ps1 *m, uint32_t n, uint64_t c, uint64_t *s, uint64_t *e)
+/** @brief Gate state at c and its next edge, UINT64_MAX if there is no edge. */
+static bool blank_at(const rl_ps1 *m, uint32_t n, uint64_t c, uint64_t *edge)
 {
-    uint32_t lc = ps1_video_line_cycles(m);
     if (n == 0) {
-        /* Reset display range for timing when no range is programmed. */
+        /* In half clocks: blank from x2 to the next line's x1. Measure
+         * from the first start so windows also work when x2 exceeds one line. */
         uint32_t h = m->gpu.hrange_written ? m->gpu.hrange : (0xC00u << 12 | 0x200u);
-        uint32_t x1 = 2u * (h & 0xFFFu), x2 = 2u * (h >> 12 & 0xFFFu); /* half clocks */
-        if (x2 <= x1 || x2 >= lc + x1) {
-            *s = 0;
-            *e = UINT64_MAX;
+        uint32_t x1 = 2u * (h & 0xFFFu), x2 = 2u * (h >> 12 & 0xFFFu);
+        uint32_t line = ps1_video_line_cycles(m);
+        if (x2 <= x1 || x2 >= line + x1) {
+            *edge = UINT64_MAX;
             return true;
         }
-        uint64_t v = ps1_video_cycles(m, c), k = v / lc;
-        if (v < k * lc + x1 && k) {
-            *s = ps1_video_to_cpu(m, (k - 1) * lc + x2);
-            *e = ps1_video_to_cpu(m, k * lc + x1);
-            return true;
+        uint64_t v = ps1_video_cycles(m, c);
+        if (v < x2) {
+            *edge = ps1_video_to_cpu(m, x2);
+            return false;
         }
-        *s = ps1_video_to_cpu(m, k * lc + x2);
-        *e = ps1_video_to_cpu(m, (k + 1) * lc + x1);
-        return v >= k * lc + x2;
+        uint64_t phase = (v - x2) % line;
+        uint32_t len = line + x1 - x2;
+        bool blank = phase < len;
+        *edge = ps1_video_to_cpu(m, v - phase + (blank ? len : line));
+        return blank;
     }
+    /* VBlank begins at the GPU's frame edge and covers the undisplayed lines. */
     uint32_t v = m->gpu.vrange_written ? m->gpu.vrange : (0x100u << 10 | 0x10u);
     uint32_t y1 = v & 0x3FFu, y2 = v >> 10 & 0x3FFu;
     uint32_t shown2 = y2 > y1 ? 2u * (y2 - y1) : 0, lines2 = ps1_video_frame_half_lines(m);
+    if (shown2 == 0 || shown2 >= lines2) {
+        *edge = UINT64_MAX;
+        return shown2 == 0;
+    }
     uint64_t st, nx;
     ps1_vblank_edges(m, c, &st, &nx);
-    if (shown2 >= lines2) {
-        *s = nx;
-        *e = nx;
-        return false;
-    }
-    uint64_t len = ps1_video_half_lines_to_cpu(m, lines2 - shown2);
-    if (c < st + len) {
-        *s = st;
-        *e = st + len;
-        return true;
-    }
-    *s = nx;
-    *e = nx + len;
-    return false;
+    uint64_t end = st + ps1_video_half_lines_to_cpu(m, lines2 - shown2);
+    bool blank = c < end;
+    *edge = blank ? end : nx;
+    return blank;
 }
 
-/** @brief Counts a gated timer (sync enabled, timers 0 and 1) from cycle a to b: the sync mode pauses or resets it at the blank. */
+static bool has_gate(const ps1_timer *t, uint32_t n)
+{
+    return n < 2 && (t->mode & MODE_SYNC) && !t->synced;
+}
+
+static bool gate_counts(const ps1_timer *t, uint32_t g, bool blank)
+{
+    return g == 0 ? !blank : g == 1 ? true : g == 2 ? blank : t->synced;
+}
+
+static void gate_edge(ps1_timer *t, uint32_t g, bool blank)
+{
+    if (g == 2 || (g == 1 && blank))
+        t->counter = 0; /* mode 2 also reads zero outside the blank */
+    if (g == 3 && blank)
+        t->synced = true;
+}
+
+/** @brief Counts across blank windows; the source tick on an edge uses the old gate. */
 static void count_gated(rl_ps1 *m, uint32_t n, uint64_t a, uint64_t b)
 {
     ps1_timer *t = &m->timer[n];
     uint32_t g = (t->mode >> 1) & 3u;
-    uint64_t pos = a, s, e;
-    bool in = blank_at(m, n, pos, &s, &e);
-    for (uint32_t guard = 0; pos < b && guard < 8192; guard++) {
-        if (in) {
-            uint64_t end = e < b ? e : b;
-            if (g != 0 && !(g == 3 && !t->synced))
-                count(m, n, raw_ticks(m, t, n, pos, end));
-            pos = end;
-            if (pos >= e) {
-                in = false;
-                if (g == 2)
-                    t->counter = 0; /* the console reads zero outside the blank in mode 2 */
-                blank_at(m, n, e, &s, &e);
-            }
-        } else {
-            uint64_t end = s < b ? s : b;
-            if (g == 0 || g == 1 || (g == 3 && t->synced))
-                count(m, n, raw_ticks(m, t, n, pos, end));
-            pos = end;
-            if (pos >= s) {
-                in = true;
-                if (g == 1 || g == 2)
-                    t->counter = 0;
-                if (g == 3)
-                    t->synced = true;
-            }
+    uint64_t pos = a, edge;
+    bool blank = blank_at(m, n, pos, &edge);
+    for (uint32_t guard = 0; pos < b && guard < 8192 && !(g == 3 && t->synced); guard++) {
+        uint64_t end = b < edge ? b : edge;
+        if (gate_counts(t, g, blank))
+            count(m, n, raw_ticks(m, t, n, pos, end));
+        pos = end;
+        if (pos == edge) {
+            bool next = blank_at(m, n, pos, &edge);
+            gate_edge(t, g, !blank);
+            /* A sub-CPU-clock window can start and end on the same cycle. */
+            if (next == blank)
+                gate_edge(t, g, blank);
+            blank = next;
         }
     }
     if (pos < b)
-        count(m, n, raw_ticks(m, t, n, pos, b)); /* a runaway edge count: the rest free runs */
+        count(m, n, raw_ticks(m, t, n, pos, b)); /* released or catch-up guard */
 }
 
 /** @brief Brings timer n up to cycle now. */
@@ -257,7 +253,7 @@ static void update(rl_ps1 *m, uint32_t n, uint64_t now)
 {
     ps1_timer *t = &m->timer[n];
     if (now > t->at) {
-        if (n < 2 && (t->mode & MODE_SYNC))
+        if (has_gate(t, n))
             count_gated(m, n, t->at, now);
         else
             count(m, n, raw_ticks(m, t, n, t->at, now));
@@ -276,7 +272,23 @@ static void fire(rl_sched *s, rl_event *e, uint64_t when)
     post(m, n);
 }
 
-/** @brief Queues timer n's next interrupt as a scheduler event at its cycle. */
+/** @brief Convert k future source ticks to their absolute CPU cycle. */
+static uint64_t source_deadline(const rl_ps1 *m, const ps1_timer *t, uint32_t n, uint64_t k)
+{
+    uint32_t src = (t->mode >> 8) & 3u;
+    uint64_t at = t->at;
+    if (n < 2 && (src & 1u)) {
+        if (n == 0)
+            return dot_cycle(m, dots_at(m, at) + k);
+        uint64_t line = ps1_video_line_cycles(m);
+        return ps1_video_to_cpu(m, (ps1_video_cycles(m, at) / line + k) * line);
+    }
+    if (n == 2 && src >= 2)
+        return (at / 8u + k) * 8u;
+    return at + k;
+}
+
+/** @brief Queue either the exact IRQ tick or the next intervening gate edge. */
 static void post(rl_ps1 *m, uint32_t n)
 {
     if (!m->s)
@@ -286,34 +298,51 @@ static void post(rl_ps1 *m, uint32_t n)
         rl_sched_cancel(m->s, e);
     ps1_timer *t = &m->timer[n];
     uint64_t k = to_next_irq(t);
-    if (k == UINT64_MAX || (raw_ticks(m, t, n, 0, 8) == 0 && !(n < 2 && (t->mode >> 8 & 1u))))
+    if (k == UINT64_MAX || (n == 2 && raw_ticks(m, t, n, 0, 8) == 0))
         return;
-    uint64_t cycles = k;
-    if (n < 2 && (t->mode >> 8 & 1u)) {
-        uint64_t at;
-        if (n == 0) {
-            at = dot_cycle(m, dots_at(m, t->at) + k);
-        } else {
-            uint64_t unit = ps1_video_line_cycles(m);
-            uint64_t target = ps1_video_cycles(m, t->at) / unit + k;
-            at = ps1_video_to_cpu(m, target * unit);
-        }
-        e->fire = fire;
-        e->opaque = m;
-        rl_sched_post(m->s, e, at > t->at ? at : t->at + 1);
-        return;
+    if (!k)
+        k = 1;
+
+    uint64_t at = UINT64_MAX;
+    uint32_t g = (t->mode >> 1) & 3u;
+    if (has_gate(t, n)) {
+        /* Walk the gating windows one scheduler event at a time. This also
+         * bounds work for a target that cannot fit between gate resets. */
+        bool blank = blank_at(m, n, t->at, &at);
+        if (gate_counts(t, g, blank) && (at == UINT64_MAX || k <= raw_ticks(m, t, n, t->at, at)))
+            at = source_deadline(m, t, n, k);
+    } else {
+        at = source_deadline(m, t, n, k);
     }
-    if (n == 2 && ((t->mode >> 8) & 3u) >= 2)
-        cycles = (t->at / 8u + k) * 8u - t->at;
+    if (at == UINT64_MAX)
+        return;
     e->fire = fire;
     e->opaque = m;
-    rl_sched_post(m->s, e, t->at + cycles);
+    rl_sched_post(m->s, e, at > t->at ? at : t->at + 1);
 }
 
-void ps1_timers_sync(rl_ps1 *m)
+uint32_t ps1_timers_video_sync(rl_ps1 *m)
 {
+    uint64_t now = ps1_now(m), edge;
+    uint32_t blanks = 0;
     for (uint32_t n = 0; n < 2; n++) {
-        update(m, n, ps1_now(m));
+        update(m, n, now);
+        if ((m->timer[n].mode & MODE_SYNC) && blank_at(m, n, now, &edge))
+            blanks |= 1u << n;
+    }
+    return blanks;
+}
+
+void ps1_timers_video_changed(rl_ps1 *m, uint32_t old_blanks)
+{
+    uint64_t edge;
+    for (uint32_t n = 0; n < 2; n++) {
+        ps1_timer *t = &m->timer[n];
+        if (t->mode & MODE_SYNC) {
+            bool blank = blank_at(m, n, t->at, &edge);
+            if (blank != ((old_blanks >> n) & 1u))
+                gate_edge(t, (t->mode >> 1) & 3u, blank);
+        }
         post(m, n);
     }
 }

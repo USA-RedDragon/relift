@@ -8,8 +8,7 @@
  */
 #include "runner.h"
 
-#include "ps1.h"
-#include "relift/sched.h"
+#include "ps1_int.h" /* observe timer wakes, distinct from IRQs */
 
 #include <unistd.h>
 
@@ -425,6 +424,206 @@ TEST(timer0_sync_modes_gate_across_both_hblank_edges)
         CHECK_EQ(rl_ps1_timer_counter(m, 0), after[mode]);
         rl_ps1_destroy(m);
     }
+}
+
+/* Reference for the authored IRQ cases below. Step one CPU cycle at a time;
+ * a source tick at a gate edge is counted before applying the edge. Unlike
+ * the runtime, the fixture constructs a short, explicit list of windows. */
+typedef struct irq_window {
+    uint64_t start, end;
+} irq_window;
+
+static bool irq_blank(const irq_window *windows, size_t n, uint64_t c)
+{
+    for (size_t i = 0; i < n; i++)
+        if (c >= windows[i].start && c < windows[i].end)
+            return true;
+    return false;
+}
+
+static uint64_t irq_source_ticks(uint32_t timer, uint32_t divider, uint64_t c)
+{
+    if (!divider)
+        return c;
+    uint64_t clocks = c * (2u * 53693175ull) / CPU_HZ;
+    uint64_t lines = clocks / LINE_VIDEO2;
+    if (timer == 1)
+        return lines;
+    return lines * (LINE_VIDEO2 / (2u * divider)) + clocks % LINE_VIDEO2 / (2u * divider);
+}
+
+static void check_sync_irq(uint32_t timer, uint32_t sync, uint32_t divider, uint32_t match, uint32_t initial,
+                           uint64_t arm, uint64_t limit, const irq_window *windows, size_t n,
+                           uint64_t change, uint32_t gp1, const irq_window *new_windows, size_t new_n,
+                           uint32_t new_divider, bool expect_match)
+{
+    rl_ps1 *m = rl_ps1_create();
+    rl_sched *s = rl_sched_create(NULL);
+    CHECK(m && s);
+    rl_sched_cpu *k = rl_sched_add_cpu(s, 1);
+    CHECK(k);
+    rl_ps1_gp1(m, 0x06000000u | 0x260u | (0xC60u << 12));
+    rl_ps1_gp1(m, 0x07000000u | 0x10u | (0x100u << 10));
+    rl_ps1_attach(m, s, k);
+    run_to(k, arm);
+    uint32_t reg = 0x1F801100u + 16u * timer;
+    uint32_t irq = RL_PS1_IRQ_TMR0 << timer;
+    CHECK(rl_ps1_write(m, reg + 8, 4, match));
+    CHECK(rl_ps1_write(m, reg + 4, 4, 1u | (sync << 1) | (match == 0xFFFFu ? 0x20u : 0x10u) |
+                                       (divider ? 0x100u : 0u)));
+    CHECK(rl_ps1_write(m, reg, 4, initial));
+    bool in = irq_blank(windows, n, arm), released = false;
+    uint32_t counter = initial;
+    uint64_t tick = 0;
+    for (uint64_t c = arm + 1; c <= limit; c++) {
+        if ((sync == 0 && !in) || sync == 1 || (sync == 2 && in) || released) {
+            if (irq_source_ticks(timer, divider, c) != irq_source_ticks(timer, divider, c - 1)) {
+                counter = (counter + 1) & 0xFFFFu;
+                if (counter == match) {
+                    tick = c;
+                    break;
+                }
+            }
+        }
+        if (c == change) {
+            run_to(k, c);
+            CHECK_EQ(rl_ps1_irq_stat(m) & irq, 0u);
+            rl_ps1_gp1(m, gp1);
+            windows = new_windows;
+            n = new_n;
+            divider = new_divider;
+        }
+        bool next = irq_blank(windows, n, c);
+        /* An earlier wake may process a gate edge, but must not probe an
+         * ungated deadline and then retry from the same window. */
+        rl_event *event = &m->timer_event[timer];
+        if (rl_event_queued(event) && event->when == c) {
+            CHECK(next != in);
+            run_to(k, c);
+            CHECK_EQ(rl_ps1_irq_stat(m) & irq, 0u);
+        }
+        if (next != in) {
+            if (sync == 2 || (sync == 1 && next))
+                counter = 0;
+            if (sync == 3 && next)
+                released = true;
+            in = next;
+        }
+    }
+    CHECK_EQ(tick != 0, expect_match);
+    if (tick) {
+        run_to(k, tick - 1);
+        CHECK_EQ(rl_ps1_irq_stat(m) & irq, 0u);
+        run_to(k, tick);
+        CHECK_EQ(rl_ps1_irq_stat(m) & irq, irq);
+    } else {
+        run_to(k, limit);
+        CHECK_EQ(rl_ps1_irq_stat(m) & irq, 0u);
+    }
+    rl_ps1_destroy(m);
+    rl_sched_destroy(s);
+}
+
+static void check_hblank_irq(uint32_t sync, uint32_t match, uint32_t initial)
+{
+    irq_window windows[4];
+    for (uint32_t i = 0; i < 4; i++) {
+        windows[i].start = cpu_at(i * LINE_VIDEO2 + 2u * 0xC60u, 53693175ull);
+        windows[i].end = cpu_at((i + 1u) * LINE_VIDEO2 + 2u * 0x260u, 53693175ull);
+    }
+    check_sync_irq(0, sync, 10, match, initial, windows[0].start - 100u, windows[3].end,
+                   windows, 4, 0, 0, NULL, 0, 0, !(sync == 1 && match == 0xFFFFu) && !(sync == 2 && match == 112));
+}
+
+static void check_vblank_irq(uint32_t sync, uint32_t match, uint32_t initial, uint32_t source)
+{
+    const uint64_t frame2 = 2u * 263u * LINE_VIDEO2 * CPU_HZ / (2u * 53693175ull);
+    irq_window windows[] = {{0, vblank_cpu()}, {FRAME_CPU, FRAME_CPU + vblank_cpu()},
+                            {frame2, frame2 + vblank_cpu()}};
+    check_sync_irq(1, sync, source, match, initial, FRAME_CPU - 100u, frame2 + vblank_cpu(),
+                   windows, 3, 0, 0, NULL, 0, 0, !(sync == 2 && match == 50000));
+}
+
+TEST(timer0_sync_irq_mode0_pauses_through_hblank)
+{
+    check_hblank_irq(0, 32, 0); /* an ungated match would fall within HBlank */
+    check_hblank_irq(0, 5, 0);  /* match before HBlank */
+    check_hblank_irq(0, 0xFFFFu, 0xFFFFu - 32u);
+}
+
+TEST(timer0_sync_irq_mode1_restarts_at_hblank)
+{
+    check_hblank_irq(1, 32, 0); /* reset before target, then match in HBlank */
+    check_hblank_irq(1, 32, 60000); /* the reset beats the old wrap deadline */
+    check_hblank_irq(1, 112, 0); /* after HBlank */
+    check_hblank_irq(1, 0xFFFFu, 0xFFFFu - 32u); /* reset makes the match unreachable */
+}
+
+TEST(timer0_sync_irq_mode2_only_matches_in_hblank)
+{
+    check_hblank_irq(2, 32, 0);
+    check_hblank_irq(2, 112, 0); /* never within one HBlank */
+}
+
+TEST(timer0_sync_irq_mode3_starts_at_hblank_then_runs_free)
+{
+    check_hblank_irq(3, 32, 0);
+    check_hblank_irq(3, 540, 0); /* outside HBlank and past a second gate start */
+}
+
+TEST(timer1_sync_irq_mode0_pauses_through_vblank)
+{
+    check_vblank_irq(0, 147, 0, 0);
+    check_vblank_irq(0, 20, 0, 0);
+    check_vblank_irq(0, 0xFFFFu, 0xFFFFu - 147u, 0);
+}
+
+TEST(timer1_sync_irq_mode1_restarts_at_vblank)
+{
+    check_vblank_irq(1, 147, 0, 0);
+    check_vblank_irq(1, 147, 60000, 0); /* the reset beats the old wrap deadline */
+    check_vblank_irq(1, 50000, 0, 0);
+}
+
+TEST(timer1_sync_irq_mode2_only_matches_in_vblank)
+{
+    check_vblank_irq(2, 147, 0, 0);
+    check_vblank_irq(2, 50000, 0, 0); /* never within one VBlank */
+    check_vblank_irq(2, 22, 0, 1); /* count HBlank clocks within VBlank */
+    /* From cycle zero, the 23rd HBlank clock coincides with the blank end. */
+    irq_window first[] = {{0, vblank_cpu()}};
+    check_sync_irq(1, 2, 1, 23, 0, 0, vblank_cpu(), first, 1, 0, 0, NULL, 0, 0, true);
+}
+
+TEST(timer1_sync_irq_mode3_starts_at_vblank_then_runs_free)
+{
+    check_vblank_irq(3, 147, 0, 0);
+    check_vblank_irq(3, 50000, 0, 0);
+}
+
+TEST(sync_irq_recomputes_after_horizontal_range_change)
+{
+    irq_window old[] = {{cpu_at(2u * 0xC60u, 53693175ull), cpu_at(LINE_VIDEO2 + 2u * 0x260u, 53693175ull)}};
+    irq_window new[] = {{cpu_at(2u * 0x700u, 53693175ull), old[0].end}};
+    /* Moving the end of visible display behind the beam enters HBlank now. */
+    check_sync_irq(0, 3, 10, 40, 0, 500, 1800, old, 1, 1200,
+                   0x06000000u | 0x260u | (0x700u << 12), new, 1, 10, true);
+}
+
+TEST(sync_irq_recomputes_after_vertical_range_change)
+{
+    irq_window old[] = {{0, vblank_cpu()}, {FRAME_CPU, FRAME_CPU + vblank_cpu()}};
+    irq_window new[] = {{0, cpu_at(3u * LINE_VIDEO2, 53693175ull)},
+                        {FRAME_CPU, FRAME_CPU + cpu_at(3u * LINE_VIDEO2, 53693175ull)}};
+    check_sync_irq(1, 0, 0, 2000, 0, 0, 60000, old, 2, 5000,
+                   0x07000000u | (260u << 10), new, 2, 0, true);
+}
+
+TEST(sync_irq_recomputes_after_dot_divider_change)
+{
+    irq_window windows[] = {{cpu_at(2u * 0xC60u, 53693175ull), cpu_at(LINE_VIDEO2 + 2u * 0x260u, 53693175ull)}};
+    check_sync_irq(0, 0, 10, 380, 0, 0, 5000, windows, 1, 1000,
+                   0x08000001u, windows, 1, 8, true);
 }
 
 /* Display ranges applied at present: psx-spx "GP1(06h) - Horizontal Display range" (x1 260h is the first visible pixel,

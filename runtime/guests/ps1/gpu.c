@@ -236,11 +236,11 @@ void rl_ps1_gp1(rl_ps1 *m, uint32_t word)
     switch (op) {
     case 0x00: {
         /* coverage: ps1/modes gp1.00 */
-        ps1_timers_sync(m);
+        uint32_t blanks = ps1_timers_video_sync(m);
         uint32_t old = g->stat;
         ps1_gpu_reset(m);
         ps1_vblank_rephase(m, old);
-        ps1_timers_sync(m);
+        ps1_timers_video_changed(m, blanks);
         break;
     }
     /* coverage: ps1/modes gp1.01 */
@@ -267,22 +267,24 @@ void rl_ps1_gp1(rl_ps1 *m, uint32_t word)
         g->disp_x = word & 0x3FFu;
         g->disp_y = (word >> 10) & 0x1FFu;
         break;
-    case 0x06:
+    case 0x06: {
         /* coverage: ps1/modes gp1.06 */
-        ps1_timers_sync(m);
+        uint32_t blanks = ps1_timers_video_sync(m);
         g->hrange = word & 0xFFFFFFu;
         g->hrange_written = true;
-        ps1_timers_sync(m);
+        ps1_timers_video_changed(m, blanks);
         break;
-    case 0x07:
+    }
+    case 0x07: {
         /* coverage: ps1/modes gp1.07 */
-        ps1_timers_sync(m);
+        uint32_t blanks = ps1_timers_video_sync(m);
         g->vrange = word & 0xFFFFFu;
         g->vrange_written = true;
-        ps1_timers_sync(m);
+        ps1_timers_video_changed(m, blanks);
         break;
+    }
     case 0x08: {
-        ps1_timers_sync(m);
+        uint32_t blanks = ps1_timers_video_sync(m);
         uint32_t old = g->stat;
         uint32_t s = old & ~(0x7Fu << 16) & ~(1u << 14);
         /* coverage: ps1/modes gp1.08 disp.ntsc disp.pal */
@@ -292,7 +294,7 @@ void rl_ps1_gp1(rl_ps1 *m, uint32_t word)
         s |= ((word >> 7) & 1u) << 14;
         g->stat = s;
         ps1_vblank_rephase(m, old);
-        ps1_timers_sync(m);
+        ps1_timers_video_changed(m, blanks);
         break;
     }
     case 0x09:
