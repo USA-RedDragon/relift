@@ -16,7 +16,7 @@
 #if defined(RL_CHECKS)
 enum diff_type {
     D_COMMAND = 1, D_DEVICE, D_BUFFER, D_IMAGE, D_VIEW, D_SAMPLER, D_TEXEL, D_QUERY,
-    D_PIPELINE, D_LAYOUT, D_SET_LAYOUT, D_SET, D_POOL, D_TYPES
+    D_PIPELINE, D_LAYOUT, D_SET_LAYOUT, D_SET, D_POOL, D_ADDRESS, D_TYPES
 };
 
 typedef struct diff_name {
@@ -164,6 +164,13 @@ static void diff_begin(void)
     if (!diff_open())
         return;
     diff_require(!diff.active && R.check && R.ring_on && R.cb, "need an active check-mode recorder");
+    /* Views and non-recorder descriptor sets can be freed by a slot reset
+     * outside the recorder. Never mistake allocator address reuse for an alias
+     * across batches. Within a batch they remain live until retirement. */
+    for (size_t i = 0; i < sizeof diff.names / sizeof *diff.names; i++)
+        for (diff_name *e = diff.names[i]; e; e = e->next)
+            if (e->type == D_VIEW || e->type == D_SET)
+                e->serial = 0;
     diff.active = true;
     diff.calls = 0;
     diff.global_sets = diff.local_sets = 0;
@@ -453,8 +460,38 @@ static void diff_record(uint32_t id, const void *p, size_t n, bool buffers)
     D_ONE(vkCmdSetDepthClampEnableEXT)
     D_CASE(vkCmdBindPipeline, D_PUT(a->at); D_HANDLE(PIPELINE, a->p))
     D_CASE(vkCmdSetBlendConstants, D_PUT(a->c))
-    D_CASE(vkCmdPushConstants, D_HANDLE(LAYOUT, a->layout); D_PUT(a->stages); D_PUT(a->off); D_PUT(a->size);
-           D_ARRAY(uint8_t, a->size))
+    case VKG_vkCmdPushConstants: {
+        D_CB(A_vkCmdPushConstants);
+        D_HANDLE(LAYOUT, a->layout);
+        D_PUT(a->stages);
+        D_PUT(a->off);
+        D_PUT(a->size);
+        /* The fixture's fixed_push and untile params contain device addresses,
+         * not data. Only normalize their typed address fields. */
+        const uint8_t *bytes = D_GET(uint8_t, a->size);
+        if (!a->off && a->size == 80) {
+            diff_put(bytes, 16);
+            for (unsigned j = 16; j < 72; j += 8) {
+                uint64_t value;
+                memcpy(&value, bytes + j, sizeof value);
+                if (j == 48)
+                    D_PUT(value);
+                else
+                    D_HANDLE(ADDRESS, value);
+            }
+            diff_put(bytes + 72, 8);
+        } else if (!a->off && a->stages == VK_SHADER_STAGE_COMPUTE_BIT && a->size == 56) {
+            uint64_t src, dst;
+            memcpy(&src, bytes, 8);
+            memcpy(&dst, bytes + 48, 8);
+            D_HANDLE(ADDRESS, src);
+            diff_put(bytes + 8, 40);
+            D_HANDLE(ADDRESS, dst);
+        } else {
+            diff_put(bytes, a->size);
+        }
+        break;
+    }
     D_CASE(vkCmdPipelineBarrier, diff_barriers(a))
     D_CASE(vkCmdBindDescriptorSets, diff_bind_sets(a))
     D_CASE(vkCmdBindVertexBuffers, D_PUT(a->first); D_PUT(a->n); diff_buffers(a->n); D_ARRAY(VkDeviceSize, a->n))
