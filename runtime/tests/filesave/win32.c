@@ -17,13 +17,24 @@ static unsigned allocs, fail_alloc, late_allocs, deletes;
 static bool armed, created, fail_write, fail_delete, saw_exclusive, saw_verbatim;
 static bool exclusive, fail_flush, fail_move, flushed;
 static DWORD move_flags;
-static enum { NO_FAULT, CONVERT, RESOLVE, MKDIR, WOPEN, FDOPEN, FFLUSH, HANDLE_LOOKUP, FCLOSE } fault;
+static enum { NO_FAULT, CONVERT, RESOLVE, MKDIR, WOPEN, FDOPEN, FFLUSH, HANDLE_LOOKUP, FCLOSE, WREMOVE, WFOPEN, FWRITE } fault;
 static bool injected;
+static unsigned interrupt_count, interrupt_hits;
+static bool parent_exists, parent_is_file;
 static const wchar_t *prefix;
 
 static bool inject(int step)
 {
-    if (!armed || (int)fault != step || injected)
+    if (!armed || (int)fault != step)
+        return false;
+    if (interrupt_count) {
+        if (interrupt_hits == interrupt_count)
+            return false;
+        ++interrupt_hits;
+        errno = EINTR;
+        return true;
+    }
+    if (injected)
         return false;
     errno = EIO;
     return (injected = true);
@@ -46,6 +57,11 @@ void *__wrap_malloc(size_t n)
 size_t __real_fwrite(const void *, size_t, size_t, FILE *);
 size_t __wrap_fwrite(const void *buf, size_t n, size_t count, FILE *f)
 {
+    if (inject(FWRITE)) {
+        size_t written = __real_fwrite(buf, n, count / 2, f);
+        errno = EINTR;
+        return written;
+    }
     if (armed && fail_write) {
         errno = EIO;
         count /= 2;
@@ -139,7 +155,7 @@ static const char *mapped(const wchar_t *path)
 
 FILE *_wfopen(const wchar_t *path, const wchar_t *mode)
 {
-    if (!acceptable(path))
+    if (inject(WFOPEN) || !acceptable(path))
         return NULL;
     const char *name = mapped(path);
     FILE *f = fopen(name, mode[0] == L'r' ? "rb" : "wb");
@@ -164,6 +180,8 @@ int _wremove(const wchar_t *path)
 {
     assert(mapped(path) == temp);
     deletes++;
+    if (inject(WREMOVE))
+        return -1;
     if (fail_delete) {
         errno = EACCES;
         return -1;
@@ -171,7 +189,22 @@ int _wremove(const wchar_t *path)
     return acceptable(path) ? unlink(temp) : -1;
 }
 
-int _wmkdir(const wchar_t *path) { return !inject(MKDIR) && acceptable(path) ? 0 : -1; }
+int _wmkdir(const wchar_t *path)
+{
+    if (inject(MKDIR) || !acceptable(path))
+        return -1;
+    if (parent_exists)
+        return errno = EEXIST, -1;
+    return 0;
+}
+
+DWORD GetFileAttributesW(const wchar_t *path)
+{
+    if (!acceptable(path))
+        return INVALID_FILE_ATTRIBUTES;
+    return parent_is_file ? 0 : FILE_ATTRIBUTE_DIRECTORY;
+}
+
 int FlushFileBuffers(HANDLE h)
 {
     assert(!flushed);
@@ -324,5 +357,57 @@ int main(void)
     pass &= report(result == RL_FILE_SAVE_COMMITTED && move_flags == MOVEFILE_WRITE_THROUGH &&
                    matches(fopen(disk, "rb"), next) && absent(), "exclusive move publishes a flushed complete image");
     assert(unlink(disk) == 0);
+    const int interrupted[] = { MKDIR, WOPEN, FWRITE, FFLUSH, WREMOVE, WFOPEN };
+    for (size_t i = 0; i < sizeof interrupted / sizeof *interrupted; ++i) {
+        fault = interrupted[i];
+        for (interrupt_count = 1; interrupt_count <= 3; interrupt_count += 2) {
+            interrupt_hits = 0;
+            exclusive = fault == WREMOVE;
+            seed(disk);
+            if (fault == WFOPEN) {
+                armed = true;
+                FILE *f = rl_file_save_open(target);
+                armed = false;
+                result = f ? RL_FILE_SAVE_COMMITTED : RL_FILE_SAVE_FAILED;
+                if (f)
+                    assert(matches(f, old));
+            } else {
+                result = write_image(target);
+            }
+            pass &= report(result == (exclusive ? RL_FILE_SAVE_FAILED : RL_FILE_SAVE_COMMITTED) &&
+                           matches(fopen(disk, "rb"), (exclusive || fault == WFOPEN) ? old : next) &&
+                           interrupt_hits == interrupt_count && absent(), "CRT EINTR must retry and keep whole images");
+            assert(unlink(disk) == 0);
+        }
+    }
+    exclusive = false;
+    parent_exists = true;
+    fault = MKDIR;
+    interrupt_count = 3;
+    for (unsigned is_file = 0; is_file < 2; ++is_file) {
+        seed(disk);
+        parent_is_file = is_file;
+        interrupt_hits = 0;
+        result = write_image(target);
+        if (is_file)
+            pass &= report(result == RL_FILE_SAVE_FAILED && errno == ENOTDIR && interrupt_hits == 3 &&
+                           matches(fopen(disk, "rb"), old) && absent(), "interrupted mkdir must not accept a non-directory");
+        else
+            pass &= report(result == RL_FILE_SAVE_COMMITTED && interrupt_hits == 3 &&
+                           matches(fopen(disk, "rb"), next) && absent(), "interrupted mkdir must accept a directory");
+    }
+    assert(unlink(disk) == 0);
+    parent_exists = false;
+    for (fault = FFLUSH; ; fault = FWRITE) {
+        interrupt_count = 12;
+        interrupt_hits = 0;
+        seed(disk);
+        result = write_image(target);
+        pass &= report(result == RL_FILE_SAVE_FAILED && errno == EINTR && interrupt_hits == 4 &&
+                       matches(fopen(disk, "rb"), old) && absent(), "CRT stream EINTR must stop after four whole-stage attempts");
+        assert(unlink(disk) == 0);
+        if (fault == FWRITE)
+            break;
+    }
     return pass ? 0 : 1;
 }

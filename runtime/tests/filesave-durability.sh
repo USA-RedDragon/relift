@@ -65,7 +65,7 @@ for target in x86_64-windows-gnu aarch64-windows-gnu; do
     "${ZIG:-zig}" cc -target "$target" -std=c11 -DRL_STATIC_RUNTIME -Icore -Icore/include \
         "$work/windows-probe.c" "$work/$target.o" -o "$work/$target.exe"
     "${OBJDUMP:-llvm-objdump}" -p "$work/$target.exe" > "$work/$target.imports"
-    for symbol in MoveFileExW FlushFileBuffers GetFullPathNameW MultiByteToWideChar WideCharToMultiByte _wfopen _wopen _wremove _wmkdir; do
+    for symbol in MoveFileExW FlushFileBuffers GetFullPathNameW GetFileAttributesW MultiByteToWideChar WideCharToMultiByte _wfopen _wopen _wremove _wmkdir; do
         printf '%s: ' "$target"
         if ! grep -E "[[:space:]]$symbol$" "$work/$target.imports"; then
             printf '%s: missing import %s\n' "$target" "$symbol" >&2

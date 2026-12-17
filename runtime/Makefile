@@ -993,7 +993,16 @@ $(BUILD)/filesave-fault-win32: tests/filesave/win32.c core/filesave.c $(CORE_HDR
 	@mkdir -p $(dir $@)
 	$(CC) $(FILESAVE_PROBE_FLAGS) $(CORE_INC) $(CFLAGS) -D_WIN32 -DRL_STATIC_RUNTIME -I$(FILESAVE_SHIM) \
 		-Wl,--wrap=malloc,--wrap=fdopen,--wrap=fwrite,--wrap=fflush,--wrap=fclose $(filter %.c,$^) -o $@
-filesave-fault-test: $(BUILD)/filesave-fault-posix $(BUILD)/filesave-fault-win32
+FILESAVE_EINTR_WRAP := mkdir stat fopen fwrite fflush fread fclose open fsync close rename link unlink
+$(BUILD)/filesave-eintr-linux: tests/filesave/eintr.c core/filesave.c $(CORE_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(FILESAVE_PROBE_FLAGS) $(CORE_INC) $(CFLAGS) \
+		$(addprefix -Xlinker --wrap=,$(FILESAVE_EINTR_WRAP) syscall) $(filter %.c,$^) -o $@
+$(BUILD)/filesave-eintr-darwin: tests/filesave/eintr.c tests/filesave/darwin.c core/filesave.c $(CORE_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(FILESAVE_PROBE_FLAGS) $(CORE_INC) $(CFLAGS) -DFILESAVE_DARWIN_SHIM \
+		$(addprefix -Xlinker --wrap=,$(FILESAVE_EINTR_WRAP) fcntl) $(filter-out core/filesave.c,$(filter %.c,$^)) -o $@
+filesave-fault-test: $(BUILD)/filesave-fault-posix $(BUILD)/filesave-fault-win32 $(BUILD)/filesave-eintr-linux $(BUILD)/filesave-eintr-darwin
 	@set -eu; work=$$(mktemp -d "$(abspath $(BUILD))/filesave-fault.XXXXXX"); \
 		trap 'rmdir "$$work"' EXIT; cd "$$work"; \
 		for t in $(abspath $^); do echo "$$t"; "$$t"; done

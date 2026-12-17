@@ -43,6 +43,12 @@ static _Atomic unsigned g_count;
 
 typedef enum publish_mode { REPLACE, REPLACE_IF_CHANGED, EXCLUSIVE } publish_mode;
 
+/* Only for operations that can be reissued without changing their meaning.
+ * In particular, do not use this for close or for buffered stream writes. */
+#define RETRY_EINTR(result, call, failed) do { \
+    (result) = (call); \
+} while ((failed) && errno == EINTR)
+
 #if defined(_WIN32)
 static wchar_t *to_wide(const char *path, unsigned cp, DWORD flags)
 {
@@ -129,7 +135,17 @@ static bool make_parents(wchar_t *path)
     }
     while (p && (p = wcschr(p + 1, L'\\'))) {
         *p = L'\0';
-        bool ok = _wmkdir(path) == 0 || errno == EEXIST;
+        int r;
+        RETRY_EINTR(r, _wmkdir(path), r < 0);
+        bool ok = r == 0;
+        if (r < 0 && errno == EEXIST) {
+            DWORD attrs = GetFileAttributesW(path);
+            if (attrs != INVALID_FILE_ATTRIBUTES) {
+                ok = (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0;
+                if (!ok)
+                    errno = ENOTDIR;
+            }
+        }
         *p = L'\\';
         if (!ok)
             return false;
@@ -137,9 +153,23 @@ static bool make_parents(wchar_t *path)
     return true;
 }
 
-static FILE *open_target(const rl_file_save *save) { return _wfopen(save->target, L"rb"); }
-static FILE *open_temporary(const rl_file_save *save) { return _wfopen(save->tmp, L"rb"); }
-static int remove_temporary(const rl_file_save *save) { return _wremove(save->tmp); }
+static FILE *open_read(const wchar_t *path)
+{
+    FILE *f;
+    RETRY_EINTR(f, _wfopen(path, L"rb"), !f);
+    return f;
+}
+
+static FILE *open_target(const rl_file_save *save) { return open_read(save->target); }
+static int remove_temporary(const rl_file_save *save)
+{
+    int r;
+    RETRY_EINTR(r, _wremove(save->tmp), r < 0);
+    return r;
+}
+
+/* Synchronous Win32 APIs do not report POSIX signal interruptions. Don't
+ * equate a Win32 cancellation/error with EINTR or retry an ambiguous move. */
 static bool move(const rl_file_save *save, bool exclusive)
 {
     DWORD flags = MOVEFILE_WRITE_THROUGH | (exclusive ? 0 : MOVEFILE_REPLACE_EXISTING);
@@ -161,23 +191,25 @@ static bool sync_file(FILE *f)
     return true;
 }
 #else
-static FILE *open_target(const rl_file_save *save) { return fopen(save->path, "rb"); }
-static FILE *open_temporary(const rl_file_save *save) { return fopen(save->tmp, "rb"); }
+static FILE *open_read(const char *path)
+{
+    FILE *f;
+    RETRY_EINTR(f, fopen(path, "rb"), !f);
+    return f;
+}
+
+static FILE *open_target(const rl_file_save *save) { return open_read(save->path); }
 static int remove_temporary(const rl_file_save *save)
 {
     int r;
-    do {
-        r = unlink(save->tmp);
-    } while (r < 0 && errno == EINTR);
+    RETRY_EINTR(r, unlink(save->tmp), r < 0);
     return r;
 }
 
 static bool sync_fd(int fd)
 {
     int r;
-    do {
-        r = fsync(fd);
-    } while (r < 0 && errno == EINTR);
+    RETRY_EINTR(r, fsync(fd), r < 0);
     return r == 0;
 }
 
@@ -186,9 +218,7 @@ static bool sync_file(FILE *f)
     int fd = fileno(f);
 #ifdef F_FULLFSYNC
     int r;
-    do {
-        r = fcntl(fd, F_FULLFSYNC);
-    } while (r < 0 && errno == EINTR);
+    RETRY_EINTR(r, fcntl(fd, F_FULLFSYNC), r < 0);
     if (r == 0)
         return true;
     /* Not every macOS filesystem/device supports the stronger flush. */
@@ -212,9 +242,7 @@ static int open_parent(const char *path)
         parent[len] = '\0';
     }
     int fd;
-    do {
-        fd = open(parent ? parent : slash ? "/" : ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    } while (fd < 0 && errno == EINTR);
+    RETRY_EINTR(fd, open(parent ? parent : slash ? "/" : ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC), fd < 0);
     int error = errno;
     free(parent);
     errno = error;
@@ -240,6 +268,21 @@ static bool make_parents(char *path)
             continue;
         *p = '\0';
         int r = mkdir(path, 0777);
+        bool interrupted = r < 0 && errno == EINTR;
+        if (interrupted)
+            RETRY_EINTR(r, mkdir(path, 0777), r < 0);
+        if (r < 0 && errno == EEXIST) {
+            struct stat st;
+            RETRY_EINTR(r, stat(path, &st), r < 0);
+            if (r == 0 && !S_ISDIR(st.st_mode)) {
+                errno = ENOTDIR;
+                r = -1;
+            }
+            if (!interrupted && r == 0) {
+                *p = '/';
+                continue; /* Already present; no new name to sync. */
+            }
+        }
 #if !defined(__wasi__)
         if (r == 0) {
             /* The later sync covers this directory's contents, not its own name. */
@@ -251,7 +294,7 @@ static bool make_parents(char *path)
         }
 #endif
         *p = '/';
-        if (r != 0 && errno != EEXIST)
+        if (r != 0)
             return false;
     }
     return true;
@@ -282,20 +325,26 @@ static rl_file_save_result publish(const rl_file_save *save, publish_mode mode)
 #if defined(_WIN32)
     return move(save, mode == EXCLUSIVE) ? RL_FILE_SAVE_COMMITTED : RL_FILE_SAVE_FAILED;
 #else
-    if (mode != EXCLUSIVE)
-        return rename(save->tmp, save->path) == 0 ? RL_FILE_SAVE_COMMITTED : RL_FILE_SAVE_FAILED;
+    int r;
+    if (mode != EXCLUSIVE) {
+        RETRY_EINTR(r, rename(save->tmp, save->path), r < 0);
+        return r == 0 ? RL_FILE_SAVE_COMMITTED : RL_FILE_SAVE_FAILED;
+    }
 #if defined(__linux__) && defined(SYS_renameat2) && defined(RENAME_NOREPLACE)
-    if (syscall(SYS_renameat2, AT_FDCWD, save->tmp, AT_FDCWD, save->path, RENAME_NOREPLACE) == 0)
+    RETRY_EINTR(r, syscall(SYS_renameat2, AT_FDCWD, save->tmp, AT_FDCWD, save->path, RENAME_NOREPLACE), r < 0);
+    if (r == 0)
         return RL_FILE_SAVE_COMMITTED;
     if (errno != ENOSYS && errno != EINVAL && errno != EOPNOTSUPP)
         return RL_FILE_SAVE_FAILED;
 #elif defined(__APPLE__) && defined(RENAME_EXCL)
-    if (renamex_np(save->tmp, save->path, RENAME_EXCL) == 0)
+    RETRY_EINTR(r, renamex_np(save->tmp, save->path, RENAME_EXCL), r < 0);
+    if (r == 0)
         return RL_FILE_SAVE_COMMITTED;
     if (errno != ENOSYS && errno != EINVAL && errno != ENOTSUP)
         return RL_FILE_SAVE_FAILED;
 #endif
-    if (link(save->tmp, save->path) != 0)
+    RETRY_EINTR(r, link(save->tmp, save->path), r < 0);
+    if (r != 0)
         return RL_FILE_SAVE_FAILED;
     /* The destination's name is now exclusive and points at the full image.
      * A crash between link and unlink may leave both names for that image. */
@@ -315,6 +364,36 @@ static void free_paths(rl_file_save *save)
     errno = error;
 }
 
+static FILE *create_stage(rl_file_save *save, bool *collision)
+{
+#if defined(_WIN32)
+    int flags = _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY | _O_NOINHERIT;
+    int perm = _S_IREAD | _S_IWRITE;
+    int fd = _wopen(save->tmp, flags, perm);
+    bool interrupted = fd < 0 && errno == EINTR;
+    if (interrupted)
+        RETRY_EINTR(fd, _wopen(save->tmp, flags, perm), fd < 0);
+    if (fd < 0) {
+        *collision = interrupted && errno == EEXIST;
+        return NULL;
+    }
+    FILE *f = _fdopen(fd, "wb");
+    if (!f) {
+        int error = errno;
+        _close(fd);
+        errno = error;
+        save->begin_error = discard(save, RL_FILE_SAVE_FAILED);
+    }
+#else
+    FILE *f = fopen(save->tmp, "wbx");
+    bool interrupted = !f && errno == EINTR;
+    if (interrupted)
+        RETRY_EINTR(f, fopen(save->tmp, "wbx"), !f);
+    *collision = !f && interrupted && errno == EEXIST;
+#endif
+    return f;
+}
+
 static FILE *save_begin(rl_file_save *save, const char *path, const char *stage, bool create_parents)
 {
     *save = (rl_file_save){ .path = path, .begin_error = RL_FILE_SAVE_FAILED };
@@ -327,38 +406,47 @@ static FILE *save_begin(rl_file_save *save, const char *path, const char *stage,
 #else
     long pid = (long)getpid();
 #endif
-    unsigned k = atomic_fetch_add(&g_count, 1);
     if (!stage)
         stage = path;
     size_t cap = strlen(stage) + 64; /* pid, process-local counter, suffix */
     char *tmp = malloc(cap);
     if (!tmp)
         return NULL;
-    snprintf(tmp, cap, "%s.%ld-%u.tmp", stage, pid, k);
 #if defined(_WIN32)
     save->target = wide_path(path);
-    if (save->target)
-        save->tmp = wide_path(tmp);
+#else
+    save->tmp = tmp;
+#endif
+    for (unsigned attempt = 0; attempt < 4; ++attempt) {
+        unsigned k = atomic_fetch_add(&g_count, 1);
+        snprintf(tmp, cap, "%s.%ld-%u.tmp", stage, pid, k);
+#if defined(_WIN32)
+        if (!save->target || !(save->tmp = wide_path(tmp)))
+            break;
+        if (create_parents && !make_parents(save->target))
+            break;
+#else
+        if (create_parents && !make_parents(save->tmp))
+            break;
+#endif
+        create_parents = false;
+        bool collision = false;
+        save->file = create_stage(save, &collision);
+        if (!collision)
+            break;
+        /* An interrupted exclusive open did not give us ownership of this
+         * name. Never reopen or unlink an unproven file; try a fresh name. */
+#if defined(_WIN32)
+        int error = errno;
+        free(save->tmp);
+        save->tmp = NULL;
+        errno = error;
+#endif
+    }
+#if defined(_WIN32)
     int error = errno;
     free(tmp);
     errno = error;
-    if (save->tmp && (!create_parents || make_parents(save->target))) {
-        int fd = _wopen(save->tmp, _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY | _O_NOINHERIT,
-                        _S_IREAD | _S_IWRITE);
-        if (fd >= 0) {
-            save->file = _fdopen(fd, "wb");
-            if (!save->file) {
-                error = errno;
-                _close(fd);
-                errno = error;
-                save->begin_error = discard(save, RL_FILE_SAVE_FAILED);
-            }
-        }
-    }
-#else
-    save->tmp = tmp;
-    if (!create_parents || make_parents(save->tmp))
-        save->file = fopen(save->tmp, "wbx");
 #endif
     if (!save->file)
         free_paths(save);
@@ -393,43 +481,70 @@ FILE *rl_file_save_open(const char *path)
     wchar_t *wide = wide_path(path);
     if (!wide)
         return NULL;
-    FILE *f = _wfopen(wide, L"rb");
+    FILE *f = open_read(wide);
     int error = errno;
     free(wide);
     errno = error;
     return f;
 #else
-    return fopen(path, "rb");
+    return open_read(path);
 #endif
+}
+
+static bool compare(FILE *a, FILE *b, bool *interrupted)
+{
+    unsigned char ab[4096], bb[4096];
+    for (;;) {
+        errno = 0;
+        size_t an = fread(ab, 1, sizeof ab, a);
+        if (an < sizeof ab && errno == EINTR) {
+            *interrupted = true;
+            return false;
+        }
+        errno = 0;
+        size_t bn = fread(bb, 1, sizeof bb, b);
+        if (bn < sizeof bb && errno == EINTR) {
+            *interrupted = true;
+            return false;
+        }
+        if (an != bn || memcmp(ab, bb, an) || ferror(a) || ferror(b))
+            return false;
+        if (an < sizeof ab)
+            return feof(a) && feof(b);
+    }
 }
 
 static bool same_contents(const rl_file_save *save)
 {
-    FILE *a = open_target(save);
-    if (!a)
-        return false;
-    FILE *b = open_temporary(save);
-    bool same = false;
-    if (b) {
-        unsigned char ab[4096], bb[4096];
-        for (;;) {
-            size_t an = fread(ab, 1, sizeof ab, a), bn = fread(bb, 1, sizeof bb, b);
-            if (an != bn || memcmp(ab, bb, an) || ferror(a) || ferror(b))
-                break;
-            if (an < sizeof ab) {
-                same = feof(a) && feof(b);
-                break;
-            }
+    for (;;) {
+        FILE *a = open_target(save);
+        if (!a)
+            return false;
+        FILE *b = open_read(save->tmp);
+        bool same = false, interrupted = false;
+        if (b) {
+            same = compare(a, b, &interrupted);
+            if (fclose(b) != 0)
+                same = interrupted = false;
         }
-        same = fclose(b) == 0 && same;
+        if (fclose(a) != 0)
+            return false;
+        if (!interrupted)
+            return same;
+        /* After a stream read error, neither position is useful for retry. */
     }
-    return fclose(a) == 0 && same;
 }
 
-static rl_file_save_result finish(rl_file_save *save, bool ok, publish_mode mode)
+static rl_file_save_result finish(rl_file_save *save, bool ok, publish_mode mode, bool *interrupted)
 {
     FILE *f = save->file;
-    ok = ok && !ferror(f) && fflush(f) == 0;
+    ok = ok && !ferror(f);
+    if (ok) {
+        errno = 0;
+        ok = fflush(f) == 0;
+        if (interrupted && !ok)
+            *interrupted = errno == EINTR;
+    }
     bool unchanged = ok && mode == REPLACE_IF_CHANGED && same_contents(save);
     if (ok && !unchanged)
         ok = sync_file(f);
@@ -483,30 +598,41 @@ static rl_file_save_result finish(rl_file_save *save, bool ok, publish_mode mode
 #endif
 }
 
-static rl_file_save_result save_end(rl_file_save *save, bool ok, publish_mode mode)
+static rl_file_save_result save_end(rl_file_save *save, bool ok, publish_mode mode, bool *interrupted)
 {
     if (!save->file)
         return save->begin_error;
-    rl_file_save_result result = finish(save, ok, mode);
+    rl_file_save_result result = finish(save, ok, mode, interrupted);
     save->file = NULL;
     free_paths(save);
     return result;
 }
 
-rl_file_save_result rl_file_save_end(rl_file_save *save, bool ok) { return save_end(save, ok, REPLACE); }
+rl_file_save_result rl_file_save_end(rl_file_save *save, bool ok) { return save_end(save, ok, REPLACE, NULL); }
 
 rl_file_save_result rl_file_save_end_if_changed(rl_file_save *save, bool ok)
 {
-    return save_end(save, ok, REPLACE_IF_CHANGED);
+    return save_end(save, ok, REPLACE_IF_CHANGED, NULL);
 }
 
 static bool path_sep(char c) { return c == '/' || c == '\\'; }
 
 static rl_file_save_result save_write(const char *path, const void *data, size_t len, publish_mode mode)
 {
-    rl_file_save save;
-    FILE *f = save_begin(&save, path, NULL, true);
-    return save_end(&save, f && (len == 0 || fwrite(data, 1, len, f) == len), mode);
+    for (unsigned retries = 3;; --retries) {
+        rl_file_save save;
+        FILE *f = save_begin(&save, path, NULL, true);
+        if (!f)
+            return save.begin_error;
+        errno = 0;
+        bool ok = (len == 0 || fwrite(data, 1, len, f) == len) && !ferror(f);
+        bool interrupted = !ok && errno == EINTR;
+        rl_file_save_result result = save_end(&save, ok, mode, &interrupted);
+        /* A partial buffered write/flush leaves unknown stream state. Replay
+         * the caller's entire buffer, only after the failed stage is gone. */
+        if (result != RL_FILE_SAVE_FAILED || !interrupted || !retries)
+            return result;
+    }
 }
 
 rl_file_save_result rl_file_save_write(const char *path, const void *data, size_t len)
