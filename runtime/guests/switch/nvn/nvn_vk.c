@@ -14443,6 +14443,33 @@ int nvn_vk_getter(replay *r, const char *name, const void *blob, size_t n, const
     c->sp = base;
     int rc = nvn_driver_call(c, r->mem, name, a, k, ret);
     c->sp = sp;
+    if (rc != RL_OK && rc_cur) {
+        /* the getter's guest code did not finish on the range's context: named by getter and pending kind */
+        static struct {
+            const char *name;
+            int kind, rc;
+            char why[112];
+        } seen[64];
+        static uint32_t nseen;
+        static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+        const char *why = "a getter's guest call did not finish on the range's context";
+        pthread_mutex_lock(&mu);
+        uint32_t i = 0;
+        while (i < nseen && (seen[i].name != name || seen[i].kind != (int)c->pend.kind || seen[i].rc != rc))
+            i++;
+        if (i == nseen && nseen < 64) {
+            seen[i].name = name;
+            seen[i].kind = (int)c->pend.kind;
+            seen[i].rc = rc;
+            snprintf(seen[i].why, sizeof seen[i].why, "getter %s returned %d (pending kind %d)", name, rc,
+                     (int)c->pend.kind);
+            nseen++;
+        }
+        if (i < nseen)
+            why = seen[i].why;
+        pthread_mutex_unlock(&mu);
+        return nvn_vk_range_fail(why);
+    }
     if (rc == RL_OK && out_n)
         memcpy(out, r->mem + o, out_n == 1 ? 16u : 4u * out_n);
     if (rc == RL_OK)
@@ -15635,7 +15662,8 @@ static bool par_try(vk_run *u, uint32_t pos)
             static char unnamed[64][96];
             static uint32_t nunnamed;
             char buf[96];
-            snprintf(buf, sizeof buf, "%s returned %d with no reason", nvn_cmd_name(par.stop_op), par.stop_rc);
+            snprintf(buf, sizeof buf, "%s returned %d with no reason (pending kind %d)", nvn_cmd_name(par.stop_op),
+                     par.stop_rc, (int)par.wctx.pend.kind);
             for (uint32_t i = 0; i < nunnamed && !why; i++)
                 if (!strcmp(unnamed[i], buf))
                     why = unnamed[i];
