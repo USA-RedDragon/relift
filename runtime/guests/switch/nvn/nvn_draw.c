@@ -4597,6 +4597,10 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
     AMARK("draw: render enable");
     if (cond != RL_OK || !run)
         return cond;
+    /* Compute geometry and memory capture both advance firstInstance per draw. */
+    if (st->inst_count && st->inst_count - 1 > UINT32_MAX - st->inst_base)
+        return nvn_vk_stop(r, "%u instances from firstInstance %u exceed the 32-bit instance range",
+                           st->inst_count, st->inst_base);
     if (__builtin_expect(nvn_vk_count_on != 0, 0))
         __atomic_fetch_add(&nvn_vk_count_draws, 1, __ATOMIC_RELAXED);
     NVN_S1_ADD(draws);
