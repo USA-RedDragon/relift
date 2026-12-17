@@ -735,6 +735,8 @@ void nvn_vk_par_force(int on, uint32_t min_draws);
 #ifdef RL_CHECKS
 /** Inject a failure after segment publication and count any serial re-entry. */
 unsigned nvn_vk_test_join_failure(bool enable);
+/** Negative control for scenario coverage: only allow ranges starting at item 9. */
+void nvn_vk_test_prefix_only(bool enable);
 #endif
 /** @brief Replay ranges handed to the worker thread, and joined, since the start. */
 void nvn_vk_par_counts(uint64_t *tried, uint64_t *joined);

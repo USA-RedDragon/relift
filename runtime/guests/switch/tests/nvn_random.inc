@@ -222,6 +222,7 @@ TEST(nvn_random_streams)
     }
     FILE *out = fopen(path, "wb");
     CHECK(out != NULL);
+    nvn_vk_test_prefix_only(getenv("NVN_RANDOM_PREFIX_ONLY") != NULL);
     nvn_vk_par_force((int)worker, 1);
     nvn_rec_test_mode(2, true);
     for (uint32_t k = 0; k < count; k++) {
@@ -479,6 +480,7 @@ TEST(nvn_random_streams)
     }
     nvn_vk_chunk_force_due(0);
     nvn_rec_test_mode(-1, true);
+    nvn_vk_test_prefix_only(false);
     nvn_vk_par_force(-1, 4);
     CHECK_EQ(fclose(out), 0);
     CHECK_EQ(nftw(dir, remove_entry, 16, FTW_DEPTH | FTW_PHYS), 0);
