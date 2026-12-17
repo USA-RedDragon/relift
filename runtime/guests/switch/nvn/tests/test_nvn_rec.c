@@ -710,7 +710,7 @@ TEST(nvn_recorder_owns_draw_buffer_writes_even_for_wide_sets)
     g.fns = saved;
 }
 
-/* ---- RELIFT_NVN_SPLIT: a draw's descriptor sets made on the recorder ---- */
+/* ---- A draw's descriptor sets made on the recorder ---- */
 
 /** @brief The stand-in driver's sets: each set's written buffer offset, what the bound set 0 holds, what draws saw. */
 static struct {
