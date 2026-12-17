@@ -9,12 +9,41 @@
  * Facts: psx-spx "GPU Timings" (video clock, lines, refresh rate). The
  * oracle agrees: Mednafen makes 736.98 SPU samples per frame over 2700
  * frames (768 CPU cycles each), 59.839 Hz. inferred: the first retrace is a
- * whole frame after attach; PAL is not modeled.
+ * whole frame after attach; PAL runs 314 lines of 3406 cycles at 53.203425 MHz (50.0 Hz); a mode change restarts the frame count from the next retrace.
  */
 #include "ps1_int.h"
 
-/** @brief The CPU cycle, from attach, at which frame n ends. */
-static uint64_t frame_end(uint64_t n) { return n * 3413u * 263u * 33868800u / 53693175u; }
+#define CPU_HZ 33868800ull
+
+/* Video clock arithmetic for the display mode in GPUSTAT (gpu.c): bit 20 is PAL, bits 16-18 the horizontal resolution (bit 16: 368 wide). */
+uint64_t ps1_video_hz(const rl_ps1 *m) { return (m->gpu.stat >> 20 & 1u) ? 53203425ull : 53693175ull; }
+uint32_t ps1_video_line_cycles(const rl_ps1 *m) { return (m->gpu.stat >> 20 & 1u) ? 3406u : 3413u; }
+uint32_t ps1_video_lines(const rl_ps1 *m) { return (m->gpu.stat >> 20 & 1u) ? 314u : 263u; }
+uint32_t ps1_video_dot_div(const rl_ps1 *m)
+{
+    static const uint32_t div[4] = {10, 8, 5, 4};
+    return (m->gpu.stat >> 16 & 1u) ? 7u : div[m->gpu.stat >> 17 & 3u];
+}
+uint64_t ps1_video_cycles(const rl_ps1 *m, uint64_t c) { return (uint64_t)((unsigned __int128)c * ps1_video_hz(m) / CPU_HZ); }
+uint64_t ps1_video_to_cpu(const rl_ps1 *m, uint64_t v)
+{
+    return (uint64_t)(((unsigned __int128)v * CPU_HZ + ps1_video_hz(m) - 1) / ps1_video_hz(m));
+}
+
+/** @brief The CPU cycle, from attach, at which frame n ends in the current mode. */
+static uint64_t frame_end(const rl_ps1 *m, uint64_t n)
+{
+    return (uint64_t)((unsigned __int128)n * ps1_video_line_cycles(m) * ps1_video_lines(m) * CPU_HZ / ps1_video_hz(m));
+}
+
+/** @brief GPUSTAT bit 31: in a 480-line interlaced mode the field alternates each frame, else 0. */
+uint32_t ps1_video_field(const rl_ps1 *m)
+{
+    if (!(m->gpu.stat >> 22 & 1u) || !(m->gpu.stat >> 19 & 1u))
+        return 0;
+    uint64_t frame_cycles = (uint64_t)ps1_video_line_cycles(m) * ps1_video_lines(m);
+    return (uint32_t)((ps1_video_cycles(m, ps1_now(m)) / frame_cycles) & 1u);
+}
 
 static void fire(rl_sched *s, rl_event *e, uint64_t when)
 {
@@ -24,7 +53,7 @@ static void fire(rl_sched *s, rl_event *e, uint64_t when)
     if (m->vblank_hook)
         m->vblank_hook(m->vblank_user, m->vblanks);
     (void)when;
-    rl_sched_post(s, e, m->vblank_base + frame_end(m->vblanks + 1));
+    rl_sched_post(s, e, m->vblank_base + frame_end(m, m->vblanks + 1));
 }
 
 void ps1_vblank_attach(rl_ps1 *m)
@@ -36,7 +65,7 @@ void ps1_vblank_attach(rl_ps1 *m)
     if (!rl_event_queued(&m->vblank_event))
     {
         m->vblank_base = ps1_now(m);
-        rl_sched_post(m->s, &m->vblank_event, m->vblank_base + frame_end(1));
+        rl_sched_post(m->s, &m->vblank_event, m->vblank_base + frame_end(m, m->vblanks + 1));
     }
 }
 

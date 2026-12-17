@@ -225,6 +225,7 @@ void rl_ps1_gp1(rl_ps1 *m, uint32_t word)
         g->vrange = word & 0xFFFFFu;
         break;
     case 0x08: {
+        ps1_timers_sync(m);
         uint32_t s = g->stat & ~(0x7Fu << 16) & ~(1u << 14);
         /* coverage: ps1/modes gp1.08 disp.ntsc disp.pal */
         s |= (word & 0x3Fu) << 17;
@@ -232,6 +233,7 @@ void rl_ps1_gp1(rl_ps1 *m, uint32_t word)
         /* coverage: ps1/modes disp.reverse */
         s |= ((word >> 7) & 1u) << 14;
         g->stat = s;
+        ps1_timers_sync(m);
         break;
     }
     case 0x09:
@@ -270,7 +272,7 @@ void rl_ps1_gp1(rl_ps1 *m, uint32_t word)
 /* coverage: ps1/registers 0x1F801814.R */
 uint32_t rl_ps1_gpustat(const rl_ps1 *m)
 {
-    uint32_t s = m->gpu.stat;
+    uint32_t s = (m->gpu.stat & ~STAT_INTERLACE_ODD) | (ps1_video_field(m) << 31);
     if (ps1_now(m) >= m->gpu.busy_until)
         s |= STAT_READY_CMD | STAT_READY_DMA;
     uint32_t dir = (s >> STAT_DMA_DIR_SHIFT) & 3u;
