@@ -78,6 +78,67 @@ typedef struct rlfl_draw {
     uint32_t scissor[4];
 } rlfl_draw;
 
+/** @brief Optional v1 exact-view contract. This does not change RLFL_ABI or the legacy sink. */
+#define RLFL_TEXTURE_VIEWS_V1 1u
+#define RLFL_MAP_CPU_RGBA 1u
+#define RLFL_MAP_RESIDENT_IMAGE 2u
+#define RLFL_DRAW_OK 0
+#define RLFL_DRAW_NEED_CPU 1
+
+typedef struct rlfl_view_key_v1 {
+    uint64_t binding_epoch, generation;
+    /** @brief Canonical physical MEM1 address, complete byte span and tight tile-row stride, in bytes. */
+    uint32_t address, byte_len, width, height, stride, format;
+} rlfl_view_key_v1;
+
+typedef struct rlfl_map_v1 {
+    /** @brief Unused (0), CPU_RGBA (nonnull rgba, CPU-content id, zero token), or RESIDENT_IMAGE (nonzero
+     * token, NULL rgba, zero id). */
+    uint32_t kind;
+    uint64_t id, token;
+    uint32_t width, height;
+    const uint8_t *rgba;
+    uint8_t wrap_s, wrap_t, mag_linear, min_linear, levels;
+} rlfl_map_v1;
+
+/** @brief Geometry, programs, registers and sampler fields have the same meaning as in rlfl_draw. */
+typedef struct rlfl_draw_v1 {
+    uint64_t binding_epoch, key;
+    const uint32_t *vert;
+    size_t vert_words;
+    const uint32_t *frag;
+    size_t frag_words;
+    int prim;
+    const float *vertices;
+    uint32_t vertex_count;
+    const uint32_t *regs;
+    uint32_t regs_words;
+    rlfl_map_v1 maps[RLFL_MAPS];
+    float viewport[6];
+    uint32_t scissor[4];
+} rlfl_draw_v1;
+
+typedef struct rlfl_texture_views_v1 {
+    uint32_t version, size;
+    void *user;
+    /** @brief Return 0 for CPU fallback or a token borrowed through the corresponding draw attempt.
+     * Do not write RAM, allocate backing, evict, or invalidate previously issued tokens during a query. */
+    uint64_t (*query)(void *user, const rlfl_view_key_v1 *key);
+    /** @brief Preflight all tokens before recording. OK owns the draw; NEED_CPU records nothing and is only
+     * valid with a resident map. The one retry has fresh CPU texels and the same prepared geometry. All other
+     * statuses are errors. A recorded draw must retain its resources separately through GPU retirement. */
+    int (*draw)(void *user, const rlfl_draw_v1 *d);
+} rlfl_texture_views_v1;
+
+/** @brief Optional export. Consumers built without a provider must not reference this symbol: an older ABI4
+ * archive may lack it. Copies a config with version 1, size sizeof(rlfl_texture_views_v1) and both callbacks,
+ * or disables the extension with NULL. Returns -1 without changing a binding on error. Call outside rlfl_write.
+ * The callbacks/user must stay valid until replaced, disabled or freed. Keys and tokens belong to one front end
+ * and renderer pair; providers sharing user data must partition identities. Callbacks must not reenter the front
+ * end or change its bindings. The compact empty sink takes precedence; all other draws go only to the typed sink
+ * when enabled. Residency requires a write-stamp tracker; a generation of 0 can be valid. */
+int rlfl_set_texture_views_v1(rlfl *g, const rlfl_texture_views_v1 *config);
+
 /** @brief An EFB copy (BP 0x52): to the XFB in main memory, or to a texture. */
 typedef struct rlfl_copy {
     /** @brief Destination physical address (BP 0x4B..0x4D shifted back). */

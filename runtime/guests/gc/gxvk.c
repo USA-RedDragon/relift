@@ -141,7 +141,10 @@ struct rl_gxvk {
     uint32_t *last_regs;
     size_t last_regs_cap;
     bool recording, pass_open, up_used;
-    gx_tex dummy;
+    gx_tex dummy, plane;
+    rlfl_view_key_v1 view_key;
+    uint64_t view_serial;
+    bool view_live;
     gx_tex *texs;
     size_t ntex, captex;
     size_t tex_bytes;
@@ -975,7 +978,7 @@ void rl_gxvk_empty(void *user, uint32_t gen_mode, uint32_t pe_control)
 }
 
 /** @brief Upload a consecutive range of set-up triangles. Only the fixed register prefix is shared. */
-static void draw_part(rl_gxvk *g, const rlfl_draw *dr, size_t record_offset)
+static void draw_part(rl_gxvk *g, const rlfl_draw *dr, size_t record_offset, unsigned resident)
 {
     const rlvk_dev *d = g->d;
     draw_format(g, bp(dr, 0), bp(dr, 0x43));
@@ -992,7 +995,7 @@ static void draw_part(rl_gxvk *g, const rlfl_draw *dr, size_t record_offset)
     rlvk_descriptor_image_info img[RLFL_MAPS];
     for (int i = 0; i < RLFL_MAPS; i++) {
         const rlfl_map *m = &dr->maps[i];
-        gx_tex *t = m->used ? tex_get(g, m) : &g->dummy;
+        gx_tex *t = (resident & (1u << i)) ? &g->plane : m->used ? tex_get(g, m) : &g->dummy;
         rlvk_handle s = m->used ? sampler(g, m) : g->samplers[0];
         if (!t || !s) {
             dropped(g, dr, !t ? "texture upload" : "sampler creation");
@@ -1156,10 +1159,10 @@ static void draw_part(rl_gxvk *g, const rlfl_draw *dr, size_t record_offset)
 
 /** @brief Split only after clipping and primitive expansion. Each part fits a fresh block; the texture pointers
  * remain borrowed for this entire call. */
-static void draw_locked(rl_gxvk *g, const rlfl_draw *dr)
+static void draw_locked(rl_gxvk *g, const rlfl_draw *dr, unsigned resident)
 {
     if (dr->vertex_count <= VTX_BYTES / VTX_STRIDE && dr->regs_words <= REGS_BYTES / 4) {
-        draw_part(g, dr, 0);
+        draw_part(g, dr, 0, resident);
         return;
     }
     uint32_t triangles = dr->vertex_count / 3;
@@ -1183,7 +1186,7 @@ static void draw_locked(rl_gxvk *g, const rlfl_draw *dr)
         part.vertex_count = 3 * n;
         part.regs_words = REG_PREFIX + n * words;
         uint64_t before = g->stats.dropped;
-        draw_part(g, &part, (size_t)first * words);
+        draw_part(g, &part, (size_t)first * words, resident);
         if (g->stats.dropped != before)
             break;
         first += n;
@@ -1194,8 +1197,104 @@ void rl_gxvk_draw(void *user, const rlfl_draw *dr)
 {
     rl_gxvk *g = user;
     pthread_mutex_lock(&g->lock);
-    draw_locked(g, dr);
+    draw_locked(g, dr, 0);
     pthread_mutex_unlock(&g->lock);
+}
+
+/* One independently owned, preconverted RGB565 plane. Publication, queries,
+ * preflight and binding revocation serialize with ordinary renderer work. */
+static bool view_current(rl_gxvk *g, uint64_t epoch)
+{
+    const rlfl_view_key_v1 *k = &g->view_key;
+    return g->view_live && epoch == k->binding_epoch && g->mem.stamps &&
+           rl_wstamp_arm(g->mem.stamps, RL_GC_MEM1_CACHED + k->address, k->byte_len) == k->generation;
+}
+
+bool rl_gxvk_publish(rl_gxvk *g, const rlfl_view_key_v1 *k, const uint8_t *rgba)
+{
+    pthread_mutex_lock(&g->lock);
+    g->view_live = false;
+    bool good = false;
+    if (!k || !rgba || !g->mem.bytes || !g->mem.stamps || g->view_serial == UINT64_MAX ||
+        k->format != 4 || !k->width || !k->height || k->width > RL_GXVK_EFB_W || k->height > RL_GXVK_EFB_H ||
+        ((k->width | k->height) & 3) || k->stride != 8 * k->width || k->byte_len != 2 * k->width * k->height ||
+        (k->address & 31) || k->address > RL_GC_MEM1_SIZE - k->byte_len ||
+        k->address > g->mem.size || k->byte_len > g->mem.size - k->address ||
+        rl_wstamp_arm(g->mem.stamps, RL_GC_MEM1_CACHED + k->address, k->byte_len) != k->generation)
+        goto out;
+    gx_tex *t = &g->plane;
+    /* Retire any earlier descriptor references before recycling this single slot. */
+    if (t->img && !flush(g)) {
+        g->view_serial = UINT64_MAX;
+        goto out;
+    }
+    if (t->img)
+        image_free(g, &t->img, &t->mem, &t->view);
+    *t = (gx_tex){ .w = k->width, .h = k->height, .levels = 1 };
+    if ((g->stage.used + 2 * k->byte_len + 16 > STAGE_BYTES && !arena_next(g, &g->stage)) || !begin(g) ||
+        !image_make(g, t->w, t->h, RLVK_FORMAT_R8G8B8A8_UNORM,
+                    RLVK_IMAGE_USAGE_TRANSFER_DST_BIT | RLVK_IMAGE_USAGE_SAMPLED_BIT,
+                    RLVK_IMAGE_ASPECT_COLOR_BIT, &t->img, &t->mem, &t->view)) {
+        image_free(g, &t->img, &t->mem, &t->view);
+        goto out;
+    }
+    tex_upload(g, t, rgba);
+    g->view_key = *k;
+    ++g->view_serial;
+    g->view_live = good = true;
+out:
+    pthread_mutex_unlock(&g->lock);
+    return good;
+}
+
+static uint64_t view_query(void *user, const rlfl_view_key_v1 *k)
+{
+    rl_gxvk *g = user;
+    pthread_mutex_lock(&g->lock);
+    const rlfl_view_key_v1 *s = &g->view_key;
+    bool hit = k->address == s->address && k->byte_len == s->byte_len && k->stride == s->stride &&
+               k->width == s->width && k->height == s->height && k->format == s->format &&
+               k->generation == s->generation && view_current(g, k->binding_epoch);
+    uint64_t token = hit ? g->view_serial : 0;
+    pthread_mutex_unlock(&g->lock);
+    return token;
+}
+
+static int view_draw(void *user, const rlfl_draw_v1 *d)
+{
+    rl_gxvk *g = user;
+    rlfl_draw r = { .key = d->key, .vert = d->vert, .vert_words = d->vert_words, .frag = d->frag,
+                    .frag_words = d->frag_words, .prim = d->prim, .vertices = d->vertices,
+                    .vertex_count = d->vertex_count, .regs = d->regs, .regs_words = d->regs_words,
+                    .vp_x = d->viewport[0], .vp_y = d->viewport[1], .vp_w = d->viewport[2],
+                    .vp_h = d->viewport[3], .vp_near = d->viewport[4], .vp_far = d->viewport[5] };
+    memcpy(r.scissor, d->scissor, sizeof r.scissor);
+    unsigned resident = 0;
+    pthread_mutex_lock(&g->lock);
+    for (unsigned i = 0; i < RLFL_MAPS; ++i) {
+        const rlfl_map_v1 *m = &d->maps[i];
+        if (!m->kind && !m->token)
+            continue;
+        if (m->kind == RLFL_MAP_RESIDENT_IMAGE && m->token && m->token == g->view_serial &&
+            !m->id && !m->rgba && m->levels == 1 && m->width == g->view_key.width &&
+            m->height == g->view_key.height && view_current(g, d->binding_epoch)) {
+            resident |= 1u << i;
+        } else if (m->kind != RLFL_MAP_CPU_RGBA || !m->rgba || m->token) {
+            pthread_mutex_unlock(&g->lock);
+            return RLFL_DRAW_NEED_CPU;
+        }
+        r.maps[i] = (rlfl_map){ .used = 1, .id = m->id, .width = m->width, .height = m->height,
+                                .rgba = m->rgba, .wrap_s = m->wrap_s, .wrap_t = m->wrap_t,
+                                .mag_linear = m->mag_linear, .min_linear = m->min_linear, .levels = m->levels };
+    }
+    draw_locked(g, &r, resident);
+    pthread_mutex_unlock(&g->lock);
+    return RLFL_DRAW_OK;
+}
+
+rlfl_texture_views_v1 rl_gxvk_views(rl_gxvk *g)
+{
+    return (rlfl_texture_views_v1){ RLFL_TEXTURE_VIEWS_V1, sizeof(rlfl_texture_views_v1), g, view_query, view_draw };
 }
 
 /* ---- copies ---- */
@@ -1341,6 +1440,7 @@ void rl_gxvk_set_mem1(rl_gxvk *g, uint8_t *bytes, size_t size, rl_wstamp *stamps
 #if defined(__linux__)
     finish_copies(g);
 #endif
+    g->view_live = false;
     g->mem = (gx_memory){ bytes, size, stamps, g->mem.mem2, g->mem.mem2_size };
     pthread_mutex_unlock(&g->lock);
 }
@@ -1351,6 +1451,7 @@ void rl_gxvk_set_mem2(rl_gxvk *g, uint8_t *bytes, size_t size)
 #if defined(__linux__)
     finish_copies(g);
 #endif
+    g->view_live = false;
     g->mem.mem2 = bytes;
     g->mem.mem2_size = bytes ? size : 0;
     pthread_mutex_unlock(&g->lock);
@@ -2203,6 +2304,7 @@ void rl_gxvk_destroy(rl_gxvk *g)
     if (g->rp)
         g->f.vkDestroyRenderPass(d->device, g->rp, NULL);
     if (g->f.vkDestroyImageView) {
+        image_free(g, &g->plane.img, &g->plane.mem, &g->plane.view);
         image_free(g, &g->dummy.img, &g->dummy.mem, &g->dummy.view);
         for (int k = 0; k < 2; k++)
             image_free(g, &g->efb[k], &g->efb_mem[k], &g->efb_view[k]);
