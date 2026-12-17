@@ -45,8 +45,7 @@ static void sector(uint8_t *s, uint32_t pos, const char *text)
 /** @brief Writes a disc of frames sectors and a cue sheet naming it; extra is more cue text after track 1. */
 static bool make_disc(uint32_t frames, const char *extra)
 {
-    const char *tmp = getenv("TMPDIR");
-    snprintf(g_dir, sizeof g_dir, "%s/rl_cd_XXXXXX", tmp && *tmp ? tmp : ".");
+    snprintf(g_dir, sizeof g_dir, "%s/rl_cd_XXXXXX", t_tmpdir());
     if (!mkdtemp(g_dir))
         return false;
     snprintf(g_bin, sizeof g_bin, "%s/d.bin", g_dir);

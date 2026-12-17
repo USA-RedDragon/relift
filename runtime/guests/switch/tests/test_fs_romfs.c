@@ -896,6 +896,7 @@ TEST(mods_set_paths_takes_paths_with_separators_and_keeps_order)
 
 TEST(mods_install_uses_sibling_folder_only_without_an_override)
 {
+    T_WRITABLE_EXE_DIR();
     char dir[4096], mods[4112];
     env e = boot();
     (void)e;

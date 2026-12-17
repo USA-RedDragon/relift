@@ -115,8 +115,7 @@ static int count_of(const char *hay, const char *needle)
 /** @brief Makes a fresh report folder under TMPDIR and points stop reports at it. */
 static void report_dir(char *dir, size_t n)
 {
-    const char *tmp = getenv("TMPDIR");
-    snprintf(dir, n, "%s/relift-report-XXXXXX", tmp && *tmp ? tmp : ".");
+    snprintf(dir, n, "%s/relift-report-XXXXXX", t_tmpdir());
     if (!mkdtemp(dir))
         dir[0] = 0;
     rl_report_set_dir(dir);
@@ -1138,6 +1137,7 @@ static void *fake_assets(const char *name, size_t *len)
 
 TEST(core_finds_shipped_files_by_the_executable_not_the_working_directory)
 {
+    T_WRITABLE_EXE_DIR();
     char exe[1024], dir[1100], file[1200], cwd[1024];
     CHECK(rl_exe_dir(exe, sizeof exe));
     snprintf(dir, sizeof dir, "%s/assets-%d", exe, (int)getpid());

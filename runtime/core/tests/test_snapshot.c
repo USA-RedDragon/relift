@@ -60,44 +60,24 @@ static int remove_entry(const char *path, const struct stat *st, int type, struc
     return remove(path);
 }
 
-/** @brief Deletes the scratch folder at path, if any. */
-static void remove_tree(const char *path)
-{
-    nftw(path, remove_entry, 8, FTW_DEPTH | FTW_PHYS);
-}
-
-/**
- * @brief Makes a fresh scratch folder named relift-snapshot-scratch under the build folder (git-ignored, never the
- * RAM-backed temp dir). Each test runs in its own process and leaves by _exit, so the folder is removed here, at the
- * start of the next setup, instead of at exit; at most one stays behind.
- */
+/** @brief Creates the snapshot fixture's private scratch directory. */
 static void setup(void)
 {
-    mkdir("build", 0777);
-    /* per process: the runtime-tests parts run at once from the same folder */
-    snprintf(g_root, sizeof g_root, "build/relift-snapshot-scratch-%d", (int)getpid());
-    remove_tree(g_root);
-    if (mkdir(g_root, 0777) != 0)
+    if (!t_mkdtemp(g_root, sizeof g_root, "relift-snapshot-XXXXXX")) {
         g_root[0] = 0;
+        return;
+    }
     rl_settings_declare_runtime();
     rl_snapshot_set_root(g_root);
     rl_snapshot_provider p = { .name = "test", .begin = guest_begin, .present = guest_present, .end = guest_end };
     rl_snapshot_register(&p);
 }
 
-static int rm_entry(const char *path, const struct stat *st, int flag, struct FTW *ftw)
-{
-    (void)st;
-    (void)flag;
-    (void)ftw;
-    return remove(path);
-}
-
-/** @brief Removes the test's snapshot root and everything in it, so runs leave nothing in the working folder. */
+/** @brief Removes the test's snapshot root and everything in it, including files the snapshot provider wrote. */
 static void teardown(void)
 {
     if (g_root[0])
-        nftw(g_root, rm_entry, 16, FTW_DEPTH | FTW_PHYS);
+        nftw(g_root, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
 }
 
 /** @brief The number of entries in <root>/snapshots, or 0 when it does not exist. */

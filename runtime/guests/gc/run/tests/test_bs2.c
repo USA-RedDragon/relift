@@ -5,6 +5,7 @@
 #include "gcmain.h"
 #include "ppc.h"
 #include "runner.h"
+#include <unistd.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -105,7 +106,9 @@ TEST(gc_disc_read_overwrites_armed_texture_pages)
     rl_gc *m = rl_gc_create_on(ram);
     CHECK(m != NULL);
     static const uint8_t image[256 * 1024] = {[128 * 1024] = 0x5a};
-    const char *path = "gc-dma-test.gcm";
+    char dir[PATH_MAX], path[PATH_MAX + 32];
+    CHECK(t_mkdtemp(dir, sizeof dir, "gc-dma-test-XXXXXX"));
+    snprintf(path, sizeof path, "%s/image.gcm", dir);
     FILE *f = fopen(path, "wbx");
     CHECK(f != NULL);
     CHECK_EQ(fwrite(image, 1, sizeof image, f), sizeof image);
@@ -116,6 +119,7 @@ TEST(gc_disc_read_overwrites_armed_texture_pages)
     bool ok = rl_gc_disc_read(m, 0, ram, sizeof image);
     rl_gc_destroy(m);
     CHECK_EQ(remove(path), 0);
+    CHECK_EQ(rmdir(dir), 0);
     CHECK(ok);
     CHECK_EQ(memcmp(ram, image, sizeof image), 0);
     CHECK(rl_wstamp_arm(w, addr, 1) > stamp);
@@ -149,7 +153,9 @@ static void bs2(rl_gc_model model)
     word(image + 0x2454, 32);
     image[0x2460] = 0x47;
     memcpy(image + 0x2480, "test", 4);
-    const char *path = "gc-bs2-test.gcm";
+    char dir[PATH_MAX], path[PATH_MAX + 32];
+    CHECK(t_mkdtemp(dir, sizeof dir, "gc-bs2-test-XXXXXX"));
+    snprintf(path, sizeof path, "%s/image.gcm", dir);
     FILE *f = fopen(path, "wbx");
     CHECK(f != NULL);
     CHECK_EQ(fwrite(image, 1, sizeof image, f), sizeof image);
@@ -165,6 +171,7 @@ static void bs2(rl_gc_model model)
     CHECK_EQ(ram[0x28], 1);
     rl_gc_destroy(m);
     CHECK_EQ(remove(path), 0);
+    CHECK_EQ(rmdir(dir), 0);
 }
 
 TEST(gc_bs2_runs_callbacks_and_copies_disc_data) { bs2(RL_GC_GAMECUBE); }

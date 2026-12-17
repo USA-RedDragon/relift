@@ -173,11 +173,10 @@ TEST(control_changed_only_sends_the_first_sample_and_then_only_changes)
 
 #if !defined(_WIN32)
 
-/** @brief A private folder under TMPDIR (or the working folder), 0700. */
+/** @brief A private folder under the test temporary directory, 0700. */
 static void make_dir(char *dir, size_t n)
 {
-    const char *tmp = getenv("TMPDIR");
-    snprintf(dir, n, "%s/relift-control-XXXXXX", tmp && *tmp ? tmp : ".");
+    snprintf(dir, n, "%s/relift-control-XXXXXX", t_tmpdir());
     CHECK(mkdtemp(dir) != NULL);
 }
 

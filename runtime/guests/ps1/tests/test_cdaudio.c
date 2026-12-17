@@ -146,8 +146,7 @@ static char g_dir[512], g_cue[600], g_bin[600];
 /** @brief A disc of 20 sectors: XA (stereo) at even positions from 00:02:00, data at odd ones. */
 static bool make_xa_disc(void)
 {
-    const char *tmp = getenv("TMPDIR");
-    snprintf(g_dir, sizeof g_dir, "%s/rl_xa_XXXXXX", tmp && *tmp ? tmp : ".");
+    snprintf(g_dir, sizeof g_dir, "%s/rl_xa_XXXXXX", t_tmpdir());
     if (!mkdtemp(g_dir))
         return false;
     snprintf(g_bin, sizeof g_bin, "%s/d.bin", g_dir);

@@ -211,8 +211,8 @@ TEST(wii_ios_usb)
 }
 TEST(wii_ios_isfs)
 {
-    char dir[]="ios-test-XXXXXX";
-    CHECK(mkdtemp(dir));
+    char dir[PATH_MAX];
+    CHECK(t_mkdtemp(dir, sizeof dir, "ios-test-XXXXXX"));
     rl_wii_ios *s=rl_ios_create((rl_ios_bus){.map=map,.reply=reply,.read_disc=read_disc,.nand_root=dir});
     int fs=device(s,"/dev/fs");
     const char *path="/title/00010000/54455354/data/slot";

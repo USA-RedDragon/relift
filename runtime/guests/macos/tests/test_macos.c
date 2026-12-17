@@ -550,8 +550,9 @@ TEST(the_feature_flags_object_serves_the_imported_bytes)
 {
     uint64_t m = fs_mem();
     CHECK(m != 0);
-    char path[64];
-    snprintf(path, sizeof path, "featureflags-test-%u.shm", mh_pid());
+    char dir[PATH_MAX], path[PATH_MAX + 32];
+    CHECK(t_mkdtemp(dir, sizeof dir, "relift-featureflags-XXXXXX"));
+    snprintf(path, sizeof path, "%s/featureflags.shm", dir);
     uint8_t obj[32768];
     for (size_t i = 0; i < sizeof obj; i++)
         obj[i] = (uint8_t)(i * 7 + 3);
@@ -570,7 +571,8 @@ TEST(the_feature_flags_object_serves_the_imported_bytes)
     CHECK_EQ(mac_shm_open("com.apple.other.shm", 0, r), 78);
     CHECK_EQ(mac_shm_open("com.apple.featureflags.shm", 0, r), 0);
     int fd = (int)r[0];
-    remove(path);
+    CHECK_EQ(remove(path), 0);
+    CHECK_EQ(rmdir(dir), 0);
     const uint64_t st_at = m + 0x1000;
     uint64_t fa[8] = { (uint64_t)fd, st_at, 0, 0, 0, 0, 0, 0 }, fr[2];
     CHECK_EQ(mac_bsd(NULL, NULL, 339, fa, fr, &(int){ 0 }), 0);
@@ -655,10 +657,8 @@ TEST(getdirentries64_and_fstatfs64_answer_in_the_macs_layout)
 {
     uint64_t m = fs_mem();
     CHECK(m != 0);
-    char dir[64];
-    snprintf(dir, sizeof dir, "dirtest-%d", (int)getpid());
-    CHECK(mkdir(dir, 0755) == 0);
-    char p[128];
+    char dir[PATH_MAX], p[PATH_MAX + 32];
+    CHECK(t_mkdtemp(dir, sizeof dir, "relift-dirtest-XXXXXX"));
     snprintf(p, sizeof p, "%s/a.txt", dir);
     FILE *f = fopen(p, "w");
     CHECK(f != NULL);
@@ -673,7 +673,8 @@ TEST(getdirentries64_and_fstatfs64_answer_in_the_macs_layout)
         }
     CHECK(fd > 0);
     mac.fds[fd] = (mac_fd){ .used = true, .host = open(dir, O_RDONLY | O_DIRECTORY) };
-    snprintf(mac.fds[fd].path, sizeof mac.fds[fd].path, "%s", dir);
+    CHECK(strlen(dir) < sizeof mac.fds[fd].path);
+    strcpy(mac.fds[fd].path, dir);
     const uint64_t buf = m + 0x8000, basep = m + 0x7000;
     uint64_t r[2] = { 0, 0 };
     CHECK_EQ(mac_getdirentries64((uint64_t)fd, buf, 8192, basep, r), 0);
@@ -733,9 +734,8 @@ TEST(getattrlistbulk_answers_in_the_m2s_layout)
 {
     uint64_t m = fs_mem();
     CHECK(m != 0);
-    char dir[64], p[128];
-    snprintf(dir, sizeof dir, "bulktest-%d", (int)getpid());
-    CHECK(mkdir(dir, 0755) == 0);
+    char dir[PATH_MAX], p[PATH_MAX + 32];
+    CHECK(t_mkdtemp(dir, sizeof dir, "relift-bulktest-XXXXXX"));
     snprintf(p, sizeof p, "%s/b.txt", dir);
     FILE *f = fopen(p, "w");
     CHECK(f != NULL);

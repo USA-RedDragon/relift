@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #define W 240u
 #define H 135u
@@ -60,8 +61,9 @@ TEST(trigger_fires_at_listed_presents_and_on_a_file)
 {
     rl_trigger_reset();
     setenv("RELIFT_TRIGGER_AT", "5,12", 1);
-    char path[] = "test_trigger_fire.tmp";
-    remove(path);
+    char dir[PATH_MAX], path[PATH_MAX + 32];
+    CHECK(t_mkdtemp(dir, sizeof dir, "test-trigger-XXXXXX"));
+    snprintf(path, sizeof path, "%s/fire.tmp", dir);
     setenv("RELIFT_TRIGGER_FILE", path, 1);
     rl_trigger_hit h;
     for (uint64_t p = 0; p < 20; p++) {
@@ -83,6 +85,7 @@ TEST(trigger_fires_at_listed_presents_and_on_a_file)
     CHECK(!rl_trigger_take(&h));
     FILE *f = fopen(path, "rb");
     CHECK(f == NULL);
+    CHECK_EQ(rmdir(dir), 0);
     unsetenv("RELIFT_TRIGGER_AT");
     unsetenv("RELIFT_TRIGGER_FILE");
     rl_trigger_reset();

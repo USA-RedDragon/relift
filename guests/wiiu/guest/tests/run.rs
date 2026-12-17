@@ -72,13 +72,16 @@ fn run_rpx_env(name: &str, rpx: &[u8], env: &[(&str, &str)]) -> String {
 /// The R700 translator's static library (gpus/r700c), built for the tests.
 fn r700_lib() -> PathBuf {
     let dir = root().join("gpus/r700c");
+    let target = tmp("wiiu-r700-target");
     run(relift_proc::command("cargo")
         .arg("build")
+        .arg("--locked")
         .arg("-q")
         .arg("--manifest-path")
         .arg(dir.join("Cargo.toml"))
-        .env_remove("CARGO_TARGET_DIR"));
-    dir.join("target/debug/librelift_gpu_r700c.a")
+        .arg("--target-dir")
+        .arg(&target));
+    target.join("debug/librelift_gpu_r700c.a")
 }
 
 /// [`run_rpx_env`], linked with the R700 translator when `r700` is given,

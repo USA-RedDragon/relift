@@ -37,8 +37,7 @@ static const uint8_t k_dyn_png[] = {
 TEST(png_read_gives_back_what_the_writer_wrote)
 {
     char path[512];
-    const char *tmp = getenv("TMPDIR");
-    snprintf(path, sizeof path, "%s/rl_png_read_XXXXXX", tmp && *tmp ? tmp : ".");
+    snprintf(path, sizeof path, "%s/rl_png_read_XXXXXX", t_tmpdir());
     int fd = mkstemp(path);
     CHECK(fd >= 0);
     if (fd >= 0)

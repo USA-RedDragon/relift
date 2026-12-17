@@ -581,20 +581,12 @@ static bool spirv_valid(const uint32_t *w, size_t n, bool *ran)
 #else
     if (system("spirv-val --version >/dev/null 2>&1") != 0)
         return true;
-    const char *dir = getenv("RELIFT_REPORT_DIR");
-    char path[4096];
-    snprintf(path, sizeof path, "%s/demote-test.spv", dir && *dir ? dir : ".");
-    FILE *f = fopen(path, "wb");
-    if (!f)
-        return true;
-    fwrite(w, 4, n, f);
-    fclose(f);
-    char cmd[4200];
-    snprintf(cmd, sizeof cmd, "spirv-val --target-env vulkan1.3 '%s' >/dev/null 2>&1", path);
     *ran = true;
-    bool ok = system(cmd) == 0;
-    remove(path);
-    return ok;
+    FILE *f = popen("spirv-val --target-env vulkan1.3 - >/dev/null 2>&1", "w");
+    if (!f)
+        return false;
+    bool wrote = fwrite(w, sizeof *w, n, f) == n;
+    return pclose(f) == 0 && wrote;
 #endif
 }
 

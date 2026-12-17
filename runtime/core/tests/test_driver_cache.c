@@ -16,6 +16,15 @@
 
 #if defined(__linux__) && !defined(__ANDROID__)
 #include <fcntl.h>
+#include <ftw.h>
+
+static int remove_entry(const char *path, const struct stat *st, int flags, struct FTW *ftw)
+{
+    (void)st;
+    (void)flags;
+    (void)ftw;
+    return remove(path);
+}
 static void clear_env(void)
 {
     unsetenv("__GL_SHADER_DISK_CACHE_APP_NAME");
@@ -31,8 +40,8 @@ static void clear_env(void)
 TEST(driver_cache_claims_no_path_once_the_driver_is_loaded)
 {
     clear_env();
-    char base[] = "./rl_driver_cache_XXXXXX";
-    CHECK(mkdtemp(base) != NULL);
+    char base[PATH_MAX];
+    CHECK(t_mkdtemp(base, sizeof base, "rl_driver_cache_XXXXXX"));
     static const char *const mapped[] = { "libc.so", NULL };
     rl_driver_cache_set_driver_libs(mapped);
     CHECK_EQ(rl_driver_cache_apply(base, "abc123"), -1);
@@ -47,10 +56,10 @@ TEST(driver_cache_claims_no_path_once_the_driver_is_loaded)
 TEST(driver_cache_bounds_nvidia_and_mesa_in_the_same_game_folder)
 {
     clear_env();
-    char base[] = "./rl_driver_cache_XXXXXX";
-    CHECK(mkdtemp(base) != NULL);
+    char base[PATH_MAX];
+    CHECK(t_mkdtemp(base, sizeof base, "rl_driver_cache_XXXXXX"));
     CHECK_EQ(rl_driver_cache_apply(base, "abc123"), 5);
-    char want[256];
+    char want[PATH_MAX + 32];
     snprintf(want, sizeof want, "%s/game-abc123", base);
     CHECK(!strcmp(getenv("__GL_SHADER_DISK_CACHE_PATH"), want));
     CHECK(!strcmp(getenv("__GL_SHADER_DISK_CACHE_SIZE"), "8589934592"));
@@ -74,9 +83,9 @@ TEST(driver_cache_bounds_nvidia_and_mesa_in_the_same_game_folder)
 /* Sparse files model a full disk cache without spending GiBs in the suite. The newest game gets room to grow. */
 TEST(driver_cache_evicts_oversize_and_least_recently_used_games)
 {
-    char base[] = "./rl_driver_cache_XXXXXX";
-    CHECK(mkdtemp(base) != NULL);
-    char dir[256], file[320];
+    char base[PATH_MAX];
+    CHECK(t_mkdtemp(base, sizeof base, "rl_driver_cache_XXXXXX"));
+    char dir[PATH_MAX + 32], file[PATH_MAX + 64];
     for (int i = 0; i < 4; i++) {
         snprintf(dir, sizeof dir, "%s/game-%d", base, i);
         CHECK_EQ(mkdir(dir, 0700), 0);
@@ -105,10 +114,10 @@ TEST(driver_cache_evicts_oversize_and_least_recently_used_games)
 TEST(driver_cache_protects_running_games_and_does_not_follow_links)
 {
     clear_env();
-    char base[] = "./rl_driver_cache_XXXXXX";
-    CHECK(mkdtemp(base) != NULL);
+    char base[PATH_MAX];
+    CHECK(t_mkdtemp(base, sizeof base, "rl_driver_cache_XXXXXX"));
     CHECK_EQ(rl_driver_cache_apply(base, "live"), 5);
-    char file[256], link[256], outside[256];
+    char file[PATH_MAX + 32], link[PATH_MAX + 32], outside[PATH_MAX + 32];
     snprintf(file, sizeof file, "%s/game-live/cache", base);
     FILE *f = fopen(file, "w");
     CHECK(f != NULL);
@@ -134,8 +143,8 @@ TEST(driver_cache_protects_running_games_and_does_not_follow_links)
 TEST(driver_cache_title_with_a_separator_remains_one_component)
 {
     clear_env();
-    char base[] = "./rl_driver_cache_XXXXXX";
-    CHECK(mkdtemp(base) != NULL);
+    char base[PATH_MAX];
+    CHECK(t_mkdtemp(base, sizeof base, "rl_driver_cache_XXXXXX"));
     CHECK_EQ(rl_driver_cache_apply(base, "Project A/B"), 5);
     const char *key = getenv("__GL_SHADER_DISK_CACHE_APP_NAME");
     CHECK(key && !strchr(key, '/'));
@@ -170,12 +179,12 @@ TEST(driver_cache_leaves_what_the_user_set)
 TEST(driver_cache_is_set_up_when_the_vulkan_entry_point_is_asked_for)
 {
     clear_env();
-    char base[] = "./rl_driver_cache_XXXXXX";
-    CHECK(mkdtemp(base) != NULL);
-    char abs[1024];
+    char base[PATH_MAX];
+    CHECK(t_mkdtemp(base, sizeof base, "rl_driver_cache_XXXXXX"));
+    char abs[PATH_MAX];
     CHECK(realpath(base, abs) != NULL);
     const char *xdg = getenv("XDG_DATA_HOME");
-    char keep[1024] = "";
+    char keep[PATH_MAX] = "";
     if (xdg)
         snprintf(keep, sizeof keep, "%s", xdg);
     setenv("XDG_DATA_HOME", abs, 1);
@@ -201,9 +210,7 @@ TEST(driver_cache_is_set_up_when_the_vulkan_entry_point_is_asked_for)
     CHECK(name && !strcmp(name, "game-example"));
     rl_app_set_identity(NULL, NULL, 0, NULL, NULL, 0);
     rl_settings_set_game(NULL);
-    char cmd[1200];
-    snprintf(cmd, sizeof cmd, "rm -rf '%s'", abs);
-    CHECK_EQ(system(cmd), 0);
+    CHECK_EQ(nftw(abs, remove_entry, 16, FTW_DEPTH | FTW_PHYS), 0);
     if (xdg)
         setenv("XDG_DATA_HOME", keep, 1);
     else
@@ -234,12 +241,12 @@ TEST(driver_cache_defaults_to_the_runner_sandbox)
 TEST(driver_cache_is_set_up_for_a_program_that_never_named_itself)
 {
     clear_env();
-    char base[] = "./rl_driver_cache_XXXXXX";
-    CHECK(mkdtemp(base) != NULL);
-    char abs[1024];
+    char base[PATH_MAX];
+    CHECK(t_mkdtemp(base, sizeof base, "rl_driver_cache_XXXXXX"));
+    char abs[PATH_MAX];
     CHECK(realpath(base, abs) != NULL);
     const char *xdg = getenv("XDG_DATA_HOME");
-    char keep[1024] = "";
+    char keep[PATH_MAX] = "";
     if (xdg)
         snprintf(keep, sizeof keep, "%s", xdg);
     setenv("XDG_DATA_HOME", abs, 1);
@@ -250,9 +257,7 @@ TEST(driver_cache_is_set_up_for_a_program_that_never_named_itself)
     CHECK(p != NULL && !strncmp(p, abs, strlen(abs)));
     struct stat st;
     CHECK(p && stat(p, &st) == 0 && S_ISDIR(st.st_mode));
-    char cmd[1200];
-    snprintf(cmd, sizeof cmd, "rm -rf '%s'", abs);
-    CHECK_EQ(system(cmd), 0);
+    CHECK_EQ(nftw(abs, remove_entry, 16, FTW_DEPTH | FTW_PHYS), 0);
     if (xdg)
         setenv("XDG_DATA_HOME", keep, 1);
     else

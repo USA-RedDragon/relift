@@ -9,8 +9,16 @@
 
 #include "core.h"
 
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
+
+/** @brief Absolute parent for test scratch files (TMPDIR, or the POSIX default). */
+const char *t_tmpdir(void);
+/** @brief Creates a private fixture directory; tmpl is a basename ending in XXXXXX. */
+bool t_mkdtemp(char *path, size_t size, const char *tmpl);
+/** @brief Creates a private fixture file; tmpl is a basename ending in XXXXXX. */
+int t_mkstemp(char *path, size_t size, const char *tmpl);
 
 /** @brief A test body. */
 typedef void t_fn(void);
@@ -52,6 +60,19 @@ void t_fail(const char *file, int line, const char *expr, unsigned long long a, 
         if (t_a_ != t_b_) {                                                     \
             t_fail(__FILE__, __LINE__, #a " == " #b, t_a_, t_b_, 1);            \
             return;                                                             \
+        }                                                                       \
+    } while (0)
+
+/** @brief True in a copy of this suite staged by t_run_staged_exe. */
+bool t_staged_exe(const char *test);
+/** @brief Runs one test in a temporary copy of the suite, for fixtures beside its executable. */
+int t_run_staged_exe(const char *test);
+
+#define T_WRITABLE_EXE_DIR()                                                     \
+    do {                                                                        \
+        if (!t_staged_exe(__func__)) {                                          \
+            CHECK_EQ(t_run_staged_exe(__func__), 0);                             \
+            return;                                                            \
         }                                                                       \
     } while (0)
 

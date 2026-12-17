@@ -18,9 +18,9 @@
 
 TEST(an_unchanged_save_keeps_the_inode_but_changed_bytes_replace_it)
 {
-    char dir[] = "filesave_unchanged_XXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
-    char path[256];
+    char dir[PATH_MAX];
+    CHECK(t_mkdtemp(dir, sizeof dir, "filesave_unchanged_XXXXXX"));
+    char path[PATH_MAX + 32];
     snprintf(path, sizeof path, "%s/device.json", dir);
     static const char *const contents[] = { "{}\n", "{}\n", "[]\n", "[]\n\n" };
     ino_t prev = 0;
@@ -85,9 +85,9 @@ static bool whole(const char *path)
 
 TEST(two_processes_replacing_one_file_both_succeed_and_never_tear_it)
 {
-    char dir[] = "filesave_test_XXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
-    char path[256];
+    char dir[PATH_MAX];
+    CHECK(t_mkdtemp(dir, sizeof dir, "filesave_test_XXXXXX"));
+    char path[PATH_MAX + 32];
     snprintf(path, sizeof path, "%s/cache.bin", dir);
     pid_t kids[2];
     for (int k = 0; k < 2; k++) {
@@ -112,9 +112,9 @@ TEST(two_processes_replacing_one_file_both_succeed_and_never_tear_it)
 
 TEST(a_failed_save_leaves_the_old_file_and_no_temporary)
 {
-    char dir[] = "filesave_fail_XXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
-    char path[256];
+    char dir[PATH_MAX];
+    CHECK(t_mkdtemp(dir, sizeof dir, "filesave_fail_XXXXXX"));
+    char path[PATH_MAX + 32];
     snprintf(path, sizeof path, "%s/f.bin", dir);
     rl_file_save save;
     FILE *f = rl_file_save_begin(&save, path, NULL);

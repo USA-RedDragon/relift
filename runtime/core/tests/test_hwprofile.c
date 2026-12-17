@@ -379,9 +379,8 @@ TEST(hwprofile_records_device_upscalers_when_only_readiness_changes)
 {
     fresh();
     unsetenv("RELIFT_PROFILE");
-    const char *tmp = getenv("TMPDIR");
     char dir[512], file[600];
-    snprintf(dir, sizeof dir, "%s/rl_caps_XXXXXX", tmp && *tmp ? tmp : ".");
+    snprintf(dir, sizeof dir, "%s/rl_caps_XXXXXX", t_tmpdir());
     CHECK(mkdtemp(dir) != NULL);
     snprintf(file, sizeof file, "%s/profile.json", dir);
     setenv("RELIFT_PROFILE_FILE", file, 1);

@@ -857,7 +857,7 @@ NVN_OBJ_HOOK_OBJS := $(BUILD)/obj/guests/switch/nvn/nvn_obj_test_hook.o
 $(NVN_OBJ_HOOK_OBJS): $(NVN_OBJ_SRC) guests/switch/nvn/tests/nvn_obj_test_hook.h $(VK_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(VK_INC) $(CFLAGS) -DRL_NVN_OBJ_TEST_HOOK -c $< -o $@
-$(VK_TESTS): $(VK_TEST_OBJS) $(RUNNER_OBJS) $(filter-out $(call obj,$(NVN_OBJ_SRC)),$(RT_OBJS)) $(NVN_OBJ_HOOK_OBJS)
+$(VK_TESTS): $(VK_TEST_OBJS) $(call obj,guests/switch/tests/nvn_scratch.c) $(RUNNER_OBJS) $(filter-out $(call obj,$(NVN_OBJ_SRC)),$(RT_OBJS)) $(NVN_OBJ_HOOK_OBJS)
 $(GB_TESTS): $(GB_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(GB_OBJS)
 $(GBA_TESTS): $(GBA_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(GBA_OBJS)
 $(LINUX_TESTS): $(LINUX_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM64_OBJS) $(LINUX_OBJS)
@@ -960,11 +960,12 @@ test-portable: $(PORTABLE)
 
 TEST_RUN := $(CRASH_TEST) $(FIBER_TESTS) $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(PPC_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(LINUX_PPC_TESTS) $(MACOS_TESTS) $(MACOS_X64_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(PS1_TESTS) $(R3000A_TESTS) $(NDS_TESTS) $(NDSR_TESTS) $(GC_TESTS) $(GCR_TESTS)
 
+TEST_READ_ONLY_CWD := sh core/tests/read-only-cwd.sh
+
 test: export RELIFT_VIDEO := headless
-test: export RELIFT_REPORT_DIR := $(abspath $(BUILD))/reports
 test: $(TESTS) $(CRASH_TEST) $(FIBER_TESTS)
 	@for t in $(abspath $(TEST_RUN)); do \
-		echo "$$t"; "$$t" || { rc=$$?; echo "test binary failed: $$t (exit $$rc)"; exit $$rc; }; \
+		echo "$$t"; $(TEST_READ_ONLY_CWD) "$$t" || { rc=$$?; echo "test binary failed: $$t (exit $$rc)"; exit $$rc; }; \
 	done
 	$(MAKE) --no-print-directory test-core-fixtures test-core-driver-cache vk-tests vk-present compile-check-test
 
@@ -975,10 +976,8 @@ test-core-driver-cache: $(CORE_TESTS)
 .PHONY: test-core-fixtures
 # Run the fixture consumers outside the source tree so relative paths cannot accidentally work.
 test-core-fixtures: $(CORE_TESTS)
-	@set -eu; work=$$(mktemp -d "$${TMPDIR:-$(abspath $(BUILD))}/relift-core-fixtures.XXXXXX"); \
-	trap 'rmdir -- "$$work"' EXIT; \
-	(cd "$$work" && "$(abspath $(CORE_TESTS))" \
-		post_cmaa2_matches_intels_shader_on_three_pictures svgr_draws_every_controller_picture_like_rsvg_convert)
+	$(TEST_READ_ONLY_CWD) "$(abspath $(CORE_TESTS))" \
+		post_cmaa2_matches_intels_shader_on_three_pictures svgr_draws_every_controller_picture_like_rsvg_convert
 
 # These fault probes exercise the real writer on Linux, using GNU linker wrapping and a test-only Win32 shim.
 ifneq ($(findstring linux,$(MACHINE)),)
@@ -1030,11 +1029,11 @@ nvn-guards:
 # The forwarding layer tests on each host Vulkan device (RELIFT_VK_DEVICE set: that one only).
 vk-tests: $(VK_TESTS) $(SWITCH_TESTS) vk-regression-tests nvn-guards
 	@if [ -n "$$RELIFT_VK_REQUIRE" ]; then sh core/tests/vk-choice.sh $(abspath $(SWITCH_TESTS)) $(abspath $(VK_TESTS)); fi
-	@if [ -n "$$RELIFT_VK_DEVICE" ]; then echo "$(VK_TESTS) on $$RELIFT_VK_DEVICE"; $(abspath $(VK_TESTS)); \
+	@if [ -n "$$RELIFT_VK_DEVICE" ]; then echo "$(VK_TESTS) on $$RELIFT_VK_DEVICE"; $(TEST_READ_ONLY_CWD) "$(abspath $(VK_TESTS))"; \
 	else devs=$$(RELIFT_VK_LIST_DEVICES=1 $(abspath $(VK_TESTS)) 2>/dev/null); \
-		if [ -z "$$devs" ]; then $(abspath $(VK_TESTS)); \
+		if [ -z "$$devs" ]; then $(TEST_READ_ONLY_CWD) "$(abspath $(VK_TESTS))"; \
 		else printf '%s\n' "$$devs" | sort -u | while IFS= read -r d; do \
-			echo "$(VK_TESTS) on $$d"; RELIFT_VK_DEVICE="$$d" $(abspath $(VK_TESTS)) || exit $$?; done; fi; fi
+			echo "$(VK_TESTS) on $$d"; RELIFT_VK_DEVICE="$$d" $(TEST_READ_ONLY_CWD) "$(abspath $(VK_TESTS))" || exit $$?; done; fi; fi
 
 # The synthetic Vulkan program: a window with VIDEO=sdl3 and a display,
 # headless surfaces otherwise (make test always runs headless, RELIFT_VIDEO=headless).

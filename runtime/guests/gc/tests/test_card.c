@@ -3,6 +3,7 @@
  * @brief Exercise EXI slot A via the same immediate and DMA operations as CARD.
  */
 #include "runner.h"
+#include <unistd.h>
 #include "gc.h"
 #include <stdio.h>
 #include <string.h>
@@ -23,7 +24,9 @@ static void dma(rl_gc *m, int write)
 
 TEST(gc_exi_card_reports_the_mounted_flash_id_in_ipl_sram)
 {
-    const char *path = "gc-test-serial.raw";
+    char dir[PATH_MAX], path[PATH_MAX + 32];
+    CHECK(t_mkdtemp(dir, sizeof dir, "gc-test-serial-XXXXXX"));
+    snprintf(path, sizeof path, "%s/image.raw", dir);
     /* Slot A ID 00..0b, formatted at tick 0x0102030405060708. */
     const uint8_t header[] = { 0xe5, 0x9a, 0x06, 0x4c, 0x17, 0x6f, 0x30, 0x9d, 0x03, 0xe1, 0x9f, 0xff,
                                1, 2, 3, 4, 5, 6, 7, 8 };
@@ -46,11 +49,14 @@ TEST(gc_exi_card_reports_the_mounted_flash_id_in_ipl_sram)
     CHECK_EQ(rl_gc_mem1(m)[0x5000 + 58], 0xbd);
     rl_gc_destroy(m);
     CHECK_EQ(remove(path), 0);
+    CHECK_EQ(rmdir(dir), 0);
 }
 
 TEST(gc_exi_card_page_persists_and_sector_erase_resets_it)
 {
-    const char *path = "gc-test-card.raw";
+    char dir[PATH_MAX], path[PATH_MAX + 32];
+    CHECK(t_mkdtemp(dir, sizeof dir, "gc-test-card-XXXXXX"));
+    snprintf(path, sizeof path, "%s/image.raw", dir);
     rl_gc *m = rl_gc_create();
     CHECK(m != NULL);
     CHECK(!(rl_gc_read(m, EXI, 4) & 0x1000));
@@ -95,6 +101,7 @@ TEST(gc_exi_card_page_persists_and_sector_erase_resets_it)
     }
     rl_gc_destroy(m);
     CHECK_EQ(remove(path), 0);
+    CHECK_EQ(rmdir(dir), 0);
 }
 
 /* The SDK's two 16-bit checksums over `len` bytes at `at`, compared with the pair stored at `at + stored` (or, for a
@@ -115,7 +122,11 @@ static bool card_sum(const uint8_t *card, int at, int len, int stored)
 
 TEST(gc_default_card_is_a_blank_per_game_file_in_the_save_dir)
 {
-    const char *gcm = "gc-card-id.gcm", *dir = "gc-card-saves", *file = "gc-card-saves/GZLE01.card.raw";
+    char root[PATH_MAX], gcm[PATH_MAX + 32], dir[PATH_MAX + 32], file[PATH_MAX + 64];
+    CHECK(t_mkdtemp(root, sizeof root, "gc-card-default-XXXXXX"));
+    snprintf(gcm, sizeof gcm, "%s/card-id.gcm", root);
+    snprintf(dir, sizeof dir, "%s/saves", root);
+    snprintf(file, sizeof file, "%s/GZLE01.card.raw", dir);
     FILE *d = fopen(gcm, "wb");
     CHECK(d != NULL);
     CHECK_EQ(fwrite("GZLE01\0\0", 1, 8, d), 8);
@@ -150,4 +161,5 @@ TEST(gc_default_card_is_a_blank_per_game_file_in_the_save_dir)
     CHECK_EQ(remove(file), 0);
     CHECK_EQ(remove(dir), 0);
     CHECK_EQ(remove(gcm), 0);
+    CHECK_EQ(rmdir(root), 0);
 }

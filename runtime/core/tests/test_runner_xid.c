@@ -44,14 +44,15 @@ TEST(runner_fails_a_passing_test_whose_run_faulted_the_gpu)
 #if defined(__linux__) && !defined(__ANDROID__)
     if (getenv("RELIFT_TEST_KLOG"))
         return; /* this run is the child below */
-    char self[512], script[64], cmd[1024];
+    char self[PATH_MAX], script[PATH_MAX];
     ssize_t sl = readlink("/proc/self/exe", self, sizeof self - 1);
     CHECK(sl > 0);
     self[sl] = 0;
     const char *base = strrchr(self, '/') ? strrchr(self, '/') + 1 : self;
     /* The kernel log the child's runner reads: one Xid 0.15 s into the run, from a process of this program's name. */
-    snprintf(script, sizeof script, "xid-klog-%d.sh", (int)getpid());
-    FILE *k = fopen(script, "w");
+    int fd = t_mkstemp(script, sizeof script, "xid-klog-XXXXXX");
+    CHECK(fd >= 0);
+    FILE *k = fdopen(fd, "w");
     CHECK(k != NULL);
     fprintf(k,
             "#!/bin/sh\nawk -v t=\"$1\" 'BEGIN { printf \"%%.6f k: NVRM: Xid (PCI:0000:01:00): 69, pid=1, name=%s, "
@@ -59,14 +60,18 @@ TEST(runner_fails_a_passing_test_whose_run_faulted_the_gpu)
             "t + 0.15 }'\n",
             base);
     fclose(k);
-    chmod(script, 0755);
-    snprintf(cmd, sizeof cmd, "RELIFT_TEST_KLOG=./%s %s runner_xid_probe_passes_slowly 2>&1", script, self);
-    FILE *f = popen(cmd, "r");
+    CHECK_EQ(chmod(script, 0700), 0);
+    CHECK_EQ(setenv("RELIFT_XID_TEST_SCRIPT", script, 1), 0);
+    CHECK_EQ(setenv("RELIFT_XID_TEST_SELF", self, 1), 0);
+    FILE *f = popen("RELIFT_TEST_KLOG='\"$RELIFT_XID_TEST_SCRIPT\"' "
+                    "\"$RELIFT_XID_TEST_SELF\" runner_xid_probe_passes_slowly 2>&1", "r");
     CHECK(f != NULL);
     char out[8192];
     size_t n = fread(out, 1, sizeof out - 1, f);
     out[n] = 0;
     int st = pclose(f);
+    unsetenv("RELIFT_XID_TEST_SELF");
+    unsetenv("RELIFT_XID_TEST_SCRIPT");
     remove(script);
     CHECK(strstr(out, "FAIL runner_xid_probe_passes_slowly faulted the GPU: NVIDIA Xid 69") != NULL);
     CHECK(strstr(out, "1 tests, 1 failed") != NULL);
