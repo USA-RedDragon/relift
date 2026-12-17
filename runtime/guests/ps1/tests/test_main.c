@@ -334,6 +334,17 @@ TEST(ps1_main_bounds_audio_at_the_shared_backlog_threshold)
     CHECK_EQ(f.presents, 4u);
 }
 
+TEST(ps1_main_five_runs_release_their_guest_threads)
+{
+    bool all_unbound = true;
+    for (unsigned i = 0; i < 5; i++) {
+        CHECK_EQ(run_fixture(i == 1, i == 2), 0);
+        CHECK_EQ(f.closes, 1u);
+        all_unbound &= rl_thread_current() == NULL;
+    }
+    CHECK(all_unbound);
+}
+
 TEST(ps1_main_delivers_bios_digital_pad_buffers_on_vblank)
 {
     CHECK_EQ(run_fixture(false, true), 0);
