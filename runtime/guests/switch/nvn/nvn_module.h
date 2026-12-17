@@ -327,8 +327,8 @@ nvn_shader_id nvn_module_wrap(VkShaderModule m);
 int nvn_xfb_draw_prepare(replay *r, const nvn_module *last, uint32_t mode, uint32_t count, nvn_xfb_draw *x);
 /**
  * @brief The memory path's packing (nvn_xfb.c): each record of the slots in scratch that its program wrote goes, in
- * slot order, to buffer i at dst[i] + count[i] when it fits in size[i] bytes (the words whose layout select byte is not
- * 0xff), and count[i] grows by the stride.
+ * slot order, to buffer i at dst[i] + count[i] when the whole primitive fits every buffer of its stream (only words
+ * whose layout select byte is not 0xff), and count[i] grows by the stride per captured vertex.
  */
 void nvn_xfb_pack(const nvn_module *m, const uint8_t *scratch, uint32_t slots, uint8_t *dst[4], const uint64_t size[4],
                   uint32_t count[4]);

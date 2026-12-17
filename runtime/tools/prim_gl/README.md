@@ -70,3 +70,7 @@ These are **vertex-only** draws. A geometry stage sees adjacency vertices
 as inputs and captures its own emitted primitives, not the input table.
 14 (patches) requires tessellation: the input count alone does not determine
 the tessellator's output or the feedback size. This probe does not run it.
+
+`PRIM_GL_LIMIT=1` binds only 20 bytes, enough for five vertex IDs. The same
+GPU writes five points, two whole lines or one whole triangle (e.g. line
+strip `01 12`, triangle strip `012`), leaving the remaining words untouched.

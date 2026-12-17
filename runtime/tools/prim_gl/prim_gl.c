@@ -194,6 +194,8 @@ static void feedback(void)
             int data[64];
             memset(data, 0xff, sizeof data);
             glBufferData(GL_TRANSFORM_FEEDBACK_BUFFER, sizeof data, data, GL_STREAM_READ);
+            if (getenv("PRIM_GL_LIMIT"))
+                glBindBufferRange(GL_TRANSFORM_FEEDBACK_BUFFER, 0, b, 0, 20);
             glBeginQuery(GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN, q);
             glBeginTransformFeedback(primitive);
             glDrawArrays(mode, 0, 8);

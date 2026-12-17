@@ -175,6 +175,51 @@ TEST(nvn_xfb_draw_expanded_modes_keep_stream_order_under_last_vertex_provoking)
     finish(&f);
 }
 
+/* Pause after two lines. Begin another capture to zero the live pointers, so ignoring the saved offset on
+ * resume cannot pass. Then append two strips with room for one line and a single leftover vertex. */
+static void resume_strips(capture *f, uint32_t tag, uint32_t offset)
+{
+    uint64_t out = f->gpu + offset, ctl = out + 64;
+    rl_st32(t_mem(), f->st.code[2] + 12, tag);
+    const nvn_cmd cmds[] = {
+        { .op = NVN_CMD_BIND_TRANSFORM_FEEDBACK_BUFFER, .x = { 0, 0, out, 28 } },
+        { .op = NVN_CMD_BEGIN_TRANSFORM_FEEDBACK, .x = { 0, ctl } },
+        { .op = NVN_CMD_DRAW_ARRAYS, .x = { 0, 4, 3, 3 } },
+        { .op = NVN_CMD_PAUSE_TRANSFORM_FEEDBACK, .x = { 0, ctl } },
+        { .op = NVN_CMD_BEGIN_TRANSFORM_FEEDBACK },
+        { .op = NVN_CMD_END_TRANSFORM_FEEDBACK },
+        { .op = NVN_CMD_RESUME_TRANSFORM_FEEDBACK, .x = { 0, ctl } },
+        { .op = NVN_CMD_DRAW_ARRAYS_INSTANCED, .x = { 0, 4, 7, 3, 2, 2 } },
+        { .op = NVN_CMD_END_TRANSFORM_FEEDBACK, .x = { 0, ctl + 32 } },
+    };
+    for (uint32_t i = 0; i < sizeof cmds / sizeof cmds[0]; i++)
+        CHECK_EQ(nvn_draw_cmd(&f->r, &cmds[i]), RL_OK);
+    CHECK(nvn_vk_flush(&f->r));
+}
+
+TEST(nvn_xfb_resume_keeps_only_complete_lines_like_native_feedback)
+{
+    capture f = { 0 };
+    setup(&f);
+    if (!f.r.st)
+        return;
+    bool native = g.transform_feedback;
+    if (native)
+        resume_strips(&f, 4, 128);
+    resume_strips(&f, 2, 0);
+    finish(&f);
+    const uint32_t want[] = { 3, 4, 4, 5, 207, 208, 0xeeeeeeee, 0xeeeeeeee };
+    for (uint32_t i = 0; i <= (uint32_t)native; i++) {
+        uint64_t at = f.at + 128 * ((uint32_t)native - i);
+        CHECK_EQ(rl_ld32(t_mem(), at + 64), 4u);
+        CHECK_EQ(rl_ld32(t_mem(), at + 68), 16u);
+        CHECK_EQ(rl_ld32(t_mem(), at + 100), 24u);
+        CHECK_EQ(memcmp(t_mem() + at, want, sizeof want), 0);
+    }
+    if (native)
+        CHECK_EQ(memcmp(t_mem() + f.at, t_mem() + f.at + 128, 128), 0);
+}
+
 TEST(nvn_xfb_draw_streams_each_instances_strip_in_order)
 {
     capture f = { 0 };
