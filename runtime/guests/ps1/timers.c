@@ -47,11 +47,16 @@ static uint64_t dots_per_line(const rl_ps1 *m)
     return ps1_video_line_cycles(m) / (2u * div);
 }
 
-static uint64_t dots_at(const rl_ps1 *m, uint64_t cycle)
+static uint64_t dot_ticks_in_video(const rl_ps1 *m, uint64_t video)
 {
-    uint64_t line = ps1_video_line_cycles(m), video = ps1_video_cycles(m, cycle);
+    uint64_t line = ps1_video_line_cycles(m);
     uint64_t dots = dots_per_line(m), partial = (video % line) / (2u * ps1_video_dot_div(m));
     return (video / line) * dots + (partial < dots ? partial : dots);
+}
+
+static uint64_t dots_at(const rl_ps1 *m, uint64_t cycle)
+{
+    return dot_ticks_in_video(m, ps1_video_cycles(m, cycle));
 }
 
 /** @brief First CPU cycle at which the specified dot has completed. */
@@ -91,86 +96,98 @@ static uint32_t period(const ps1_timer *t)
     return (t->mode & MODE_RESET_AT_TARGET) ? (uint32_t)t->target + 1u : 0x10000u;
 }
 
-/** @brief Raises the timer's interrupt as its mode says: a pulse (or a toggle of bit 10), once unless repeat is set. */
-static void irq(rl_ps1 *m, uint32_t n)
+static uint32_t ticks_to_target(const ps1_timer *t, uint32_t p)
 {
-    ps1_timer *t = &m->timer[n];
-    if ((t->mode & MODE_REPEAT) == 0 && t->fired)
-        return;
-    t->fired = true;
-    if (t->mode & MODE_TOGGLE) {
-        t->mode ^= MODE_IRQ_N;
-        if (t->mode & MODE_IRQ_N)
-            return;
-    } else {
-        t->mode &= ~(uint32_t)MODE_IRQ_N;
-        t->mode |= MODE_IRQ_N;
-    }
-    rl_ps1_irq_raise(m, RL_PS1_IRQ_TMR0 << n);
+    uint32_t c = t->counter, wrap = c < p ? p : 0x10000u;
+    return t->target > c ? (uint32_t)t->target - c : wrap - c + t->target;
 }
 
-/** @brief Counts timer n on by k source ticks: the reached flags and the interrupts of every target and 0xFFFF it passes. */
+static uint32_t ticks_to_overflow(const ps1_timer *t, uint32_t p)
+{
+    uint32_t c = t->counter;
+    if (p != 0x10000u && (c < p || c == 0xFFFFu))
+        return UINT32_MAX;
+    return c < 0xFFFFu ? 0xFFFFu - c : 0x10000u;
+}
+
+/** @brief Set sticky flags and fold the IRQ requests since the previous observation. */
+static void hits(rl_ps1 *m, uint32_t n, uint64_t target, uint64_t overflow)
+{
+    ps1_timer *t = &m->timer[n];
+    if (target)
+        t->mode |= MODE_REACHED_TARGET;
+    if (overflow)
+        t->mode |= MODE_REACHED_FFFF;
+    uint64_t requests = (t->mode & MODE_IRQ_TARGET) ? target : 0;
+    if ((t->mode & MODE_IRQ_FFFF) && (t->target != 0xFFFFu || !(t->mode & MODE_IRQ_TARGET)))
+        requests += overflow;
+    if (!requests || (!(t->mode & MODE_REPEAT) && t->fired))
+        return;
+    t->fired = true;
+    if (!(t->mode & MODE_REPEAT))
+        requests = 1;
+    /* The pending interrupt is sticky, while bit 10 records toggle parity. */
+    bool raised = !(t->mode & MODE_TOGGLE) || (t->mode & MODE_IRQ_N) || requests > 1;
+    if (!(t->mode & MODE_TOGGLE))
+        t->mode |= MODE_IRQ_N;
+    else if (requests & 1u)
+        t->mode ^= MODE_IRQ_N;
+    if (raised)
+        rl_ps1_irq_raise(m, RL_PS1_IRQ_TMR0 << n);
+}
+
+static uint64_t crossings(uint64_t k, uint32_t first, uint32_t p)
+{
+    return first != UINT32_MAX && k >= first ? 1u + (k - first) / p : 0;
+}
+
+/** @brief Advance the counter, including the non-periodic wrap after a write above target. */
 static void count(rl_ps1 *m, uint32_t n, uint64_t k)
 {
     ps1_timer *t = &m->timer[n];
-    while (k) {
-        uint32_t c = t->counter;
-        uint32_t p = period(t);
-        uint32_t to_target = t->target >= c ? (uint32_t)t->target - c : 0x10000u + t->target - c;
-        uint32_t to_ffff = 0xFFFFu - c;
-        /* Above the reset target, the counter must finish its natural wrap. */
-        uint32_t to_wrap = (c < p ? p : 0x10000u) - c;
-        uint64_t step = k;
-        if (to_target && to_target < step)
-            step = to_target;
-        if (to_ffff && to_ffff < step)
-            step = to_ffff;
-        if (to_wrap < step)
-            step = to_wrap;
-        uint32_t now = c + (uint32_t)step;
-        k -= step;
-        if (step == to_wrap)
-            now = 0;
-        t->counter = (uint16_t)now;
-        bool target = now == t->target, overflow = c + step == 0xFFFFu;
-        if (target)
-            t->mode |= MODE_REACHED_TARGET;
-        if (overflow)
-            t->mode |= MODE_REACHED_FFFF;
-        if ((target && (t->mode & MODE_IRQ_TARGET)) || (overflow && (t->mode & MODE_IRQ_FFFF)))
-            irq(m, n);
-    }
+    uint32_t c = t->counter, p = period(t), to_wrap = (c < p ? p : 0x10000u) - c;
+    uint64_t target = crossings(k, ticks_to_target(t, p), p);
+    uint64_t overflow = crossings(k, ticks_to_overflow(t, p), 0x10000u);
+    t->counter = (uint16_t)(k < to_wrap ? c + k : (k - to_wrap) % p);
+    hits(m, n, target, p == 0x10000u ? overflow : overflow != 0);
 }
 
 /** @brief Source ticks from timer n's counter to its next interrupt, or UINT64_MAX when none is due. */
 static uint64_t to_next_irq(const ps1_timer *t)
 {
-    if (((t->mode & MODE_REPEAT) == 0 && t->fired) || !(t->mode & (MODE_IRQ_TARGET | MODE_IRQ_FFFF)))
+    if (!(t->mode & MODE_REPEAT) && t->fired)
         return UINT64_MAX;
-    uint32_t c = t->counter, p = period(t);
-    uint64_t best = UINT64_MAX;
-    if (t->mode & MODE_IRQ_TARGET) {
-        uint32_t wrap = c < p ? p : 0x10000u;
-        best = t->target > c ? (uint32_t)t->target - c : wrap - c + t->target;
-    }
-    if ((t->mode & MODE_IRQ_FFFF) && (p == 0x10000u || (c >= p && c < 0xFFFFu))) {
-        uint64_t d = c < 0xFFFFu ? 0xFFFFu - c : 0x10000u;
-        if (d < best)
-            best = d;
-    }
-    return best;
+    uint32_t p = period(t);
+    uint32_t target = (t->mode & MODE_IRQ_TARGET) ? ticks_to_target(t, p) : UINT32_MAX;
+    uint32_t overflow = (t->mode & MODE_IRQ_FFFF) ? ticks_to_overflow(t, p) : UINT32_MAX;
+    uint32_t first = target < overflow ? target : overflow;
+    return first == UINT32_MAX ? UINT64_MAX : first;
+}
+
+static uint32_t horizontal_blank(const rl_ps1 *m, uint32_t *start)
+{
+    uint32_t h = m->gpu.hrange_written ? m->gpu.hrange : (0xC00u << 12 | 0x200u);
+    uint32_t x1 = 2u * (h & 0xFFFu), x2 = 2u * (h >> 12 & 0xFFFu);
+    uint32_t line = ps1_video_line_cycles(m);
+    *start = x2;
+    return (x2 <= x1 || x2 >= line + x1) ? line : line + x1 - x2;
+}
+
+static uint32_t vertical_blank(const rl_ps1 *m)
+{
+    uint32_t v = m->gpu.vrange_written ? m->gpu.vrange : (0x100u << 10 | 0x10u);
+    uint32_t y1 = v & 0x3FFu, y2 = v >> 10 & 0x3FFu;
+    uint32_t shown2 = y2 > y1 ? 2u * (y2 - y1) : 0, lines2 = ps1_video_frame_half_lines(m);
+    return shown2 < lines2 ? lines2 - shown2 : 0;
 }
 
 /** @brief Gate state at c and its next edge, UINT64_MAX if there is no edge. */
 static bool blank_at(const rl_ps1 *m, uint32_t n, uint64_t c, uint64_t *edge)
 {
     if (n == 0) {
-        /* In half clocks: blank from x2 to the next line's x1. Measure
-         * from the first start so windows also work when x2 exceeds one line. */
-        uint32_t h = m->gpu.hrange_written ? m->gpu.hrange : (0xC00u << 12 | 0x200u);
-        uint32_t x1 = 2u * (h & 0xFFFu), x2 = 2u * (h >> 12 & 0xFFFu);
-        uint32_t line = ps1_video_line_cycles(m);
-        if (x2 <= x1 || x2 >= line + x1) {
+        /* Measure from the first start so windows also work when x2 exceeds one line. */
+        uint32_t x2, len = horizontal_blank(m, &x2), line = ps1_video_line_cycles(m);
+        if (len == line) {
             *edge = UINT64_MAX;
             return true;
         }
@@ -180,22 +197,19 @@ static bool blank_at(const rl_ps1 *m, uint32_t n, uint64_t c, uint64_t *edge)
             return false;
         }
         uint64_t phase = (v - x2) % line;
-        uint32_t len = line + x1 - x2;
         bool blank = phase < len;
         *edge = ps1_video_to_cpu(m, v - phase + (blank ? len : line));
         return blank;
     }
     /* VBlank begins at the GPU's frame edge and covers the undisplayed lines. */
-    uint32_t v = m->gpu.vrange_written ? m->gpu.vrange : (0x100u << 10 | 0x10u);
-    uint32_t y1 = v & 0x3FFu, y2 = v >> 10 & 0x3FFu;
-    uint32_t shown2 = y2 > y1 ? 2u * (y2 - y1) : 0, lines2 = ps1_video_frame_half_lines(m);
-    if (shown2 == 0 || shown2 >= lines2) {
+    uint32_t hidden = vertical_blank(m), lines2 = ps1_video_frame_half_lines(m);
+    if (hidden == 0 || hidden == lines2) {
         *edge = UINT64_MAX;
-        return shown2 == 0;
+        return hidden == lines2;
     }
     uint64_t st, nx;
     ps1_vblank_edges(m, c, &st, &nx);
-    uint64_t end = st + ps1_video_half_lines_to_cpu(m, lines2 - shown2);
+    uint64_t end = st + ps1_video_half_lines_to_cpu(m, hidden);
     bool blank = c < end;
     *edge = blank ? end : nx;
     return blank;
@@ -219,6 +233,136 @@ static void gate_edge(ps1_timer *t, uint32_t g, bool blank)
         t->synced = true;
 }
 
+/** @brief Sum floor((a*i + b)/d), 0 <= i < n, by Euclidean reduction. */
+static unsigned __int128 floor_sum(uint64_t n, uint64_t d, uint64_t a, uint64_t b)
+{
+    unsigned __int128 sum = 0;
+    for (;;) {
+        sum += (unsigned __int128)n * (n - 1u) / 2u * (a / d) + (unsigned __int128)n * (b / d);
+        a %= d;
+        b %= d;
+        unsigned __int128 y = (unsigned __int128)n * a + b;
+        if (y < d)
+            return sum;
+        n = (uint64_t)(y / d);
+        b = (uint64_t)(y % d);
+        uint64_t swap = d;
+        d = a;
+        a = swap;
+    }
+}
+
+/** @brief A repeating gate, with every edge represented as base + floor((i*period + offset)/den). */
+typedef struct gate_period {
+    uint64_t base, period, rise, fall, field, den;
+} gate_period;
+
+#define CPU_HZ 33868800ull
+
+static gate_period gate_period_at(const rl_ps1 *m, uint32_t n)
+{
+    gate_period p = {.den = 2u * ps1_video_hz(m)};
+    uint64_t line = ps1_video_line_cycles(m) * CPU_HZ;
+    if (n == 0) {
+        uint32_t start, length = horizontal_blank(m, &start);
+        p.rise = 2u * start * CPU_HZ + p.den - 1u; /* HBlank edges round up. */
+        p.fall = p.rise + 2u * length * CPU_HZ;
+        p.period = 2u * line;
+    } else {
+        uint32_t lines2 = ps1_video_frame_half_lines(m);
+        p.base = m->vblank_base + m->vblank_delay;
+        p.period = lines2 * line;
+        p.fall = ps1_video_half_lines_to_cpu(m, vertical_blank(m)) * p.den;
+        /* Two interlaced fields are needed for a whole number of HBlank clocks. */
+        if (lines2 & 1u) {
+            p.field = p.period;
+            p.period *= 2u;
+        }
+    }
+    return p;
+}
+
+/** @brief Source ticks at an edge, minus the common shift of i whole video periods. */
+static uint64_t gate_edge_ticks(const rl_ps1 *m, uint32_t n, bool video, const gate_period *p,
+                                uint64_t offset, uint64_t phase, uint64_t *next_phase)
+{
+    uint64_t cycle = (phase + offset) / p->den;
+    uint64_t next = (cycle + 1u) * p->den - offset;
+    if (next < *next_phase)
+        *next_phase = next;
+    if (!video)
+        return cycle;
+    /* Add one line so an edge rounded down can still be represented when its
+     * phase puts it just before the nominal period start. It cancels in differences. */
+    const uint64_t unit = 2u * CPU_HZ;
+    unsigned __int128 scaled = ((unsigned __int128)p->base + cycle) * p->den + ps1_video_line_cycles(m) * unit;
+    uint64_t v = (uint64_t)((scaled - phase) / unit);
+    next = phase + (uint64_t)((scaled - phase) % unit) + 1u;
+    if (next < *next_phase)
+        *next_phase = next;
+    return n == 0 ? dot_ticks_in_video(m, v) : v / ps1_video_line_cycles(m);
+}
+
+/** @brief Fold complete copies of one window; only the clock conversion residue varies. */
+static void gate_skip_window(rl_ps1 *m, uint32_t n, uint32_t g, const gate_period *p,
+                             uint64_t start, uint64_t end, uint64_t first_phase, uint64_t groups)
+{
+    ps1_timer *t = &m->timer[n];
+    bool video = (t->mode & 0x100u) != 0;
+    uint64_t step = p->period % p->den;
+    unsigned __int128 sum = floor_sum(groups, p->den, step, first_phase);
+    uint64_t ticks = 0, target = 0, overflow = 0, covered = 0;
+    for (uint64_t phase = 0, next = 0; phase < p->den; phase = next) {
+        next = p->den;
+        uint64_t a = gate_edge_ticks(m, n, video, p, start, phase, &next);
+        uint64_t b = gate_edge_ticks(m, n, video, p, end, phase, &next);
+        /* Adding den-next moves exactly the residues >= next into the next quotient. */
+        uint64_t below = groups - (uint64_t)(floor_sum(groups, p->den, step, first_phase + p->den - next) - sum);
+        uint64_t copies = below - covered;
+        covered = below;
+        if (g == 0) {
+            ticks += copies * (b - a);
+        } else {
+            uint32_t cycle = period(t);
+            target += copies * crossings(b - a, t->target ? t->target : cycle, cycle);
+            if (cycle == 0x10000u)
+                overflow += copies * crossings(b - a, 0xFFFFu, cycle);
+        }
+    }
+    if (g == 0)
+        count(m, n, ticks);
+    else
+        hits(m, n, target, overflow);
+}
+
+/** @brief From a processed blank start, jump to the last complete period before b. */
+static uint64_t gate_skip(rl_ps1 *m, uint32_t n, uint32_t g, uint64_t pos, uint64_t b)
+{
+    gate_period p = gate_period_at(m, n);
+    if (pos < p.base || b - pos < p.period / p.den)
+        return pos;
+    unsigned __int128 start = ((unsigned __int128)(pos - p.base) + 1u) * p.den - 1u;
+    if (start < p.rise)
+        return pos;
+    uint64_t first = (uint64_t)((start - p.rise) / p.period);
+    unsigned __int128 origin = (unsigned __int128)first * p.period;
+    /* Frame zero omits vblank_delay, so never treat it as periodic. */
+    if ((n != 0 && first == 0) || p.base + (origin + p.rise) / p.den != pos)
+        return pos;
+    unsigned __int128 end = ((unsigned __int128)(b - p.base) + 1u) * p.den - 1u;
+    uint64_t last = (uint64_t)((end - p.rise) / p.period);
+    if (last == first)
+        return pos;
+    uint64_t phase = (uint64_t)(origin % p.den), groups = last - first;
+    uint64_t frame = p.field ? p.field : p.period;
+    for (uint64_t f = 0; f < p.period; f += frame) {
+        uint64_t a = f + (g == 0 ? p.fall : p.rise);
+        uint64_t z = f + (g == 2 ? p.fall : p.rise + frame);
+        gate_skip_window(m, n, g, &p, a, z, phase, groups);
+    }
+    return p.base + (uint64_t)(((unsigned __int128)last * p.period + p.rise) / p.den);
+}
+
 /** @brief Counts across blank windows; the source tick on an edge uses the old gate. */
 static void count_gated(rl_ps1 *m, uint32_t n, uint64_t a, uint64_t b)
 {
@@ -226,7 +370,7 @@ static void count_gated(rl_ps1 *m, uint32_t n, uint64_t a, uint64_t b)
     uint32_t g = (t->mode >> 1) & 3u;
     uint64_t pos = a, edge;
     bool blank = blank_at(m, n, pos, &edge);
-    for (uint32_t guard = 0; pos < b && guard < 8192 && !(g == 3 && t->synced); guard++) {
+    while (pos < b && !t->synced) {
         uint64_t end = b < edge ? b : edge;
         if (gate_counts(t, g, blank))
             count(m, n, raw_ticks(m, t, n, pos, end));
@@ -238,10 +382,17 @@ static void count_gated(rl_ps1 *m, uint32_t n, uint64_t a, uint64_t b)
             if (next == blank)
                 gate_edge(t, g, blank);
             blank = next;
+            if (g != 3 && edge < b) {
+                uint64_t skipped = gate_skip(m, n, g, pos, b);
+                if (skipped != pos) {
+                    pos = skipped;
+                    blank = blank_at(m, n, pos, &edge);
+                }
+            }
         }
     }
     if (pos < b)
-        count(m, n, raw_ticks(m, t, n, pos, b)); /* released or catch-up guard */
+        count(m, n, raw_ticks(m, t, n, pos, b)); /* mode 3 released */
 }
 
 /** @brief Brings timer n up to cycle now. */
