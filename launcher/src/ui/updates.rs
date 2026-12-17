@@ -43,7 +43,7 @@ impl Graphics {
                         .position(|(k, _)| Some(*k) == v.upscaler())
                         .unwrap_or(0)
                 }
-                Err(e) => error = Some(format!("Could not read game settings: {e}")),
+                Err(e) => error = Some(format!("Could not read program settings: {e}")),
             }
         }
         Self {
@@ -58,7 +58,7 @@ impl Graphics {
         let phone = ui.available_width() < 700.;
         ui.spacing_mut().interact_size.y = 44.;
         ui.label(
-            RichText::new("Game settings")
+            RichText::new("Program settings")
                 .font(bold(if phone { 18. } else { 26. }))
                 .strong(),
         );
@@ -118,7 +118,7 @@ impl Graphics {
                     .and_then(|mut v| v.set_upscaler(self.choices[self.selected].0))
                 {
                     Ok(()) => return true,
-                    Err(e) => self.error = Some(format!("Could not save game settings: {e}")),
+                    Err(e) => self.error = Some(format!("Could not save program settings: {e}")),
                 }
             }
             cancel
@@ -139,7 +139,7 @@ impl RuntimeEditor {
             .map_err(|e| format!("Could not read the build record: {e}"))
             .and_then(|r| {
                 r.map(|r| r.inputs)
-                    .ok_or_else(|| "No build record found for this game.".to_string())
+                    .ok_or_else(|| "No build record found for this program.".to_string())
             });
         let chosen = receipt.as_ref().ok().and_then(|inputs| {
             let id = format!("runtime-{}-{}", inputs.guest, manager.host());
@@ -184,7 +184,7 @@ impl RuntimeEditor {
             ui.available_width() < 700.,
             240.,
             "Runtime version",
-            "Pin a version to exclude this game from bulk runtime updates.",
+            "Pin a version to exclude this project from bulk runtime updates.",
             &selected,
             |ui| {
                 ui.selectable_value(&mut self.chosen, None, follow)
@@ -475,7 +475,7 @@ mod tests {
             .shapes
             .iter()
             .find_map(|s| match &s.shape {
-                egui::Shape::Text(t) if t.galley.text() == "Game settings" => Some(t.pos.x),
+                egui::Shape::Text(t) if t.galley.text() == "Program settings" => Some(t.pos.x),
                 _ => None,
             })
             .unwrap();
@@ -499,7 +499,7 @@ mod tests {
         assert!(!launcher.queue_open);
         let ctx = Context::default();
         let out = ctx.run_ui(Default::default(), |ui| launcher.show(ui, &(), &mut queue));
-        for label in ["Hello", "No build record found for this game."] {
+        for label in ["Hello", "No build record found for this program."] {
             assert!(
                 out.shapes
                     .iter()
@@ -549,7 +549,7 @@ mod tests {
         let ctx = Context::default();
         let out = ctx.run_ui(Default::default(), |ui| launcher.show(ui, &(), &mut queue));
         for label in [
-            "Pin a version to exclude this game from bulk runtime updates.",
+            "Pin a version to exclude this project from bulk runtime updates.",
             "Game Boy runtime · Built with 1.0.0",
             "Pin 1.1.0",
             "Rebuild to use this version. You can still launch your current build.",

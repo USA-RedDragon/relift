@@ -183,7 +183,7 @@ pub fn inspect_source(path: &Path) -> io::Result<SourceInspection> {
     if crate::scan::is_library(path) {
         return Ok(SourceInspection {
             detected: Some("library"),
-            evidence: "Shared library · Builds a library, not a game.".into(),
+            evidence: "Shared library · Builds a library, not an executable.".into(),
             is_project: false,
             name: None,
         });
@@ -237,7 +237,7 @@ fn project_header(h: &[u8]) -> Option<SourceInspection> {
                 detected: Some("library"),
                 is_project: true,
                 name: Some(library.get("namespace")?.as_str()?.to_owned()),
-                evidence: "Library project · Builds a library, not a game.".into(),
+                evidence: "Library project · Builds a library, not an executable.".into(),
             });
         }
     }
@@ -450,6 +450,10 @@ mod tests {
         assert_eq!(input.detected, Some("library"));
         assert_eq!(input.title().as_deref(), Some("adder"));
         assert!(input.is_project);
+        assert_eq!(
+            input.evidence,
+            "Library project · Builds a library, not an executable."
+        );
     }
     use super::*;
 

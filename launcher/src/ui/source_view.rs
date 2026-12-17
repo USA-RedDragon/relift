@@ -650,7 +650,7 @@ impl SourceView {
                             28.
                         })));
                         ui.label(
-                            RichText::new("Choose a game, a library or a relift project.")
+                            RichText::new("Choose an executable, a library or a relift project.")
                                 .color(tone_mut()),
                         );
                         ui.add_space(16.);
@@ -1028,13 +1028,13 @@ impl SourceView {
                     let label = if self.as_library {
                         "Library"
                     } else {
-                        "Game or program"
+                        "Executable"
                     };
                     egui::ComboBox::from_id_salt("source-kind")
                         .width(ui.available_width())
                         .selected_text(label)
                         .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut self.as_library, false, "Game or program")
+                            ui.selectable_value(&mut self.as_library, false, "Executable")
                                 .option(ui);
                             ui.selectable_value(&mut self.as_library, true, "Library")
                                 .option(ui);
@@ -1048,7 +1048,7 @@ impl SourceView {
             ui.colored_label(
                 tone_error(),
                 if self.as_library {
-                    "No library exports found. Choose Game or program or change the source."
+                    "No library exports found. Choose Executable or change the source."
                 } else {
                     "No program entry point. Choose Library or change the source."
                 },
@@ -1363,6 +1363,28 @@ mod tests {
     }
 
     #[test]
+    fn source_prompt_includes_executables_and_libraries_in_both_layouts() {
+        for (width, height) in [(1280., 800.), (390., 844.)] {
+            let ctx = Context::default();
+            install_fonts(&ctx);
+            let mut launcher = Launcher {
+                source: Some(Default::default()),
+                ..Default::default()
+            };
+            let out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(width, height))),
+                    ..Default::default()
+                },
+                |ui| launcher.show(ui, &(), &mut Recorder::default()),
+            );
+            assert!(out.shapes.iter().any(|shape| matches!(&shape.shape,
+                egui::Shape::Text(text) if text.galley.text() == "Choose an executable, a library or a relift project."
+            )));
+        }
+    }
+
+    #[test]
     fn selected_package_shows_its_title_art_build_kind_and_system() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("game.nup");
@@ -1393,7 +1415,7 @@ mod tests {
             for label in [
                 "Homebrew",
                 "Build as",
-                "Game or program",
+                "Executable",
                 "Detected: Nintendo Switch 2",
                 "Compatible input",
             ] {
@@ -1452,7 +1474,7 @@ mod tests {
         render(vec![egui::Event::PointerMoved(at)]);
         render(click(at));
         let menu = render(vec![]);
-        let program = label(&menu, "Game or program").expect("Program option");
+        let program = label(&menu, "Executable").expect("Program option");
         render(vec![egui::Event::PointerMoved(program)]);
         render(click(program));
         let mismatch = render(vec![]);
@@ -1658,7 +1680,7 @@ mod tests {
             "Add to queue",
             "RAM",
             "Output",
-            "Game features",
+            "Program features",
             "Packaging tool",
             "Build tools",
             "Ready offline",
