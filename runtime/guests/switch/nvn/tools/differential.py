@@ -137,6 +137,22 @@ def scenario_gate(root, args):
             raise SystemExit(f'{name}: forced refusal joined work')
 
 
+def prefix_control(root, args):
+    # Run the actual gate with the reviewer's mutation. A mismatch, crash or
+    # missing prefix is not evidence that the coverage assertion works.
+    escaped = []
+    for name in SCENARIOS:
+        result = subprocess.run([sys.executable, __file__, str(BUILD), '--scenario', name, '--sync', '0'],
+                                env=dict(ENV, NVN_RANDOM_PREFIX_ONLY='1'), capture_output=True, text=True)
+        if result.returncode == 0:
+            escaped.append(name)
+        elif result.stderr.strip() != f'{name}: vacuous worker coverage':
+            raise SystemExit(f'{name}: unexpected prefix-only failure: {result.stdout} {result.stderr}')
+    if escaped:
+        raise SystemExit('prefix-only escaped: ' + ', '.join(escaped))
+    print('prefix-only rejected:', ', '.join(SCENARIOS), flush=True)
+
+
 def random_gate(root, args):
     # Regression minimized from the default seed: after two warming streams,
     # an indirect draw first uses a virgin pool slot in the middle of the range.
@@ -277,4 +293,6 @@ if __name__ == '__main__':
         if not args.fixtures:
             if args.count >= 10000:
                 scenario_gate(root, args)
+                if not args.forced and not args.sync:
+                    prefix_control(root, args)
             random_gate(root, args)

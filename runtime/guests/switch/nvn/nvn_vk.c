@@ -16196,6 +16196,12 @@ static void *par_main(void *arg)
 }
 
 #ifdef RL_CHECKS
+static bool prefix_only;
+void nvn_vk_test_prefix_only(bool enable)
+{
+    prefix_only = enable;
+}
+
 static bool fail_published_join;
 static unsigned serial_reentries;
 unsigned nvn_vk_test_join_failure(bool enable)
@@ -16364,6 +16370,10 @@ static void par_publish(range_merge *m, vk_run *u, uint32_t draws, int64_t h0, i
 
 static par_result par_try(vk_run *u, uint32_t pos)
 {
+#ifdef RL_CHECKS
+    if (prefix_only && pos != 9)
+        return PAR_REFUSED;
+#endif
     if (!par_on() || sync_each_command() || !u->items || pos >= u->nitems || nvn_trace_active || nvn_trace_watching || nvn_texset_syncing() ||
         NVN_ATTR_ON())
         return PAR_REFUSED;
