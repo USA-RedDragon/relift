@@ -32,10 +32,21 @@ static rlvk_result RLVK_CALL f_create2(rlvk_handle d, const void *ci, const void
     calls_dev2++;
     return f_create(d, ci, cb, o);
 }
+/** @brief ns the fake vkAllocateMemory spends (a driver's allocation cost). */
+static uint64_t alloc_ns;
+static rlvk_result RLVK_CALL f_alloc(rlvk_handle d, const void *ci, const void *cb, rlvk_handle *o)
+{
+    uint64_t until = rl_clock_ns() + alloc_ns;
+    while (rl_clock_ns() < until) {
+    }
+    return f_create(d, ci, cb, o);
+}
 static void RLVK_CALL f_destroy(rlvk_handle d, rlvk_handle h, const void *cb) { (void)d, (void)h, (void)cb; }
 
 static void_fn RLVK_CALL f_gdpa(rlvk_handle dev, const char *name)
 {
+    if (!strcmp(name, "vkAllocateMemory") && dev != 2)
+        return (void_fn)f_alloc;
     if (!strcmp(name, "vkCreateImage") || !strcmp(name, "vkAllocateMemory") || !strcmp(name, "vkCreateBuffer"))
         return dev == 2 ? (void_fn)f_create2 : (void_fn)f_create;
     if (!strcmp(name, "vkDestroyImage") || !strcmp(name, "vkFreeMemory") || !strcmp(name, "vkDestroyBuffer"))
@@ -82,9 +93,10 @@ static uint32_t count(const char *needle)
 }
 
 /** @brief Hooks a fresh accounting to the fake driver for device dev. */
-static void setup(uint32_t warmup, uint32_t window, rlvk_handle dev)
+static void setup(uint32_t window, rlvk_handle dev)
 {
-    rl_vkacct_test_reset(warmup, window);
+    rl_vkacct_test_reset(window);
+    alloc_ns = 0;
     loglen = 0;
     logbuf[0] = 0;
     rl_vkacct_test_sink(tee);
@@ -123,33 +135,52 @@ static const rl_vkacct_site_stats *find(rl_vkacct_kind kind, rl_vkacct_site_stat
     return NULL;
 }
 
-TEST(vkacct_alarm_names_the_churning_function_at_its_rate_once)
+TEST(vkacct_alarm_names_the_churning_function_and_its_ms_every_window)
 {
-    setup(10, 20, 1);
-    CHECK(V.cimage && V.cimage != (create_fn)f_create);
+    setup(20, 1);
+    alloc_ns = 150000; /* 0.15 ms per allocation, once per present: an alarm in every window, from the first */
     for (int p = 0; p < 70; p++) {
         churn_site(1);
         rl_vkacct_present();
     }
     done();
-    CHECK(count("vk churn: vkCreateImage (image) at churn_site+0x") == 1);
-    CHECK(count("vk churn: vkAllocateMemory (device memory) at churn_site+0x") == 1);
-    CHECK(strstr(logbuf, "churn_site+0x") && strstr(logbuf, ": 1.00/present over presents 30-49, in 100% of presents, "
-                                                            "destroyed 1.00/present, 2048 texels/present"));
-    CHECK(strstr(logbuf, "8192 bytes/present"));
-    CHECK(strstr(logbuf, "accounting cost") != NULL);
-    CHECK(strstr(logbuf, "vk accounting cost: ") != NULL);
+    CHECK(count("vk churn: vkAllocateMemory (device memory) at churn_site+0x") == 3);
+    CHECK(strstr(logbuf, "vk churn: vkAllocateMemory (device memory) at churn_site+0x") &&
+          strstr(logbuf, ": 1.00/present over presents 0-19, in 100% of presents, destroyed 1.00/present, 8192 bytes/present, 0.1"));
+    /* The image costs nothing: listed under the alarm, ranked after it. */
+    CHECK(count("vk churn site: vkCreateImage (image) at churn_site+0x") == 3);
+    const char *a = strstr(logbuf, "vk churn: vkAllocateMemory"), *b = strstr(logbuf, "vk churn site: vkCreateImage");
+    CHECK(a && b && a < b);
+    CHECK(count("vk accounting cost: ") == 3);
     rl_vkacct_site_stats st;
-    CHECK(find(RL_VKACCT_IMAGE, &st) && st.made == 70 && st.gone == 70 && st.alarmed && st.steady_made == 60);
-    CHECK(find(RL_VKACCT_MEMORY, &st) && st.made == 70 && st.gone == 70 && st.bytes == 70 * 8192ull);
+    CHECK(find(RL_VKACCT_IMAGE, &st) && st.made == 70 && st.gone == 70 && !st.alarmed && st.steady_made == 50);
+    CHECK(find(RL_VKACCT_MEMORY, &st) && st.made == 70 && st.gone == 70 && st.bytes == 70 * 8192ull && st.alarmed);
     uint64_t ns, calls;
     rl_vkacct_cost(&ns, &calls);
     CHECK(calls == 280 && ns > 0);
 }
 
-TEST(vkacct_a_load_burst_raises_no_alarm)
+TEST(vkacct_a_load_shows_while_it_lasts_and_goes_away)
 {
-    setup(10, 20, 1);
+    setup(20, 1);
+    rlvk_memory_allocate_info mi = { .allocationSize = 4096 };
+    rlvk_handle m;
+    for (int p = 0; p < 70; p++) {
+        if (p >= 20 && p < 40) { /* a load: 20 presents of slow allocations, kept */
+            alloc_ns = 150000;
+            V.alloc(1, &mi, NULL, &m);
+        }
+        rl_vkacct_present();
+    }
+    done();
+    CHECK(count("vk churn:") == 1 && strstr(logbuf, "vk churn: vkAllocateMemory (device memory) at "));
+    CHECK(strstr(logbuf, "over presents 20-39, in 100% of presents, destroyed 0.00/present"));
+    CHECK(count("over presents 40-59") == 0); /* nothing made: nothing listed, no cost line */
+}
+
+TEST(vkacct_a_burst_of_cheap_creations_is_listed_not_alarmed)
+{
+    setup(20, 1);
     static rlvk_handle keep[500];
     rlvk_buffer_create_info bi = { .size = 4096 };
     for (int p = 0; p < 70; p++) {
@@ -163,14 +194,14 @@ TEST(vkacct_a_load_burst_raises_no_alarm)
     }
     done();
     CHECK(count("vk churn:") == 0);
-    CHECK(count("vk churn site: vkCreateBuffer (buffer)") == 1); /* the window it was made in still shows it */
+    CHECK(count("vk churn site: vkCreateBuffer (buffer)") == 1);
     rl_vkacct_site_stats st;
     CHECK(find(RL_VKACCT_BUFFER, &st) && st.made == 500 && st.gone == 500 && !st.alarmed);
 }
 
-TEST(vkacct_slow_steady_churn_shows_every_window_under_the_alarm)
+TEST(vkacct_slow_churn_under_the_alarm_shows_every_window)
 {
-    setup(10, 20, 1);
+    setup(20, 1);
     for (int p = 0; p < 110; p++) {
         if (p % 20 == 0)
             churn_site(1);
@@ -192,7 +223,7 @@ __attribute__((noinline)) static rlvk_handle make_buffer(rlvk_handle dev, const 
 
 TEST(vkacct_counts_are_exact_and_each_device_calls_its_own_functions)
 {
-    setup(5, 10, 2);
+    setup(10, 2);
     calls_dev2 = 0;
     rlvk_buffer_create_info bi = { .size = 100 };
     for (int p = 0; p < 37; p++) {
@@ -206,13 +237,12 @@ TEST(vkacct_counts_are_exact_and_each_device_calls_its_own_functions)
     done();
     CHECK(calls_dev2 == 111);
     rl_vkacct_site_stats st;
-    CHECK(find(RL_VKACCT_BUFFER, &st) && st.made == 111 && st.gone == 111 && st.bytes == 11100 &&
-          st.steady_made == 96 && st.alarmed);
+    CHECK(find(RL_VKACCT_BUFFER, &st) && st.made == 111 && st.gone == 111 && st.bytes == 11100 && st.steady_made == 81);
 }
 
 TEST(vkacct_a_wrapper_above_names_its_own_caller)
 {
-    setup(5, 10, 1);
+    setup(10, 1);
     rlvk_buffer_create_info bi = { .size = 1 };
     rlvk_handle b = 0;
     rl_vkacct_from((uintptr_t)0x1234);
@@ -224,31 +254,18 @@ TEST(vkacct_a_wrapper_above_names_its_own_caller)
     CHECK(rl_vkacct_site_get(1, &st) && st.at != 0x1234 && st.made == 1);
 }
 
-TEST(vkacct_a_load_that_keeps_what_it_makes_raises_no_alarm_but_a_leak_does)
-{
-    setup(10, 20, 1);
-    rlvk_buffer_create_info bi = { .size = 64 };
-    for (int p = 0; p < 110; p++) { /* windows 10-29, 30-49, 50-69 keep everything: a long load; 70-89 is the 4th */
-        make_buffer(1, &bi);
-        rl_vkacct_present();
-        if (p == 69)
-            CHECK(count("vk churn:") == 0);
-    }
-    done();
-    CHECK(count("vk churn: vkCreateBuffer") == 1 && strstr(logbuf, "over presents 70-89, in 100% of presents, destroyed 0.00"));
-}
-
 TEST(vkacct_a_guest_frame_takes_the_present_boundary_over_the_presenter)
 {
-    setup(10, 20, 1);
+    setup(20, 1);
+    alloc_ns = 150000;
     for (int p = 0; p < 70; p++) {
         churn_site(1);
         rl_vkacct_tick(RL_VKACCT_FROM_GUEST);
         rl_vkacct_present(); /* the presenter's tick for the same frame is ignored */
     }
     done();
-    CHECK(count("vk churn: vkCreateImage (image) at churn_site+0x") == 1);
-    CHECK(strstr(logbuf, ": 1.00/present over presents 30-49") != NULL);
+    CHECK(count("vk churn: vkAllocateMemory (device memory) at churn_site+0x") == 3);
+    CHECK(strstr(logbuf, ": 1.00/present over presents 20-39") != NULL);
 }
 
 static void set_churn(const char *v)
@@ -266,12 +283,12 @@ static void set_churn(const char *v)
 TEST(vkacct_off_hands_out_the_real_loader)
 {
     set_churn("0");
-    rl_vkacct_test_reset(0, 0);
+    rl_vkacct_test_reset(0);
     CHECK(rl_vkacct_wrap_gipa((void *)(uintptr_t)f_gipa) == (void *)(uintptr_t)f_gipa);
     set_churn(NULL);
-    rl_vkacct_test_reset(0, 0);
+    rl_vkacct_test_reset(0);
     CHECK(rl_vkacct_wrap_gipa((void *)(uintptr_t)f_gipa) != (void *)(uintptr_t)f_gipa);
-    rl_vkacct_test_reset(0, 0);
+    rl_vkacct_test_reset(0);
 }
 
 #endif

@@ -32,12 +32,9 @@
 
 #define SITES 1024u
 #define MAX_DEVICES 8u
-#define DEFAULT_WARMUP 300u
 #define DEFAULT_WINDOW 300u
-/** @brief A site alarms when it creates in at least 1/ALARM_SPREAD of a window's presents... */
-#define ALARM_SPREAD 8u
-/** @brief ...or spends this many ns per present in its create and destroy calls. */
-#define ALARM_NS_PER_PRESENT 50000.0
+/** @brief A site whose create and destroy calls take this many ns per present in a window is an alarm line. */
+#define ALARM_NS_PER_PRESENT 100000.0
 
 static const char *const kind_name[RL_VKACCT_KIND_N] = { "device memory", "image",       "buffer",
                                                          "image view",    "sampler",     "descriptor pool",
@@ -61,8 +58,6 @@ typedef struct site {
     /** @brief Window: made, destroyed, bytes made, presents with a make, ns in the real calls. */
     uint64_t w_made, w_gone, w_bytes, w_presents, w_ns;
     uint64_t last_present;
-    /** @brief Steady windows in a row the site met the alarm's rate. */
-    uint32_t hot;
     bool alarmed, named;
     char name[160];
 } site;
@@ -93,7 +88,7 @@ static struct {
     pthread_mutex_t mu;
     int on; /* 0 unread, 1 on, -1 off */
     bool verbose;
-    uint32_t warmup, window;
+    uint32_t window;
     rlvk_gipa_fn real_gipa;
     _Atomic(void_fn) real_gdpa;
     _Atomic(void_fn) fallback[C_N];
@@ -126,8 +121,6 @@ static void read_env(void)
     A.on = e && !strcmp(e, "0") ? -1 : 1;
     const char *v = getenv("RELIFT_VK_ACCT");
     A.verbose = v && *v && strcmp(v, "0");
-    if (!A.warmup)
-        A.warmup = env_u32("RELIFT_VK_CHURN_WARMUP", DEFAULT_WARMUP);
     if (!A.window)
         A.window = env_u32("RELIFT_VK_CHURN_WINDOW", DEFAULT_WINDOW);
     uint64_t t0 = rl_clock_ns(), t1 = t0;
@@ -288,7 +281,7 @@ static void note_made(int kind, uintptr_t at, const uint64_t *handles, uint32_t 
     s->w_made += got;
     s->w_bytes += bytes;
     s->w_ns += ns;
-    if (p >= A.warmup)
+    if (p >= A.window) /* after the first window */
         s->steady_made += got;
     if (got && s->last_present != p) {
         s->last_present = p;
@@ -670,6 +663,12 @@ static void site_line(int level, const char *head, site *s, double w, uint64_t f
            (double)s->w_bytes / w, unit, (double)s->w_ns / w / 1e6, cost_us);
 }
 
+static int by_ms(const void *a, const void *b)
+{
+    uint64_t x = A.sites[*(const uint32_t *)a].w_ns, y = A.sites[*(const uint32_t *)b].w_ns;
+    return x < y ? 1 : x > y ? -1 : 0;
+}
+
 static void close_window(uint64_t from, uint64_t to)
 {
     pthread_mutex_lock(&A.mu);
@@ -680,30 +679,29 @@ static void close_window(uint64_t from, uint64_t to)
     uint64_t wcalls = calls - A.w_calls;
     A.w_cost_ns = cns;
     A.w_calls = calls;
-    bool steady = from >= A.warmup;
-    uint32_t shown = 0;
+    /* Every site that made memory, images, buffers or pipelines this window, ranked by the measured time of its
+     * create and destroy calls: at ALARM_NS_PER_PRESENT or more it is an alarm line, below it a site line. No latch
+     * and no warm-up: a load shows while it lasts, steady churn shows in every window. */
+    static uint32_t order[SITES];
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < A.nsites; i++)
+        if (heavy(A.sites[i].kind) && A.sites[i].w_made)
+            order[n++] = i;
+    qsort(order, n, sizeof order[0], by_ms);
+    for (uint32_t k = 0; k < n && k < 32; k++) {
+        site *s = &A.sites[order[k]];
+        bool alarm = (double)s->w_ns / w >= ALARM_NS_PER_PRESENT;
+        if (alarm)
+            s->alarmed = true;
+        site_line(alarm ? RL_LOG_WARN : RL_LOG_INFO, alarm ? "vk churn:" : "vk churn site:", s, w, from, to, cost_us);
+    }
     for (uint32_t i = 0; i < A.nsites; i++) {
         site *s = &A.sites[i];
-        if (steady && heavy(s->kind) && s->w_made) {
-            bool rate = s->w_presents * ALARM_SPREAD >= (uint64_t)w || (double)s->w_ns / w >= ALARM_NS_PER_PRESENT;
-            s->hot = rate ? s->hot + 1 : 0;
-            /* Churn, not a load: two windows in a row, destroying at least half of what it makes (made and dropped
-             * again), or four in a row without (a steady leak). */
-            bool alarm = (s->hot >= 2 && s->w_gone * 2 >= s->w_made) || s->hot >= 4;
-            if (alarm && !s->alarmed) {
-                s->alarmed = true;
-                site_line(RL_LOG_WARN, "vk churn:", s, w, from, to, cost_us);
-                shown++;
-            } else if (shown++ < 32)
-                site_line(RL_LOG_INFO, "vk churn site:", s, w, from, to, cost_us);
-        } else if (A.verbose && (s->w_made || s->w_gone)) {
-            site_line(RL_LOG_INFO, steady ? "vk acct site:" : "vk acct warm-up site:", s, w, from, to, cost_us);
-        } else if (heavy(s->kind)) {
-            s->hot = 0;
-        }
+        if (A.verbose && !heavy(s->kind) && (s->w_made || s->w_gone))
+            site_line(RL_LOG_INFO, "vk acct site:", s, w, from, to, cost_us);
         s->w_made = s->w_gone = s->w_bytes = s->w_presents = s->w_ns = 0;
     }
-    if (shown || A.verbose)
+    if (n || A.verbose)
         emit(RL_LOG_INFO,
                "vk accounting cost: %.1f us/present over presents %llu-%llu (%.1f wrapped calls/present, measured "
                "bookkeeping plus 3 clock reads of %.0f ns each)",
@@ -724,17 +722,9 @@ void rl_vkacct_tick(int source)
     uint64_t t0 = rl_clock_ns();
     uint64_t p = atomic_fetch_add_explicit(&A.presents, 1, memory_order_relaxed) + 1;
     uint64_t from = A.window_start;
-    if (p - from >= A.window && (from >= A.warmup || p >= A.warmup || A.verbose)) {
+    if (p - from >= A.window) {
         A.window_start = p;
         close_window(from, p);
-    } else if (p == A.warmup) {
-        A.window_start = p;
-        pthread_mutex_lock(&A.mu);
-        for (uint32_t i = 0; i < A.nsites; i++) {
-            site *s = &A.sites[i];
-            s->w_made = s->w_gone = s->w_bytes = s->w_presents = s->w_ns = 0;
-        }
-        pthread_mutex_unlock(&A.mu);
     }
     atomic_fetch_add_explicit(&A.cost_ns, rl_clock_ns() - t0 + (uint64_t)A.clock_ns, memory_order_relaxed);
 }
@@ -766,7 +756,7 @@ void rl_vkacct_cost(uint64_t *ns, uint64_t *calls)
     *calls = atomic_load_explicit(&A.calls, memory_order_relaxed);
 }
 
-void rl_vkacct_test_reset(uint32_t warmup, uint32_t window)
+void rl_vkacct_test_reset(uint32_t window)
 {
     pthread_mutex_lock(&A.mu);
     free(A.live);
@@ -788,7 +778,6 @@ void rl_vkacct_test_reset(uint32_t warmup, uint32_t window)
     atomic_store(&A.calls, 0);
     A.window_start = A.w_cost_ns = A.w_calls = 0;
     guest_ticks = 0;
-    A.warmup = warmup;
     A.window = window;
     read_env();
     pthread_mutex_unlock(&A.mu);
