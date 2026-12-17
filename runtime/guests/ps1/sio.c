@@ -574,8 +574,7 @@ void rl_ps1_card_format(uint8_t *data)
             memset(b, 0xFF, 4);
             b[8] = b[9] = 0xFF;
         } else {
-            memset(b, 0xFF, 128);
-            continue;
+            continue; /* Unused frames 36 to 62 remain zero on a blank card. */
         }
         uint8_t x = 0;
         for (uint32_t i = 0; i < 127; i++)

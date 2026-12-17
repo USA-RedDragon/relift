@@ -259,6 +259,8 @@ TEST(sio_card_format)
     CHECK_EQ(card[0x80], 0xA0u);
     CHECK_EQ(card[0xFF], 0xA0u);
     CHECK_EQ(card[16 * 128], 0xFFu);
+    CHECK_EQ(card[40 * 128], 0u);
+    CHECK_EQ(card[62 * 128 + 0x7F], 0u);
     CHECK_EQ(card[63 * 128 + 0x7F], 0x0Eu);
     free(card);
 }
