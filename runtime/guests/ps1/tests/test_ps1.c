@@ -704,6 +704,42 @@ TEST(dma_chopping_delays_completion_irq_without_extra_cpu_stall)
     }
 }
 
+/** One monochrome 8x8 block cannot be transferred before its 512-cycle decode. */
+TEST(mdec_dma1_waits_until_cycle_512)
+{
+    const uint32_t dst = 0x2000u, sentinel = 0xDEADBEEFu;
+    rl_ps1 *m = rl_ps1_create();
+    rl_sched *s = rl_sched_create(NULL);
+    CHECK(m && s);
+    rl_sched_cpu *k = rl_sched_add_cpu(s, 1);
+    CHECK(k);
+    rl_ps1_attach(m, s, k);
+    CHECK(rl_ps1_write(m, DPCR, 4, 0x076543A1u));
+    CHECK(rl_ps1_write(m, 0x1F801824u, 4, 1u << 29));
+    CHECK(rl_ps1_write(m, 0x1F801820u, 4, 0x28000001u));
+    CHECK(rl_ps1_write(m, 0x1F801820u, 4, 0xFE000001u));
+    CHECK(rl_ps1_write(m, dst, 4, sentinel));
+    CHECK(rl_ps1_write(m, dst + 15u * 4u, 4, sentinel));
+    CHECK(rl_ps1_write(m, dst + 16u * 4u, 4, sentinel));
+    CHECK(rl_ps1_write(m, 0x1F801090u, 4, dst));
+    CHECK(rl_ps1_write(m, 0x1F801094u, 4, (1u << 16) | 16u));
+    CHECK(rl_ps1_write(m, 0x1F801098u, 4, 0x01000200u));
+    rl_sched_stall(k, 511);
+    rl_sched_run(k);
+    CHECK_EQ(rd32(m, 0x1F801098u) & 0x01000000u, 0x01000000u);
+    CHECK_EQ(ram32(m, dst), sentinel);
+    CHECK_EQ(ram32(m, dst + 15u * 4u), sentinel);
+
+    rl_sched_stall(k, 1);
+    rl_sched_run(k);
+    /* Inspect memory before polling again: the scheduler must wake DMA1. */
+    CHECK_EQ(ram32(m, dst), 0x80808080u);
+    CHECK_EQ(ram32(m, dst + 15u * 4u), 0x80808080u);
+    CHECK_EQ(ram32(m, dst + 16u * 4u), sentinel);
+    rl_ps1_destroy(m);
+    rl_sched_destroy(s);
+}
+
 /** psx-spx GPU Timings: NTSC frames are 263 lines of 3413 video clocks at 53.693175 MHz; IRQ0 at each frame's end. */
 TEST(vblank_comes_at_the_ntsc_frame_rate)
 {
