@@ -53,8 +53,12 @@ enum {
     ACK_CYCLES = 0xC4E1,
     /** @brief The same with the motor off (average 5CF4h). inferred: as ACK_CYCLES. */
     ACK_STOPPED_CYCLES = 0x5CF4,
-    /** @brief Init's (and ReadTOC's) first response, average 13CCEh. inferred: as ACK_CYCLES. */
-    ACK_INIT_CYCLES = 0x13CCE,
+    /**
+     * @brief Init's first response: ps1-tests cdrom/timing/psx.log "init ack"
+     * average 75086 ticks less 74 cycles for the test's timer read. ReadTOC
+     * uses the same delay by inference.
+     */
+    ACK_INIT_CYCLES = 75012,
     /** @brief GetID's second response after its first, average 4A00h. inferred: average. */
     /* coverage: ps1/modes cd.disc.licensed */
     GETID_CYCLES = 0x4A00,
@@ -68,9 +72,15 @@ enum {
     SECTOR_CYCLES = 451584,
     /** @brief Sectors skipped per sector period by Forward/Backward: Mednafen psx/cdc.cpp:1107-1118 (CurSector += 12, with a FIXME that the real speed is unknown); psx-spx gives none. */
     SCAN_SECTORS = 12,
-    /** @brief Pause's second response at single speed, double speed and when paused (psx-spx averages). inferred: averages. */
-    PAUSE_CYCLES_1X = 0x21181C,
-    PAUSE_CYCLES_2X = 0x10BD93,
+    /**
+     * @brief Pause's second response: unwrap the averages in ps1-tests
+     * cdrom/timing/psx.log (1011912 and 1036800). The capture's timer adds one
+     * 0xFFFF for any number of wraps; cycles/8 is printed/8 - 65535 + 65536*k.
+     * Three wraps at 1x and one at 2x give the readings closest to psx-spx.
+     */
+    PAUSE_CYCLES_1X = 2060496,
+    PAUSE_CYCLES_2X = 1036808,
+    /* Already-paused delay: psx-spx average. */
     PAUSE_CYCLES_IDLE = 0x1DF2,
     /** @brief Stop's second response at single speed, double speed and when stopped (psx-spx averages). inferred: averages. */
     STOP_CYCLES_1X = 0xD38ACA,

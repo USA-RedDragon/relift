@@ -703,6 +703,73 @@ TEST(cdrom_seek_deadline_depends_on_distance_from_completed_head)
     CHECK(farther > forward + 40000u);
 }
 
+/** @brief ps1-tests cdrom/timing/psx.log on a real console (decoded for its wrapping 16-bit timer): Pause's second response comes 2060496 cycles after its acknowledge at single speed and 1036808 at double speed; Init's acknowledge takes 75012. */
+static void pause_second_after(uint8_t mode, uint32_t want)
+{
+    cd c;
+    CHECK(cd_open(&c, 30));
+    if (mode) {
+        uint8_t p[1] = {mode};
+        command(&c, 0x0E, p, 1);
+        advance(&c, ACK);
+        ack(&c);
+    }
+    command(&c, 0x06, NULL, 0);
+    advance(&c, ACK);
+    ack(&c);
+    advance(&c, SECTOR_1X * 3);
+    while (int_type(&c)) {
+        ack(&c);
+        advance(&c, 1);
+    }
+    command(&c, 0x09, NULL, 0);
+    advance(&c, ACK);
+    while (int_type(&c) == 1) {
+        ack(&c);
+        advance(&c, 1);
+    }
+    CHECK_EQ(int_type(&c), 3u);
+    ack(&c);
+    advance(&c, want - 1);
+    CHECK_EQ(int_type(&c), 0u);
+    advance(&c, 1);
+    CHECK_EQ(int_type(&c), 2u);
+    cd_close(&c);
+}
+
+TEST(cdrom_pause_second_response_matches_the_console_log)
+{
+    pause_second_after(0, 2060496);
+    pause_second_after(0x80, 1036808);
+}
+
+TEST(cdrom_pause_when_already_idle_has_the_short_delay)
+{
+    cd c;
+    CHECK(cd_open(&c, 20));
+    command(&c, 0x09, NULL, 0);
+    advance(&c, ACK);
+    CHECK_EQ(int_type(&c), 3u);
+    ack(&c);
+    advance(&c, 0x1DF2u - 1);
+    CHECK_EQ(int_type(&c), 0u);
+    advance(&c, 1);
+    CHECK_EQ(int_type(&c), 2u);
+    cd_close(&c);
+}
+
+TEST(cdrom_init_acknowledge_matches_the_console_log)
+{
+    cd c;
+    CHECK(cd_open(&c, 30));
+    command(&c, 0x0A, NULL, 0);
+    advance(&c, 75012 - 1);
+    CHECK_EQ(int_type(&c), 0u);
+    advance(&c, 1);
+    CHECK_EQ(int_type(&c), 3u);
+    cd_close(&c);
+}
+
 TEST(cdrom_toc_test_and_a_seek_past_the_end)
 {
     cd c;
