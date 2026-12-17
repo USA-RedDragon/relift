@@ -339,8 +339,10 @@ struct rl_ps1 {
 uint64_t ps1_now(const rl_ps1 *m);
 /** @brief The counters at reset: 0, mode with no interrupt request (bit 10 set). */
 void ps1_timers_reset(rl_ps1 *m);
-/** @brief Brings the timers current before a display mode change alters the video clock they count. */
-void ps1_timers_sync(rl_ps1 *m);
+/** @brief Advance timers before changing GPU timing; return the old gate levels as a bitmask. */
+uint32_t ps1_timers_video_sync(rl_ps1 *m);
+/** @brief Apply any gate changes at the write cycle and recompute deadlines on the new timing. */
+void ps1_timers_video_changed(rl_ps1 *m, uint32_t old_blanks);
 /** @brief Half clocks per second (twice the NTSC/PAL video clock frequency) of the display mode in GPUSTAT. */
 uint64_t ps1_video_hz(const rl_ps1 *m);
 /** @brief Half video clocks per line (6825 NTSC, 6810 PAL). */
