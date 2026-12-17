@@ -469,6 +469,19 @@ static void sentence(char *out, size_t n, const char *s)
     snprintf(out, n, "%s", s ? s : "");
 }
 
+/** @brief A point-in-time list of audio output capabilities for one menu query. */
+typedef struct output_caps {
+    uint32_t count;
+    char names[CHOICES_MAX][128];
+} output_caps;
+
+static output_caps output_capabilities(uint32_t max)
+{
+    output_caps caps = { 0 };
+    caps.count = rl_audio_outputs(caps.names, max < CHOICES_MAX ? max : CHOICES_MAX);
+    return caps;
+}
+
 /** @brief The host's values for a string setting, with their words. */
 static uint32_t host_choices(const char *key, char (*v)[128], char (*l)[128], uint32_t max)
 {
@@ -477,9 +490,12 @@ static uint32_t host_choices(const char *key, char (*v)[128], char (*l)[128], ui
         /* the sound devices: the system's default (empty), then each output the audio backend names */
         snprintf(v[0], 128, "%s", "");
         snprintf(l[0], 128, "%s", "System default");
-        n = 1 + rl_audio_outputs(v + 1, max - 1);
-        for (uint32_t i = 1; i < n; i++)
+        const output_caps caps = output_capabilities(max - 1);
+        n = 1 + caps.count;
+        for (uint32_t i = 1; i < n; i++) {
+            snprintf(v[i], 128, "%s", caps.names[i - 1]);
             snprintf(l[i], 128, "%s", v[i]);
+        }
         return n;
     }
     if (n || strcmp(key, CARD_KEY) || max < 2)
