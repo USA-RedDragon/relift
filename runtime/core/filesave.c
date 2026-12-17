@@ -163,9 +163,23 @@ FILE *rl_file_save_begin(const char *path, char *tmp, size_t n)
     return save_open(tmp, true);
 }
 
+bool rl_file_save_cli_path(char *out, size_t size, const char *arg)
+{
+#if defined(_WIN32)
+    wchar_t wide[4096];
+    return size <= INT_MAX && MultiByteToWideChar(CP_ACP, 0, arg, -1, wide, 4096) &&
+           WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide, -1, out, (int)size, NULL, NULL);
+#else
+    int n = snprintf(out, size, "%s", arg);
+    return n >= 0 && (size_t)n < size;
+#endif
+}
+
+FILE *rl_file_save_open(const char *path) { return save_open(path, false); }
+
 static bool same_contents(const char *tmp, const char *path)
 {
-    FILE *a = save_open(path, false);
+    FILE *a = rl_file_save_open(path);
     if (!a)
         return false;
     FILE *b = save_open(tmp, false);
@@ -268,6 +282,79 @@ bool rl_file_save_write(const char *path, const void *data, size_t len)
     return ok;
 }
 
+static bool format_path(char *out, size_t size, const char *dir, size_t dir_len, const char *sep,
+                        const char *name, size_t name_len, const char *suffix)
+{
+    if (dir_len > INT_MAX || name_len > INT_MAX)
+        return false;
+    int n = snprintf(out, size, "%.*s%s%.*s%s", (int)dir_len, dir, sep, (int)name_len, name, suffix);
+    return n > 0 && (size_t)n < size;
+}
+
+static size_t stem_length(const char *base, const char *end)
+{
+    for (const char *p = end; p > base + 1;)
+        if (*--p == '.')
+            return (size_t)(p - base);
+    return (size_t)(end - base);
+}
+
+static bool native_path_sep(char c)
+{
+#if defined(_WIN32)
+    return path_sep(c);
+#else
+    return c == '/';
+#endif
+}
+
+bool rl_file_save_path_adjacent(char *out, size_t size, const char *rom_path, const char *suffix)
+{
+    if (!rom_path || !*rom_path)
+        return false;
+    const char *start = rom_path;
+#if defined(_WIN32)
+    if (start[1] == ':')
+        start += 2; /* A drive-relative filename need not have a separator. */
+#endif
+    const char *end = rom_path + strlen(rom_path);
+    /* Match Path::with_extension: trailing separators and '/.' aren't part of the filename. */
+    while (end > start) {
+        if (native_path_sep(end[-1]) || (end > start + 1 && end[-1] == '.' && native_path_sep(end[-2])))
+            end--;
+        else
+            break;
+    }
+    const char *base = end;
+    while (base > start && !native_path_sep(base[-1]))
+        base--;
+    size_t name_len = (size_t)(end - base);
+    if (!name_len || (name_len == 1 && base[0] == '.') || (name_len == 2 && base[0] == '.' && base[1] == '.'))
+        return format_path(out, size, "", 0, "", rom_path, strlen(rom_path), "");
+    return format_path(out, size, rom_path, (size_t)(base - rom_path), "", base, stem_length(base, end), suffix);
+}
+
+bool rl_file_save_path_in(char *out, size_t size, const char *dir, const char *filename)
+{
+    if (!dir)
+        dir = ".";
+    return format_path(out, size, dir, strlen(dir), "/", filename, strlen(filename), "");
+}
+
+static bool save_user_dir(char *out, size_t size, const char *app)
+{
+#if defined(_WIN32)
+    char home[4096], appdata[4096];
+    const wchar_t *p = _wgetenv(L"USERPROFILE");
+    bool h = p && WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, p, -1, home, sizeof home, NULL, NULL);
+    p = _wgetenv(L"APPDATA");
+    bool a = p && WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, p, -1, appdata, sizeof appdata, NULL, NULL);
+    return rl_settings_dir_for(out, size, RL_DIR_WINDOWS, app, h ? home : NULL, NULL, a ? appdata : NULL);
+#else
+    return rl_settings_user_dir(out, size, app);
+#endif
+}
+
 bool rl_file_save_path(char *out, size_t size, const char *rom_path, const char *suffix)
 {
     if (!rom_path || !*rom_path)
@@ -276,9 +363,8 @@ bool rl_file_save_path(char *out, size_t size, const char *rom_path, const char 
     for (const char *c = rom_path; *c; c++)
         if (path_sep(*c))
             base = c + 1;
-    const char *dot = strrchr(base, '.');
-    size_t stem = dot && dot != base ? (size_t)(dot - base) : strlen(base);
-    if (!stem || stem > INT_MAX)
+    size_t stem = stem_length(base, base + strlen(base));
+    if (!stem)
         return false;
 
     char app_dir[4096];
@@ -286,7 +372,7 @@ bool rl_file_save_path(char *out, size_t size, const char *rom_path, const char 
     size_t dl = strlen(dir);
     if (!dl) {
         const char *app = rl_settings_app();
-        if (app && rl_settings_user_dir(app_dir, sizeof app_dir - sizeof "/save", app)) {
+        if (app && save_user_dir(app_dir, sizeof app_dir - sizeof "/save", app)) {
             strcat(app_dir, "/save");
             dir = app_dir;
             dl = strlen(dir);
@@ -300,8 +386,5 @@ bool rl_file_save_path(char *out, size_t size, const char *rom_path, const char 
     }
     while (dl > 1 && path_sep(dir[dl - 1]))
         dl--;
-    if (dl > INT_MAX)
-        return false;
-    int n = snprintf(out, size, "%.*s%s%.*s%s", (int)dl, dir, path_sep(dir[dl - 1]) ? "" : "/", (int)stem, base, suffix);
-    return n > 0 && (size_t)n < size;
+    return format_path(out, size, dir, dl, path_sep(dir[dl - 1]) ? "" : "/", base, stem, suffix);
 }

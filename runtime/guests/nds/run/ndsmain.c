@@ -403,7 +403,15 @@ static int options(int argc, char **argv, int first, uint64_t *max_ticks)
             continue;
         }
         if (!strcmp(a, "--save")) {
-            snprintf(H.save, sizeof H.save, "%s", arg_value(argc, argv, &i));
+            const char *save = arg_value(argc, argv, &i);
+#if defined(_WIN32)
+            if (first != 0) {
+                if (!rl_file_save_cli_path(H.save, sizeof H.save, save))
+                    return 2;
+                continue;
+            }
+#endif
+            snprintf(H.save, sizeof H.save, "%s", save);
             continue;
         }
         if (!strcmp(a, "--max-ticks"))

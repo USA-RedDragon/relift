@@ -12,6 +12,7 @@
 
 use std::path::{Path, PathBuf};
 
+use relift_gb::program::Save;
 use relift_progress::{Line, Paint, duration, noun};
 
 use crate::cross;
@@ -74,12 +75,6 @@ fn title(rom: &[u8]) -> String {
             })
             .collect(),
     }
-}
-
-/// The battery save path of the ROM at `rom`: the same name with `.sav`.
-#[must_use]
-pub fn save_path(rom: &Path) -> PathBuf {
-    rom.with_extension("sav")
 }
 
 fn quote(s: &str) -> String {
@@ -447,14 +442,15 @@ fn build_for(
     );
     let unlifted_file = out.join("unlifted.txt");
     relift_cache::write_if_changed(&unlifted_file, unlifted_list.as_bytes())?;
+    let source = p.source.to_string_lossy();
     let save = if wasi {
-        String::new()
+        Save::File("")
     } else if cross.is_some() {
-        "battery.sav".to_string()
-    } else if p.source.as_os_str().is_empty() {
-        String::new()
+        Save::File("battery.sav")
+    } else if source.is_empty() {
+        Save::File("")
     } else {
-        save_path(&p.source).display().to_string()
+        Save::BesideRom(&source)
     };
     let mut prog = Vec::new();
     relift_cache::write_if_changed(&cdir.join("rom.bin"), &rom)?;
@@ -471,7 +467,7 @@ fn build_for(
                 &relift_gb::program::Program {
                     title: &name,
                     model: &p.model,
-                    save: &save,
+                    save,
                     entry: cross
                         .as_ref()
                         .map_or(relift_guest::Entry::Main, cross::Build::entry),
@@ -728,11 +724,7 @@ fn compile(
 /// As [`build`], or the program cannot start.
 pub fn run(settings: &Settings, ui: &mut Ui) -> Result<i32, BoxError> {
     let built = build(settings, &[], false, None, ui)?;
-    let mut cmd = relift_proc::command(&built.exe);
-    if !built.source.as_os_str().is_empty() {
-        cmd.arg("--save").arg(save_path(&built.source));
-    }
-    let status = cmd.status()?;
+    let status = relift_proc::command(&built.exe).status()?;
     Ok(status.code().unwrap_or(128))
 }
 
@@ -803,14 +795,6 @@ mod tests {
     fn the_device_library_is_a_lib_only_for_the_msvc_abi() {
         assert_eq!(device_library_name(true), "relift_gb_devices.lib");
         assert_eq!(device_library_name(false), "librelift_gb_devices.a");
-    }
-
-    #[test]
-    fn the_save_sits_next_to_the_rom() {
-        assert_eq!(
-            save_path(Path::new("/games/Some Game (USA).gbc")),
-            Path::new("/games/Some Game (USA).sav")
-        );
     }
 
     #[test]

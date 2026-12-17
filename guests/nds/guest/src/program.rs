@@ -821,7 +821,7 @@ pub fn program_c(title: &str, units: &[LiftedUnit], args: &[String], host: Host<
     let mobile = |s: &mut String, header: &str, sig: &str, init: &str, dir: &str, flush: &str| {
         let _ = write!(
             s,
-            "#include <stdio.h>\n#include <relift/{header}>\n#include <relift/settings.h>\n{sig}\n{{\n    {init}();\n    rl_settings_set_app(\"relift\");\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n    const char *dir = {dir}();\n    char save[4096];\n    snprintf(save, sizeof save, \"%s/%s\", dir ? dir : \".\", {});\n    {program}\n    int status = rl_nds_main(&prog, argc, argv);\n{flush}    return rl_finish_main(status);\n}}\n",
+            "#include <relift/filesave.h>\n#include <relift/{header}>\n#include <relift/settings.h>\n{sig}\n{{\n    {init}();\n    rl_settings_set_app(\"relift\");\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n    const char *dir = {dir}();\n    char save[4096];\n    (void)rl_file_save_path_in(save, sizeof save, dir, {});\n    {program}\n    int status = rl_nds_main(&prog, argc, argv);\n{flush}    return rl_finish_main(status);\n}}\n",
             c_string(host.save)
         );
     };
@@ -978,7 +978,7 @@ mod tests {
             "{android}"
         );
         assert!(
-            android.contains("\"%s/%s\", dir ? dir : \".\", \"battery.sav\")"),
+            android.contains("rl_file_save_path_in(save, sizeof save, dir, \"battery.sav\")"),
             "{android}"
         );
         assert!(android.contains("args, 0u, save }"), "{android}");
@@ -988,6 +988,20 @@ mod tests {
             "{android}"
         );
         assert!(!android.contains("int main("), "{android}");
+        let ios = program_c(
+            "T",
+            &l.units,
+            &[],
+            Host {
+                entry: relift_guest::Entry::Ios,
+                save: "battery.sav",
+            },
+        );
+        assert!(ios.contains("rl_ios_documents_dir()"), "{ios}");
+        assert!(
+            ios.contains("rl_file_save_path_in(save, sizeof save, dir, \"battery.sav\")"),
+            "{ios}"
+        );
     }
 
     #[test]

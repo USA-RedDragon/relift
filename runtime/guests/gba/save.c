@@ -179,7 +179,7 @@ int rl_gba_save_read(rl_gba *g, const char *path)
     gba_save *s = &g->save;
     if (s->kind == RL_GBA_SAVE_NONE)
         return 1;
-    FILE *f = fopen(path, "rb");
+    FILE *f = rl_file_save_open(path);
     if (!f)
         return errno == ENOENT ? 1 : -1;
     uint8_t *buf = malloc(s->cap + 1);

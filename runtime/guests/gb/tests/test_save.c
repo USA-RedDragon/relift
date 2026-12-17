@@ -5,6 +5,8 @@
  */
 #include "gbt.h"
 
+#include <relift/filesave.h>
+
 #include <stdio.h>
 #include <unistd.h>
 
@@ -24,6 +26,54 @@ static const char *save_path(const char *name)
 }
 
 static void put(rl_gb *g, uint16_t addr, uint8_t v) { rl_gb_write(g, NULL, addr, v); }
+
+static void load_legacy_battery(const char *legacy, const char *resolved)
+{
+    static uint8_t image[0x2000];
+    image[0x123] = 0x67;
+    FILE *f = fopen(legacy, "wb");
+    CHECK(f != NULL);
+    if (!f)
+        return;
+    CHECK_EQ(fwrite(image, 1, sizeof image, f), sizeof image);
+    CHECK_EQ(fclose(f), 0);
+    CHECK(strcmp(resolved, legacy) == 0);
+    uint8_t *rom = gbt_rom(2, 0x09, 0x02, 0);
+    rl_gb *g = gbt_machine(RL_GB_DMG, rom, 2);
+    CHECK_EQ(rl_gb_load(g, resolved), 0);
+    CHECK_EQ(rl_gb_read(g, NULL, 0xA123), 0x67);
+    rl_gb_destroy(g);
+    free(rom);
+    CHECK_EQ(remove(legacy), 0);
+}
+
+TEST(a_legacy_desktop_battery_still_loads_beside_the_rom)
+{
+    const char *rom = save_path("Some Game.gb.c.gbc");
+    char resolved[600];
+    CHECK(rl_file_save_path_adjacent(resolved, sizeof resolved, rom, ".sav"));
+    load_legacy_battery(save_path("Some Game.gb.c.sav"), resolved);
+    CHECK(rl_file_save_path_adjacent(resolved, sizeof resolved, ".hidden", ".sav"));
+    CHECK(strcmp(resolved, ".hidden.sav") == 0);
+    CHECK(rl_file_save_path_adjacent(resolved, sizeof resolved, "plain.gb/./", ".sav"));
+    CHECK(strcmp(resolved, "plain.sav") == 0);
+#if !defined(_WIN32)
+    CHECK(rl_file_save_path_adjacent(resolved, sizeof resolved, "a.b\\c", ".sav"));
+    CHECK(strcmp(resolved, "a.sav") == 0); /* A backslash is not a Unix separator. */
+#endif
+}
+
+TEST(a_legacy_mobile_battery_still_loads_inside_the_app_directory)
+{
+    (void)save_path("battery.sav"); /* Create the app directory fixture. */
+    char dir[600], legacy[700], resolved[700];
+    snprintf(dir, sizeof dir, "%s/", g_dir);
+    snprintf(legacy, sizeof legacy, "%s//battery.sav", g_dir);
+    CHECK(rl_file_save_path_in(resolved, sizeof resolved, dir, "battery.sav"));
+    load_legacy_battery(legacy, resolved);
+    CHECK(rl_file_save_path_in(resolved, sizeof resolved, NULL, "battery.sav"));
+    CHECK(strcmp(resolved, "./battery.sav") == 0);
+}
 
 TEST(save_round_trips_ram_through_a_file)
 {

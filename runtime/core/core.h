@@ -13,6 +13,7 @@
 #define RELIFT_CORE_H
 
 #include <relift/abi_core.h>
+#include <relift/filesave.h>
 
 #include <pthread.h>
 #ifndef __wasm__
@@ -1316,10 +1317,11 @@ RL_RUNTIME_API FILE *rl_file_save_begin(const char *path, char *tmp, size_t n);
 RL_RUNTIME_API bool rl_file_save_end(FILE *f, const char *tmp, const char *path, bool ok);
 /** @brief Like rl_file_save_end, but discards an identical temporary without syncing or replacing the old file. */
 RL_RUNTIME_API bool rl_file_save_end_if_changed(FILE *f, const char *tmp, const char *path, bool ok);
+/** @brief Convert a path from the C main() argv encoding to the save API's encoding. */
+RL_RUNTIME_API bool rl_file_save_cli_path(char *out, size_t size, const char *arg);
+/** @brief Open a saved image for binary reading. Save paths are UTF-8 on Windows. */
+RL_RUNTIME_API FILE *rl_file_save_open(const char *path);
 /** @brief Atomically write a whole image, creating parent directories as needed. */
 RL_RUNTIME_API bool rl_file_save_write(const char *path, const void *data, size_t len);
-/** @brief Resolve a battery-save stem using save.dir, the app directory, or the ROM directory.
- * Pass an empty suffix when the caller appends a media-specific extension. */
-RL_RUNTIME_API bool rl_file_save_path(char *out, size_t size, const char *rom_path, const char *suffix);
 
 #endif
