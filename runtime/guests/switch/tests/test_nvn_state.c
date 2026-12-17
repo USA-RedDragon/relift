@@ -1496,3 +1496,49 @@ TEST(nvn_sample_location_grid_is_plain_when_the_slots_repeat)
     CHECK(nvn_ms_grid_is_plain(loc, 2));
     CHECK(nvn_ms_grid_is_plain(loc, 6));
 }
+
+TEST(nvn_copy_pitched_rgb3_rows_never_writes_the_host_alpha)
+{
+    RECORDING(c, heap, cb);
+    IMPORTED_POOL(c, heap, gpu, mem, nvn_copy_pitched_rgb3_rows_never_writes_the_host_alpha);
+    uint8_t *m = t_mem() + mem;
+    memset(m, 0xee, 0x8000);
+    uint64_t region = heap + 0x600;
+    const nvn_region rg = { 1, 1, 0, 3, 2, 1 };
+    memcpy(t_mem() + region, &rg, sizeof rg);
+    const uint32_t formats[] = { 0x19, 0x1e, 0x23 };
+    for (uint32_t k = 0; k < 3; k++) {
+        uint32_t payload = 9u << k;
+        uint64_t tex = heap + 0x3000 + k * 0x100;
+        nvn_tex_desc d = { .target = 1, .format = formats[k], .width = 8, .height = 4, .depth = 1, .levels = 1,
+                           .swizzle = { 2, 3, 4, 5 }, .pool = heap + 0x100, .offset = 0x8000 + k * 0x2000 };
+        CHECK(nvn_tex_layout(&d));
+        CHECK(nvn_texture_record(tex, &d, NULL));
+        /* Copy pitches are specified in bytes and must be a whole number of guest texels. */
+        uint32_t source_stride = 60, dest_stride = 48;
+        for (uint32_t y = 0; y < 2; y++)
+            for (uint32_t i = 0; i < payload; i++)
+                m[0x100 + k * 0x100 + source_stride * y + i] = (uint8_t)(k * 19 + y * 67 + i + 1);
+        CHECK_EQ(call(c, nvnh_nvnCommandBufferSetCopyRowStride, cb, source_stride, 0, 0), RET);
+        c->x[4] = region;
+        c->x[5] = 0;
+        CHECK_EQ(call(c, nvnh_nvnCommandBufferCopyBufferToTexture, cb, gpu + 0x100 + k * 0x100, tex, 0), RET);
+        CHECK_EQ(call(c, nvnh_nvnCommandBufferSetCopyRowStride, cb, dest_stride, 0, 0), RET);
+        copy_texture_to_buffer(c, cb, tex, region, gpu + 0x1000 + k * 0x100);
+    }
+    FINISHED(s, c, cb);
+    CHECK_EQ(s->n, 6);
+    CHECK_EQ(nvn_vk_run(c, t_mem(), heap + 0x800, s), RL_OK);
+    CHECK(nvn_vk_settle());
+    for (uint32_t k = 0; k < 3; k++) {
+        uint32_t payload = 9u << k;
+        CHECK_EQ(m[0x1000 + k * 0x100 - 1], 0xee);
+        for (uint32_t y = 0; y < 2; y++) {
+            const uint8_t *row = m + 0x1000 + k * 0x100 + y * 48;
+            for (uint32_t i = 0; i < payload; i++)
+                CHECK_EQ(row[i], (uint8_t)(k * 19 + y * 67 + i + 1));
+            for (uint32_t i = payload; i < 48; i++)
+                CHECK_EQ(row[i], 0xee);
+        }
+    }
+}

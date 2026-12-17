@@ -2442,6 +2442,19 @@ VkFormat nvn_vk_format(uint32_t f, VkImageAspectFlags *aspect)
     case 22: return VK_FORMAT_R32G32_SFLOAT;
     case 23: return VK_FORMAT_R32G32_UINT;
     case 24: return VK_FORMAT_R32G32_SINT;
+    /* A sampled RGB texel is staged in the RGBA format of its numeric type. */
+    case 0x19: return VK_FORMAT_R8G8B8A8_UNORM;
+    case 0x1a: return VK_FORMAT_R8G8B8A8_SNORM;
+    case 0x1b: return VK_FORMAT_R8G8B8A8_UINT;
+    case 0x1c: return VK_FORMAT_R8G8B8A8_SINT;
+    case 0x1d: return VK_FORMAT_R16G16B16A16_SFLOAT;
+    case 0x1e: return VK_FORMAT_R16G16B16A16_UNORM;
+    case 0x1f: return VK_FORMAT_R16G16B16A16_SNORM;
+    case 0x20: return VK_FORMAT_R16G16B16A16_UINT;
+    case 0x21: return VK_FORMAT_R16G16B16A16_SINT;
+    case 0x22: return VK_FORMAT_R32G32B32A32_SFLOAT;
+    case 0x23: return VK_FORMAT_R32G32B32A32_UINT;
+    case 0x24: return VK_FORMAT_R32G32B32A32_SINT;
     case 37: return VK_FORMAT_R8G8B8A8_UNORM;
     case 38: return VK_FORMAT_R8G8B8A8_SNORM;
     case 39: return VK_FORMAT_R8G8B8A8_UINT;
@@ -8742,6 +8755,43 @@ static void dump_upload(replay *r, const vimg *v)
  */
 static _Thread_local uint64_t spec_upload_seq;
 
+/* Byte width of the fourth component needed by an RGB-format host image (zero for other formats). */
+static uint32_t rgb_component_bytes(uint32_t format)
+{
+    return format < 0x19 || format > 0x24 ? 0 : format <= 0x1c ? 1 : format <= 0x21 ? 2 : 4;
+}
+
+static uint32_t rgb_alpha_one(uint32_t format)
+{
+    switch (format) {
+    case 0x19: return 0xff;
+    case 0x1a: return 0x7f;
+    case 0x1d: return 0x3c00;
+    case 0x1e: return 0xffff;
+    case 0x1f: return 0x7fff;
+    case 0x22: return 0x3f800000;
+    default: return 1;
+    }
+}
+
+/* The staging buffer has room for the expanded texels. Work backwards so unread RGB bytes remain untouched. */
+static void rgb_expand(uint8_t *data, uint64_t count, uint32_t component, uint32_t alpha)
+{
+    while (count) {
+        uint64_t i = --count;
+        uint8_t *dst = data + i * 4 * component;
+        memmove(dst, data + i * 3 * component, 3 * component);
+        memcpy(dst + 3 * component, &alpha, component);
+    }
+}
+
+/* The reverse move works forwards; bytes after each packed RGB texel belong to the next guest texel. */
+static void rgb_contract(uint8_t *data, uint64_t count, uint32_t component)
+{
+    for (uint64_t i = 0; i < count; i++)
+        memmove(data + i * 3 * component, data + i * 4 * component, 3 * component);
+}
+
 static bool upload_body(replay *r, vimg *v)
 {
     /* The combined fallback has two Vulkan planes, not the guest's single raw depth/stencil plane. */
@@ -8759,8 +8809,9 @@ static bool upload_body(replay *r, vimg *v)
     uint32_t bpb, bw, bh;
     if (!nvn_tex_format(d->format, &bpb, &bw, &bh))
         return false;
+    uint32_t component = rgb_component_bytes(d->format), host_bpb = bpb + component;
     move_path = "gpu";
-    if (gpu_moves() && (nvn_untile_move(r, v, false) || nvn_untile_upload_packed(r, v)))
+    if (!component && gpu_moves() && (nvn_untile_move(r, v, false) || nvn_untile_upload_packed(r, v)))
         return true;
     move_path = "cpu";
     cpu_move_count(v, false, !mirrored && nvn_vk_unsettled(v->storage, d->size));
@@ -8823,7 +8874,7 @@ static bool upload_body(replay *r, vimg *v)
     for (uint32_t l = 0; l < rr.levelCount; l++) {
         uint32_t w = d->width >> l ? d->width >> l : 1, h = d->height >> l ? d->height >> l : 1;
         total += v->decoded ? (uint64_t)w * h * 4 * rr.layerCount * depth_of(d, l)
-                            : (uint64_t)((w + bw - 1) / bw) * ((h + bh - 1) / bh) * bpb * rr.layerCount * depth_of(d, l);
+                            : (uint64_t)((w + bw - 1) / bw) * ((h + bh - 1) / bh) * host_bpb * rr.layerCount * depth_of(d, l);
     }
     staging s;
     if (!nvn_vk_staging_new(&s, total))
@@ -8834,7 +8885,7 @@ static bool upload_body(replay *r, vimg *v)
         uint32_t w = d->width >> l ? d->width >> l : 1, h = d->height >> l ? d->height >> l : 1;
         uint32_t dl = depth_of(d, l);
         uint64_t layer_bytes = v->decoded ? (uint64_t)w * h * 4 * dl
-                                          : (uint64_t)((w + bw - 1) / bw) * ((h + bh - 1) / bh) * bpb * dl;
+                                          : (uint64_t)((w + bw - 1) / bw) * ((h + bh - 1) / bh) * host_bpb * dl;
         nvn_region rg = { 0, 0, 0, (int32_t)w, (int32_t)h, (int32_t)dl };
         for (uint32_t k = 0; k < rr.layerCount; k++) {
             if (v->decoded) {
@@ -8847,6 +8898,8 @@ static bool upload_body(replay *r, vimg *v)
                 nvn_vk_staging_free(&s);
                 return false;
             }
+            if (component)
+                rgb_expand(s.map + at + layer_bytes * k, (uint64_t)w * h * dl, component, rgb_alpha_one(d->format));
         }
         bic[l] = (VkBufferImageCopy){ .bufferOffset = at,
                                       .imageSubresource = { .aspectMask = v->aspect,
@@ -9072,7 +9125,8 @@ static bool write_back_body(replay *r, vimg *u)
         wb_open(u);
         return nvn_msaa_write_back(r, u);
     }
-    if (gpu_moves() && nvn_untile_move(r, u, true)) {
+    uint32_t component = rgb_component_bytes(d->format);
+    if (!component && gpu_moves() && nvn_untile_move(r, u, true)) {
         move_path = "gpu";
         /* The move's write range is noted (nvn_untile_move), so a CPU read of the bytes waits for it
          * (nvn_vk_reading_guest) and GPU work recorded later runs after it; only a mirrored pool, whose bytes reach
@@ -9083,7 +9137,7 @@ static bool write_back_body(replay *r, vimg *u)
     }
     /* Storage in a mirror: the texels move into the mirror on the GPU and reach guest memory by its readback, so the
      * mirror is not sent the same bytes back as a CPU write. */
-    if (gpu_moves() && nvn_mirror_guest(u->storage, d->size) && nvn_untile_write_back(r, u)) {
+    if (!component && gpu_moves() && nvn_mirror_guest(u->storage, d->size) && nvn_untile_write_back(r, u)) {
         move_path = "gpu";
         bool ok = nvn_vk_flush(r);
         nvn_watch_touch(u->storage, d->size);
@@ -9096,11 +9150,12 @@ static bool write_back_body(replay *r, vimg *u)
         u->format == VK_FORMAT_D32_SFLOAT_S8_UINT || u->format == VK_FORMAT_D24_UNORM_S8_UINT ||
         u->format == VK_FORMAT_X8_D24_UNORM_PACK32)
         return false;
+    uint32_t host_bpb = bpb + component;
     VkImageSubresourceRange rr = range_of(u);
     uint64_t total = 0;
     for (uint32_t l = 0; l < rr.levelCount; l++) {
         uint32_t w = d->width >> l ? d->width >> l : 1, h = d->height >> l ? d->height >> l : 1;
-        total += (uint64_t)((w + bw - 1) / bw) * ((h + bh - 1) / bh) * bpb * rr.layerCount * depth_of(d, l);
+        total += (uint64_t)((w + bw - 1) / bw) * ((h + bh - 1) / bh) * host_bpb * rr.layerCount * depth_of(d, l);
     }
     cpu_move_count(u, true, true);
     move_path = "cpu";
@@ -9117,7 +9172,7 @@ static bool write_back_body(replay *r, vimg *u)
                                                             .mipLevel = l,
                                                             .layerCount = rr.layerCount },
                                       .imageExtent = { w, h, dl } };
-        at += (uint64_t)((w + bw - 1) / bw) * ((h + bh - 1) / bh) * bpb * dl * rr.layerCount;
+        at += (uint64_t)((w + bw - 1) / bw) * ((h + bh - 1) / bh) * host_bpb * dl * rr.layerCount;
     }
     nvn_vk_begin(r);
     nvn_vk_barrier(g.cb);
@@ -9128,10 +9183,14 @@ static bool write_back_body(replay *r, vimg *u)
     at = 0;
     for (uint32_t l = 0; ok && l < n; l++) {
         uint32_t w = d->width >> l ? d->width >> l : 1, h = d->height >> l ? d->height >> l : 1, dl = depth_of(d, l);
-        uint64_t layer_bytes = (uint64_t)((w + bw - 1) / bw) * ((h + bh - 1) / bh) * bpb * dl;
+        uint64_t layer_bytes = (uint64_t)((w + bw - 1) / bw) * ((h + bh - 1) / bh) * host_bpb * dl;
         nvn_region rg = { 0, 0, 0, (int32_t)w, (int32_t)h, (int32_t)dl };
-        for (uint32_t k = 0; ok && k < rr.layerCount; k++)
-            ok = nvn_tex_guest_copy(d, r->mem, u->storage, l, k, &rg, copy + at + layer_bytes * k, true);
+        for (uint32_t k = 0; ok && k < rr.layerCount; k++) {
+            uint8_t *layer_data = copy + at + layer_bytes * k;
+            if (component)
+                rgb_contract(layer_data, (uint64_t)w * h * dl, component);
+            ok = nvn_tex_guest_copy(d, r->mem, u->storage, l, k, &rg, layer_data, true);
+        }
         at += layer_bytes * rr.layerCount;
     }
     free(copy);
@@ -10339,7 +10398,8 @@ uint32_t nvn_vk_retire_superseded(uint64_t idle)
 bool nvn_vk_can_image(const nvn_tex_desc *d)
 {
     VkImageAspectFlags aspect;
-    if (nvn_vk_format(d->format, &aspect) == VK_FORMAT_UNDEFINED)
+    if (nvn_vk_format(d->format, &aspect) == VK_FORMAT_UNDEFINED ||
+        (d->target == NVN_TARGET_BUFFER && rgb_component_bytes(d->format)))
         return false;
     if (d->target == NVN_TARGET_2D_MULTISAMPLE || d->target == NVN_TARGET_2D_MULTISAMPLE_ARRAY)
         return (d->samples == 2 || d->samples == 4 || d->samples == 8 || d->samples == 16) &&
@@ -10501,7 +10561,7 @@ static VkResult image_alloc(const VkMemoryRequirements *req, bool prefer_sysmem,
 /* Attachment views cannot swap the channels to match the guest. */
 static bool nvn_vk_format_renders_as_guest(uint32_t format)
 {
-    return format != 58 && format != 59;
+    return format != 58 && format != 59 && !rgb_component_bytes(format);
 }
 
 /**
@@ -10538,7 +10598,8 @@ static vimg *image_of_desc(replay *r, const nvn_tex_desc *d, uint64_t tex, bool 
     if (!nvn_vk_can_image(d)) {
         /* Default zero is single-sample; distinguish a missing mapping from incompatible image parameters. */
         const char *why = f == VK_FORMAT_UNDEFINED ? "the format has no host format"
-                                                   : "the target or sample count has no host image";
+                          : buffer && rgb_component_bytes(d->format) ? "this RGB format has no host buffer texture"
+                                                                     : "the target or sample count has no host image";
         nvn_vk_fatal(r->c, "texture 0x%llx: %s (format %u, target %u, %u samples, %u levels)",
                      (unsigned long long)tex, why, d->format, d->target, d->samples, d->levels);
         return NULL;
@@ -10582,7 +10643,7 @@ static vimg *image_of_desc(replay *r, const nvn_tex_desc *d, uint64_t tex, bool 
                                             : 0);
     uint32_t sbpb, sbw, sbh;
     VkSampleCountFlagBits samples = nvn_vk_sample_bits(d);
-    bool can_store = !depth && !buffer && samples == VK_SAMPLE_COUNT_1_BIT &&
+    bool can_store = !depth && !buffer && samples == VK_SAMPLE_COUNT_1_BIT && !rgb_component_bytes(d->format) &&
                      nvn_tex_format(d->format, &sbpb, &sbw, &sbh) && sbw == 1 && sbh == 1;
     v->storage_ok = can_store;
     /* An ASTC image decoded on the GPU is written by the decoder's compute pass through a 32-bit unsigned view (storage
@@ -12540,6 +12601,7 @@ static int copy_buffer_to_texture(replay *r, const nvn_cmd *e)
     if (!copy_inside(dst, level, layer, rg) || !nvn_tex_format(dst->d.format, &bpb, &bw, &bh))
         return nvn_vk_stop(r, "nvnCommandBufferCopyBufferToTexture: invalid subresource range");
     bool is3d = dst->d.target == NVN_TARGET_3D;
+    uint32_t component = rgb_component_bytes(dst->d.format);
     bool ds = dst->aspect == (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT);
     uint64_t at = nvn_gpu_guest(e->x[1]), off;
     if (!nvn_vk_flush(r) || !nvn_vk_reading_guest(at, p.span))
@@ -12574,6 +12636,22 @@ static int copy_buffer_to_texture(replay *r, const nvn_cmd *e)
         free(scratch);
         if (!ok)
             return nvn_vk_stop(r, "nvnCommandBufferCopyBufferToTexture: no room for depth/stencil planes");
+    } else if (component) {
+        uint64_t host_bytes = count * (bpb + component);
+        uint8_t *scratch = malloc(host_bytes);
+        if (!scratch)
+            return nvn_vk_stop(r, "nvnCommandBufferCopyBufferToTexture: no RGB staging memory");
+        uint64_t row = (uint64_t)rg->width * bpb, slice = row * rg->height;
+        for (int32_t z = 0; z < rg->depth; z++)
+            for (int32_t y = 0; y < rg->height; y++)
+                memcpy(scratch + z * slice + y * row, from + z * p.image_bytes + y * p.row_bytes, row);
+        if (flags & COPY_MIRRORS)
+            mirror_texels(scratch, rg, flags, bpb, row, slice);
+        rgb_expand(scratch, count, component, rgb_alpha_one(dst->d.format));
+        bool ok = nvn_vk_upload_bytes(r, scratch, host_bytes, 0, 16, &off);
+        free(scratch);
+        if (!ok)
+            return nvn_vk_stop(r, "nvnCommandBufferCopyBufferToTexture: no room for widened RGB texels");
     } else {
         if (!nvn_vk_upload_bytes(r, from, p.span, 0, 16, &off))
             return nvn_vk_stop(r, "nvnCommandBufferCopyBufferToTexture of %llu bytes, more than the upload arena holds",
@@ -12590,8 +12668,8 @@ static int copy_buffer_to_texture(replay *r, const nvn_cmd *e)
     nvn_vk_barrier(g.cb);
     VkBufferImageCopy bic[2] = { {
         .bufferOffset = off,
-        .bufferRowLength = p.row_texels,
-        .bufferImageHeight = p.image_rows,
+        .bufferRowLength = component ? 0 : p.row_texels,
+        .bufferImageHeight = component ? 0 : p.image_rows,
         .imageSubresource = { dst->aspect, level, is3d ? 0 : layer, is3d ? 1u : (uint32_t)rg->depth },
         .imageOffset = { rg->x, rg->y, is3d ? (int32_t)layer : 0 },
         .imageExtent = { (uint32_t)rg->width, (uint32_t)rg->height, is3d ? (uint32_t)rg->depth : 1u },
@@ -12658,6 +12736,7 @@ static int copy_texture_to_buffer(replay *r, const nvn_cmd *e)
         return nvn_vk_stop(r, "nvnCommandBufferCopyTextureToBuffer: invalid subresource range or sample count");
     bool is3d = src->d.target == NVN_TARGET_3D;
     bool mirror = (flags & COPY_MIRRORS) && bw == 1 && bh == 1;
+    uint32_t component = rgb_component_bytes(src->d.format);
     uint32_t layers = (uint32_t)rg->depth;
     VkBufferImageCopy bic = {
         .imageSubresource = { src->aspect, level, is3d ? 0 : layer, is3d ? 1u : layers },
@@ -12668,7 +12747,7 @@ static int copy_texture_to_buffer(replay *r, const nvn_cmd *e)
     uint64_t gpu = e->x[4], at = nvn_gpu_guest(gpu), off;
     void *pool;
     uint32_t align = src->aspect == VK_IMAGE_ASPECT_COLOR_BIT ? bpb : 4;
-    if (!src->decoded && !ds && !mirror && nvn_guest_buffer(at, p.span, &pool, &off) && off % align == 0) {
+    if (!src->decoded && !ds && !mirror && !component && nvn_guest_buffer(at, p.span, &pool, &off) && off % align == 0) {
         /* A mirror takes the CPU's writes, and a new one its first upload, before the device writes it, as before a
          * draw: else a pool made since the last sync took the copy over device bytes never uploaded, its pages dirty
          * with no shadow, and the readback kept the guest's bytes whole, dropping the copy. */
@@ -12698,7 +12777,8 @@ static int copy_texture_to_buffer(replay *r, const nvn_cmd *e)
     }
     staging s;
     uint64_t bytes = row * rows * layers, count = bytes / bpb;
-    if (!nvn_vk_readback_new(&s, bytes + (ds ? count * 5 : 0)))
+    uint64_t staging_bytes = bytes + count * (ds ? 5 : component);
+    if (!nvn_vk_readback_new(&s, staging_bytes))
         return nvn_vk_stop(r, "nvnCommandBufferCopyTextureToBuffer of %llu bytes: no readback buffer",
                            (unsigned long long)(row * rows * layers));
     bool ok;
@@ -12716,10 +12796,12 @@ static int copy_texture_to_buffer(replay *r, const nvn_cmd *e)
         }
         VK(vkCmdCopyImageToBuffer)(g.cb, src->image, VK_IMAGE_LAYOUT_GENERAL, s.buf, ds ? 2 : 1, regions);
         nvn_vk_barrier(g.cb);
-        copy = nvn_vk_flush(r) ? nvn_vk_snapshot(s.map, bytes + (ds ? count * 5 : 0)) : NULL;
+        copy = nvn_vk_flush(r) ? nvn_vk_snapshot(s.map, staging_bytes) : NULL;
         ok = copy != NULL;
         if (ok && ds)
             copy_ds_texels(src, copy + bytes, copy, count, false);
+        else if (ok && component)
+            rgb_contract(copy, count, component);
     }
     ok = ok && nvn_vk_reading_guest(at, p.span);
     if (ok && mirror)
