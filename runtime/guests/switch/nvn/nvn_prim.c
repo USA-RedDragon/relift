@@ -62,13 +62,10 @@ bool nvn_restart_rewrite(const void *idx, uint32_t itype, uint32_t count, uint32
 #endif
     if (itype > 2)
         return false;
-    uint64_t bytes = (uint64_t)count << itype;
     uint32_t all = nvn_index_mask(itype), m = marker & all;
     bool ok = true;
     for (uint32_t i = 0; i < count; i++) {
-        uint32_t x;
-        if (!nvn_index_read(idx, bytes, itype, i, &x))
-            return false;
+        uint32_t x = nvn_index_load(idx, itype, i);
         if (x == m)
             out[i] = 0xffffffffu;
         else {
@@ -85,7 +82,6 @@ uint32_t nvn_prim_expand_marker(uint32_t mode, const void *idx, uint32_t itype, 
 {
     if (!nvn_prim_expands(mode) || (idx && itype > 2))
         return 0;
-    uint64_t bytes = idx ? (uint64_t)count << itype : 0;
     uint32_t n = 0, all = marker & nvn_index_mask(itype);
     uint32_t w[4] = { 0 }, j = 0, first = 0;
     for (uint32_t i = 0;; i++) {
@@ -93,17 +89,14 @@ uint32_t nvn_prim_expand_marker(uint32_t mode, const void *idx, uint32_t itype, 
 #ifdef NVN_INDEX_TEST
         nvn_test_restart_step(&i, &count, &at);
 #endif
-        bool end = i == count;
-        uint32_t x = at;
-        if (!end && idx && !nvn_index_read(idx, bytes, itype, at, &x))
-            return 0;
-        if (end || (restart && idx && x == all)) {
+        if (i == count) /* Do not increment past UINT32_MAX. */
+            break;
+        uint32_t x = idx ? nvn_index_load(idx, itype, at) : at;
+        if (restart && idx && x == all) {
             if (mode == NVN_DRAW_LINE_LOOP && j >= 2) {
                 out[n++] = w[(j - 1) & 3];
                 out[n++] = first;
             }
-            if (end) /* The final cut can be at UINT32_MAX. */
-                break;
             j = 0;
             continue;
         }
@@ -137,6 +130,10 @@ uint32_t nvn_prim_expand_marker(uint32_t mode, const void *idx, uint32_t itype, 
             break;
         }
         j++;
+    }
+    if (mode == NVN_DRAW_LINE_LOOP && j >= 2) {
+        out[n++] = w[(j - 1) & 3];
+        out[n++] = first;
     }
     return n;
 }

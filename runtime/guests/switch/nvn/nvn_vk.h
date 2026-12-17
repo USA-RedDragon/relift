@@ -2720,6 +2720,7 @@ uint64_t nvn_prim_expand_max(uint32_t count);
  * without idx, the vertex's place in the draw. With restart an index of all ones ends the primitive. guest_last says
  * which vertex the console takes flat outputs from (the GL rules' last vertex convention); host_last which slot of a
  * triangle the host takes them from. Line segments keep their direction: the host's convention must be the guest's.
+ * If idx is non-NULL, its count indices must already be validated as readable.
  */
 uint32_t nvn_prim_expand(uint32_t mode, const void *idx, uint32_t itype, uint32_t count, bool restart, bool guest_last,
                          bool host_last, uint32_t *out);
@@ -2732,6 +2733,7 @@ uint32_t nvn_prim_expand_marker(uint32_t mode, const void *idx, uint32_t itype, 
  * @brief Copies count indices of type itype to out as 32-bit ones with each index equal to marker (in the index's
  * width) written as 0xffffffff, the host's restart index for 32-bit indices. False when an index that is not the marker
  * is already 0xffffffff (32-bit data): the host would take it for a restart, so the draw has to be split there.
+ * The count indices in idx must already be validated as readable.
  */
 bool nvn_restart_rewrite(const void *idx, uint32_t itype, uint32_t count, uint32_t marker, uint32_t *out);
 /** @brief What of an expanded draw decides whether its list is exact (nvn_prim_inexact). */
