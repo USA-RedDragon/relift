@@ -30,6 +30,8 @@ RL_RUNTIME_API uint64_t rl_ps1_elsewhere(rl_ctx *c, uint64_t to, uint64_t pc);
 RL_RUNTIME_API void rl_ps1_gte_wait(rl_ctx *c);
 /** @brief Starts a GTE command whose result is ready in n CPU cycles. */
 RL_RUNTIME_API void rl_ps1_gte_issue(rl_ctx *c, uint32_t n);
+/** @brief Charges the CPU for a fetch at virtual instruction address pc. */
+RL_RUNTIME_API void rl_ps1_cpu_fetch(rl_ctx *c, uint32_t pc);
 /** @brief The trap of code (none are emitted yet). Returns RL_PENDING. */
 RL_RUNTIME_API int rl_ps1_trap(rl_ctx *c, uint8_t *mem, uint32_t code);
 

@@ -337,6 +337,7 @@ struct rl_ps1 {
     uint32_t mc1[9];
     uint32_t ram_size;
     uint32_t cache_ctrl;
+    uint32_t icache_tv[1024]; /* Direct-mapped instruction-cache tags with invalid bits. */
     bool isolated;
     rl_ps1_io io;
     rl_ps1_stats stats;

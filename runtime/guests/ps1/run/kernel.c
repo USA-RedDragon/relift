@@ -139,7 +139,8 @@ static uint64_t kernel_a(rl_ctx *c, uint8_t *mem)
         return (c->r[2] = 0, back(c, mem));
     case 0x72: /* CdRemove: the disc driver is the program's */
         return (c->r[2] = 0, back(c, mem));
-    case 0x44: /* FlushCache: the lifted code has no instruction cache to flush. */
+    case 0x44: /* FlushCache: invalidate the modeled instruction cache. */
+        rl_ps1_icache_flush(rl_ps1_run_current()->m);
         return (c->r[2] = (0), back(c, mem));
     default:
         if (ps1_kernel_libc(c, 'A', c->r[9]))
