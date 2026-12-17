@@ -54,7 +54,7 @@ static const uint8_t pad_bits[] = {PAD_CONTROLS(BIT)};
 #undef P1
 #undef PAD_CONTROLS
 
-enum { CONTROLS = sizeof pad_bits, AUDIO_RATE = 44100, AUDIO_CHUNK = 512 };
+enum { CONTROLS = sizeof pad_bits, AUDIO_RATE = 44100, AUDIO_CHUNK = 512, AUDIO_PRIME_NS = 500000000 };
 static const rl_port_decl ports[] = {{"p1", "PlayStation Digital Pad", CONTROLS, p1},
                                     {"p2", "PlayStation Digital Pad", CONTROLS, p2}};
 
@@ -65,8 +65,9 @@ typedef struct host {
     rl_window *win;
     rl_audio_out *out;
     rl_control_ref controls[2][CONTROLS];
-    uint64_t frame_limit, due;
-    bool no_audio;
+    uint64_t frame_limit, audio_prime_until;
+    rl_pacing_frame_clock frame_clock;
+    bool no_audio, audio_started;
     atomic_bool quit, save_now;
 } host;
 
@@ -83,19 +84,37 @@ static void sample_pads(host *h)
     }
 }
 
-static void drain_audio(host *h)
+static void drain_audio(host *h, bool playing)
 {
     if (!h->out)
         return;
     int16_t pcm[2 * AUDIO_CHUNK];
     uint32_t n;
-    /* SPU draining is nonblocking, including on close: drop excess PCM. */
-    bool full = rl_pacing_audio_wait(false, h->out, AUDIO_RATE) != 0;
+    uint64_t wait = rl_pacing_audio_wait(false, h->out, AUDIO_RATE);
+    /* Some devices briefly queue PCM without consuming it when they start.
+     * Keep the guest's first PCM intact until the primed queue drains. This
+     * wait is bounded, interruptible, and never runs on shutdown. */
+    while (playing && wait && h->audio_prime_until && !atomic_load(&h->quit)) {
+        uint64_t now = rl_clock_ns();
+        if (now >= h->audio_prime_until)
+            break;
+        uint64_t left = h->audio_prime_until - now;
+        rl_sleep_ns(wait < left ? wait : left);
+        wait = rl_pacing_audio_wait(false, h->out, AUDIO_RATE);
+    }
+    /* Outside priming the sink cannot delay the guest or close path. */
+    bool full = wait != 0;
     while ((n = rl_ps1_spu_samples(h->run.m, pcm, AUDIO_CHUNK)) != 0) {
         if (full)
             rl_audio_count_drop(h->out, n);
         else
             rl_audio_write(h->out, pcm, n);
+    }
+    if (playing && !h->audio_started && !atomic_load(&h->quit)) {
+        /* Queue the device's lead and the first guest frame before resume. */
+        rl_audio_pause(h->out, false);
+        h->audio_started = true;
+        h->audio_prime_until = rl_clock_ns() + AUDIO_PRIME_NS;
     }
 }
 
@@ -104,14 +123,15 @@ static void on_vblank(void *user, uint64_t n)
     host *h = user;
     rl_ports_script_frame(n);
     sample_pads(h);
-    drain_audio(h);
+    drain_audio(h, true);
     /* Batch sector writes; the close path always flushes the last partial batch. */
     if (n % 30 == 0 || atomic_exchange(&h->save_now, false))
         rl_ps1_cards_flush(h->cards);
     if (h->win && !atomic_load(&h->quit)) {
-        /* GPUSTAT bit 20 selects PAL (50 Hz); NTSC is 60000/1001 Hz. */
-        uint64_t period = (rl_ps1_gpustat(h->run.m) & (1u << 20)) ? 20000000u : 16683333u;
-        uint64_t wait = rl_pacing_frame_wait_ns(&h->due, rl_clock_ns(), period);
+        uint64_t numerator;
+        uint32_t denominator;
+        rl_ps1_video_frame_period_ns(h->run.m, &numerator, &denominator);
+        uint64_t wait = rl_pacing_frame_wait_ratio_ns(&h->frame_clock, rl_clock_ns(), numerator, denominator);
         if (wait)
             rl_sleep_ns(wait);
         if (!atomic_load(&h->quit))
@@ -148,12 +168,12 @@ static int run_body(void *arg)
     if (h->win && !h->no_audio) {
         h->out = rl_audio_open(AUDIO_RATE, 2);
         if (h->out)
-            rl_audio_pause(h->out, false);
+            rl_audio_pause(h->out, true);
     }
     rl_ports_script_frame(0);
     sample_pads(h);
     int r = rl_ps1_run_start(&h->run);
-    drain_audio(h);
+    drain_audio(h, false);
     rl_audio_close(h->out);
     if (h->win)
         b->close(h->win);

@@ -24,7 +24,8 @@ static struct fixture {
     rl_window win;
     rl_audio_out out;
     uint32_t presents, closes, audio_frames, audio_rate, audio_channels, queued;
-    uint64_t time[3];
+    uint64_t time[3], elapsed_ns, hold_ns;
+    uint32_t simulated_frames, dropped, resume_fill;
     uint16_t pad[2][2];
     int16_t first[4];
     bool red, pause_on_close, bios, bios_zeroed, saving, pal;
@@ -33,6 +34,34 @@ static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
 static const rl_window_backend window;
 static const rl_audio_backend audio;
+
+/* Only the lifted guest thread gets the artificial playback clock. */
+static _Thread_local uint64_t simulated_ns;
+#ifdef RL_PS1_TEST_WRAP_CLOCK
+uint64_t __real_rl_clock_ns(void);
+uint64_t __wrap_rl_clock_ns(void);
+void __real_rl_sleep_ns(uint64_t ns);
+void __wrap_rl_sleep_ns(uint64_t ns);
+void __real_rl_audio_count_drop(rl_audio_out *out, uint32_t frames);
+void __wrap_rl_audio_count_drop(rl_audio_out *out, uint32_t frames);
+uint64_t __wrap_rl_clock_ns(void)
+{
+    return simulated_ns ? simulated_ns : __real_rl_clock_ns();
+}
+void __wrap_rl_sleep_ns(uint64_t ns)
+{
+    if (simulated_ns)
+        simulated_ns += ns;
+    else
+        __real_rl_sleep_ns(ns);
+}
+void __wrap_rl_audio_count_drop(rl_audio_out *out, uint32_t frames)
+{
+    if (simulated_ns)
+        f.dropped += frames;
+    __real_rl_audio_count_drop(out, frames);
+}
+#endif
 
 static int window_init(void) { return 0; }
 static void window_run(bool (*done)(void *), void *user)
@@ -74,7 +103,9 @@ static void window_present(rl_window *w, const uint8_t *rgb, uint32_t width, uin
         in.pads[1].buttons = 1u << RL_BTN_EAST;
     }
     rl_input_publish(&in);
-    if (f.presents == 4) {
+    if (simulated_ns)
+        f.elapsed_ns = simulated_ns - 1u;
+    if (f.presents == (f.simulated_frames ? f.simulated_frames : 4u)) {
         if (f.pause_on_close)
             rl_menu_open(RL_MENU_PAUSE, false);
         rl_window_emit(w, RL_WINDOW_CLOSE);
@@ -92,8 +123,22 @@ static rl_audio_out *audio_open(uint32_t rate, uint32_t channels)
     return &f.out;
 }
 static void audio_close(rl_audio_out *out) { (void)out; }
-static uint32_t audio_queued(rl_audio_out *out) { (void)out; return f.queued; }
-static void audio_pause(rl_audio_out *out, bool pause) { (void)out; (void)pause; }
+static uint32_t audio_queued(rl_audio_out *out)
+{
+    (void)out;
+    if (!simulated_ns)
+        return f.queued;
+    uint64_t elapsed = simulated_ns - 1u;
+    uint64_t played = elapsed > f.hold_ns ? (elapsed - f.hold_ns) * 44100u / 1000000000u : 0;
+    uint64_t written = f.queued + f.audio_frames;
+    return played >= written ? 0 : (uint32_t)(written - played);
+}
+static void audio_pause(rl_audio_out *out, bool pause)
+{
+    (void)out;
+    if (!pause)
+        f.resume_fill = f.audio_frames;
+}
 static void audio_write(rl_audio_out *out, const int16_t *pcm, uint32_t n)
 {
     (void)out;
@@ -188,7 +233,10 @@ static uint64_t program(rl_ctx *c, uint8_t *mem)
     ps1_spu_output(&m->spu, -3600, 4800);
     rl_ps1_write(m, 0x1F801048u, 2, 0x000Du);
     rl_ps1_write(m, 0x1F80104Eu, 2, 0x0088u);
-    for (unsigned i = 0; i < 5; i++) {
+    if (f.simulated_frames)
+        simulated_ns = 1;
+    uint32_t limit = f.simulated_frames ? f.simulated_frames + 1u : 5u;
+    for (unsigned i = 0; i < limit; i++) {
         // Do not overshoot the event by a whole frame, or skip device events.
         for (unsigned step = 0; step < 100000 && rl_ps1_vblanks(m) <= i; step++) {
             if (rl_sync(c, mem, c->pc) != RL_OK)
@@ -205,7 +253,8 @@ static uint64_t program(rl_ctx *c, uint8_t *mem)
     return rl_pend_exit_process(c, 82);
 }
 
-static int run_fixture_with_options(bool pause, bool bios, const char *save_dir, bool pal, uint32_t queued)
+static int run_fixture_with_options(bool pause, bool bios, const char *save_dir, bool pal, uint32_t queued,
+                                    uint32_t simulated_frames, uint64_t hold_ns)
 {
     memset(&f, 0, sizeof f);
     f.pause_on_close = pause;
@@ -213,6 +262,8 @@ static int run_fixture_with_options(bool pause, bool bios, const char *save_dir,
     f.saving = save_dir != NULL;
     f.pal = pal;
     f.queued = queued;
+    f.simulated_frames = simulated_frames;
+    f.hold_ns = hold_ns;
     static const rl_fn_entry fn = {0x80010000u, 4, 0, program};
     static const rl_unit unit = {.abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 1, .fns = &fn, .name = "ps1-test"};
     const rl_unit *units[] = {&unit};
@@ -242,7 +293,7 @@ static int run_fixture_with_options(bool pause, bool bios, const char *save_dir,
 
 static int run_fixture(bool pause, bool bios)
 {
-    return run_fixture_with_options(pause, bios, NULL, false, 0);
+    return run_fixture_with_options(pause, bios, NULL, false, 0, 0, 0);
 }
 
 #ifdef RL_PS1_TEST_WRAP_SAVE
@@ -266,7 +317,7 @@ TEST(ps1_main_quit_during_close_commits_both_cards)
     CHECK(len > 0 && (size_t)len < sizeof dir);
     CHECK(mkdtemp(dir) != NULL);
     interrupted_saves = 0;
-    CHECK_EQ(run_fixture_with_options(false, false, dir, false, 0), 0);
+    CHECK_EQ(run_fixture_with_options(false, false, dir, false, 0, 0, 0), 0);
     CHECK_EQ(f.closes, 1u);
     CHECK_EQ(interrupted_saves, 2u);
     len = snprintf(game, sizeof game, "%s/ps1-test", dir);
@@ -320,16 +371,39 @@ TEST(ps1_main_presents_on_vblank_feeds_audio_maps_both_pads_and_closes)
 
 TEST(ps1_main_paces_pal_at_50_hz)
 {
-    CHECK_EQ(run_fixture_with_options(false, false, NULL, true, 0), 0);
+    CHECK_EQ(run_fixture_with_options(false, false, NULL, true, 0, 0, 0), 0);
     CHECK_EQ(f.presents, 4u);
     CHECK(f.time[2] - f.time[0] >= 36000000u);
 }
 
+#ifdef RL_PS1_TEST_WRAP_CLOCK
+TEST(ps1_main_progressive_ntsc_does_not_outpace_the_audio_device)
+{
+    enum { frames = 3600 };
+    /* Prime the test sink with two frames of output. It never blocks; it only
+     * consumes at 44.1 kHz against elapsed host time. */
+    CHECK_EQ(run_fixture_with_options(false, false, NULL, false, 1474, frames, 0), 0);
+    CHECK_EQ(f.presents, frames);
+    CHECK_EQ(f.dropped, 0u);
+    uint64_t expected_ns = frames * 6825ull * 263u * 1000000000u / (2u * 53693175u);
+    CHECK_EQ(f.elapsed_ns, expected_ns);
+}
+
+TEST(ps1_main_primes_a_slow_starting_audio_device_without_drops)
+{
+    /* A clocked device may defer taking the first samples while it wakes. */
+    CHECK_EQ(run_fixture_with_options(false, false, NULL, false, 0, 120, 300000000u), 0);
+    CHECK_EQ(f.presents, 120u);
+    CHECK_EQ(f.dropped, 0u);
+    CHECK(f.resume_fill >= 737u);
+}
+#endif
+
 TEST(ps1_main_bounds_audio_at_the_shared_backlog_threshold)
 {
-    CHECK_EQ(run_fixture_with_options(false, false, NULL, false, 2205), 0);
+    CHECK_EQ(run_fixture_with_options(false, false, NULL, false, 2205, 0, 0), 0);
     CHECK(f.audio_frames > 2000u);
-    CHECK_EQ(run_fixture_with_options(false, false, NULL, false, 2206), 0);
+    CHECK_EQ(run_fixture_with_options(false, false, NULL, false, 2206, 0, 0), 0);
     CHECK_EQ(f.audio_frames, 0u);
     CHECK_EQ(f.presents, 4u);
 }

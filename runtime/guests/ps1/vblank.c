@@ -37,16 +37,32 @@ uint64_t ps1_video_half_lines_to_cpu(const rl_ps1 *m, uint32_t half_lines)
     return ((uint64_t)half_lines * ps1_video_line_cycles(m) * CPU_HZ + hz4 - 1) / hz4;
 }
 
-/** @brief The exact duration of a frame in cycles has this numerator. */
+static uint64_t frame_video_ticks_x2(const rl_ps1 *m)
+{
+    return (uint64_t)ps1_video_line_cycles(m) * ps1_video_frame_half_lines(m);
+}
+
+static uint32_t frame_denominator(const rl_ps1 *m)
+{
+    return (uint32_t)(2u * ps1_video_hz(m));
+}
+
+void rl_ps1_video_frame_period_ns(const rl_ps1 *m, uint64_t *numerator, uint32_t *denominator)
+{
+    *numerator = frame_video_ticks_x2(m) * 1000000000u;
+    *denominator = frame_denominator(m);
+}
+
+/** @brief The exact duration of a frame in CPU cycles has this numerator. */
 static uint64_t frame_numerator(const rl_ps1 *m)
 {
-    return ps1_video_line_cycles(m) * ps1_video_frame_half_lines(m) * CPU_HZ;
+    return frame_video_ticks_x2(m) * CPU_HZ;
 }
 
 /** @brief The CPU cycles from the phase origin through n frames of the current mode. */
 static uint64_t frame_end(const rl_ps1 *m, uint64_t n)
 {
-    return (uint64_t)((unsigned __int128)n * frame_numerator(m) / (2u * ps1_video_hz(m)));
+    return (uint64_t)((unsigned __int128)n * frame_numerator(m) / frame_denominator(m));
 }
 
 static uint64_t frame_edge(const rl_ps1 *m, uint64_t n)
@@ -62,7 +78,7 @@ static uint64_t frame_index(const rl_ps1 *m, uint64_t c)
         return 0;
     /* floor(j * num / den) <= elapsed iff j * num < (elapsed + 1) * den. */
     unsigned __int128 elapsed = (unsigned __int128)c - origin;
-    return (uint64_t)(((elapsed + 1u) * (2u * ps1_video_hz(m)) - 1u) / frame_numerator(m));
+    return (uint64_t)(((elapsed + 1u) * frame_denominator(m) - 1u) / frame_numerator(m));
 }
 
 void ps1_vblank_edges(const rl_ps1 *m, uint64_t c, uint64_t *start, uint64_t *next)

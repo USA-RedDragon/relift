@@ -18,16 +18,43 @@ static inline uint64_t rl_pacing_audio_wait(bool quit, rl_audio_out *out, uint32
     return rl_pacing_audio_wait_ns(quit, quit ? 0 : rl_audio_queued(out), sample_rate_hz);
 }
 
-/** @brief Advance an accumulated deadline (zero means unset) by the current frame interval.
- * Re-anchor only when strictly more than four of those intervals late. A zero
- * return means no sleep; a zero interval is valid and still updates the deadline.
+typedef struct rl_pacing_frame_clock {
+    uint64_t deadline_ns;
+    uint32_t remainder, denominator;
+} rl_pacing_frame_clock;
+
+/** @brief Advance a zero-initialized deadline by numerator_ns/denominator; denominator must be nonzero.
+ * Keep sub-nanosecond phase across frames instead of rounding each frame. A change of denominator
+ * starts a new fractional phase but does not discard the existing presentation deadline.
+ * Re-anchor only when strictly more than four intervals late. Zero return means no sleep.
  */
+static inline uint64_t rl_pacing_frame_wait_ratio_ns(rl_pacing_frame_clock *clock, uint64_t now_ns,
+                                                      uint64_t numerator_ns, uint32_t denominator)
+{
+    if (clock->denominator != denominator) {
+        clock->denominator = denominator;
+        clock->remainder = 0;
+    }
+    uint64_t interval = numerator_ns / denominator;
+    uint64_t fraction = numerator_ns % denominator + clock->remainder;
+    if (fraction >= denominator) {
+        interval++;
+        fraction -= denominator;
+    }
+    clock->remainder = (uint32_t)fraction;
+    if (!clock->deadline_ns || now_ns > clock->deadline_ns + 4 * interval)
+        clock->deadline_ns = now_ns;
+    clock->deadline_ns += interval;
+    return clock->deadline_ns > now_ns ? clock->deadline_ns - now_ns : 0;
+}
+
+/** @brief Compatibility entry point for callers that only supply whole nanoseconds. */
 static inline uint64_t rl_pacing_frame_wait_ns(uint64_t *deadline_ns, uint64_t now_ns, uint64_t interval_ns)
 {
-    if (!*deadline_ns || now_ns > *deadline_ns + 4 * interval_ns)
-        *deadline_ns = now_ns;
-    *deadline_ns += interval_ns;
-    return *deadline_ns > now_ns ? *deadline_ns - now_ns : 0;
+    rl_pacing_frame_clock clock = {.deadline_ns = *deadline_ns};
+    uint64_t wait = rl_pacing_frame_wait_ratio_ns(&clock, now_ns, interval_ns, 1u);
+    *deadline_ns = clock.deadline_ns;
+    return wait;
 }
 
 /** @brief Boundary of a fixed presentation clock, not an accumulated simulation deadline.

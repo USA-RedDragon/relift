@@ -880,8 +880,8 @@ $(GBAR_TESTS): $(GBAR_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS) $(GBA
 $(N64_TESTS): $(N64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(N64_OBJS)
 # GNU-compatible linker fault injection, only in the PS1 test binary.
 ifneq ($(findstring linux,$(MACHINE)),)
-$(BUILD)/obj/guests/ps1/tests/test_main.o: override CFLAGS += -DRL_PS1_TEST_WRAP_SAVE
-$(PS1_TESTS): LDLIBS += -Wl,--wrap=rl_file_save_end
+$(BUILD)/obj/guests/ps1/tests/test_main.o: override CFLAGS += -DRL_PS1_TEST_WRAP_SAVE -DRL_PS1_TEST_WRAP_CLOCK
+$(PS1_TESTS): LDLIBS += -Wl,--wrap=rl_file_save_end,--wrap=rl_clock_ns,--wrap=rl_sleep_ns,--wrap=rl_audio_count_drop
 endif
 $(PS1_TESTS): $(PS1_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(PS1_OBJS) $(PS1R_OBJS) $(R3000A_OBJS)
 $(R3000A_TESTS): $(R3000A_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(R3000A_OBJS)
