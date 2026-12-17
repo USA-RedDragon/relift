@@ -7,10 +7,13 @@
  */
 #include "tc.h"
 
+#include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -121,7 +124,7 @@ TEST(pl_staged_executable_removes_failed_test_fixtures)
         CHECK(f != NULL);
         CHECK_EQ(fclose(f), 0);
         /* Simulate an assertion failure after creating a nested fixture. */
-        exit(1);
+        exit(42);
     }
     char dir[4096];
     CHECK(t_mkdtemp(dir, sizeof dir, "staged-cleanup-XXXXXX"));
@@ -135,9 +138,130 @@ TEST(pl_staged_executable_removes_failed_test_fixtures)
     } else {
         CHECK_EQ(unsetenv("TMPDIR"), 0);
     }
-    CHECK_EQ(result, 1);
+    CHECK_EQ(result, 42);
     CHECK_EQ(rmdir(dir), 0);
 }
+
+TEST(pl_staged_executable_does_not_delete_a_replacement_directory)
+{
+    if (t_staged_exe(__func__)) {
+        char dir[1024], saved[4096], info[4096], marker[1100];
+        CHECK(rl_exe_dir(dir, sizeof dir));
+        snprintf(saved, sizeof saved, "%s/original", t_tmpdir());
+        snprintf(info, sizeof info, "%s/path", t_tmpdir());
+        CHECK_EQ(rename(dir, saved), 0);
+        CHECK_EQ(mkdir(dir, 0700), 0);
+        snprintf(marker, sizeof marker, "%s/marker", dir);
+        FILE *f = fopen(marker, "wb");
+        CHECK(f != NULL);
+        CHECK_EQ(fclose(f), 0);
+        f = fopen(info, "w");
+        CHECK(f != NULL);
+        CHECK(fputs(dir, f) >= 0);
+        CHECK_EQ(fclose(f), 0);
+        return;
+    }
+    char tmpdir[4096], info[4200], saved[4200], exe[4300], replacement[4096], marker[4200];
+    CHECK(t_mkdtemp(tmpdir, sizeof tmpdir, "staged-swap-XXXXXX"));
+    const char *tmp = getenv("TMPDIR");
+    char *old = tmp ? strdup(tmp) : NULL;
+    CHECK_EQ(setenv("TMPDIR", tmpdir, 1), 0);
+    int result = t_run_staged_exe(__func__);
+    if (old) {
+        CHECK_EQ(setenv("TMPDIR", old, 1), 0);
+        free(old);
+    } else {
+        CHECK_EQ(unsetenv("TMPDIR"), 0);
+    }
+    snprintf(info, sizeof info, "%s/path", tmpdir);
+    FILE *f = fopen(info, "r");
+    CHECK(f != NULL);
+    CHECK(fgets(replacement, sizeof replacement, f) != NULL);
+    CHECK_EQ(fclose(f), 0);
+    snprintf(marker, sizeof marker, "%s/marker", replacement);
+    snprintf(saved, sizeof saved, "%s/original", tmpdir);
+    snprintf(exe, sizeof exe, "%s/test", saved);
+    CHECK_EQ(access(exe, F_OK), 0);
+    CHECK_EQ(access(marker, F_OK), 0);
+    CHECK_EQ(result, -1);
+    CHECK_EQ(unlink(marker), 0);
+    CHECK_EQ(rmdir(replacement), 0);
+    CHECK_EQ(unlink(exe), 0);
+    CHECK_EQ(rmdir(saved), 0);
+    CHECK_EQ(unlink(info), 0);
+    CHECK_EQ(rmdir(tmpdir), 0);
+}
+
+/* Exhaust descriptors only in this test process, then check the creation failure path. */
+static void open_failure_leaves_no_directory(bool staged)
+{
+    char root[PATH_MAX];
+    CHECK(t_mkdtemp(root, sizeof root, "open-failure-XXXXXX"));
+    const char *tmp = getenv("TMPDIR");
+    char *old = tmp ? strdup(tmp) : NULL;
+    CHECK(!tmp || old);
+    CHECK_EQ(setenv("TMPDIR", root, 1), 0);
+    struct rlimit limit, lowered;
+    CHECK_EQ(getrlimit(RLIMIT_NOFILE, &limit), 0);
+    lowered = limit;
+    if (lowered.rlim_cur > 64)
+        lowered.rlim_cur = 64;
+    CHECK_EQ(setrlimit(RLIMIT_NOFILE, &lowered), 0);
+    int fds[64], n = 0;
+    while (n < 64 && (fds[n] = open("/dev/null", O_RDONLY)) >= 0)
+        ++n;
+    int exhausted = errno;
+    T_SCOPED_DIR(scratch);
+    bool ok = staged ? t_run_staged_exe("not-run") == 0 : t_scoped_dir_make(&scratch, "owned-XXXXXX");
+    int failed_errno = errno;
+    for (int i = 0; i < n; ++i)
+        close(fds[i]);
+    CHECK_EQ(setrlimit(RLIMIT_NOFILE, &limit), 0);
+    if (old) {
+        CHECK_EQ(setenv("TMPDIR", old, 1), 0);
+        free(old);
+    } else {
+        CHECK_EQ(unsetenv("TMPDIR"), 0);
+    }
+    DIR *d = opendir(root);
+    CHECK(d != NULL);
+    int count = 0;
+    for (struct dirent *e; (e = readdir(d));) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."))
+            continue;
+        ++count;
+        char path[PATH_MAX + 256];
+        snprintf(path, sizeof path, "%s/%s", root, e->d_name);
+        (void)rmdir(path);
+    }
+    CHECK_EQ(closedir(d), 0);
+    CHECK_EQ(rmdir(root), 0);
+    CHECK_EQ(exhausted, EMFILE);
+    CHECK(!ok);
+    CHECK_EQ(failed_errno, EMFILE);
+    CHECK_EQ(count, 0);
+}
+
+TEST(pl_empty_tmpdir_matches_unset_tmpdir)
+{
+    const char *tmp = getenv("TMPDIR");
+    char *old = tmp ? strdup(tmp) : NULL;
+    CHECK(!tmp || old);
+    CHECK_EQ(unsetenv("TMPDIR"), 0);
+    char unset[PATH_MAX];
+    snprintf(unset, sizeof unset, "%s", t_tmpdir());
+    CHECK_EQ(setenv("TMPDIR", "", 1), 0);
+    CHECK(!strcmp(t_tmpdir(), unset));
+    if (old) {
+        CHECK_EQ(setenv("TMPDIR", old, 1), 0);
+        free(old);
+    } else {
+        CHECK_EQ(unsetenv("TMPDIR"), 0);
+    }
+}
+
+TEST(pl_scoped_directory_open_failure_removes_created_directory) { open_failure_leaves_no_directory(false); }
+TEST(pl_staged_directory_open_failure_removes_created_directory) { open_failure_leaves_no_directory(true); }
 
 static void write_font(const char *dir, uint32_t type, const char *text)
 {

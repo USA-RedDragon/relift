@@ -20,6 +20,15 @@ bool t_mkdtemp(char *path, size_t size, const char *tmpl);
 /** @brief Creates a private fixture file; tmpl is a basename ending in XXXXXX. */
 int t_mkstemp(char *path, size_t size, const char *tmpl);
 
+/** @brief A private temporary directory removed when its owning scope returns. */
+typedef struct t_scoped_dir {
+    char path[PATH_MAX];
+    int fd;
+} t_scoped_dir;
+bool t_scoped_dir_make(t_scoped_dir *dir, const char *tmpl);
+void t_scoped_dir_cleanup(t_scoped_dir *dir);
+#define T_SCOPED_DIR(name) t_scoped_dir name __attribute__((cleanup(t_scoped_dir_cleanup))) = { .fd = -1 }
+
 /** @brief A test body. */
 typedef void t_fn(void);
 
