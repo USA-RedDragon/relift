@@ -57,7 +57,10 @@ struct None_;
 
 impl Intrinsics for None_ {
     fn call(&mut self, name: &'static str, _a: &[u128]) -> Result<u128, Error> {
-        Err(Error::UnknownIntrinsic(name))
+        match name {
+            "ps1_gte_wait" | "ps1_gte_issue" => Ok(0),
+            _ => Err(Error::UnknownIntrinsic(name)),
+        }
     }
 }
 

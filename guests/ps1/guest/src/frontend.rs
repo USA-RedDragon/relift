@@ -213,9 +213,15 @@ impl Frontend for Ps1 {
         Home::Field(format!("c->{}", field(reg)))
     }
 
+    fn analysis_intrinsic(&self, name: &'static str, _args: &[u128]) -> Option<u128> {
+        matches!(name, "ps1_gte_wait" | "ps1_gte_issue").then_some(0)
+    }
+
     fn intrinsic(&self, name: &str, args: &[String]) -> Option<String> {
         match (name, args) {
             (RET, []) => Some("rl_r3000a_pop(c)".to_string()),
+            ("ps1_gte_wait", []) => Some("rl_ps1_gte_wait(c)".to_string()),
+            ("ps1_gte_issue", [n]) => Some(format!("rl_ps1_gte_issue(c, (uint32_t)({n}))")),
             (CALL, [ret]) => Some(format!("rl_r3000a_call(c, (uint64_t)({ret}))")),
             _ => None,
         }

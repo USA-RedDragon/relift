@@ -100,6 +100,25 @@ impl Profile for St {
         generated::template(enc).ok_or(LiftError::Unsupported(enc))
     }
 
+    fn lift_instruction(
+        &mut self,
+        enc: Encoding,
+        word: u32,
+        b: &mut Builder,
+        template: GenFn,
+    ) -> Result<(), LiftError> {
+        self.wait_before_memory = matches!(enc, Encoding::Lwc2 | Encoding::Swc2);
+        template(word, b, self)?;
+        // Register writes are still pending. The template has emitted its
+        // coprocessor guard, so a faulting instruction won't touch the clock.
+        match enc {
+            Encoding::Cop2 => St::gte_command(b, word),
+            Encoding::Mfc2 | Encoding::Cfc2 | Encoding::Mtc2 | Encoding::Ctc2 => St::gte_wait(b),
+            _ => {}
+        }
+        Ok(())
+    }
+
     fn after_first(&mut self, b: &mut Builder) {
         St::after_first(self, b);
     }

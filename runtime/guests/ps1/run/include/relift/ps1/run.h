@@ -26,6 +26,10 @@ RL_RUNTIME_API void rl_ps1_io_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint
 RL_RUNTIME_API int rl_ps1_exception(rl_ctx *c, uint8_t *mem, uint32_t code, uint64_t pc, uint32_t insn);
 /** @brief A return whose target is not the call's return address: continues at to through the runtime. Returns RL_PENDING. */
 RL_RUNTIME_API uint64_t rl_ps1_elsewhere(rl_ctx *c, uint64_t to, uint64_t pc);
+/** @brief Waits for an outstanding GTE command before a COP2 access. */
+RL_RUNTIME_API void rl_ps1_gte_wait(rl_ctx *c);
+/** @brief Starts a GTE command whose result is ready in n CPU cycles. */
+RL_RUNTIME_API void rl_ps1_gte_issue(rl_ctx *c, uint32_t n);
 /** @brief The trap of code (none are emitted yet). Returns RL_PENDING. */
 RL_RUNTIME_API int rl_ps1_trap(rl_ctx *c, uint8_t *mem, uint32_t code);
 

@@ -25,6 +25,17 @@ pub(crate) trait Profile: Sized {
     /// The template of `enc`.
     fn template(enc: Self::Enc) -> Result<Template<Self, Self::Err>, Self::Err>;
 
+    /// Runs a decoded instruction's template with any profile-specific effects.
+    fn lift_instruction(
+        &mut self,
+        _enc: Self::Enc,
+        word: u32,
+        b: &mut Builder,
+        template: Template<Self, Self::Err>,
+    ) -> Result<(), Self::Err> {
+        template(word, b, self)
+    }
+
     /// Lifts a word no encoding matches as the CPU executes it (a reserved
     /// instruction exception, or a coprocessor no-op) and returns the
     /// encoding to record for it; `None` leaves the word a failure.
@@ -70,7 +81,7 @@ pub(crate) fn body<S: Profile>(
 ) -> Result<Body<S::Enc>, S::Err> {
     let enc = match S::decode(word) {
         Ok(enc) => {
-            S::template(enc)?(word, b, st)?;
+            st.lift_instruction(enc, word, b, S::template(enc)?)?;
             enc
         }
         Err(e) => S::reserved(st, b, word).ok_or(e)?,
@@ -90,7 +101,7 @@ pub(crate) fn body<S: Profile>(
                     S::slot_ok(senc)?;
                     encs.push(senc);
                     st.core().enter_delay_slot(b);
-                    sf(slot, b, st)?;
+                    st.lift_instruction(senc, slot, b, sf)?;
                 }
                 Err(e) => {
                     st.core().enter_delay_slot(b);
