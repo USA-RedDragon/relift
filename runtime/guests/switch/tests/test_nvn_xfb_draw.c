@@ -400,6 +400,54 @@ TEST(nvn_xfb_indirect_elements_instance_wrap_in_memory_capture) { indirect_insta
 TEST(nvn_xfb_indirect_arrays_instance_wrap_in_compute_geometry) { indirect_instance_range(true, false); }
 TEST(nvn_xfb_indirect_elements_instance_wrap_in_compute_geometry) { indirect_instance_range(true, true); }
 
+/* The heap continues past this pool. Reading just one element too far would still see valid host
+ * memory, but it is not part of the index buffer. */
+static void index_bounds(bool compute, bool expand)
+{
+    capture f = { 0 };
+    setup(&f);
+    if (!f.r.st)
+        return;
+    if (compute)
+        rl_st32(t_mem(), f.st.code[2] + 12, 3);
+    const uint16_t indices[] = { 0, 1, 2, 3, 4 };
+    uint32_t count = expand ? 4 : 3;
+    uint64_t offset = 0x10000 - 2 * count;
+    memcpy(t_mem() + f.at + offset, indices, sizeof indices);
+    nvn_cmd restart = { .op = NVN_CMD_SET_PRIMITIVE_RESTART, .x = { 0, 1, 42 } };
+    nvn_cmd begin = { .op = NVN_CMD_BEGIN_TRANSFORM_FEEDBACK };
+    nvn_cmd draw = { .op = NVN_CMD_DRAW_ELEMENTS, .x = { 0, expand ? 7 : 5, 1, count, f.gpu + offset } };
+    CHECK_EQ(nvn_draw_cmd(&f.r, &restart), RL_OK);
+    CHECK_EQ(nvn_draw_cmd(&f.r, &begin), RL_OK);
+    CHECK_EQ(nvn_draw_cmd(&f.r, &draw), RL_OK);
+    draw.x[4] += 2;
+    CHECK_EQ(nvn_draw_cmd(&f.r, &draw), RL_PENDING);
+    CHECK_EQ(f.r.c->pend.kind, RL_PEND_EXIT_PROCESS);
+    finish(&f);
+}
+
+TEST(nvn_index_bounds_primitive_expansion) { index_bounds(false, true); }
+TEST(nvn_index_bounds_restart_rewrite) { index_bounds(false, false); }
+TEST(nvn_index_bounds_compute_restart) { index_bounds(true, false); }
+
+TEST(nvn_index_bounds_indirect_first_must_stay_in_the_same_pool)
+{
+    capture f = { 0 };
+    setup(&f);
+    if (!f.r.st)
+        return;
+    const uint32_t indices[] = { 0, 1, 2 };
+    const uint32_t record[] = { 3, 1, 0x40000000, 0, 0 };
+    memcpy(t_mem() + f.at + 512, indices, sizeof indices);
+    memcpy(t_mem() + f.at + 544, record, sizeof record);
+    /* firstIndex advances 4 GiB into a different mapping (or wraps the address). */
+    nvn_cmd draw = { .op = NVN_CMD_DRAW_ELEMENTS_INDIRECT,
+                     .x = { 0, 4, 2, f.gpu + 512 - (1ull << 32), f.gpu + 544 } };
+    CHECK_EQ(nvn_draw_cmd(&f.r, &draw), RL_PENDING);
+    CHECK_EQ(f.r.c->pend.kind, RL_PEND_EXIT_PROCESS);
+    finish(&f);
+}
+
 static void restart_stop(bool conflict)
 {
     capture f = { 0 };
