@@ -75,6 +75,10 @@ bool nvn_vk_range_worker(void);
 bool nvn_spec_guard(nvn_effect effect);
 #define NVN_OWNER(what) nvn_spec_guard((nvn_effect){ .kind = NVN_REJECT, .why = (what) })
 
+/* Core logging can initialize configuration, append to the debug ring and
+ * call a host callback. Let serial replay emit the diagnostic instead. */
+#define NVN_OWNER_LOG(...) do { if (!NVN_OWNER("log diagnostic")) rl_log(__VA_ARGS__); } while (0)
+
 static inline uint64_t nvn_stat_add(uint64_t *counter, uint64_t delta)
 {
     if (nvn_spec_guard((nvn_effect){ .kind = NVN_COUNT, .count = { counter, delta } }))

@@ -1663,7 +1663,7 @@ VkPipeline nvn_pipe_graphics(const nvn_pipe_key *k)
         t_gfx_full = calloc(GFX_MEMO, sizeof *t_gfx_full);
     if (t_gfx_memo[i].p && t_gfx_memo[i].gen == gen && t_gfx_memo[i].len == len && !memcmp(t_gfx_memo[i].pk, pk, len)) {
         if (mode == 2 && t_gfx_full && memcmp(&t_gfx_full[i], k, sizeof *k))
-            rl_log(RL_LOG_WARN, "nvn", "packed pipeline key equal but whole key differs (memo %u)", i);
+            NVN_OWNER_LOG(RL_LOG_WARN, "nvn", "packed pipeline key equal but whole key differs (memo %u)", i);
         return t_gfx_memo[i].p;
     }
     VkPipeline p = graphics_made(k);

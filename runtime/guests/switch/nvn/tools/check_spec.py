@@ -23,9 +23,8 @@ TLS = {'rc_cur', 't_seg', 't_log', 't_cc', 'nvn_vk_call_seq_tl', 'nvn_range_read
 # Non-replay APIs: synchronization, allocation, diagnostics, queries, pure
 # helpers. Destination buffers and lock identities are part of the caller seal.
 EXTERNAL = set("""
-abort bcmp calloc clock_gettime fmodf free getenv malloc pthread_mutex_lock
+abort bcmp calloc clock_gettime fmodf fprintf free getenv malloc pthread_mutex_lock
 pthread_mutex_unlock pthread_rwlock_rdlock pthread_rwlock_unlock qsort realloc
-rl_cfg rl_clock_ns rl_data_sha256 rl_gpumem_on rl_log rl_prog_const_wants
 snprintf strcmp strcspn strlen strncmp strncpy
 """.split())
 
@@ -95,12 +94,18 @@ def scan(path, ir):
                         if not callbacks:
                             writes.add(('indirect', loc, callee))
                         calls.update(callbacks)
+                elif (path == ROOT / 'core/datacheck.c' and fn in
+                      ('__get_cpuid', '__get_cpuid_count', '__get_cpuid_max')
+                      and ' asm ' in line and r'\0A  cpuid\0A' in line):
+                    # Register-only CPU capability query. The reviewed IR
+                    # digest pins the exact assembly and operand constraints.
+                    pass
                 elif target and target[1] in targets:
                     calls.add('thunk:' + str(targets[target[1]]))
                 elif target and fn == 'nvn_vk_stage' and target[1] == '%stage':
                     pass  # every caller above contributes its callback
                 elif target and fn == 'nvn_worker_read':
-                    calls.add('worker_read_safe')
+                    calls.add('read:worker_read_safe')
                 else:
                     writes.add(('indirect', loc, '?'))
             if re.search(r'^  store |\b(?:atomicrmw|cmpxchg) |@llvm.mem(?:cpy|move|set)', line):
@@ -136,14 +141,26 @@ def main():
             file, name, digest = row.split()
             reviewed[file, name] = digest
     failures = []
-    for file in sorted(NVN.glob('nvn_*.c')):
+    # Compile every project dependency; an edge to a new translation unit
+    # stays unresolved (and fails) until that unit and its callees are reviewed.
+    units = sorted(NVN.glob('nvn_*.c'))
+    units.extend(ROOT / 'core' / name for name in ('log.c', 'datacheck.c', 'progconst.c', 'mods.c'))
+    byname = {}
+    for file in units:
+        label = file.name if file.parent == NVN else str(file.relative_to(ROOT))
         ir = compile_ir(file)
         if file.name == 'nvn_rec.c':
             table = next(line for line in ir.splitlines() if line.startswith('@nvn_rec_thunks = '))
             thunks = re.findall(r'ptr (null|@\w+)', table)
         for name, calls, writes, digest in scan(file, ir):
-            db[file.name, name] = calls, writes, digest
-    byname = {fn: (f, fn) for f, fn in db}
+            db[label, name] = calls, writes, digest
+        # A file-local definition cannot resolve a different unit's extern.
+        for definition in DEF.finditer(ir):
+            if not re.search(r'\b(internal|private)\b', definition[0].partition('@')[0]):
+                name = definition[1]
+                if name in byname:
+                    raise ValueError(f'duplicate external definition: {name}')
+                byname[name] = label, name
     seen = set()
     todo = [('nvn_vk.c', name) for name in ('par_job', 'nvn_spec_guard', 'nvn_vk_range_worker')]
     while todo:
@@ -171,8 +188,11 @@ def main():
                 if target == 'null':
                     failures.append(f'{file}:{fn}: no segment encoding for {callee}')
                     continue
-                callee = target[1:]
-            if (file, callee) in db:
+                todo.append(('nvn_rec.c', target[1:]))
+                continue
+            if callee == 'read:worker_read_safe':
+                todo.append(('nvn_vk.c', 'worker_read_safe'))
+            elif (file, callee) in db:
                 todo.append((file, callee))
             elif callee in byname:
                 todo.append(byname[callee])
