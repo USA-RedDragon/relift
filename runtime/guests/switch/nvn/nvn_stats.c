@@ -143,12 +143,16 @@ uint64_t nvn_stats_restart_count(uint32_t index)
 
 void nvn_stats_call(uint32_t slot)
 {
+    if (nvn_spec_guard((nvn_effect){ .kind = NVN_STAT_CALL, .stat = { slot, 0 } }))
+        return;
     if (slot < RL_NVN_SLOTS)
         __atomic_fetch_add(&st.calls[slot], 1, __ATOMIC_RELAXED);
 }
 
 void nvn_stats_cmd(uint32_t op, nvn_stats_event ev)
 {
+    if (nvn_spec_guard((nvn_effect){ .kind = NVN_STAT_CMD, .stat = { op, ev } }))
+        return;
     if (op < OPS && ev < NVN_STATS_EVENTS && nvn_stats_on())
         __atomic_fetch_add(&st.ops[op][ev], 1, __ATOMIC_RELAXED);
 }
@@ -225,3 +229,17 @@ bool nvn_stats_write(void)
     nvn_stats_print(f);
     return fclose(f) == 0;
 }
+
+#ifdef NVN_SPEC_CHECK
+uint64_t nvn_spec_stats(void)
+{
+    uint64_t h = 0;
+    SNAP(st.on);
+    SNAP(st.calls);
+    SNAP(st.ops);
+    SNAP(st.lookups);
+    SNAP(st.kind);
+    SNAP(st.driver_lookups);
+    return h;
+}
+#endif

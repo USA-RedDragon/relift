@@ -198,7 +198,7 @@ static VkPipeline peek(table *t, const void *key, size_t len, bool *record_draw)
     pthread_mutex_lock(&P.lock);
     entry *e = find_locked(t, key, len, h);
     VkPipeline p = e && e->state == 1 ? e->p : NULL;
-    if (record_draw && (!e || !e->drawn)) {
+    if (!nvn_vk_range_worker() && record_draw && (!e || !e->drawn)) {
         *record_draw = true;
         if (e)
             e->drawn = true;
@@ -220,10 +220,12 @@ static entry *claim(table *t, const void *key, size_t len, bool *mine)
     *mine = false;
     /* a thread preparing a range takes only a made pipeline: it never claims, makes or waits for one, so a make it
      * could not finish is never recorded as failed for the replay thread */
-    if (nvn_vk_range_worker() && (!e || e->state != 1)) {
+    if (nvn_vk_range_worker()) {
+        bool ready = e && e->state == 1;
         pthread_mutex_unlock(&P.lock);
-        nvn_vk_range_fail("a pipeline to make");
-        return NULL;
+        if (!ready)
+            NVN_OWNER("a pipeline to make");
+        return ready ? e : NULL;
     }
     uint32_t held = 0;
     if (!e) {
@@ -1038,7 +1040,7 @@ static VkPipeline library(table *t, const void *key, size_t len, VkGraphicsPipel
     entry *e = claim(t, key, len, &mine);
     if (!e)
         return NULL;
-    if (!mine)
+    if (!mine || nvn_vk_range_worker())
         return e->p;
     bool stages = part == VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT ||
                   part == VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT;
@@ -1496,6 +1498,8 @@ typedef struct exe_stat {
 
 void nvn_pipe_stats_log(VkPipeline p, const char *vs, const char *fs)
 {
+    if (nvn_vk_range_worker())
+        return;
     typedef VkResult (*props_fn)(VkDevice, const void *, uint32_t *, exe_props *);
     typedef VkResult (*stats_fn)(VkDevice, const exe_info *, uint32_t *, exe_stat *);
     static props_fn pf;
@@ -1756,6 +1760,12 @@ static VkPipeline draw_variant(const nvn_pipe_key *k, uint32_t stage, const stag
     entry *exact = find_locked(t, sk, sizeof *sk, eh);
     entry *fallback = find_locked(t, &generic, sizeof generic, gh);
     VkPipeline ready = exact && exact->p ? exact->p : fallback ? fallback->p : NULL;
+    if (nvn_vk_range_worker()) {
+        pthread_mutex_unlock(&P.lock);
+        if (!ready)
+            NVN_OWNER("a shader variant to make");
+        return ready;
+    }
     bool specialize = ready && !exact;
     bool use_generic = fallback && fallback->state != 2 && (!exact || exact->state == 2);
     entry *chosen = use_generic ? fallback : exact;
@@ -1794,11 +1804,12 @@ static VkPipeline draw_variant(const nvn_pipe_key *k, uint32_t stage, const stag
 
 static VkPipeline graphics_made(const nvn_pipe_key *k)
 {
-    maybe_save();
+    if (!nvn_vk_range_worker())
+        maybe_save();
     if (!P.gpl || k->mesh_mode || extra_stages(k) || k->capture_stats || k->shading_rate == 2) {
         bool mine;
         entry *e = claim(&P.full, k, sizeof *k, &mine);
-        if (!e || !mine)
+        if (!e || !mine || nvn_vk_range_worker())
             return e ? e->p : NULL;
         VkPipeline p = monolithic(k);
         finish(e, p);
@@ -1828,7 +1839,7 @@ static VkPipeline graphics_made(const nvn_pipe_key *k)
             libs[1 + s] = draw_variant(k, s, &sk, &rt, &path);
         else
             libs[1 + s] = s ? fragment_library(k) : vertex_library(k);
-        if (!t_quiet)
+        if (!nvn_vk_range_worker() && !t_quiet)
             nvn_vk_tline_variant(start, s, sk.m, hash_bytes(&sk, sizeof sk), path, k->alpha_to_coverage);
     }
     libs[3] = library(&P.fo, &fk, sizeof fk, VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT, k,
@@ -1837,7 +1848,7 @@ static VkPipeline graphics_made(const nvn_pipe_key *k)
         return NULL;
     bool mine;
     entry *e = claim(&P.full, libs, sizeof libs, &mine);
-    if (!e || !mine)
+    if (!e || !mine || nvn_vk_range_worker())
         return e ? e->p : NULL;
     VkPipelineLibraryCreateInfoKHR li = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LIBRARY_CREATE_INFO_KHR,
                                           .libraryCount = 4,
@@ -1856,7 +1867,8 @@ static VkPipeline graphics_made(const nvn_pipe_key *k)
 static VkPipeline compute_in(table *t, VkPipelineLayout layout, nvn_shader_id m, uint32_t n,
                              const VkSpecializationMapEntry *map, const uint32_t *vals)
 {
-    maybe_save();
+    if (!nvn_vk_range_worker())
+        maybe_save();
     stage_key sk;
     memset(&sk, 0, sizeof sk);
     sk.m = m;
@@ -1865,7 +1877,7 @@ static VkPipeline compute_in(table *t, VkPipelineLayout layout, nvn_shader_id m,
     memcpy(sk.val, vals, n * sizeof sk.val[0]);
     bool mine;
     entry *e = claim(t, &sk, sizeof sk, &mine);
-    if (!e || !mine)
+    if (!e || !mine || nvn_vk_range_worker())
         return e ? e->p : NULL;
     VkShaderModule handle = nvn_module_acquire(m);
     if (!handle) {
@@ -1994,7 +2006,7 @@ static bool record(const nvn_pipe_rec *rec)
     entry *e = claim(&P.seen, rec, sizeof *rec, &mine);
     if (e)
         recent[next++ % 32] = *rec;
-    if (!e || !mine)
+    if (!e || !mine || nvn_vk_range_worker())
         return false;
     finish(e, NULL);
     pthread_mutex_lock(&P.lock);

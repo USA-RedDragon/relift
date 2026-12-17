@@ -162,6 +162,8 @@ static void make_dir(const char *path)
 
 bool nvn_diff_on(void)
 {
+    if (nvn_vk_range_worker())
+        return df.on;
     if (df.parsed)
         return df.on;
     df.parsed = true;

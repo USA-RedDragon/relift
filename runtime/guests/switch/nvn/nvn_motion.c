@@ -958,7 +958,14 @@ void nvn_motion_jitter_viewports(const nvn_gfx *st, VkViewport *vp, uint32_t n, 
                     J.px[1] * fabsf(vp[0].height) / (float)M.crop[3] };
     nvn_motion_shift_viewports(vp, n, px, scene);
     if (scene)
-        J.applied++;
+        nvn_stat_add(&J.applied, 1);
+}
+
+bool nvn_motion_active(void)
+{
+    /* Object capture uses the live choice even in lean mode. Include the latched choice
+     * and unfinished frame too: changing settings does not retire those mid-frame. */
+    return rl_motion_wanted() || want_now || M.in_scene || M.ui_token || U.active || U.pass_native || J.on;
 }
 
 void nvn_motion_draw(replay *r, bool depth_test, uint32_t vk_compare, bool blend, uint32_t count)
@@ -1779,3 +1786,12 @@ void nvn_motion_present(replay *r, const vimg *target, const uint32_t rect[4], u
         M.since_log = M.frames;
     }
 }
+
+#ifdef NVN_SPEC_CHECK
+uint64_t nvn_spec_motion(void)
+{
+    uint64_t h = 0;
+    SNAP(J.applied);
+    return h;
+}
+#endif

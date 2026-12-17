@@ -690,7 +690,7 @@ void nvn_vk_range_hazard(uint32_t kind);
 #define NVN_VK_VARENA ((VkBuffer)(uintptr_t)0xfff6000000000000ull)
 VkBuffer nvn_vk_arena_buf(void);
 /** @brief Whether the calling thread prepares a replay range (not the replay's own replay). */
-bool nvn_vk_range_worker(void);
+bool nvn_draw_owner_stats(void);
 /**
  * @brief On a thread preparing a range: the range needs the replay thread for why (it is replayed there); returns the
  * non-RL_OK code that ends the range's command, with no stop, report or flush (those are the replay thread's).
@@ -700,14 +700,22 @@ int nvn_vk_range_fail(const char *why);
  * @brief RL_PENDING (a command that cannot go on now) from file:line; on a thread preparing a range, the range fails
  * naming the place, so a refused range is never unexplained. NVN_PENDING() is it at the caller.
  */
-int nvn_vk_pending_at(const char *file, int line);
-#define NVN_PENDING() nvn_vk_pending_at(__FILE__, __LINE__)
+#define NVN_LINE_STR_(n) #n
+#define NVN_LINE_STR(n) NVN_LINE_STR_(n)
+#define NVN_PENDING() nvn_vk_range_fail("not ready at " __FILE__ ":" NVN_LINE_STR(__LINE__))
 /** @brief Where the calling thread's range starts in the arena it uploads to (0 on a range worker's window). */
 uint64_t nvn_vk_range_arena_base(void);
 /** @brief The batch slot the calling thread's draws make sets for: its range's, or the batch's. */
 uint32_t nvn_vk_range_slot(void);
 /** @brief A thread begins preparing a range: its draw memos (the set memo) start empty (nvn_draw.c). */
 void nvn_draw_range_begin(void);
+/** @brief Replay-owner preflight: these draw features keep state outside a disposable segment. */
+bool nvn_scene_asked(void);
+bool nvn_motion_active(void);
+bool nvn_draw_tracing(void);
+/** @brief Status copies queued in the recording slot, one per compute-backed mesh draw. */
+uint32_t *nvn_vk_mesh_status_count(void);
+void nvn_draw_mesh_status_copy(VkBuffer mesh, VkBuffer status);
 /**
  * @brief Joins a range's upload window into the batch's arena, where a serial replay would have put it (the next
  * RANGE_ALIGN boundary), with the same dirty tracking, and moves every reference to it in seg's calls to the arena.
@@ -756,7 +764,7 @@ static inline void nvn_vk_note_call(unsigned cmd)
 {
     __atomic_fetch_add(nvn_vk_call_seq_at(), 1, __ATOMIC_RELAXED);
     if (__builtin_expect(nvn_vk_count_on != 0, 0))
-        __atomic_fetch_add(&nvn_vk_calls[cmd], 1, __ATOMIC_RELAXED);
+        nvn_stat_add(&nvn_vk_calls[cmd], 1);
 }
 
 static inline void (*nvn_vk_fn(unsigned cmd))(void)
@@ -828,11 +836,7 @@ typedef struct nvn_s1_counts {
     uint64_t conservative_fallback; /**< Recorded triangle draws with potentially wider conservative coverage. */
 } nvn_s1_counts;
 extern nvn_s1_counts nvn_s1;
-static inline uint64_t nvn_s1_add(uint64_t *counter)
-{
-    return __atomic_fetch_add(counter, 1, __ATOMIC_RELAXED);
-}
-#define NVN_S1_ADD(f) nvn_s1_add(&nvn_s1.f)
+#define NVN_S1_ADD(f) nvn_stat_add(&nvn_s1.f, 1)
 
 typedef struct nvn_gfx {
     uint64_t texture_pool, sampler_pool;
@@ -1081,6 +1085,9 @@ struct nvn_sched_item;
 /** @brief Apply a prefix of store-only commands, stopping at the first failed store or non-store. */
 uint32_t nvn_state_packet(replay *r, const struct nvn_sched_item *items, uint32_t n, int *rc);
 
+/** @brief Test hook: run a single scissor range on the fake recorder and expose the worker's segment. */
+int nvn_vk_test_scissor_range(const replay *r, uint32_t width, nvn_rec_seg **seg);
+
 /**
  * @brief Runs a transform feedback command (nvn_xfb.c): the buffer binds, Begin, End, Pause, Resume and
  * DrawTransformFeedback; NVN_UNHANDLED for any other.
@@ -1216,6 +1223,21 @@ void nvn_trace_command(replay *r, const nvn_cmd *e, bool done);
 const char *nvn_draw_last(void);
 /** @brief Notes the kind and the first n program keys (NULL for a stage with none) of the draw or dispatch being recorded. */
 void nvn_draw_note(const char *kind, const char *const *keys, uint32_t n);
+/** @brief Raw data for the last draw or dispatch, owned by its recording context. */
+typedef struct {
+    const char *kind;
+    uint32_t n;
+    char key[NVN_STAGES][9];
+    bool mesh;
+    struct {
+        uint64_t addr;
+        uint32_t size, w[4];
+        struct {
+            uint64_t addr, size;
+        } slot[4];
+    } c1[NVN_STAGES];
+} nvn_draw_note_state;
+nvn_draw_note_state *nvn_vk_draw_note(void);
 /** @brief How many times a note was turned into text: for tests that recording a draw formats nothing. */
 uint64_t nvn_draw_note_formats(void);
 /** @brief Keeps command e in the GPU trace's list of the present's commands (RELIFT_NVN_GPU_TRACE). */
@@ -1655,6 +1677,9 @@ void nvn_vk_midpass_force(int on);
  * 32-bit words each (missing components 0, 0, 1; signed formats sign-extended) into out (nvn_draw.c).
  */
 void nvn_expand_integer(const uint8_t *src, uint64_t stride, VkFormat f, uint64_t n, uint32_t *out);
+/** @brief Stage one expanded integer attribute from a bound vertex stream. */
+int nvn_draw_stage_integer(replay *r, uint32_t stream, uint32_t offset, uint32_t stride, VkFormat format, uint64_t n,
+                           uint64_t *off);
 /**
  * @brief Submits what is recorded (by any replay) and waits for it; the arena is free again
  * after. With nothing recorded, it frees what a command put in the arena
@@ -2566,7 +2591,7 @@ void nvn_texset_words_stats(uint64_t out[4]);
 /** @brief Instructions the calling thread retired so far (a per-thread hardware counter), 0 where the host has none. */
 uint64_t nvn_vk_thread_insns(void);
 /** @brief The bank kind of the next bank upload, for the hash counts. */
-extern uint32_t nvn_bank_kind;
+extern _Thread_local uint32_t nvn_bank_kind;
 /** @brief The calling thread's L1 data read misses and last-level cache misses so far (zeros where there are no counters). */
 void nvn_vk_thread_misses(uint64_t out[2]);
 /** @brief RELIFT_NVN_DRAW_PHASES=1: logs per present the instructions of each phase of a draw and how often its inputs changed. */
@@ -2707,6 +2732,7 @@ void nvn_dlss_slot(uint32_t slot);
  * (the report is the value then the timestamp); a counter no reset covers or
  * a draw has run on stops, since the host device does not count.
  */
+int nvn_draw_range_cmd(replay *r, const nvn_cmd *e);
 int nvn_draw_cmd(replay *r, const nvn_cmd *e);
 struct nvn_pipe_key;
 /** @brief The fixed-function part of a draw's pipeline key from r's draw state (as a draw makes it); for tests. */
@@ -3019,6 +3045,8 @@ void nvn_counters_overwrite(uint64_t guest, uint64_t size);
 /** @brief Forward pending values, waiting only for unknown reports read. Up to 16 bytes or 4 words. */
 bool nvn_counters_forward(replay *r, uint64_t guest, unsigned n, uint8_t *dst, unsigned *mask);
 bool nvn_counters_read_words(replay *r, uint64_t guest, unsigned n, uint32_t *words, unsigned *mask);
+/** @brief Raw report overlap for the worker read guard, including its unjoined events. */
+bool nvn_counters_overlap(uint64_t guest, uint64_t size);
 /**
  * @brief Whether work recorded into the open batch or still in flight may write guest bytes [guest, guest + size)
  * (nvn_vk_mark_write and the write ranges of nvn_vk_pending_write), so a read of them on the CPU must wait.
@@ -3046,8 +3074,8 @@ bool nvn_vk_recording_writes(uint64_t guest, uint64_t size);
  */
 bool nvn_draw_indirect_settle(replay *r, uint64_t guest, uint64_t size);
 /**
- * @brief Indirect draw settles since the start: [0] submitted and waited, [1] waited for batches in flight only, [2]
- * read at once.
+ * @brief Successful indirect draw settles since the start, not batch counts: [0] flush, [1] only in-flight writers,
+ * [2] no pending writer.
  */
 void nvn_draw_indirect_counts(uint64_t out[3]);
 /** @brief Logs nvn_draw_indirect_counts per present since the last report, when there were any. */

@@ -1005,6 +1005,8 @@ void nvn_span_cmd(uint32_t op) { t_op = op; }
 
 void nvn_span_wide(bool table, bool store, bool bindless)
 {
+    if (nvn_vk_range_worker())
+        return;
     if (sc_on <= 0 || !t_worker)
         return;
     if (store && t_ranged) {
@@ -1017,6 +1019,8 @@ void nvn_span_wide(bool table, bool store, bool bindless)
 
 void nvn_span_touch(uint64_t guest, uint64_t size)
 {
+    if (nvn_vk_range_worker())
+        return;
     if (sc_on <= 0 || !t_worker || !t_seq || !guest)
         return;
     atomic_fetch_add_explicit(&SC.touches, 1, memory_order_relaxed);

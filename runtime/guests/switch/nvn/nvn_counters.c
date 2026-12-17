@@ -194,7 +194,7 @@ static uint64_t cc_fails[NVN_CC_FAIL_KINDS];
 static bool cc_fail(uint32_t why)
 {
     if (!t_cc->failed)
-        __atomic_fetch_add(&cc_fails[why], 1, __ATOMIC_RELAXED);
+        nvn_stat_add(&cc_fails[why], 1);
     t_cc->failed = true;
     return false;
 }
@@ -1048,6 +1048,18 @@ bool nvn_counters_store_span(replay *r, uint64_t guest, uint64_t size, uint32_t 
 
 bool nvn_counters_report_due(uint64_t guest, uint64_t size)
 {
+    return nvn_range_read_guard ? !nvn_worker_read(guest, size) : nvn_counters_overlap(guest, size);
+}
+
+bool nvn_counters_overlap(uint64_t guest, uint64_t size)
+{
+    /* A range's timestamps and values reach rps only at join. Resets have no output. */
+    if (t_cc)
+        for (uint32_t i = 0; i < t_cc->n; i++) {
+            const event *e = &t_cc->ev[i];
+            if (e->report && e->addr < guest + size && guest < e->addr + 16)
+                return true;
+        }
     bool due = false;
     /* A lost device completes nothing: no report is due, and the stop that follows reads no batch state. */
     if (nvn_vk_lost_text())
@@ -1068,6 +1080,8 @@ int nvn_counters_known(uint64_t guest, uint64_t *value)
 {
     int out = 0;
     *value = 0;
+    if (!nvn_worker_read(guest, 8))
+        return -1;
     pthread_mutex_lock(&rq.mu);
     /* The slots in stream order: the batches in flight by timeline value, then the one recorded into. */
     uint32_t order[NVN_SLOTS], n = 0;
@@ -2173,3 +2187,12 @@ int nvn_counters_order_check(const uint8_t *mem, uint64_t addr)
         }
     return 0;
 }
+
+#ifdef NVN_SPEC_CHECK
+uint64_t nvn_spec_counters(void)
+{
+    uint64_t h = 0;
+    SNAP(cc_fails);
+    return h;
+}
+#endif

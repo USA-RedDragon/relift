@@ -1943,7 +1943,7 @@ bool nvn_rec_bind_graphics(VkCommandBuffer cb, const struct nvn_pipe_key *k, con
     }
     a->len = len;
     give(VKG_vkCreateGraphicsPipelines, x_pipe_packed, a, sizeof(A_pipe_packed) + len);
-    pipes_made++;
+    nvn_stat_add(&pipes_made, 1);
     return true;
 }
 
@@ -2441,3 +2441,12 @@ uint32_t nvn_rec_test_hashes(uint64_t *out, uint32_t max)
 }
 
 void nvn_rec_stats_get(nvn_rec_stats *out) { *out = R.st; }
+
+#ifdef NVN_SPEC_CHECK
+uint64_t nvn_spec_recording(void)
+{
+    uint64_t h = 0;
+    SNAP(pipes_made);
+    return h;
+}
+#endif

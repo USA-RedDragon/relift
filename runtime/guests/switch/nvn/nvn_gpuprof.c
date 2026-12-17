@@ -437,6 +437,8 @@ void nvn_gpuprof_draw(const char *vs, const char *fs, uint32_t w, uint32_t h, ui
 
 void nvn_gpuprof_mark_kinds(void)
 {
+    if (nvn_vk_range_worker())
+        return;
     if (!nvn_gpuprof_active() || !gp.n[g.slot] || gp.n[g.slot] >= MARKS)
         return;
     char lab[LABEL];

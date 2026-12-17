@@ -40,6 +40,8 @@ static struct {
 
 VkDescriptorSetLayout nvn_empty_layout(void)
 {
+    if (!P.empty && NVN_OWNER("make an empty layout"))
+        return NULL;
     if (!P.empty) {
         VkDescriptorSetLayoutCreateInfo li = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
         if (VK(vkCreateDescriptorSetLayout)(g.dev, &li, NULL, &P.empty) != VK_SUCCESS)
@@ -50,6 +52,8 @@ VkDescriptorSetLayout nvn_empty_layout(void)
 
 VkDescriptorSetLayout nvn_pools_layout(void)
 {
+    if (!P.layout && NVN_OWNER("make a pool layout"))
+        return NULL;
     if (P.layout || P.failed)
         return P.layout;
     VkPhysicalDeviceVulkan12Properties p12 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES };
@@ -649,6 +653,8 @@ uint32_t nvn_pool_table_words(uint32_t *w, const nvn_pool_piece *pc, uint32_t n,
  */
 static bool write_slot(uint32_t slot)
 {
+    if (NVN_OWNER("update pool descriptors"))
+        return false;
     nvn_pools_hold();
     bool ok = write_slot_held(slot);
     nvn_pools_release();
@@ -684,6 +690,8 @@ static void pieces_dump(const nvn_pool_piece *pc, uint32_t n)
  * With no sp, the last table already holds this generation's sorted pieces in its CPU page state. */
 static bool write_pieces(uint32_t slot, nvn_span *sp, uint32_t n, uint64_t gen)
 {
+    if (NVN_OWNER("update pool descriptors"))
+        return false;
     uint64_t range = g.max_storage_range ? g.max_storage_range : UINT32_MAX;
     uint32_t cap = P.cap;
     nvn_pool_piece *pc = malloc(cap * sizeof *pc);
@@ -757,6 +765,8 @@ void (*nvn_pools_between_hook)(void);
 /** @brief write_slot with the pool table's read lock held (nvn_pools_hold). */
 static bool write_slot_held(uint32_t slot)
 {
+    if (NVN_OWNER("update pool descriptors"))
+        return false;
     uint32_t n = 0;
     /* The read lock covers the generation check through the driver update. Copy only the CPU
      * snapshot: nvn_pool_pt_slots reassigns descriptors for this slot's own previous page table.
@@ -776,6 +786,19 @@ static bool write_slot_held(uint32_t slot)
 
 VkDescriptorSet nvn_pools_set(uint32_t slot)
 {
+    if (nvn_vk_range_worker()) {
+        uint64_t gen = nvn_pool_generation();
+        if (!P.layout || P.failed || slot >= NVN_SLOTS || !P.set[slot] ||
+            (P.written[slot] && P.gen[slot] != gen)) {
+            NVN_OWNER("stale pool descriptors");
+            return NULL;
+        }
+        /* A virgin batch slot already owns a stable VkDescriptorSet. Encoding
+         * its handle needs no writes; initialize it on the owner before the
+         * recorder sees the segment. Never reuse a stale written generation. */
+        nvn_spec_guard((nvn_effect){ .kind = NVN_POOL_BIND, .binding = { gen, slot } });
+        return P.set[slot];
+    }
     if (!nvn_pools_layout() || P.failed || slot >= NVN_SLOTS)
         return NULL;
     if ((!P.written[slot] || P.gen[slot] != nvn_pool_generation()) && !write_slot(slot))
@@ -795,3 +818,15 @@ void nvn_pools_counts(uint32_t *pieces, uint32_t *spans, uint32_t *dropped)
     *spans = P.spans;
     *dropped = P.dropped;
 }
+
+#ifdef NVN_SPEC_CHECK
+uint64_t nvn_spec_descriptors(void)
+{
+    uint64_t h = 0;
+    SNAP(P);
+    for (unsigned i = 0; i < NVN_SLOTS; i++) {
+        SNAP_ARRAY(P.pt[i].prev, P.pt[i].nprev);
+    }
+    return h;
+}
+#endif

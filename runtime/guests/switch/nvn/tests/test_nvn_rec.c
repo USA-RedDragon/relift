@@ -6,6 +6,7 @@
  * thread.
  */
 #include "nvn_async.h"
+#include "nvn_crumb.h"
 #include "nvn_priv.h"
 #include "nvn_rec.h"
 #include "nvn_vk.h"
@@ -17,6 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 /** @brief What the stand-in driver got: the hash of every call and its arguments, the calls, and where they ran. */
 static struct {
@@ -1045,6 +1047,107 @@ TEST(nvn_recorder_segments_joined_in_range_order_make_the_serial_calls)
     CHECK_EQ(s1.mismatches, s0.mismatches);
 }
 
+#if UINTPTR_MAX == UINT64_MAX
+static int gate_entered, gate_release;
+static uint32_t dispatch_x[2], dispatch_n;
+static uint64_t last_dispatch;
+
+static void gated_dispatch(VkCommandBuffer cb, uint32_t x, uint32_t y, uint32_t z)
+{
+    if (!x) {
+        __atomic_store_n(&gate_entered, 1, __ATOMIC_RELEASE);
+        while (!__atomic_load_n(&gate_release, __ATOMIC_ACQUIRE))
+            sched_yield();
+        return;
+    }
+    f_dispatch(cb, x, y, z);
+    if (dispatch_n < 2)
+        dispatch_x[dispatch_n++] = x;
+    last_dispatch = drv.calls;
+}
+
+TEST(nvn_recorder_preserves_a_queued_range_until_consumed)
+{
+    vkf_fns saved = g.fns;
+    VkCommandBuffer saved_cb = g.cb;
+    install();
+    SET(vkCmdDispatch, gated_dispatch);
+    g.cb = (VkCommandBuffer)H(0x77);
+    nvn_rec_test_mode(1, true);
+    nvn_rec_start(g.cb);
+    CHECK(nvn_rec_seg_ready());
+    nvn_vk_assume_recording(true);
+    nvn_vk_par_force(1, 0);
+    /* Warm up the real worker and borrow its now idle segment. */
+    static rl_ctx ctx;
+    static nvn_gfx st;
+    replay r = { .c = &ctx, .st = &st };
+    nvn_rec_seg *a, *next;
+    uint64_t t0, j0, t1, j1, t2, j2;
+    nvn_vk_par_counts(&t0, &j0);
+    CHECK_EQ(nvn_vk_test_scissor_range(&r, 11, &a), RL_OK);
+    CHECK_EQ(st.scissor.extent.width, 11u);
+    nvn_rec_drain();
+    nvn_vk_par_counts(&t1, &j1);
+    CHECK_EQ(j1, j0 + NVN_TEST_JOINS(1));
+    CHECK(a && nvn_rec_seg_done(a));
+    memset(&drv, 0, sizeof drv);
+    drv.main = pthread_self();
+    gate_entered = gate_release = dispatch_n = 0;
+    VK(vkCmdDispatch)(g.cb, 0, 1, 1);
+    nvn_rec_seg_reset(a, g.cb);
+    nvn_rec_seg_begin(a);
+    VK(vkCmdDispatch)(g.cb, 41, 1, 1);
+    VK(vkCmdDispatch)(g.cb, 42, 1, 1);
+    nvn_rec_seg_end();
+    uint64_t hash = nvn_rec_seg_hash(a);
+    CHECK(nvn_rec_seg_join(a));
+    time_t deadline = time(NULL) + 5;
+    while (!__atomic_load_n(&gate_entered, __ATOMIC_ACQUIRE) && time(NULL) < deadline)
+        sched_yield();
+    if (!__atomic_load_n(&gate_entered, __ATOMIC_ACQUIRE)) {
+        __atomic_store_n(&gate_release, 1, __ATOMIC_RELEASE);
+        CHECK(false);
+    }
+    bool pending = !nvn_rec_seg_done(a);
+    /* B is eligible for worker recording, but the scheduler must replay it in place. */
+    int rc = nvn_vk_test_scissor_range(&r, 22, &next);
+    uint32_t calls = nvn_rec_seg_calls(a);
+    uint64_t after = nvn_rec_seg_hash(a);
+    bool held = !nvn_rec_seg_done(a) && nvn_rec_seg_ok(a);
+    nvn_vk_par_counts(&t2, &j2);
+    __atomic_store_n(&gate_release, 1, __ATOMIC_RELEASE);
+    nvn_rec_drain();
+    CHECK(pending && held && next == a);
+    CHECK_EQ(calls, 2);
+    CHECK_EQ(after, hash);
+    CHECK_EQ(rc, RL_OK);
+    CHECK_EQ(st.scissor.extent.width, 22u);
+    CHECK_EQ(t2, t1);
+    CHECK_EQ(j2, j1);
+    CHECK(nvn_rec_seg_done(a));
+    CHECK_EQ(dispatch_n, 2);
+    CHECK_EQ(dispatch_x[0], 41);
+    CHECK_EQ(dispatch_x[1], 42);
+    CHECK_EQ(last_dispatch, 2);
+    CHECK_EQ(drv.barriers, 0);
+    CHECK_EQ(drv.calls, 2);
+    CHECK_EQ(drv.off_thread, 2);
+    /* Completion must re-enable the worker for a range of the same kind. */
+    CHECK_EQ(nvn_vk_test_scissor_range(&r, 33, &next), RL_OK);
+    CHECK_EQ(st.scissor.extent.width, 33u);
+    VK(vkEndCommandBuffer)(g.cb);
+    nvn_vk_par_counts(&t2, &j2);
+    CHECK_EQ(j2, j1 + NVN_TEST_JOINS(1));
+    CHECK_EQ(drv.barriers, 0);
+    nvn_vk_par_force(-1, 1);
+    nvn_vk_assume_recording(false);
+    nvn_rec_test_mode(-1, true);
+    g.cb = saved_cb;
+    g.fns = saved;
+}
+#endif
+
 static void seg_other_cb(nvn_rec_seg *s, VkCommandBuffer other)
 {
     nvn_rec_seg_begin(s);
@@ -1250,6 +1353,182 @@ TEST(nvn_recorder_segment_sets_reach_each_draw_as_made_in_place)
 }
 
 /* ---- Recording contexts: a thread that prepares a range records with a context of its own. ---- */
+
+TEST(nvn_recorder_counts_only_accepted_commands)
+{
+    nvn_stats_reset(NULL, true);
+    nvn_rctx *rc = nvn_vk_rctx_new();
+    CHECK(rc);
+    for (unsigned i = 0; i < 2; i++) {
+        nvn_vk_rctx_copy(rc, NULL);
+        nvn_vk_rctx_use(rc);
+        nvn_stats_begin();
+        nvn_stats_mark(NVN_STATS_PARTIAL);
+        nvn_stats_end(NVN_CMD_DRAW_ARRAYS, RL_OK, false);
+        if (!i)
+            nvn_vk_range_fail("discard after command");
+        nvn_vk_rctx_use(NULL);
+        CHECK_EQ(nvn_stats_count(NVN_CMD_DRAW_ARRAYS, NVN_STATS_PARTIAL), 0u);
+    }
+    nvn_vk_rctx_adopt(rc);
+    CHECK_EQ(nvn_stats_count(NVN_CMD_DRAW_ARRAYS, NVN_STATS_PARTIAL), 1u);
+    nvn_vk_rctx_free(rc);
+    nvn_stats_reset(NULL, false);
+}
+
+TEST(nvn_recorder_publishes_draw_history_only_on_adopt)
+{
+    nvn_rctx *rc = nvn_vk_rctx_new();
+    CHECK(rc);
+    const uint64_t seq = nvn_vk_submitted() + 1;
+    nvn_draw_batch *b = &nvn_recent_draws.batches[seq % (NVN_SLOTS + 1)];
+    nvn_draw_batch saved = *b;
+    *b = (nvn_draw_batch){0};
+    nvn_draw_crumb note = { .count = 1 };
+    nvn_draw_remember(&nvn_recent_draws, seq, &note);
+    nvn_draw_note("owner", NULL, 0);
+    for (unsigned i = 0; i < 2; i++) {
+        nvn_vk_rctx_copy(rc, NULL);
+        nvn_vk_rctx_use(rc);
+        for (uint32_t j = 0; j < NVN_DRAW_TAIL + 3; j++) {
+            note.count = 100 * (i + 1) + j;
+            nvn_draw_remember(&nvn_recent_draws, seq, &note);
+        }
+        nvn_draw_note(i ? "accepted" : "discarded", NULL, 0);
+        if (!i)
+            nvn_vk_range_fail("refused after recording draws");
+        nvn_vk_rctx_use(NULL);
+        CHECK_EQ(b->draws, 1u);
+        CHECK_EQ(b->tail[0].count, 1u);
+        CHECK(strcmp(nvn_draw_last(), "owner") == 0);
+    }
+    nvn_vk_rctx_adopt(rc);
+    CHECK_EQ(b->draws, NVN_DRAW_TAIL + 4u);
+    for (uint32_t j = 3; j < NVN_DRAW_TAIL + 3; j++)
+        CHECK_EQ(b->tail[(j + 1) % NVN_DRAW_TAIL].count, 200 + j);
+    CHECK(strcmp(nvn_draw_last(), "accepted") == 0);
+    nvn_draw_note("owner", NULL, 0);
+    *b = saved;
+    nvn_vk_rctx_free(rc);
+}
+
+TEST(nvn_recorder_refuses_breadcrumbs_before_reserving_a_marker)
+{
+    volatile uint32_t words[2] = {0};
+    nvn_crumb_test_attach(words);
+    nvn_crumb_test_force(1);
+    nvn_crumb_test_reset();
+    nvn_rctx *rc = nvn_vk_rctx_new();
+    CHECK(rc);
+    nvn_draw_crumb draw = { .count = 3 };
+    uint64_t first = nvn_crumb_before(NULL, 'd', &draw);
+    nvn_vk_rctx_use(rc);
+    uint64_t discarded = nvn_crumb_before(NULL, 'd', &draw);
+    nvn_vk_rctx_use(NULL);
+    uint64_t next = nvn_crumb_before(NULL, 'd', &draw);
+    nvn_crumb_test_attach(NULL);
+    nvn_crumb_test_force(-1);
+    CHECK_EQ(first, 1u);
+    CHECK_EQ(discarded, 0u);
+    CHECK_EQ(next, 2u);
+    CHECK(nvn_vk_rctx_failed(rc, NULL));
+    nvn_vk_rctx_free(rc);
+}
+
+TEST(nvn_recorder_refuses_alias_sync_before_mutating_image)
+{
+    nvn_rctx *rc = nvn_vk_rctx_new();
+    CHECK(rc);
+    vimg image = { .sync_pending = true, .used_present = UINT64_MAX, .hot_present = UINT64_MAX };
+    replay r = {0};
+    uint64_t lists, steps, after_lists, after_steps;
+    nvn_vk_alias_counts(&lists, &steps);
+    nvn_vk_rctx_use(rc);
+    vimg *v = nvn_vk_image_sync(&r, &image);
+    nvn_vk_rctx_use(NULL);
+    nvn_vk_alias_counts(&after_lists, &after_steps);
+    CHECK(image.sync_pending);
+    CHECK_EQ(image.alias_epoch, 0u);
+    CHECK_EQ(image.used_present, UINT64_MAX);
+    CHECK_EQ(image.hot_present, UINT64_MAX);
+    CHECK_EQ(after_lists, lists);
+    CHECK_EQ(after_steps, steps);
+    CHECK(!v && nvn_vk_rctx_failed(rc, NULL));
+    nvn_vk_rctx_copy(rc, NULL);
+    nvn_gfx st = { .ncolor = 1, .color = { { .v = &image } } };
+    r.st = &st;
+    VkRect2D area;
+    nvn_vk_rctx_use(rc);
+    bool began = nvn_vk_begin_rendering(&r, &area);
+    nvn_vk_rctx_use(NULL);
+    CHECK(!began && nvn_vk_rctx_failed(rc, NULL));
+    CHECK(image.sync_pending);
+    CHECK(nvn_vk_image_sync(&r, &image) == &image);
+    CHECK(!image.sync_pending);
+    CHECK(image.alias_epoch != 0);
+    free(image.aliases);
+    nvn_vk_rctx_free(rc);
+}
+
+static void status_draw(VkCommandBuffer cb, VkBuffer buf, VkDeviceSize off, uint32_t count, uint32_t stride)
+{
+    (void)buf;
+    (void)off;
+    (void)stride;
+    f_draw(cb, 3, count, 0, 0);
+}
+
+/* The compute-backed mesh draw records its status copy before the draw. Discard it,
+ * then join a fresh segment: both must address exactly the same next status word. */
+TEST(nvn_recorder_refusal_after_draw_mesh_status)
+{
+    vkf_fns saved = g.fns;
+    install();
+    SET(vkCmdDrawIndirect, status_draw);
+    nvn_rec_test_mode(1, true);
+    VkCommandBuffer cb = (VkCommandBuffer)H(0x95), saved_cb = g.cb;
+    g.cb = cb;
+    VkCommandBufferBeginInfo bi = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
+    VK(vkBeginCommandBuffer)(cb, &bi);
+    nvn_rec_start(cb);
+    nvn_rctx *rc = nvn_vk_rctx_new();
+    nvn_rec_seg *seg = nvn_rec_seg_new();
+    CHECK(rc && seg);
+    uint32_t before = *nvn_vk_mesh_status_count(), local[2], owner[2];
+    for (unsigned i = 0; i < 2; i++) {
+        nvn_vk_rctx_copy(rc, NULL);
+        nvn_rec_seg_reset(seg, cb);
+        nvn_vk_rctx_use(rc);
+        nvn_rec_seg_begin(seg);
+        nvn_draw_mesh_status_copy((VkBuffer)H(0xc00), (VkBuffer)H(0xc01));
+        VK(vkCmdDrawIndirect)(cb, (VkBuffer)H(0xc00), 0, 1, 16);
+        local[i] = *nvn_vk_mesh_status_count();
+        if (!i)
+            nvn_vk_range_fail("refused after a mesh draw");
+        nvn_rec_seg_end();
+        nvn_vk_rctx_use(NULL);
+        CHECK_EQ(nvn_rec_seg_calls(seg), 2u);
+        CHECK_EQ(nvn_vk_rctx_failed(rc, NULL), !i);
+        owner[i] = *nvn_vk_mesh_status_count();
+    }
+    CHECK(nvn_rec_seg_join(seg));
+    nvn_vk_rctx_adopt(rc);
+    nvn_rec_drain();
+    uint32_t after = *nvn_vk_mesh_status_count();
+    *nvn_vk_mesh_status_count() = before;
+    nvn_rec_seg_free(seg);
+    nvn_vk_rctx_free(rc);
+    VK(vkEndCommandBuffer)(cb);
+    g.cb = saved_cb;
+    nvn_rec_test_mode(-1, true);
+    g.fns = saved;
+    fprintf(stderr, "mesh before=%u local=%u,%u owner=%u,%u joined=%u\n", before, local[0], local[1], owner[0], owner[1], after);
+    CHECK_EQ(owner[0], before);
+    CHECK_EQ(owner[1], before);
+    CHECK_EQ(local[0], before + 1);
+    CHECK_EQ(local[1], before + 1);
+    CHECK_EQ(after, before + 1);
+}
 
 /** @brief A worker's range on its own context: the barrier and bind dedupe start from the copy it was handed. */
 static void *rctx_worker(void *arg)

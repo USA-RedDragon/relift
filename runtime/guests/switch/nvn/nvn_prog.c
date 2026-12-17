@@ -502,7 +502,7 @@ uint64_t nvn_v1_walks(void) { return __atomic_load_n(&v1_walks, __ATOMIC_RELAXED
 
 static uint64_t v1_code_extent(const uint8_t *c, uint64_t n)
 {
-    __atomic_add_fetch(&v1_walks, 1, __ATOMIC_RELAXED);
+    nvn_stat_add(&v1_walks, 1);
     uint64_t words = n / V1_BUNDLE * 3, end = 0;
     uint8_t *seen = calloc((size_t)(n / 8 + 1), 1);
     uint64_t *todo = malloc(sizeof *todo * 1024);
@@ -638,3 +638,12 @@ uint32_t nvn_program_sample_shading(uint64_t prog)
     nvn_program *p = (nvn_program *)nvn_obj_get(prog, NVN_PROGRAM);
     return p && (p->shading == 1 || p->shading == 2) ? p->shading : 0;
 }
+
+#ifdef NVN_SPEC_CHECK
+uint64_t nvn_spec_programs(void)
+{
+    uint64_t h = 0;
+    SNAP(v1_walks);
+    return h;
+}
+#endif

@@ -27,6 +27,8 @@
 #include <string.h>
 #include <time.h>
 
+_Thread_local bool (*nvn_range_read_guard)(uint64_t guest, uint64_t size);
+
 /** @brief One run of captured bytes: guest [addr, addr + size) at offset off of the capture's data. */
 typedef struct cap_run {
     uint64_t addr, size, off;
@@ -349,6 +351,8 @@ static bool rd_kept(uint64_t take, uint64_t guest, uint64_t n)
 
 void nvn_rd_note(const char *site, const uint8_t *mem, uint64_t guest, uint64_t n)
 {
+    if (nvn_vk_range_worker())
+        return;
     if (!nvn_rd_stats_env() || !n)
         return;
     uint32_t s = rd_slot(site);

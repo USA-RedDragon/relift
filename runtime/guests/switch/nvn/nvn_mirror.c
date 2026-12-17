@@ -404,6 +404,8 @@ static int check_env = -1;
 
 static int check_mode(void)
 {
+    if (nvn_vk_range_worker())
+        return check_env > 0 ? check_env : 0;
     if (check_env < 0) {
         const char *e = getenv("RELIFT_NVN_MEM_CHECK");
         check_env = !e || !*e || !strcmp(e, "0") ? 0 : !strcmp(e, "stop") ? 2 : 1;
@@ -437,6 +439,8 @@ static void violation(uint64_t *counter, const char *what, uint64_t guest)
 static pthread_once_t mi_once = PTHREAD_ONCE_INIT;
 
 /** @brief The lock is recursive: a sync that fills a slice completes the batch, which resets the staging under it. */
+static bool mi_ready;
+
 static void mi_init(void)
 {
     pthread_mutexattr_t a;
@@ -444,6 +448,7 @@ static void mi_init(void)
     pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE);
     pthread_mutex_init(&mi.lock, &a);
     pthread_mutexattr_destroy(&a);
+    __atomic_store_n(&mi_ready, true, __ATOMIC_RELEASE);
 }
 
 static bool grow(void **v, uint32_t n, uint32_t *cap, size_t each)
@@ -866,7 +871,10 @@ void nvn_mirror_free_late(nvn_import *im) { mirror_free(im, true); }
 
 bool nvn_mirror_buffer(const void *buf)
 {
-    pthread_once(&mi_once, mi_init);
+    if (!nvn_mirror_any())
+        return false;
+    if (!nvn_vk_range_worker())
+        pthread_once(&mi_once, mi_init);
     pthread_mutex_lock(&mi.lock);
     bool is = by_buf(buf) != NULL;
     pthread_mutex_unlock(&mi.lock);
@@ -1232,9 +1240,10 @@ static void map_dirty(void *user, uint64_t addr, uint64_t size)
 
 bool nvn_mirror_sync_idle(void)
 {
-    if (!mi.n && !rl_gpumem_on())
+    if (!mi.n && (nvn_vk_range_worker() || !rl_gpumem_on()))
         return true;
-    pthread_once(&mi_once, mi_init);
+    if (!nvn_vk_range_worker())
+        pthread_once(&mi_once, mi_init);
     pthread_mutex_lock(&mi.lock);
     /* nvn_mirror_sync would change nothing: no map change, no new writes, no fresh page bitmap, no check stop, and the
      * stamp it keeps is the current one */
@@ -1247,6 +1256,11 @@ bool nvn_mirror_sync_idle(void)
 
 bool nvn_mirror_sync(replay *r, bool may_flush)
 {
+    /* A discarded segment cannot own an epoch transition, even on a no-flush sync. */
+    if (nvn_vk_range_worker()) {
+        nvn_vk_range_fail("a mirror sync on a range worker");
+        return false;
+    }
     if (!mi.n && !rl_gpumem_on())
         return true;
     pthread_once(&mi_once, mi_init);
@@ -1386,9 +1400,12 @@ void nvn_mirror_supersede(uint64_t guest, uint64_t size)
 
 void nvn_mirror_written(uint64_t gpu, uint64_t size) { nvn_mirror_written_by(gpu, size, NVN_MW_OTHER); }
 
+/** The dirty spans, like the epoch, belong to the owner. A range cannot roll them back. */
+#define mirror_owner() (!NVN_OWNER("a mirror write mark on a range worker"))
+
 void nvn_mirror_written_by(uint64_t gpu, uint64_t size, int cause)
 {
-    if (!mi.n || !size)
+    if (!mi.n || !size || !mirror_owner())
         return;
     pthread_once(&mi_once, mi_init);
     pthread_mutex_lock(&mi.lock);
@@ -1407,7 +1424,7 @@ void nvn_mirror_written_by(uint64_t gpu, uint64_t size, int cause)
 
 void nvn_mirror_binding_by(uint64_t gpu, uint64_t size, int cause, bool marked)
 {
-    if (!mi.n || !size)
+    if (!mi.n || !size || !mirror_owner())
         return;
     pthread_once(&mi_once, mi_init);
     pthread_mutex_lock(&mi.lock);
@@ -1435,7 +1452,7 @@ void nvn_mirror_binding_by(uint64_t gpu, uint64_t size, int cause, bool marked)
 
 void nvn_mirror_written_guest(uint64_t guest, uint64_t size)
 {
-    if (!mi.n || !size)
+    if (!mi.n || !size || !mirror_owner())
         return;
     pthread_once(&mi_once, mi_init);
     pthread_mutex_lock(&mi.lock);
@@ -1471,7 +1488,7 @@ static bool all_logged(const char *key)
 
 void nvn_mirror_written_all(const char *key, uint32_t stage, uint32_t unmarked)
 {
-    if (!mi.n)
+    if (!mi.n || !mirror_owner())
         return;
     pthread_once(&mi_once, mi_init);
     pthread_mutex_lock(&mi.lock);
@@ -1512,7 +1529,8 @@ bool nvn_mirror_guest(uint64_t guest, uint64_t size)
 {
     if (!nvn_mirror_any() || !size)
         return false;
-    pthread_once(&mi_once, mi_init);
+    if (!nvn_vk_range_worker())
+        pthread_once(&mi_once, mi_init);
     pthread_mutex_lock(&mi.lock);
     bool in = false;
     for (uint32_t i = 0; i < mi.n && !in; i++)
@@ -1553,6 +1571,8 @@ uint64_t nvn_mirror_written_pages_address(void)
     uint64_t made = __atomic_load_n(&mi.pages_gpu, __ATOMIC_ACQUIRE);
     if (made)
         return made;
+    if (NVN_OWNER("make the mirror pages bitmap"))
+        return 0;
     pthread_once(&mi_once, mi_init);
     pthread_mutex_lock(&mi.lock);
     if (!mi.pages_gpu && g.ok) {
@@ -1618,7 +1638,7 @@ void nvn_mirror_marks_take(void (*each)(uint64_t gpu_page, void *user), void *us
 
 void nvn_mirror_written_marked(void)
 {
-    if (!mi.n)
+    if (!mi.n || !mirror_owner())
         return;
     pthread_once(&mi_once, mi_init);
     pthread_mutex_lock(&mi.lock);
@@ -1720,7 +1740,10 @@ static void coalesce(void)
 
 bool nvn_mirror_readback_pending(void)
 {
-    pthread_once(&mi_once, mi_init);
+    if (!nvn_vk_range_worker())
+        pthread_once(&mi_once, mi_init);
+    else if (!__atomic_load_n(&mi_ready, __ATOMIC_ACQUIRE))
+        return false;
     pthread_mutex_lock(&mi.lock);
     bool more = mi.cursor < mi.npending || mi.marked || mi.marked_sent;
     pthread_mutex_unlock(&mi.lock);
@@ -2449,7 +2472,10 @@ bool nvn_mirror_owed_at(uint64_t guest, uint64_t size)
         return true;
     if (!__atomic_load_n(&mi.nowed, __ATOMIC_ACQUIRE))
         return false;
-    pthread_once(&mi_once, mi_init);
+    if (!nvn_vk_range_worker())
+        pthread_once(&mi_once, mi_init);
+    else if (!__atomic_load_n(&mi_ready, __ATOMIC_ACQUIRE))
+        return false;
     pthread_mutex_lock(&mi.lock);
     bool in = false;
     for (uint32_t i = 0; i < mi.nowed && !in; i++)
@@ -2467,7 +2493,10 @@ void nvn_mirror_readback_seq(uint64_t seq) { mi.rec_seq_next = seq; }
 
 bool nvn_mirror_unsent_readback(void)
 {
-    pthread_once(&mi_once, mi_init);
+    if (!nvn_vk_range_worker())
+        pthread_once(&mi_once, mi_init);
+    else if (!__atomic_load_n(&mi_ready, __ATOMIC_ACQUIRE))
+        return false;
     pthread_mutex_lock(&mi.lock);
     bool unsent = mi.live_gen > mi.landed_gen && !mi.gen_sent;
     pthread_mutex_unlock(&mi.lock);
@@ -2807,6 +2836,8 @@ void nvn_mirror_invalidate(uint64_t guest, uint64_t size)
 
 void nvn_mirror_check_bind(const void *buf, uint64_t guest, uint64_t size)
 {
+    if (nvn_vk_range_worker())
+        return;
     if (!check_mode() || !size)
         return;
     pthread_once(&mi_once, mi_init);
@@ -2819,6 +2850,8 @@ void nvn_mirror_check_bind(const void *buf, uint64_t guest, uint64_t size)
 bool nvn_mirror_check_null(const char *what, const char *key, uint32_t stage, uint32_t slot, uint64_t gpu,
                            uint64_t size, const replay *r)
 {
+    if (nvn_vk_range_worker())
+        return false;
     if (!size || !check_mode() || !nvn_mirror_any())
         return false;
     bool null = gpu == 0;
@@ -2918,3 +2951,13 @@ void nvn_mirror_check_report(uint64_t frames)
                (unsigned long long)now.kept);
     last = now;
 }
+
+#ifdef NVN_SPEC_CHECK
+uint64_t nvn_spec_mirror(void)
+{
+    uint64_t h = 0;
+    SNAP(mi.chk);
+    SNAP(mi.check_first);
+    return h;
+}
+#endif
