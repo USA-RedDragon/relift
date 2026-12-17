@@ -46,6 +46,7 @@ pub mod paths;
 pub mod progname;
 pub mod projectfile;
 pub mod prompts;
+pub mod ps1;
 pub mod push;
 pub mod report;
 pub mod resources;

@@ -1606,6 +1606,7 @@ dependencies = [
  "relift-proc",
  "relift-progress",
  "relift-prompts",
+ "relift-ps1",
  "relift-rtcode",
  "relift-sms",
  "relift-sms-formats",

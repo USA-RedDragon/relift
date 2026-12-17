@@ -1131,6 +1131,7 @@ const CHARTERS: &[Charter] = &[
             "relift-rtcode",
             "relift-progress",
             "relift-prompts",
+            "relift-ps1",
             "relift-sms",
             "relift-sms-formats",
             "relift-switch",

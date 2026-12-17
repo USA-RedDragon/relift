@@ -68,6 +68,7 @@ relift-proc = { workspace = true }
 relift-rtcode = { workspace = true }
 relift-progress = { workspace = true }
 relift-prompts = { workspace = true }
+relift-ps1 = { path = "../guests/ps1/guest" }
 relift-sms = { workspace = true }
 relift-sms-formats = { workspace = true }
 relift-switch = { workspace = true }
