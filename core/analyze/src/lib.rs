@@ -725,13 +725,14 @@ pub fn address_taken(
     bookkeeping: &[Reg],
     preserved: &[Reg],
 ) -> BTreeSet<u64> {
-    let seeds = consts::in_states(
+    let seeds = consts::in_states_ignoring(
         &f.insts,
         &f.tables,
         f.entry,
         preserved,
         &BTreeSet::new(),
         &|_| None,
+        bookkeeping,
     );
     consts::code_addresses(module, granule, &f.insts, bookkeeping, &seeds)
 }
@@ -1212,9 +1213,15 @@ fn explore<T: Send>(
                         let kept: HashMap<u64, Option<Vec<Reg>>> =
                             calls.into_iter().map(|t| (t, lifter.kept_by(t))).collect();
                         let dead = dead_returns(fe, &ext.0);
-                        let seeds = consts::in_states(&ext.0, &ext.1, e, &preserved, &dead, &|t| {
-                            kept.get(&t).cloned().flatten()
-                        });
+                        let seeds = consts::in_states_ignoring(
+                            &ext.0,
+                            &ext.1,
+                            e,
+                            &preserved,
+                            &dead,
+                            &|t| kept.get(&t).cloned().flatten(),
+                            &bookkeeping,
+                        );
                         let new = new_entries(module, granule, &ext.0, &bookkeeping, &seeds);
                         let o = outline(e, kinds[&e], ext);
                         lifter.keep_from(group.get(k + 1).copied());

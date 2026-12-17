@@ -240,6 +240,18 @@ pub(crate) fn in_states(
     dead: &BTreeSet<u64>,
     kept_by: &dyn Fn(u64) -> Option<Vec<Reg>>,
 ) -> HashMap<u64, HashMap<Reg, u128>> {
+    in_states_ignoring(insts, tables, entry, preserved, dead, kept_by, &[])
+}
+
+pub(crate) fn in_states_ignoring(
+    insts: &BTreeMap<u64, Insn>,
+    tables: &BTreeMap<u64, Vec<u64>>,
+    entry: u64,
+    preserved: &[Reg],
+    dead: &BTreeSet<u64>,
+    kept_by: &dyn Fn(u64) -> Option<Vec<Reg>>,
+    ignored: &[Reg],
+) -> HashMap<u64, HashMap<Reg, u128>> {
     let mut ins: HashMap<u64, HashMap<Reg, u128>> = HashMap::new();
     ins.insert(entry, HashMap::new());
     let mut work = vec![entry];
@@ -262,7 +274,11 @@ pub(crate) fn in_states(
         let mut out = known;
         for inst in &b.insts {
             if let Op::Set(r, x) = &inst.op {
-                match vals[x.index()] {
+                match if ignored.contains(r) {
+                    None
+                } else {
+                    vals[x.index()]
+                } {
                     Some(c) => {
                         out.insert(*r, c);
                     }
