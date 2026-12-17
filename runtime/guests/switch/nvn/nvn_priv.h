@@ -2114,6 +2114,8 @@ uint64_t nvn_pool_memory(uint64_t pool, uint64_t *size);
  * finalized one (whose pages stay mapped).
  */
 bool nvn_pool_covers(uint64_t memory, uint64_t size);
+/** @brief Whether any live pool span resides in host memory. */
+bool nvn_pool_has_host(void);
 /**
  * @brief The guest address of texture d's storage: from its pool object while that lives (a virtual pool's mapping may
  * have moved it), else the address recorded when it was initialized if a live or kept pool span still covers the

@@ -3083,8 +3083,6 @@ void nvn_gpuprof_mark_kinds(void);
 void nvn_gpuprof_done(uint32_t s);
 /** @brief Release the slot's memory records without assigning time. */
 void nvn_gpuprof_abandon(uint32_t s);
-/** @brief Whether any live pool span resides in host memory. */
-bool nvn_pool_has_host(void);
 /** @brief Logs the ranking of the parts since the last report, per present over frames presents. */
 void nvn_gpuprof_report(double frames);
 /** @brief Whether RELIFT_NVN_VK_CALLS asks for the host Vulkan call timing (nvn_vkcalls.c). */
