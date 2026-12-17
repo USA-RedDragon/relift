@@ -961,7 +961,11 @@ test: $(TESTS) $(CRASH_TEST) $(FIBER_TESTS)
 	@for t in $(abspath $(TEST_RUN)); do \
 		echo "$$t"; "$$t" || { rc=$$?; echo "test binary failed: $$t (exit $$rc)"; exit $$rc; }; \
 	done
-	$(MAKE) --no-print-directory test-core-fixtures vk-tests vk-present compile-check-test
+	$(MAKE) --no-print-directory test-core-fixtures test-core-driver-cache vk-tests vk-present compile-check-test
+
+.PHONY: test-core-driver-cache
+test-core-driver-cache: $(CORE_TESTS)
+	sh core/tests/driver-cache-isolation.sh $(abspath $(CORE_TESTS))
 
 .PHONY: test-core-fixtures
 # Run the fixture consumers outside the source tree so relative paths cannot accidentally work.

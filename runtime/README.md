@@ -60,6 +60,13 @@ which link the host-portable part of the core (crash handler, fibers,
 scheduler), so they build for Windows (x86-64 and arm64), where the rest
 of the core is not ported yet; copy the `.exe` files over and run them.
 
+The Linux layer test runner uses a fresh `XDG_DATA_HOME` under `TMPDIR`
+(or the working directory if `TMPDIR` is unset), so the tests do not use your
+relift settings or driver cache. The runner removes that directory on exit.
+Run `make test-core-driver-cache` to check this isolation in a subprocess with
+a stand-in home, or `make test-core-fixtures` to check that the image-reference
+tests work outside the source directory.
+
 The build makes one archive per layer (`librelift_core.a`,
 `librelift_arm64.a`, `librelift_sm83.a`, `librelift_switch.a`, `librelift_switch_vk.a`, `librelift_arm32.a`, `librelift_mips.a`, `librelift_gb.a`, `librelift_gba.a`, `librelift_gb_exact.a`, `librelift_gba_run.a`, `librelift_n64.a`, `librelift_n64_run.a`, `librelift_sms.a`, `librelift_nds.a`), the whole runtime as
 `librelift_rt.a` and `librelift_rt.so` (or `.dylib`) built with

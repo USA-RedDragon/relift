@@ -22,6 +22,48 @@
 #include <time.h>
 #include <unistd.h>
 
+#if defined(__linux__) && !defined(__ANDROID__)
+#include <ftw.h>
+#include <limits.h>
+
+static char g_test_data[PATH_MAX];
+static pid_t g_test_data_owner;
+
+static int remove_test_data_entry(const char *path, const struct stat *st, int flags, struct FTW *ftw)
+{
+    (void)st;
+    (void)flags;
+    (void)ftw;
+    return remove(path);
+}
+
+static void remove_test_data(void)
+{
+    /* A forked test can call exit; only the runner owns the shared directory. */
+    if (getpid() == g_test_data_owner && nftw(g_test_data, remove_test_data_entry, 16, FTW_DEPTH | FTW_PHYS))
+        perror("removing relift test data");
+}
+
+static bool isolate_test_data(void)
+{
+    const char *tmp = getenv("TMPDIR");
+    char parent[PATH_MAX];
+    if (!realpath(tmp && *tmp ? tmp : ".", parent))
+        return false;
+    int n = snprintf(g_test_data, sizeof g_test_data, "%s/relift-test-data.XXXXXX", parent);
+    if (n < 0 || (size_t)n >= sizeof g_test_data || !mkdtemp(g_test_data))
+        return false;
+    g_test_data_owner = getpid();
+    if (atexit(remove_test_data) != 0) {
+        remove_test_data();
+        return false;
+    }
+    /* Host library loading can initialize the driver cache in any test. Keep
+     * both it and settings out of the user's data directory from startup. */
+    return setenv("XDG_DATA_HOME", g_test_data, 1) == 0;
+}
+#endif
+
 #if defined(__APPLE__)
 #include <mach-o/dyld.h>
 #include <spawn.h>
@@ -352,6 +394,12 @@ static void missing_adapter(const char *name)
 
 int main(int argc, char **argv)
 {
+#if defined(__linux__) && !defined(__ANDROID__)
+    if (!isolate_test_data()) {
+        fprintf(stderr, "relift runtime tests: cannot create a private XDG_DATA_HOME under TMPDIR or the working directory\n");
+        return 1;
+    }
+#endif
     int run = 0, failed = 0;
     bool nofork = getenv("RELIFT_TEST_NOFORK") != NULL;
     const char *only = getenv(ONE_ENV);
