@@ -1246,8 +1246,8 @@ VkImageSubresourceRange nvn_vk_barrier_range(const vimg *v);
 
 /** @brief The linear or sRGB twin of an 8-bit color format, which a texture view may name for a render target of the other; VK_FORMAT_UNDEFINED for any other format. */
 VkFormat nvn_vk_color_twin(VkFormat f);
-/** @brief Widens n 8-bit indices to 16 bits for the host device, which has no 8-bit index type; with restart, the 8-bit restart index 0xff becomes the 16-bit one, 0xffff. */
-void nvn_widen_indices(const uint8_t *src, uint32_t n, bool restart, uint16_t *dst);
+/** @brief Widens n 8-bit indices to 16 bits for the host device, which has no 8-bit index type; with restart, the 8-bit restart index (marker, in 8 bits) becomes the 16-bit one, 0xffff. */
+void nvn_widen_indices(const uint8_t *src, uint32_t n, bool restart, uint32_t marker, uint16_t *dst);
 int32_t nvn_vk_mem_type(uint32_t bits, VkMemoryPropertyFlags want);
 /**
  * @brief The first memory type of bits that is neither device-local nor in a device-local heap (system memory the device
@@ -2719,6 +2719,17 @@ uint64_t nvn_prim_expand_max(uint32_t count);
  */
 uint32_t nvn_prim_expand(uint32_t mode, const void *idx, uint32_t itype, uint32_t count, bool restart, bool guest_last,
                          bool host_last, uint32_t *out);
+/** @brief The bits an index of itype (0, 1, 2: 8, 16, 32 bits) has: restart compares an index in its own width. */
+uint32_t nvn_index_mask(uint32_t itype);
+/** @brief nvn_prim_expand with the restart index the game set: an index equal to marker (in the index's width) ends the primitive. */
+uint32_t nvn_prim_expand_marker(uint32_t mode, const void *idx, uint32_t itype, uint32_t count, bool restart,
+                                uint32_t marker, bool guest_last, bool host_last, uint32_t *out);
+/**
+ * @brief Copies count indices of type itype to out as 32-bit ones with each index equal to marker (in the index's
+ * width) written as 0xffffffff, the host's restart index for 32-bit indices. False when an index that is not the marker
+ * is already 0xffffffff (32-bit data): the host would take it for a restart, so the draw has to be split there.
+ */
+bool nvn_restart_rewrite(const void *idx, uint32_t itype, uint32_t count, uint32_t marker, uint32_t *out);
 /** @brief What of an expanded draw decides whether its list is exact (nvn_prim_inexact). */
 typedef struct nvn_prim_draw {
     /** @brief The rasterizer fills polygons (not the line or point polygon mode). */

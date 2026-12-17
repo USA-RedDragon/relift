@@ -478,6 +478,71 @@ TEST(nvn_prim_quad_strip_and_restarted_polygons_cover_what_their_triangles_do)
     rig_down(&k);
 }
 
+TEST(nvn_prim_restart_by_an_arbitrary_marker_draws_what_split_draws_do)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes))
+        return;
+    static rig k;
+    CHECK(rig_up(&k));
+    static uint32_t ref[SIDE * SIDE], got[SIDE * SIDE];
+    uint32_t idx[3 * MAXV];
+    vtx two[10];
+    for (uint32_t i = 0; i < 5; i++) {
+        two[i] = pentagon[i];
+        two[i].x = pentagon[i].x * 0.45f - 0.5f;
+    }
+    for (uint32_t i = 0; i < 4; i++)
+        two[5 + i] = quads[4 + i];
+    two[9] = quads[0];
+    how list = { VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, VK_CULL_MODE_NONE, false, false };
+    static const uint32_t fans[15] = { 0, 1, 2, 0, 2, 3, 0, 3, 4, 5, 6, 7, 5, 7, 8 };
+    CHECK(render(&k, &list, two, 10, fans, 15, ref));
+    CHECK(lit(ref) > 0);
+    /* half-word indices cut by 0x1234, and byte indices cut by 0x80: all-ones are ordinary vertices there */
+    static const uint16_t h[12] = { 0, 1, 2, 3, 4, 0x1234, 5, 6, 7, 8, 0x1234, 9 };
+    uint32_t n = nvn_prim_expand_marker(NVN_DRAW_POLYGON, h, 1, 12, true, 0x1234, false, false, idx);
+    CHECK_EQ(n, 15u);
+    CHECK(render(&k, &list, two, 10, idx, n, got));
+    uint32_t off = 0;
+    for (uint32_t i = 0; i < SIDE * SIDE; i++)
+        off += ref[i] != got[i];
+    CHECK_EQ(off, 0u);
+    static const uint8_t b[12] = { 0, 1, 2, 3, 4, 0x80, 5, 6, 7, 8, 0x80, 9 };
+    n = nvn_prim_expand_marker(NVN_DRAW_POLYGON, b, 0, 12, true, 0x80, false, false, idx);
+    CHECK_EQ(n, 15u);
+    CHECK(render(&k, &list, two, 10, idx, n, got));
+    off = 0;
+    for (uint32_t i = 0; i < SIDE * SIDE; i++)
+        off += ref[i] != got[i];
+    CHECK_EQ(off, 0u);
+    /* the rewrite to the host sentinel keeps each real index: a list drawn from 32-bit data has no sentinel at all */
+    uint32_t w[12];
+    CHECK(nvn_restart_rewrite(h, 1, 12, 0x1234, w));
+    CHECK_EQ(w[5], 0xffffffffu);
+    CHECK_EQ(w[10], 0xffffffffu);
+    n = nvn_prim_expand_marker(NVN_DRAW_POLYGON, w, 2, 12, true, 0xffffffffu, false, false, idx);
+    CHECK_EQ(n, 15u);
+    static const uint32_t custom[] = { 0, 1, 2, 3, 4, 0xabcd1234u, 5, 6, 7, 8, 0xabcd1234u, 9 };
+    n = nvn_prim_expand_marker(NVN_DRAW_POLYGON, custom, 2, 12, true, 0xabcd1234u, false, false, idx);
+    CHECK_EQ(n, 15u);
+    CHECK(render(&k, &list, two, 10, idx, n, got));
+    off = 0;
+    for (uint32_t i = 0; i < SIDE * SIDE; i++)
+        off += ref[i] != got[i];
+    CHECK_EQ(off, 0u);
+    static const uint8_t with_nine[12] = { 0, 1, 2, 3, 4, 9, 5, 6, 7, 8, 9, 9 };
+    static const uint32_t joined[] = { 0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 9, 0, 9, 5,
+                                       0, 5, 6, 0, 6, 7, 0, 7, 8, 0, 8, 9, 0, 9, 9 };
+    n = nvn_prim_expand_marker(NVN_DRAW_POLYGON, with_nine, 0, 12, false, 9, false, false, idx);
+    CHECK_EQ(n, sizeof joined / sizeof joined[0]);
+    CHECK(!memcmp(idx, joined, sizeof joined));
+    CHECK(render(&k, &list, two, 10, joined, n, ref));
+    CHECK(render(&k, &list, two, 10, idx, n, got));
+    CHECK(!memcmp(ref, got, sizeof got));
+    rig_down(&k);
+}
+
 TEST(nvn_prim_line_loop_draws_its_strip_and_closes)
 {
     nvn_probes probes;

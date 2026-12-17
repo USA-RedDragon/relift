@@ -63,9 +63,34 @@ static uint32_t tri(uint32_t *out, uint32_t n, uint32_t a, uint32_t b, uint32_t 
 uint32_t nvn_prim_expand(uint32_t mode, const void *idx, uint32_t itype, uint32_t count, bool restart, bool guest_last,
                          bool host_last, uint32_t *out)
 {
+    return nvn_prim_expand_marker(mode, idx, itype, count, restart, 0xffffffffu, guest_last, host_last, out);
+}
+
+uint32_t nvn_index_mask(uint32_t itype) { return itype == 0 ? 0xffu : itype == 1 ? 0xffffu : 0xffffffffu; }
+
+bool nvn_restart_rewrite(const void *idx, uint32_t itype, uint32_t count, uint32_t marker, uint32_t *out)
+{
+    uint32_t all = nvn_index_mask(itype), m = marker & all;
+    bool ok = true;
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t x = index_at(idx, itype, i);
+        if (x == m)
+            out[i] = 0xffffffffu;
+        else {
+            out[i] = x;
+            if (x == 0xffffffffu)
+                ok = false;
+        }
+    }
+    return ok;
+}
+
+uint32_t nvn_prim_expand_marker(uint32_t mode, const void *idx, uint32_t itype, uint32_t count, bool restart,
+                                uint32_t marker, bool guest_last, bool host_last, uint32_t *out)
+{
     if (!nvn_prim_expands(mode))
         return 0;
-    uint32_t n = 0, all = itype == 0 ? 0xffu : itype == 1 ? 0xffffu : 0xffffffffu;
+    uint32_t n = 0, all = marker & nvn_index_mask(itype);
     uint32_t w[4] = { 0 }, j = 0, first = 0;
     for (uint32_t i = 0; i <= count; i++) {
         bool end = i == count;

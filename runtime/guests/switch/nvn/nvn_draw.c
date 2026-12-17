@@ -3460,10 +3460,11 @@ static void dynamic_state(replay *r, VkRect2D area, const nvn_pipe_key *k)
     }
 }
 
-void nvn_widen_indices(const uint8_t *src, uint32_t n, bool restart, uint16_t *dst)
+void nvn_widen_indices(const uint8_t *src, uint32_t n, bool restart, uint32_t marker, uint16_t *dst)
 {
+    uint8_t m = (uint8_t)marker;
     for (uint32_t i = 0; i < n; i++)
-        dst[i] = restart && src[i] == 0xffu ? 0xffffu : src[i];
+        dst[i] = restart && src[i] == m ? 0xffffu : src[i];
 }
 
 uint32_t nvn_draw_vertex_streams(const pipe_key *k, uint32_t out[NVN_VERTEX_BUFFERS])
@@ -3500,6 +3501,8 @@ typedef struct draw_data {
      */
     uint32_t xmode, xcount;
     bool xrestart, xguest_last, xhost_last;
+    /** @brief The restart index the game set (xrestart): compared in the width of the indices. */
+    uint32_t xmarker;
     int32_t base;
     uint64_t iaddr, def_off, ioff;
     VkDeviceSize offs[NVN_VERTEX_BUFFERS], int_off[NVN_VERTEX_ATTRIBS];
@@ -3589,7 +3592,8 @@ static int stage_draw(replay *r, void *arg)
         uint32_t *list = malloc(most ? (size_t)most * 4 : 4);
         if (!list)
             return nvn_vk_stop(r, "out of memory making a list of %u vertices of primitive %u", count, dd->xmode);
-        dd->xcount = nvn_prim_expand(dd->xmode, src, itype, count, dd->xrestart, dd->xguest_last, dd->xhost_last, list);
+        dd->xcount = nvn_prim_expand_marker(dd->xmode, src, itype, count, dd->xrestart, dd->xmarker, dd->xguest_last,
+                                            dd->xhost_last, list);
         bool ok = nvn_vk_upload_bytes(r, (const uint8_t *)list, dd->xcount ? (uint64_t)dd->xcount * 4 : 4, 0, 16,
                                       &dd->ioff);
         free(list);
@@ -3606,12 +3610,29 @@ static int stage_draw(replay *r, void *arg)
             if (!nvn_vk_reading_guest(nvn_gpu_guest(dd->iaddr), count))
                 return nvn_vk_stop(r, "the host device failed a submit");
             const uint8_t *narrow = nvn_rd("8-bit indices to widen", r->mem, nvn_gpu_guest(dd->iaddr), count);
-            nvn_widen_indices(narrow, count, kp->primitive_restart, wide);
+            nvn_widen_indices(narrow, count, kp->primitive_restart, st->restart_index, wide);
             bool ok = nvn_vk_upload_bytes(r, wide, (uint64_t)count * 2, 0, 16, &dd->ioff);
             free(wide);
             if (!ok)
                 return nvn_vk_stop(r, "the upload arena is full");
             dd->ivk = VK_INDEX_TYPE_UINT16;
+        } else if (kp->primitive_restart && (st->restart_index & nvn_index_mask(itype)) != nvn_index_mask(itype)) {
+            /* the host restarts only at all ones: rewrite the game's marker to it, as 32-bit indices so that a real
+             * 0xffff half-word index stays a vertex */
+            uint64_t bytes = (uint64_t)count * isize[itype];
+            if (!nvn_vk_reading_guest(nvn_gpu_guest(dd->iaddr), bytes))
+                return nvn_vk_stop(r, "the host device failed a submit");
+            const void *raw = nvn_rd("indices with a restart index to rewrite", r->mem, nvn_gpu_guest(dd->iaddr), bytes);
+            uint32_t *wide = malloc(count ? (size_t)count * 4 : 4);
+            if (!wide)
+                return nvn_vk_stop(r, "out of memory rewriting %u indices around restart index 0x%x", count, st->restart_index);
+            bool ok = nvn_restart_rewrite(raw, itype, count, st->restart_index, wide);
+            if (ok)
+                ok = nvn_vk_upload_bytes(r, wide, (uint64_t)count * 4, 0, 16, &dd->ioff);
+            free(wide);
+            if (!ok)
+                return nvn_vk_stop(r, "restart index 0x%x in a draw that also has the index 0xffffffff", st->restart_index);
+            dd->ivk = VK_INDEX_TYPE_UINT32;
         } else {
             VkDeviceSize po;
             VkBuffer pb = nvn_draw_pool_span(dd->iaddr, (uint64_t)count * isize[itype], isize[itype], &po);
@@ -3636,7 +3657,7 @@ static int stage_draw(replay *r, void *arg)
                 uint32_t x = itype == 0   ? ip[i]
                              : itype == 1 ? (uint32_t)ip[2 * i] | (uint32_t)ip[2 * i + 1] << 8
                                           : rl_ld32(ip, 4 * (uint64_t)i);
-                uint32_t last = itype == 0 ? 0xffu : itype == 1 ? 0xffffu : 0xffffffffu;
+                uint32_t last = st->restart_index & nvn_index_mask(itype);
                 bool restart = kp->primitive_restart && x == last;
                 if (!restart && (int64_t)x + base > hi)
                     hi = (int64_t)x + base;
@@ -4382,8 +4403,30 @@ static int draw_gs_compute(replay *r, pipe_key *k, module **mods, uint32_t mode,
         return RL_PENDING;
     if (pass->other_sets || stash->other_sets)
         return nvn_vk_stop(r, "a helper of geometry program %s uses a set the layer does not bind", gs->key);
-    if (k->primitive_restart && indexed)
-        return nvn_vk_stop(r, "geometry program %s after an indexed draw with primitive restart", gs->key);
+    if (k->primitive_restart && indexed) {
+        /* the compute back end has no restart: draw each run of indices between markers as its own draw, which is
+         * what the console's GPU does with the primitives (a primitive cut by a marker is not drawn) */
+        if (!nvn_vk_reading_guest(nvn_gpu_guest(iaddr), (uint64_t)count * (itype == 0 ? 1 : itype == 1 ? 2 : 4)))
+            return nvn_vk_stop(r, "the host device failed a submit");
+        const uint32_t sz = itype == 0 ? 1 : itype == 1 ? 2 : 4, m = st->restart_index & nvn_index_mask(itype);
+        pipe_key plain = *k;
+        plain.primitive_restart = 0;
+        uint32_t from = 0;
+        for (uint32_t i = 0; i <= count; i++) {
+            int64_t v = 0;
+            if (i < count)
+                gs_index(r, true, itype, iaddr, 0, 0, i, &v);
+            if (i < count && (uint32_t)v != m)
+                continue;
+            if (i > from) {
+                rc = draw_gs_compute(r, &plain, mods, mode, true, itype, iaddr + (uint64_t)from * sz, base, first, i - from, fp);
+                if (rc != RL_OK)
+                    return rc;
+            }
+            from = i + 1;
+        }
+        return RL_OK;
+    }
     if (st->inst_count != 1)
         return nvn_vk_stop(r, "geometry program %s in a draw of %u instances, which the compute back end does not take",
                            gs->key, st->inst_count);
@@ -4758,7 +4801,7 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
     if (traced)
         memset(d.tbuf.map, 0, 4u * trace_words);
     draw_data dd = { .k = &k, .mods = mods, .indexed = indexed, .itype = itype, .first = first, .count = count,
-                     .base = base, .iaddr = iaddr, .xmode = xp ? mode : 0, .xrestart = indexed && st->primitive_restart,
+                     .base = base, .iaddr = iaddr, .xmode = xp ? mode : 0, .xrestart = indexed && st->primitive_restart, .xmarker = st->restart_index,
                      .xguest_last = st->provoking_last, .xhost_last = k.provoking_last };
     if (ph.on > 0 || NVN_ATTR_ON())
         ph_mark(PH_PIPELINE);
@@ -7950,8 +7993,8 @@ int nvn_draw_cmd(replay *r, const nvn_cmd *e)
     case NVN_CMD_SET_PRIMITIVE_RESTART:
         st->primitive_restart = (e->x[1] & 0xff) != 0;
         st->restart_index = (uint32_t)e->x[2];
-        if (st->primitive_restart && st->restart_index != 0xffffffffu && st->restart_index != 0xffffu)
-            return nvn_vk_stop(r, "primitive restart index 0x%x", st->restart_index);
+        if (st->primitive_restart)
+            nvn_stats_restart(st->restart_index);
         return RL_OK;
     case NVN_CMD_SET_RASTERIZER_DISCARD:
         st->rasterizer_discard = (e->x[1] & 0xff) != 0;

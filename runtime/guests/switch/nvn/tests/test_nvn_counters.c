@@ -5,6 +5,7 @@
  */
 #include "nvn_priv.h"
 #include "nvn_vk.h"
+#include "nvn_stats.h"
 #include "runner.h"
 
 #include <string.h>
@@ -87,10 +88,42 @@ TEST(nvn_eight_bit_indices_widen_and_keep_their_restart)
 {
     const uint8_t src[4] = { 0, 7, 0xff, 200 };
     uint16_t dst[4];
-    nvn_widen_indices(src, 4, true, dst);
+    nvn_widen_indices(src, 4, true, 0xffffffffu, dst);
     CHECK_EQ(dst[1], 7);
     CHECK_EQ(dst[2], 0xffff);
     CHECK_EQ(dst[3], 200);
-    nvn_widen_indices(src, 4, false, dst);
+    nvn_widen_indices(src, 4, false, 0xffffffffu, dst);
     CHECK_EQ(dst[2], 0xff);
+}
+
+TEST(nvn_eight_bit_indices_widen_around_a_marker_that_is_not_all_ones)
+{
+    const uint8_t src[4] = { 0, 0x80, 0xff, 200 };
+    uint16_t dst[4];
+    nvn_widen_indices(src, 4, true, 0x80, dst);
+    CHECK_EQ(dst[1], 0xffff);
+    CHECK_EQ(dst[2], 0xff);
+    CHECK_EQ(dst[3], 200);
+}
+
+TEST(nvn_primitive_restart_takes_any_index_and_the_stats_count_it)
+{
+    static rl_ctx c;
+    static uint8_t mem[0x1000];
+    nvn_gfx st = { 0 };
+    replay r = { .c = &c, .mem = mem, .st = &st };
+    nvn_stats_reset(NULL, true);
+    uint32_t seen[4] = { 0xffffffffu, 0xffffu, 0x1234u, 0x80u };
+    for (unsigned i = 0; i < 4; i++) {
+        nvn_cmd cmd = { .op = NVN_CMD_SET_PRIMITIVE_RESTART, .x = { 0, 1, seen[i] } };
+        CHECK_EQ(nvn_draw_cmd(&r, &cmd), RL_OK);
+        CHECK(st.primitive_restart);
+        CHECK_EQ(st.restart_index, seen[i]);
+    }
+    nvn_cmd again = { .op = NVN_CMD_SET_PRIMITIVE_RESTART, .x = { 0, 1, 0x1234 } };
+    CHECK_EQ(nvn_draw_cmd(&r, &again), RL_OK);
+    CHECK_EQ(nvn_stats_restart_count(0x1234), 2);
+    CHECK_EQ(nvn_stats_restart_count(0xffffu), 1);
+    CHECK_EQ(nvn_stats_restart_count(0x99), 0);
+    nvn_stats_reset(NULL, false);
 }
