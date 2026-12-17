@@ -128,7 +128,7 @@ static struct {
     VkDescriptorSet map[VSET_CAP];
     /** @brief The replay's: virtual sets handed out in the batch. */
     uint32_t next;
-    /** @brief This batch's sets are made on the recorder (read when it begins). */
+    /** @brief The recorder records this batch: its sets are made there (else at once, from the same pools). */
     bool on;
     /** @brief The recorder could not allocate sets (it logged why); the replay stops at its next set. */
     int failed;
@@ -139,10 +139,28 @@ static struct {
     } pools[NVN_SLOTS];
     /** @brief Records handed on (the replay's) and pools made (the recorder's). */
     uint64_t made, pools_made;
-    int force;
-} V = { .force = -1 };
+} V;
 
-static int split_mode(void);
+/** @brief A virtual set's handle for its bits, and back (VkDescriptorSet is a pointer on 64-bit hosts, a uint64_t on
+ * 32-bit ones, so the bits never pass through a 32-bit uintptr_t). */
+static inline VkDescriptorSet vset_handle(uint64_t v)
+{
+#if VK_USE_64_BIT_PTR_DEFINES
+    return (VkDescriptorSet)(uintptr_t)v;
+#else
+    return (VkDescriptorSet)v;
+#endif
+}
+
+static inline uint64_t vset_bits(VkDescriptorSet s)
+{
+#if VK_USE_64_BIT_PTR_DEFINES
+    return (uint64_t)(uintptr_t)s;
+#else
+    return (uint64_t)s;
+#endif
+}
+
 
 /** @brief The recorder's: the graphics pipeline its batch has bound (RELIFT_NVN_SPLIT_PIPE dedupe), NULL when unknown. */
 static VkPipeline rec_gfx;
@@ -465,7 +483,7 @@ void nvn_rec_start(VkCommandBuffer cb)
     R.h_enc = R.h_run = 0xcbf29ce484222325ull;
     R.n_enc = R.n_run = 0;
     R.st.batches++;
-    V.on = split_mode() > 0;
+    V.on = true;
     nvn_ab_engaged++;
     __atomic_store_n(&nvn_rec_busy, 1, __ATOMIC_RELAXED);
 }
@@ -1031,7 +1049,7 @@ static size_t e_vkCmdBindDescriptorSets(uint8_t *w, VkCommandBuffer cb, VkPipeli
 /** @brief The real set of a virtual one (V), or s itself. */
 static inline VkDescriptorSet vset_real(VkDescriptorSet s)
 {
-    uint64_t v = (uint64_t)(uintptr_t)s;
+    uint64_t v = vset_bits(s);
     if ((v & 0xffff000000000000ull) != VSET_TAG)
         return s;
     return v & VSET_LOCAL ? rec_seg->map[(uint32_t)v] : V.map[v & (VSET_CAP - 1u)];
@@ -1044,7 +1062,7 @@ static const VkDescriptorSet *vset_reals(const VkDescriptorSet *sets, uint32_t n
         return sets;
     bool any = false;
     for (uint32_t i = 0; i < n; i++)
-        any |= ((uint64_t)(uintptr_t)sets[i] & 0xffff000000000000ull) == VSET_TAG;
+        any |= (vset_bits(sets[i]) & 0xffff000000000000ull) == VSET_TAG;
     if (!any)
         return sets;
     for (uint32_t i = 0; i < n; i++)
@@ -1692,25 +1710,6 @@ static void x_sets(const void *p)
     update_buffers(g.dev, s, a->n, writes);
 }
 
-/**
- * @brief Whether the recorder makes the draws' descriptor sets: always, on hosts whose handles hold the virtual sets'
- * 64-bit ids. On 32-bit hosts the batch makes them itself (the path tests force with nvn_rec_split_test_mode).
- */
-static int split_mode(void)
-{
-#if UINTPTR_MAX != UINT64_MAX
-    return 0;
-#else
-    return V.force >= 0 ? V.force : 1;
-#endif
-}
-
-void nvn_rec_split_test_mode(int on)
-{
-    /* a test's stand-in pools are forgotten, not reset, so a later batch on a real device makes its own */
-    V.force = on;
-    memset(V.pools, 0, sizeof V.pools);
-}
 
 int nvn_rec_sets(uint32_t slot, const VkDescriptorSetLayout layouts[2], uint32_t n, const nvn_buffer_write *writes,
                  VkDescriptorSet out[2])
@@ -1719,14 +1718,15 @@ int nvn_rec_sets(uint32_t slot, const VkDescriptorSetLayout layouts[2], uint32_t
         /* A segment's sets: ids local to the segment, whose real sets go in the segment's own map, so any number of
          * segments make sets at once and the recorder still allocates them in the order it makes the calls. */
         nvn_rec_seg *sg = t_seg;
-        if (!V.on || n > NVN_DRAW_WRITES || slot >= NVN_SLOTS)
-            return NVN_REC_SETS_NO;
+        /* a segment is made only while the recorder records the batch (nvn_rec_seg_ready), so V.on holds */
         if (sg->nsets + 2 > sg->map_cap) {
             uint32_t cap = sg->map_cap ? sg->map_cap * 2 : 256;
             VkDescriptorSet *m = realloc(sg->map, cap * sizeof *m);
             if (!m) {
+                /* the segment is not joined (the replay replays the range in place), so its sets are never bound */
                 sg->failed = true;
-                return NVN_REC_SETS_NO;
+                out[0] = out[1] = vset_handle(VSET_TAG | VSET_LOCAL);
+                return NVN_REC_SETS_OK;
             }
             sg->map = m;
             sg->map_cap = cap;
@@ -1739,21 +1739,26 @@ int nvn_rec_sets(uint32_t slot, const VkDescriptorSetLayout layouts[2], uint32_t
         put(&w, &(A_sets){ slot, n, id, 1, { layouts[0], layouts[1] } }, sizeof(A_sets));
         put(&w, writes, n * sizeof *writes);
         give(VKG_vkAllocateDescriptorSets, x_sets, p, size);
-        out[0] = (VkDescriptorSet)(uintptr_t)(VSET_TAG | VSET_LOCAL | id);
-        out[1] = (VkDescriptorSet)(uintptr_t)(VSET_TAG | VSET_LOCAL | (id + 1));
+        out[0] = vset_handle(VSET_TAG | VSET_LOCAL | id);
+        out[1] = vset_handle(VSET_TAG | VSET_LOCAL | (id + 1));
         return NVN_REC_SETS_OK;
     }
-    if (!V.on || !__atomic_load_n(&nvn_rec_busy, __ATOMIC_RELAXED) || !producer() || n > NVN_DRAW_WRITES ||
-        slot >= NVN_SLOTS)
-        return NVN_REC_SETS_NO;
     if (__atomic_load_n(&V.failed, __ATOMIC_ACQUIRE))
         return NVN_REC_SETS_FAILED;
-    if (V.next + 2 > VSET_CAP)
-        return NVN_REC_SETS_FULL;
+    if (n > NVN_DRAW_WRITES || slot >= NVN_SLOTS)
+        return NVN_REC_SETS_FAILED;
     size_t size = A8(sizeof(A_sets)) + A8(n * sizeof *writes);
-    uint8_t *w = take(R.cb, size, true);
-    if (!w)
-        return NVN_REC_SETS_NO;
+    if (V.on && V.next + 2 > VSET_CAP)
+        return NVN_REC_SETS_FULL;
+    uint8_t *w = V.on ? take(R.cb, size, true) : NULL;
+    if (!w) {
+        /* The recorder is not recording this batch, or took the record back (take drained the ring first): the sets
+         * are made at once, from the same pools and with the same writes as the recorder makes them. */
+        if (!vset_alloc(slot, layouts, out))
+            return NVN_REC_SETS_FULL;
+        update_buffers(g.dev, out, n, writes);
+        return NVN_REC_SETS_OK;
+    }
     uint32_t id = V.next;
     V.next += 2;
     V.made++;
@@ -1761,9 +1766,15 @@ int nvn_rec_sets(uint32_t slot, const VkDescriptorSetLayout layouts[2], uint32_t
     put(&w, &(A_sets){ slot, n, id, 0, { layouts[0], layouts[1] } }, sizeof(A_sets));
     put(&w, writes, n * sizeof *writes);
     give(VKG_vkAllocateDescriptorSets, x_sets, p, size);
-    out[0] = (VkDescriptorSet)(uintptr_t)(VSET_TAG | id);
-    out[1] = (VkDescriptorSet)(uintptr_t)(VSET_TAG | (id + 1));
+    out[0] = vset_handle(VSET_TAG | id);
+    out[1] = vset_handle(VSET_TAG | (id + 1));
     return NVN_REC_SETS_OK;
+}
+
+void nvn_rec_sets_test_forget(void)
+{
+    /* a test's stand-in pools are forgotten, not reset, so a later batch on a real device makes its own */
+    memset(V.pools, 0, sizeof V.pools);
 }
 
 void nvn_rec_sets_reset(uint32_t slot)

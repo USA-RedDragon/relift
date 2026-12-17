@@ -2209,35 +2209,20 @@ static int constant_sets(replay *r, const VkDescriptorSetLayout *layouts_in, con
         return RL_OK;
     }
     set_stat[3]++;
-    /* The recorder allocates and writes the sets; the batch binds the virtual sets it gives (64-bit hosts). */
+    /* The recorder allocates and writes the sets and the batch binds the virtual sets it gives, or, when the recorder
+     * is not recording, the sets are made at once from its pools. */
     int vs = nvn_rec_sets(d.slot, layouts_in, n, key, sets);
     if (vs == NVN_REC_SETS_FULL) {
+        /* The pools are full: the batch goes, which frees the sets and the arena the writes point into, so the stage
+         * runs again. */
         if (!nvn_vk_flush(r))
             return nvn_vk_stop(r, "cannot allocate descriptor sets");
         return RL_OK;
     }
     if (vs == NVN_REC_SETS_FAILED)
         return nvn_vk_stop(r, "the command recorder could not allocate a draw's descriptor sets");
-    if (vs == NVN_REC_SETS_OK) {
-        sets_made += 2;
-        set_writes += n;
-        goto keep;
-    }
-    VkDescriptorSetAllocateInfo ai = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
-                                       .descriptorPool = d.pool,
-                                       .descriptorSetCount = 2,
-                                       .pSetLayouts = layouts_in };
-    if (VK(vkAllocateDescriptorSets)(g.dev, &ai, sets) != VK_SUCCESS) {
-        /* The pool is full: the batch goes, which frees the sets and the arena the writes point into, so the stage runs again. */
-        if (!nvn_vk_flush(r))
-            return nvn_vk_stop(r, "cannot allocate descriptor sets");
-        return RL_OK;
-    }
     sets_made += 2;
     set_writes += n;
-    if (n)
-        nvn_rec_buffers(g.dev, sets, n, key);
-keep:;
     /* The entry's key keeps its room: a replaced entry is rewritten in place unless it needs more. */
     nvn_buffer_write *copy = e->key;
     uint32_t cap = e->cap;
