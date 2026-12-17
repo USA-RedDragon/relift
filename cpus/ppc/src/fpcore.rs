@@ -7,13 +7,16 @@
 //! infinities, invalid operations, FPSCR, the CPU's own values) is in the
 //! Sail model, `cpus/ppc/sail/fp.sail`; this is the arithmetic the model
 //! cuts, as `FPAdd` and the rest are cut on ARM. The runtime implements the
-//! same contract in C with SoftFloat.
+//! same numeric contract in C.
 //!
 //! Exactness: every operation forms the exact result as an integer
 //! significand and an exponent, with a sticky bit for what lies below it
 //! (a division's remainder, a square root's, bits shifted out far below
 //! the rounding point), and rounds it once. Tininess is detected before
 //! rounding, as PowerPC does.
+
+#[path = "estimate.rs"]
+mod estimate;
 
 /// The name of the intrinsic: `(op, a, b, c, ctl) -> result`.
 ///
@@ -420,82 +423,6 @@ fn rint(b: u64, rn: u8) -> u64 {
     r.to_bits()
 }
 
-/// The Cell PPE's `vrefp` estimate: base and step per 1/32 of the
-/// significand (RPCS3's `ppu_vrefp_segments`; the same values as the
-/// 750's `fres`).
-const VREFP: [(u32, u32); 32] = [
-    (0x7ff800, 0x3e1),
-    (0x783800, 0x3a7),
-    (0x70ea00, 0x371),
-    (0x6a0800, 0x340),
-    (0x638800, 0x313),
-    (0x5d6200, 0x2ea),
-    (0x579000, 0x2c4),
-    (0x520800, 0x2a0),
-    (0x4cc800, 0x27f),
-    (0x47ca00, 0x261),
-    (0x430800, 0x245),
-    (0x3e8000, 0x22a),
-    (0x3a2c00, 0x212),
-    (0x360800, 0x1fb),
-    (0x321400, 0x1e5),
-    (0x2e4a00, 0x1d1),
-    (0x2aa800, 0x1be),
-    (0x272c00, 0x1ac),
-    (0x23d600, 0x19b),
-    (0x209e00, 0x18b),
-    (0x1d8800, 0x17c),
-    (0x1a9000, 0x16e),
-    (0x17ae00, 0x15b),
-    (0x14f800, 0x15b),
-    (0x124400, 0x143),
-    (0x0fbe00, 0x143),
-    (0x0d3800, 0x12d),
-    (0x0ade00, 0x12d),
-    (0x088400, 0x11a),
-    (0x065000, 0x11a),
-    (0x041c00, 0x108),
-    (0x020c00, 0x106),
-];
-
-/// The Cell PPE's `vrsqrtefp` estimate: base, step and a correction mask
-/// per 1/16 of the significand for even, then odd exponents (RPCS3's
-/// `ppu_vrsqrtefp_segments`).
-const VRSQRTEFP: [(u32, u32, u32); 32] = [
-    (0x34fd00, 0x568, 0x00),
-    (0x2f9700, 0x4f3, 0x26),
-    (0x2aa500, 0x48d, 0xc8),
-    (0x261800, 0x435, 0xc8),
-    (0x21e400, 0x3e7, 0x26),
-    (0x1dfe00, 0x3a2, 0x88),
-    (0x1a5c00, 0x365, 0xc8),
-    (0x16f800, 0x32e, 0x22),
-    (0x13ca00, 0x2fc, 0x00),
-    (0x10ce00, 0x2d0, 0x00),
-    (0x0dfe00, 0x2a8, 0x00),
-    (0x0b5700, 0x283, 0x26),
-    (0x08d400, 0x261, 0xc8),
-    (0x067300, 0x243, 0x26),
-    (0x043100, 0x226, 0x22),
-    (0x020b00, 0x20b, 0x26),
-    (0x7ff400, 0x7a4, 0x00),
-    (0x785200, 0x700, 0x00),
-    (0x715400, 0x670, 0x00),
-    (0x6ae400, 0x5f2, 0x88),
-    (0x64f200, 0x584, 0x00),
-    (0x5f6e00, 0x524, 0x00),
-    (0x5a4c00, 0x4cc, 0x00),
-    (0x558000, 0x47e, 0x22),
-    (0x510200, 0x43a, 0x88),
-    (0x4cca00, 0x3fa, 0x88),
-    (0x48d000, 0x3c2, 0x88),
-    (0x450e00, 0x38e, 0x22),
-    (0x418200, 0x35e, 0x22),
-    (0x3e2400, 0x332, 0x88),
-    (0x3af200, 0x30a, 0x88),
-    (0x37e800, 0x2e6, 0x22),
-];
-
 /// The Cell PPE's `vlogefp` estimate per 1/16 of the significand, in
 /// 2048ths with a step per 1/2048 (RPCS3's `ppu_vlogefp_segments`).
 const VLOGEFP: [(u32, u32); 16] = [
@@ -600,7 +527,7 @@ fn normalize(m: u32) -> (i32, u32) {
 /// The VMX estimate `kind` (see [`VEST`]) of the single `x` on the Cell
 /// PPE, the design Xenon's core shares (not checked on a Xenon); `nj`
 /// takes denormal operands and results as zeros.
-fn vmx_estimate(kind: u64, x: u32, nj: bool) -> u32 {
+fn vmx_log_or_exp(kind: u64, x: u32, nj: bool) -> u32 {
     const INF: u32 = 0x7F80_0000;
     const QNAN: u32 = 0x7FC0_0000;
     let sign = x & 0x8000_0000;
@@ -617,47 +544,6 @@ fn vmx_estimate(kind: u64, x: u32, nj: bool) -> u32 {
         (exp, frac)
     };
     match kind {
-        0 => {
-            if exp == 0xFF {
-                return sign;
-            }
-            if zero {
-                return sign | INF;
-            }
-            let (base, step) = VREFP[(m >> 18) as usize];
-            let mant = base - step * ((m >> 9) & 0x1FF);
-            let r = 253 - e;
-            if r >= 0xFF {
-                sign | INF
-            } else if r > 0 {
-                sign | (r as u32) << 23 | mant
-            } else if nj {
-                sign
-            } else {
-                let full = mant | 0x80_0000;
-                let sh = (1 - r) as u32;
-                let half = 1u32 << (sh - 1);
-                let rest = full & ((half << 1) - 1);
-                let q = full >> sh;
-                let up = rest > half || (rest == half && q & 1 == 1);
-                sign | (q + u32::from(up))
-            }
-        }
-        1 => {
-            if exp == 0xFF {
-                return if sign != 0 { QNAN } else { 0 };
-            }
-            if zero {
-                return sign | INF;
-            }
-            if sign != 0 {
-                return QNAN;
-            }
-            let (base, step, fix) = VRSQRTEFP[((e & 1) << 4) as usize | (m >> 19) as usize];
-            let key = (m >> 9) & 0x3FF;
-            let mant = base - ((step * key) >> 2) - ((fix >> (key & 7)) & 1);
-            (((380 - e) >> 1) as u32) << 23 | mant
-        }
         2 => {
             if exp == 0xFF {
                 return if sign != 0 { QNAN } else { x };
@@ -700,193 +586,6 @@ fn vmx_estimate(kind: u64, x: u32, nj: bool) -> u32 {
             (r as u32) << 23 | ((base + step * (fixed & 0x7F) as u32) >> 3) << 12
         }
     }
-}
-
-/// The 750's `fres` estimate: base and step per 1/32 of the single
-/// significand (`fres_expected` of Dolphin's hardware tests,
-/// `Common/FloatUtils.h`; `cputest/reciprocal.cpp` checks it on the console
-/// for every double whose low word is zero, which covers every index).
-const RES_750: [(i64, i64); 32] = [
-    (0xfff000, -0x3e1),
-    (0xf07000, -0x3a7),
-    (0xe1d400, -0x371),
-    (0xd41000, -0x340),
-    (0xc71000, -0x313),
-    (0xbac400, -0x2ea),
-    (0xaf2000, -0x2c4),
-    (0xa41000, -0x2a0),
-    (0x999000, -0x27f),
-    (0x8f9400, -0x261),
-    (0x861000, -0x245),
-    (0x7d0000, -0x22a),
-    (0x745800, -0x212),
-    (0x6c1000, -0x1fb),
-    (0x642800, -0x1e5),
-    (0x5c9400, -0x1d1),
-    (0x555000, -0x1be),
-    (0x4e5800, -0x1ac),
-    (0x47ac00, -0x19b),
-    (0x413c00, -0x18b),
-    (0x3b1000, -0x17c),
-    (0x352000, -0x16e),
-    (0x2f5c00, -0x15b),
-    (0x29f000, -0x15b),
-    (0x248800, -0x143),
-    (0x1f7c00, -0x143),
-    (0x1a7000, -0x12d),
-    (0x15bc00, -0x12d),
-    (0x110800, -0x11a),
-    (0x0ca000, -0x11a),
-    (0x083800, -0x108),
-    (0x041800, -0x106),
-];
-
-/// The 750's `frsqrte` estimate: base and (negative) step per 1/16 of the
-/// significand, for odd and even exponents (`frsqrte_expected` of Dolphin's
-/// hardware tests, reordered as Dolphin's interpreter has it; checked on the
-/// console by `cputest/reciprocal.cpp` for every double whose low word is
-/// zero).
-const RSQRTE_750: [(i64, i64); 32] = [
-    (0x1a7e800, -0x568),
-    (0x17cb800, -0x4f3),
-    (0x1552800, -0x48d),
-    (0x130c000, -0x435),
-    (0x10f2000, -0x3e7),
-    (0x0eff000, -0x3a2),
-    (0x0d2e000, -0x365),
-    (0x0b7c000, -0x32e),
-    (0x09e5000, -0x2fc),
-    (0x0867000, -0x2d0),
-    (0x06ff000, -0x2a8),
-    (0x05ab800, -0x283),
-    (0x046a000, -0x261),
-    (0x0339800, -0x243),
-    (0x0218800, -0x226),
-    (0x0105800, -0x20b),
-    (0x3ffa000, -0x7a4),
-    (0x3c29000, -0x700),
-    (0x38aa000, -0x670),
-    (0x3572000, -0x5f2),
-    (0x3279000, -0x584),
-    (0x2fb7000, -0x524),
-    (0x2d26000, -0x4cc),
-    (0x2ac0000, -0x47e),
-    (0x2881000, -0x43a),
-    (0x2665000, -0x3fa),
-    (0x2468000, -0x3c2),
-    (0x2287000, -0x38e),
-    (0x20c1000, -0x35e),
-    (0x1f12000, -0x332),
-    (0x1d79000, -0x30a),
-    (0x1bf4000, -0x2e6),
-];
-
-/// Xenon's `fres` significands by the top 7 bits of the operand's (the
-/// Cell PPE's, from RPCS3's `ppu_fres_mantissas`; Xenon's core is the same
-/// IBM design).
-const RES_XENON: [u32; 128] = [
-    0x7f0000, 0x7d0800, 0x7b1800, 0x793000, 0x775000, 0x757000, 0x73a000, 0x71e000, 0x700000,
-    0x6e4000, 0x6ca000, 0x6ae000, 0x694000, 0x678000, 0x660000, 0x646000, 0x62c000, 0x614000,
-    0x5fc000, 0x5e4000, 0x5cc000, 0x5b4000, 0x59c000, 0x584000, 0x570000, 0x558000, 0x540000,
-    0x52c000, 0x518000, 0x500000, 0x4ec000, 0x4d8000, 0x4c0000, 0x4b0000, 0x498000, 0x488000,
-    0x474000, 0x460000, 0x44c000, 0x438000, 0x428000, 0x418000, 0x400000, 0x3f0000, 0x3e0000,
-    0x3d0000, 0x3bc000, 0x3ac000, 0x398000, 0x388000, 0x378000, 0x368000, 0x358000, 0x348000,
-    0x338000, 0x328000, 0x318000, 0x308000, 0x2f8000, 0x2ec000, 0x2e0000, 0x2d0000, 0x2c0000,
-    0x2b0000, 0x2a0000, 0x298000, 0x288000, 0x278000, 0x26c000, 0x260000, 0x250000, 0x244000,
-    0x238000, 0x228000, 0x220000, 0x210000, 0x200000, 0x1f8000, 0x1e8000, 0x1e0000, 0x1d0000,
-    0x1c8000, 0x1b8000, 0x1b0000, 0x1a0000, 0x198000, 0x190000, 0x180000, 0x178000, 0x168000,
-    0x160000, 0x158000, 0x148000, 0x140000, 0x138000, 0x128000, 0x120000, 0x118000, 0x108000,
-    0x100000, 0x0f8000, 0x0f0000, 0x0e0000, 0x0d8000, 0x0d0000, 0x0c8000, 0x0b8000, 0x0b0000,
-    0x0a8000, 0x0a0000, 0x098000, 0x090000, 0x080000, 0x078000, 0x070000, 0x068000, 0x060000,
-    0x058000, 0x050000, 0x048000, 0x040000, 0x038000, 0x030000, 0x028000, 0x020000, 0x018000,
-    0x010000, 0x000000,
-];
-
-/// Xenon's `frsqrte` high fraction bits by the exponent's low bit and the
-/// top 3 bits of the significand (the Cell PPE's, from RPCS3's
-/// `ppu_frsqrte_mantissas`; they give the two values Xenia's disabled
-/// `instr_frsqrte.s` records as Xenon's, 0.9707 for 1.0 and 1.375 for 0.5).
-const RSQRTE_XENON: [u64; 16] = [
-    0xf1000, 0xd8000, 0xc0000, 0xa8000, 0x98000, 0x88000, 0x80000, 0x70000, 0x60000, 0x4c000,
-    0x3c000, 0x30000, 0x20000, 0x18000, 0x10000, 0x08000,
-];
-
-/// The 750's `fres` of the finite nonzero `b` under NI (`fres_expected`
-/// of Dolphin's hardware tests). The console test runs with NI = 1; the
-/// NI = 0 range, where large operands give single subnormals, is the same
-/// model's and is not checked on the console.
-fn res_750(b: u64, ni: bool) -> u128 {
-    let sign = (b >> 32) as u32 & 0x8000_0000;
-    let dexp = (b >> 52) & 0x7FF;
-    let single = |bits: u32| u128::from(f64::from(f32::from_bits(bits)).to_bits());
-    if dexp <= 0x37E {
-        return single(sign | 0x7F7F_FFFF);
-    }
-    let max = if ni { 0x47D } else { 0x494 };
-    if dexp >= max {
-        return u128::from(b & (1 << 63));
-    }
-    let m = ((b >> 29) & 0x7F_FFFF) as i64;
-    let e = 253 - (dexp as i64 - 0x380);
-    let (base, step) = RES_750[(m >> 18) as usize];
-    let nm = ((base + step * ((m >> 8) & 0x3FF)) as u32) >> 1;
-    let bits = if e <= 0 {
-        if ni {
-            sign
-        } else {
-            sign | (((1u32 << 23) | nm) >> (1 + (-e) as u32))
-        }
-    } else {
-        sign | ((e as u32) << 23) | nm
-    };
-    single(bits)
-}
-
-/// The 750's `frsqrte` of the positive finite nonzero `b`.
-fn rsqrte_750(b: u64) -> u128 {
-    let mut mant = (b & ((1 << 52) - 1)) as i64;
-    let mut exp = (b & (0x7FF << 52)) as i64;
-    if exp == 0 {
-        loop {
-            exp -= 1 << 52;
-            mant <<= 1;
-            if mant & (1 << 52) != 0 {
-                break;
-            }
-        }
-        mant &= (1 << 52) - 1;
-        exp += 1 << 52;
-    }
-    let lsb = exp & (1 << 52);
-    let e = ((0x3FFi64 << 52) - ((exp - (0x3FEi64 << 52)) / 2)) & (0x7FF << 52);
-    let i = (lsb | mant) >> 37;
-    let (base, dec) = RSQRTE_750[(i / 2048) as usize];
-    u128::from((e | ((base + dec * (i % 2048)) << 26)) as u64)
-}
-
-/// Xenon's `fres` of the finite nonzero `b`, or [`RANGE`] where no source
-/// gives the CPU's value: double subnormals, and operands whose estimate
-/// is not a normal single.
-fn res_xenon(b: u64) -> u128 {
-    let sign = b & (1 << 63);
-    let e = (b >> 52) & 0x7FF;
-    if !(0x37F..=0x47C).contains(&e) {
-        return RANGE;
-    }
-    let i = ((b >> 45) & 0x7F) as usize;
-    u128::from(sign | ((0x7FD - e) << 52) | (u64::from(RES_XENON[i]) << 29))
-}
-
-/// Xenon's `frsqrte` of the positive finite nonzero `b`, or [`RANGE`] for a
-/// subnormal, where no source gives the CPU's value.
-fn rsqrte_xenon(b: u64) -> u128 {
-    let e = (b >> 52) & 0x7FF;
-    if e == 0 {
-        return RANGE;
-    }
-    let exp = 0x3FE0_0000u64.wrapping_sub(((e + 0x1C01) >> 1) << 20) & 0xFFFF_FFFF;
-    let idx = 8 ^ ((b >> 49) & 0xF) as usize;
-    u128::from((RSQRTE_XENON[idx] | exp) << 32)
 }
 
 /// The double bits of the single `(-1)^neg × 1.frac × 2^e` (or the
@@ -1002,16 +701,13 @@ pub fn eval(op: u8, a: u64, b: u64, c: u64, ctl: u8) -> u128 {
         TO_I32 => return to_int(b, m.rn, 32),
         TO_I64 => return to_int(b, m.rn, 64),
         FROM_I64 => return from_i64(b, m),
-        VEST => return u128::from(vmx_estimate(a, b as u32, m.ni)),
+        VEST if a <= 1 => return u128::from(estimate::vector(a == 1, b as u32, m.ni)),
+        VEST => return u128::from(vmx_log_or_exp(a, b as u32, m.ni)),
         HALF if a == 0 => return u128::from(half_of(b as u32)),
         HALF => return u128::from(single_of_half(b as u16)),
         RINT if (b >> 52) & 0x7FF == 0x7FF => return 0,
         RINT => return u128::from(rint(b, m.rn)),
-        RES | RSQRTE if b << 1 == 0 || (b >> 52) & 0x7FF == 0x7FF => return 0,
-        RES if xenon => return res_xenon(b),
-        RES => return res_750(b, m.ni),
-        RSQRTE if xenon => return rsqrte_xenon(b),
-        RSQRTE => return rsqrte_750(b),
+        RES | RSQRTE => return estimate::scalar(op == RSQRTE, b, xenon, m.ni),
         _ => {}
     }
     let rn = m.rn;

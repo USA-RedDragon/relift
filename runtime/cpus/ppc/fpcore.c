@@ -2,9 +2,9 @@
  * @file fpcore.c
  * @brief The PowerPC FP core in C: the pure intrinsic ppc.pure_fcore that
  * lifted floating-point instructions call (relift/ppc/abi.h
- * rl_ppc_fcore). It implements the same rounding rules as relift-cpu-ppc's
- * src/fpcore.rs, and relift/tests/ppc_fcore.rs checks the two agree bit for
- * bit over edge and random operands of every operation.
+ * rl_ppc_fcore). It implements the same numeric contract as relift-cpu-ppc;
+ * relift/tests/ppc_fcore.rs checks that the cores agree bit for bit over
+ * edge and random operands of every operation.
  */
 #include <relift/ppc/abi.h>
 
@@ -12,6 +12,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
+
+#include "estimate.h"
 
 typedef unsigned __int128 u128;
 
@@ -306,74 +308,6 @@ static uint64_t rint_to(uint64_t b, uint8_t rn)
     return o;
 }
 
-static const uint32_t VREFP[32][2] = {
-    {0x7ff800, 0x3e1},
-    {0x783800, 0x3a7},
-    {0x70ea00, 0x371},
-    {0x6a0800, 0x340},
-    {0x638800, 0x313},
-    {0x5d6200, 0x2ea},
-    {0x579000, 0x2c4},
-    {0x520800, 0x2a0},
-    {0x4cc800, 0x27f},
-    {0x47ca00, 0x261},
-    {0x430800, 0x245},
-    {0x3e8000, 0x22a},
-    {0x3a2c00, 0x212},
-    {0x360800, 0x1fb},
-    {0x321400, 0x1e5},
-    {0x2e4a00, 0x1d1},
-    {0x2aa800, 0x1be},
-    {0x272c00, 0x1ac},
-    {0x23d600, 0x19b},
-    {0x209e00, 0x18b},
-    {0x1d8800, 0x17c},
-    {0x1a9000, 0x16e},
-    {0x17ae00, 0x15b},
-    {0x14f800, 0x15b},
-    {0x124400, 0x143},
-    {0x0fbe00, 0x143},
-    {0x0d3800, 0x12d},
-    {0x0ade00, 0x12d},
-    {0x088400, 0x11a},
-    {0x065000, 0x11a},
-    {0x041c00, 0x108},
-    {0x020c00, 0x106},
-};
-static const uint32_t VRSQRTEFP[32][3] = {
-    {0x34fd00, 0x568, 0x00},
-    {0x2f9700, 0x4f3, 0x26},
-    {0x2aa500, 0x48d, 0xc8},
-    {0x261800, 0x435, 0xc8},
-    {0x21e400, 0x3e7, 0x26},
-    {0x1dfe00, 0x3a2, 0x88},
-    {0x1a5c00, 0x365, 0xc8},
-    {0x16f800, 0x32e, 0x22},
-    {0x13ca00, 0x2fc, 0x00},
-    {0x10ce00, 0x2d0, 0x00},
-    {0x0dfe00, 0x2a8, 0x00},
-    {0x0b5700, 0x283, 0x26},
-    {0x08d400, 0x261, 0xc8},
-    {0x067300, 0x243, 0x26},
-    {0x043100, 0x226, 0x22},
-    {0x020b00, 0x20b, 0x26},
-    {0x7ff400, 0x7a4, 0x00},
-    {0x785200, 0x700, 0x00},
-    {0x715400, 0x670, 0x00},
-    {0x6ae400, 0x5f2, 0x88},
-    {0x64f200, 0x584, 0x00},
-    {0x5f6e00, 0x524, 0x00},
-    {0x5a4c00, 0x4cc, 0x00},
-    {0x558000, 0x47e, 0x22},
-    {0x510200, 0x43a, 0x88},
-    {0x4cca00, 0x3fa, 0x88},
-    {0x48d000, 0x3c2, 0x88},
-    {0x450e00, 0x38e, 0x22},
-    {0x418200, 0x35e, 0x22},
-    {0x3e2400, 0x332, 0x88},
-    {0x3af200, 0x30a, 0x88},
-    {0x37e800, 0x2e6, 0x22},
-};
 static const uint32_t VLOGEFP[16][2] = {
     {0x0000, 12},
     {0x0600, 10},
@@ -410,77 +344,6 @@ static const uint32_t VEXPTEFP[16][2] = {
     {0x3508, 10},
     {0x3a08, 12},
 };
-static const int64_t RES_750[32][2] = {
-    {0xfff000, -0x3e1},
-    {0xf07000, -0x3a7},
-    {0xe1d400, -0x371},
-    {0xd41000, -0x340},
-    {0xc71000, -0x313},
-    {0xbac400, -0x2ea},
-    {0xaf2000, -0x2c4},
-    {0xa41000, -0x2a0},
-    {0x999000, -0x27f},
-    {0x8f9400, -0x261},
-    {0x861000, -0x245},
-    {0x7d0000, -0x22a},
-    {0x745800, -0x212},
-    {0x6c1000, -0x1fb},
-    {0x642800, -0x1e5},
-    {0x5c9400, -0x1d1},
-    {0x555000, -0x1be},
-    {0x4e5800, -0x1ac},
-    {0x47ac00, -0x19b},
-    {0x413c00, -0x18b},
-    {0x3b1000, -0x17c},
-    {0x352000, -0x16e},
-    {0x2f5c00, -0x15b},
-    {0x29f000, -0x15b},
-    {0x248800, -0x143},
-    {0x1f7c00, -0x143},
-    {0x1a7000, -0x12d},
-    {0x15bc00, -0x12d},
-    {0x110800, -0x11a},
-    {0x0ca000, -0x11a},
-    {0x083800, -0x108},
-    {0x041800, -0x106},
-};
-static const int64_t RSQRTE_750[32][2] = {
-    {0x1a7e800, -0x568},
-    {0x17cb800, -0x4f3},
-    {0x1552800, -0x48d},
-    {0x130c000, -0x435},
-    {0x10f2000, -0x3e7},
-    {0x0eff000, -0x3a2},
-    {0x0d2e000, -0x365},
-    {0x0b7c000, -0x32e},
-    {0x09e5000, -0x2fc},
-    {0x0867000, -0x2d0},
-    {0x06ff000, -0x2a8},
-    {0x05ab800, -0x283},
-    {0x046a000, -0x261},
-    {0x0339800, -0x243},
-    {0x0218800, -0x226},
-    {0x0105800, -0x20b},
-    {0x3ffa000, -0x7a4},
-    {0x3c29000, -0x700},
-    {0x38aa000, -0x670},
-    {0x3572000, -0x5f2},
-    {0x3279000, -0x584},
-    {0x2fb7000, -0x524},
-    {0x2d26000, -0x4cc},
-    {0x2ac0000, -0x47e},
-    {0x2881000, -0x43a},
-    {0x2665000, -0x3fa},
-    {0x2468000, -0x3c2},
-    {0x2287000, -0x38e},
-    {0x20c1000, -0x35e},
-    {0x1f12000, -0x332},
-    {0x1d79000, -0x30a},
-    {0x1bf4000, -0x2e6},
-};
-static const uint32_t RES_XENON[128] = {0x7f0000, 0x7d0800, 0x7b1800, 0x793000, 0x775000, 0x757000, 0x73a000, 0x71e000, 0x700000, 0x6e4000, 0x6ca000, 0x6ae000, 0x694000, 0x678000, 0x660000, 0x646000, 0x62c000, 0x614000, 0x5fc000, 0x5e4000, 0x5cc000, 0x5b4000, 0x59c000, 0x584000, 0x570000, 0x558000, 0x540000, 0x52c000, 0x518000, 0x500000, 0x4ec000, 0x4d8000, 0x4c0000, 0x4b0000, 0x498000, 0x488000, 0x474000, 0x460000, 0x44c000, 0x438000, 0x428000, 0x418000, 0x400000, 0x3f0000, 0x3e0000, 0x3d0000, 0x3bc000, 0x3ac000, 0x398000, 0x388000, 0x378000, 0x368000, 0x358000, 0x348000, 0x338000, 0x328000, 0x318000, 0x308000, 0x2f8000, 0x2ec000, 0x2e0000, 0x2d0000, 0x2c0000, 0x2b0000, 0x2a0000, 0x298000, 0x288000, 0x278000, 0x26c000, 0x260000, 0x250000, 0x244000, 0x238000, 0x228000, 0x220000, 0x210000, 0x200000, 0x1f8000, 0x1e8000, 0x1e0000, 0x1d0000, 0x1c8000, 0x1b8000, 0x1b0000, 0x1a0000, 0x198000, 0x190000, 0x180000, 0x178000, 0x168000, 0x160000, 0x158000, 0x148000, 0x140000, 0x138000, 0x128000, 0x120000, 0x118000, 0x108000, 0x100000, 0x0f8000, 0x0f0000, 0x0e0000, 0x0d8000, 0x0d0000, 0x0c8000, 0x0b8000, 0x0b0000, 0x0a8000, 0x0a0000, 0x098000, 0x090000, 0x080000, 0x078000, 0x070000, 0x068000, 0x060000, 0x058000, 0x050000, 0x048000, 0x040000, 0x038000, 0x030000, 0x028000, 0x020000, 0x018000, 0x010000, 0x000000};
-static const uint64_t RSQRTE_XENON[16] = {0xf1000, 0xd8000, 0xc0000, 0xa8000, 0x98000, 0x88000, 0x80000, 0x70000, 0x60000, 0x4c000, 0x3c000, 0x30000, 0x20000, 0x18000, 0x10000, 0x08000};
-
 static uint16_t half_of(uint32_t x)
 {
     uint16_t sign = (uint16_t)((x >> 16) & 0x8000);
@@ -517,7 +380,7 @@ static uint32_t single_of_half(uint16_t h)
     return sign | ((e + 112) << 23) | (m << 13);
 }
 
-static uint32_t vmx_estimate(uint64_t kind, uint32_t x, bool nj)
+static uint32_t vmx_log_or_exp(uint64_t kind, uint32_t x, bool nj)
 {
     const uint32_t INF = 0x7F800000u, QNAN = 0x7FC00000u;
     uint32_t sign = x & 0x80000000u;
@@ -534,37 +397,6 @@ static uint32_t vmx_estimate(uint64_t kind, uint32_t x, bool nj)
         e = 1 - (int)shift;
     }
     switch (kind) {
-    case 0: {
-        if (exp == 0xFF)
-            return sign;
-        if (zero)
-            return sign | INF;
-        const uint32_t *seg = VREFP[m >> 18];
-        uint32_t mant = seg[0] - seg[1] * ((m >> 9) & 0x1FF);
-        int r = 253 - e;
-        if (r >= 0xFF)
-            return sign | INF;
-        if (r > 0)
-            return sign | (uint32_t)r << 23 | mant;
-        if (nj)
-            return sign;
-        uint32_t full = mant | 0x800000u, sh = (uint32_t)(1 - r), half = 1u << (sh - 1);
-        uint32_t rest = full & ((half << 1) - 1), q = full >> sh;
-        bool upr = rest > half || (rest == half && (q & 1));
-        return sign | (q + upr);
-    }
-    case 1: {
-        if (exp == 0xFF)
-            return sign ? QNAN : 0;
-        if (zero)
-            return sign | INF;
-        if (sign)
-            return QNAN;
-        const uint32_t *seg = VRSQRTEFP[(uint32_t)((e & 1) << 4) | (m >> 19)];
-        uint32_t key = (m >> 9) & 0x3FF;
-        uint32_t mant = seg[0] - ((seg[1] * key) >> 2) - ((seg[2] >> (key & 7)) & 1);
-        return (uint32_t)((380 - e) >> 1) << 23 | mant;
-    }
     case 2: {
         if (exp == 0xFF)
             return sign ? QNAN : x;
@@ -597,71 +429,6 @@ static uint32_t vmx_estimate(uint64_t kind, uint32_t x, bool nj)
         return (uint32_t)r << 23 | ((seg[0] + seg[1] * (uint32_t)(fixed & 0x7F)) >> 3) << 12;
     }
     }
-}
-
-static u128 res_750(uint64_t b, bool ni)
-{
-    uint32_t sign = (uint32_t)(b >> 32) & 0x80000000u;
-    uint64_t dexp = (b >> 52) & 0x7FF;
-    uint32_t bits;
-    if (dexp <= 0x37E) {
-        bits = sign | 0x7F7FFFFFu;
-    } else if (dexp >= (ni ? 0x47D : 0x494)) {
-        return b & (UINT64_C(1) << 63);
-    } else {
-        int64_t m = (int64_t)((b >> 29) & 0x7FFFFF);
-        int64_t e = 253 - ((int64_t)dexp - 0x380);
-        const int64_t *seg = RES_750[m >> 18];
-        uint32_t nm = (uint32_t)(seg[0] + seg[1] * ((m >> 8) & 0x3FF)) >> 1;
-        if (e <= 0)
-            bits = ni ? sign : sign | (((1u << 23) | nm) >> (1 + (uint32_t)(-e)));
-        else
-            bits = sign | (uint32_t)e << 23 | nm;
-    }
-    float f;
-    memcpy(&f, &bits, 4);
-    double d = f;
-    uint64_t o;
-    memcpy(&o, &d, 8);
-    return o;
-}
-
-static u128 rsqrte_750(uint64_t b)
-{
-    int64_t mant = (int64_t)(b & ((UINT64_C(1) << 52) - 1));
-    int64_t exp = (int64_t)(b & (UINT64_C(0x7FF) << 52));
-    if (exp == 0) {
-        do {
-            exp -= INT64_C(1) << 52;
-            mant <<= 1;
-        } while (!(mant & (INT64_C(1) << 52)));
-        mant &= (INT64_C(1) << 52) - 1;
-        exp += INT64_C(1) << 52;
-    }
-    int64_t lsb = exp & (INT64_C(1) << 52);
-    int64_t e = ((INT64_C(0x3FF) << 52) - ((exp - (INT64_C(0x3FE) << 52)) / 2)) & (INT64_C(0x7FF) << 52);
-    int64_t i = (lsb | mant) >> 37;
-    const int64_t *seg = RSQRTE_750[i / 2048];
-    return (uint64_t)(e | ((seg[0] + seg[1] * (i % 2048)) << 26));
-}
-
-static u128 res_xenon(uint64_t b)
-{
-    uint64_t sign = b & (UINT64_C(1) << 63), e = (b >> 52) & 0x7FF;
-    if (e < 0x37F || e > 0x47C)
-        return RANGE;
-    unsigned i = (unsigned)((b >> 45) & 0x7F);
-    return sign | ((0x7FD - e) << 52) | ((uint64_t)RES_XENON[i] << 29);
-}
-
-static u128 rsqrte_xenon(uint64_t b)
-{
-    uint64_t e = (b >> 52) & 0x7FF;
-    if (e == 0)
-        return RANGE;
-    uint64_t exp = (UINT64_C(0x3FE00000) - (((e + 0x1C01) >> 1) << 20)) & 0xFFFFFFFFu;
-    unsigned idx = 8 ^ (unsigned)((b >> 49) & 0xF);
-    return (RSQRTE_XENON[idx] | exp) << 32;
 }
 
 static u128 to_int(uint64_t b, uint8_t rn, unsigned bits)
@@ -730,16 +497,14 @@ __attribute__((noinline)) static u128 general_fcore(unsigned op, uint64_t a, uin
         exact x = {neg, neg ? (u128)(0 - b) : (u128)b, 0, false};
         return round_to(&x, m);
     }
-    case OP_VEST: return vmx_estimate(a, (uint32_t)b, m.ni);
+    case OP_VEST:
+        return a <= 1 ? ppc_vector_reciprocal(a == 1, (uint32_t)b, m.ni)
+                      : vmx_log_or_exp(a, (uint32_t)b, m.ni);
     case OP_HALF: return a == 0 ? (u128)half_of((uint32_t)b) : (u128)single_of_half((uint16_t)b);
     case OP_RINT: return ((b >> 52) & 0x7FF) == 0x7FF ? 0 : rint_to(b, m.rn);
     case OP_RES:
     case OP_RSQRTE:
-        if ((b << 1) == 0 || ((b >> 52) & 0x7FF) == 0x7FF)
-            return 0;
-        if (op == OP_RES)
-            return xenon ? res_xenon(b) : res_750(b, m.ni);
-        return xenon ? rsqrte_xenon(b) : rsqrte_750(b);
+        return ppc_scalar_reciprocal(op == OP_RSQRTE, b, xenon, m.ni);
     default: break;
     }
     exact xa, xb, xc, x;
