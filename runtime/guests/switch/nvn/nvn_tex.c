@@ -1461,13 +1461,22 @@ uint64_t nvnh_nvnTexturePoolRegisterImage(rl_ctx *c, uint8_t *mem)
     return register_texture(c, mem, true);
 }
 
+static bool sampler_grow_fail;
+
+void nvn_sampler_grow_fail_force(bool on)
+{
+    pthread_mutex_lock(&reg_lock);
+    sampler_grow_fail = on;
+    pthread_mutex_unlock(&reg_lock);
+}
+
 static bool sampler_apply(uint64_t pool, uint32_t id, const uint8_t builder[128], uint64_t address)
 {
     pthread_mutex_lock(&reg_lock);
     descriptor_table *table = table_for(true, pool, true);
     if (table && id >= table->nsampler && id < (1u << 12)) {
         uint32_t cap = cap_for(table->nsampler, id + 1);
-        struct sampler_slot *sm = grow(table->sampler, sizeof *sm, table->nsampler, cap);
+        struct sampler_slot *sm = sampler_grow_fail ? NULL : grow(table->sampler, sizeof *sm, table->nsampler, cap);
         if (sm) {
             table->sampler = sm;
             table->nsampler = cap;
@@ -1503,12 +1512,25 @@ typedef struct sampler_reg_job {
     uint8_t bytes[128];
 } sampler_reg_job;
 
+typedef struct queued_sampler_reg {
+    sampler_reg_job job;
+    uint64_t pc, link;
+} queued_sampler_reg;
+
 static void sampler_reg_run(void *arg)
 {
-    sampler_reg_job *j = arg;
-    if (!sampler_apply(j->pool, j->id, j->present ? j->bytes : NULL, j->address))
-        rl_log(RL_LOG_ERROR, "nvn", "cannot register sampler %u", j->id);
-    free(j);
+    queued_sampler_reg *q = arg;
+    const sampler_reg_job *j = &q->job;
+    if (!sampler_apply(j->pool, j->id, j->present ? j->bytes : NULL, j->address)) {
+        /* Report the call without borrowing its thread, scheduler state, or dispatch table. */
+        rl_ctx diagnostic = { .x = { j->pool, j->id, j->address, [30] = q->link }, .pc = q->pc };
+        rl_guest_fatal(&diagnostic, "nvn", "cannot register sampler %u", j->id);
+        free(q);
+        /* No guest thread runs the diagnostic context to deliver the pending process exit. */
+        rl_process_exit(diagnostic.pend.code);
+        return;
+    }
+    free(q);
 }
 
 /** @brief nvnSamplerPoolRegisterSampler(const NVNsamplerPool *, int id, const NVNsampler *). */
@@ -1526,9 +1548,11 @@ uint64_t nvnh_nvnSamplerPoolRegisterSampler(rl_ctx *c, uint8_t *mem)
         nvn_obj_release(&o->o);
     }
     if (reg_queued_on() && !nvn_async_on_worker() && nvn_async_pending() && nvn_render_thread_on() && nvn_async_enabled()) {
-        sampler_reg_job *q = malloc(sizeof *q);
+        queued_sampler_reg *q = malloc(sizeof *q);
         if (q) {
-            *q = j;
+            q->job = j;
+            q->pc = c->pc;
+            q->link = c->x[30];
             if (nvn_async_post_at("nvnSamplerPoolRegisterSampler", sampler_reg_run, q))
                 return nvn_ret(c);
             free(q);

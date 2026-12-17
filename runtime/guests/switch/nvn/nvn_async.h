@@ -48,6 +48,8 @@ void nvn_render_thread_force(int on);
 void nvn_render_thread_report(double frames);
 /** @brief Waits until every item posted before the call has finished (not ones posted while it waits); at once from the worker itself or when none is pending. */
 void nvn_async_drain(void);
+/** @brief Test worker rendezvous: wait up to ms for the caller to begin draining pending replay. */
+bool nvn_async_await_drain_for_test(unsigned ms);
 /** @brief Total time guest threads waited in nvn_async_drain, ns. */
 uint64_t nvn_async_drain_ns(void);
 /**

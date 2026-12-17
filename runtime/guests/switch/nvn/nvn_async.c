@@ -86,6 +86,9 @@ static struct {
     _Atomic uint32_t pending;
 } A = { .mu = PTHREAD_MUTEX_INITIALIZER, .work = PTHREAD_COND_INITIALIZER, .idle = PTHREAD_COND_INITIALIZER };
 
+static pthread_cond_t test_drain = PTHREAD_COND_INITIALIZER;
+static bool test_drain_watcher; /* Under A.mu. */
+
 static _Thread_local bool t_worker;
 /** @brief Whether this worker made itself the frame attribution's thread (nvn_attr_thread). */
 static _Thread_local bool t_attr_joined;
@@ -528,6 +531,8 @@ void nvn_async_drain(void)
         queue_census(&ah);
     bool left = A.finished < posted0 && drain_leaves_core();
     A.waiters++;
+    if (test_drain_watcher)
+        pthread_cond_signal(&test_drain);
     while (A.finished < posted0)
         pthread_cond_wait(&A.idle, &A.mu);
     A.waiters--;
@@ -540,6 +545,23 @@ void nvn_async_drain(void)
         why_wait_ahead("drain", (t1.tv_sec - t0.tv_sec) * 1000000000ll + (t1.tv_nsec - t0.tv_nsec), &ah);
     atomic_fetch_add_explicit(&drain_ns, (uint64_t)((t1.tv_sec - t0.tv_sec) * 1000000000ll + (t1.tv_nsec - t0.tv_nsec)),
                               memory_order_relaxed);
+}
+
+bool nvn_async_await_drain_for_test(unsigned ms)
+{
+    struct timespec until;
+    clock_gettime(CLOCK_REALTIME, &until);
+    until.tv_nsec += (long)(ms % 1000) * 1000000;
+    until.tv_sec += ms / 1000 + until.tv_nsec / 1000000000;
+    until.tv_nsec %= 1000000000;
+    pthread_mutex_lock(&A.mu);
+    test_drain_watcher = true;
+    while (!A.waiters && !pthread_cond_timedwait(&test_drain, &A.mu, &until)) {
+    }
+    bool waiting = A.waiters != 0;
+    test_drain_watcher = false;
+    pthread_mutex_unlock(&A.mu);
+    return waiting;
 }
 
 bool nvn_async_on_worker(void) { return t_worker; }

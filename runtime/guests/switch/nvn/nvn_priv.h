@@ -527,6 +527,8 @@ uint64_t nvn_tex_registered(uint32_t id, uint8_t view[16], bool *has_view, bool 
 void nvn_texset_select_pools(uint64_t texture_pool, uint64_t sampler_pool);
 /** @brief Copy a sampler builder into the pool and slot in x0 and x1. */
 uint64_t nvn_register_sampler(rl_ctx *c, const uint8_t builder[128], uint64_t address);
+/** @brief Test hook: fail growth of the sampler descriptor array. */
+void nvn_sampler_grow_fail_force(bool on);
 /** @brief Copies the builder bytes of the sampler registered as id (128 bytes) into out; false when none. */
 bool nvn_sampler_registered(uint32_t id, uint8_t out[128]);
 /**
