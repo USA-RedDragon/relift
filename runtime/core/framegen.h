@@ -87,10 +87,11 @@ typedef struct rl_fg_vendor_frame {
     uint32_t flags;
     float view_to_clip[16], clip_to_view[16], clip_to_prev[16], prev_to_clip[16];
     /**
-     * @brief color, hudless and output share the presentation slot's size and format (color_format: RGBA sRGB or
-     * UNORM even on a BGRA swapchain). motion_uv is in output pixels times mvec_scale (this frame's pixel + xy =
-     * where it was), at the output size like real_depth. color, hudless and output are made mutable-format: a
-     * generator that writes storage views them as color_format's UNORM sibling, bytes in equal to bytes out.
+     * @brief For DLSS, color_format is the presentation slot's view format for color, hudless and output: RGBA
+     * sRGB or UNORM even on a BGRA swapchain. These mutable images support the UNORM sibling view for storage.
+     * A linear HUD-less scene can be encoded into an sRGB image and viewed as UNORM. FSR 4 always gets RGBA
+     * UNORM color. motion_uv is in output pixels times mvec_scale (this frame's pixel + xy = where it was), at
+     * the output size like real_depth.
      */
     int32_t color_format;
     uint32_t width, height;
