@@ -41,6 +41,7 @@ typedef struct ps1_gpu {
     uint32_t flip;
     uint32_t xfer_x, xfer_y, xfer_w, xfer_h, xfer_i;
     uint32_t disp_x, disp_y, hrange, vrange;
+    bool hrange_written, vrange_written;
     uint64_t drawn;
     uint64_t busy_until;
     rl_event event;
