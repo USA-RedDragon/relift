@@ -254,6 +254,7 @@ typedef struct ps1_mdec {
     bool cr_wait;
     uint32_t pend_blk;
     uint32_t last_y;
+    uint64_t free_at;
     void (*trace)(void *user, uint32_t kind, uint32_t word, int32_t offset);
     void *trace_user;
 } ps1_mdec;

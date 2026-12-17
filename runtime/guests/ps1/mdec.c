@@ -239,8 +239,9 @@ static void encode(ps1_mdec *d, uint32_t yb)
  * nonzero result moved one step toward zero (odd, as MPEG-1's mismatch
  * control), saturated to 12 bits.
  */
-static bool rl_halfword(ps1_mdec *d, uint32_t h)
+static bool rl_halfword(rl_ps1 *m, uint32_t h)
 {
+    ps1_mdec *d = &m->mdec;
     uint32_t qt = colour(d) && d->blk < 2 ? 1u : 0u;
     if (d->k == 0) {
         if (h == 0xFE00u)
@@ -266,6 +267,12 @@ static bool rl_halfword(ps1_mdec *d, uint32_t h)
         d->k++;
         if (d->k < 64)
             return false;
+    }
+    /* Mednafen's average decode cost: 512 cycles per 8x8 block, including chroma.
+     * This gates DMA1; the synchronous FIFO model remains available without a scheduler. */
+    if (m->k) {
+        uint64_t now = ps1_now(m);
+        d->free_at = (d->free_at > now ? d->free_at : now) + 512u;
     }
     d->k = 0;
     if (!colour(d)) {
@@ -334,8 +341,9 @@ static bool push_block(ps1_mdec *d)
 }
 
 /** @brief Takes one data word of a decode command, under the queue rules above; false when the decoder must wait. */
-static bool decode_word(ps1_mdec *d)
+static bool decode_word(rl_ps1 *m)
 {
+    ps1_mdec *d = &m->mdec;
     int32_t c = would_finish(d, d->in[d->in_r]);
     bool col = colour(d);
     if (c >= 0) {
@@ -349,8 +357,8 @@ static bool decode_word(ps1_mdec *d)
             d->cr_wait = true;
     }
     uint32_t w = in_pop(d);
-    rl_halfword(d, w & 0xFFFFu);
-    rl_halfword(d, w >> 16);
+    rl_halfword(m, w & 0xFFFFu);
+    rl_halfword(m, w >> 16);
     if (d->pix_n && !push_block(d)) {
         d->pend = true;
         d->pend_blk = d->last_y;
@@ -377,7 +385,7 @@ static void run(rl_ps1 *m)
         if (d->busy && decoding(d)) {
             if (!d->running && (d->in_n >= IN_CAP || (!d->rx_left && d->in_n)))
                 d->running = true;
-            if (d->running && d->in_n && !d->cr_wait && decode_word(d))
+            if (d->running && d->in_n && !d->cr_wait && decode_word(m))
                 moved = true;
             if (d->running && !d->in_n && !d->stalled && d->rx_left)
                 d->running = false;
@@ -415,8 +423,8 @@ static void run(rl_ps1 *m)
         uint32_t w = in_pop(d);
         uint32_t op = d->cmd >> 29;
         if (op == 1) {
-            rl_halfword(d, w & 0xFFFFu);
-            rl_halfword(d, w >> 16);
+            rl_halfword(m, w & 0xFFFFu);
+            rl_halfword(m, w >> 16);
         } else if (op == 2) {
             for (uint32_t i = 0; i < 4; i++, d->widx++)
                 /* coverage: ps1/modes mdec.cmd.2 */
@@ -450,6 +458,7 @@ static void reset(ps1_mdec *d)
     d->qscale = 0;
     d->widx = 0;
     d->dma_n = 0;
+    d->free_at = 0;
 }
 
 /**
@@ -590,7 +599,32 @@ static int32_t dma_out_offset(void *user)
     return (int32_t)dst - (int32_t)n;
 }
 
-static bool dma_out_ready(void *user) { return dma1_ready(&((rl_ps1 *)user)->mdec); }
+static void mdec_dma_wake(rl_sched *s, rl_event *e, uint64_t when)
+{
+    (void)s;
+    (void)when;
+    ps1_dma_request(e->opaque, 1);
+}
+
+static bool dma_out_ready(void *user)
+{
+    rl_ps1 *m = user;
+    const ps1_mdec *d = &m->mdec;
+    if (!dma1_ready(d))
+        return false;
+    if (!m->k || ps1_now(m) >= d->free_at)
+        return true;
+
+    /* While DMA1 waits for output it has no completion event. Reuse its
+     * event for the retry so machine teardown also cancels the retry. */
+    rl_event *e = &m->dma_event[1];
+    if (!rl_event_queued(e)) {
+        e->fire = mdec_dma_wake;
+        e->opaque = m;
+        rl_sched_post(m->s, e, d->free_at);
+    }
+    return false;
+}
 
 void ps1_mdec_reset(rl_ps1 *m)
 {
