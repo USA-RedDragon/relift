@@ -12,6 +12,7 @@
 #include "nvn_vk.h"
 #include "nvn_attr.h"
 #include "crash.h"
+#include "vkacct.h"
 
 #include <pthread.h>
 #include <stdio.h>
@@ -66,7 +67,9 @@ static inline void note(unsigned cmd, int64_t t0)
     static ret w_##name params                                                                                         \
     {                                                                                                                  \
         int64_t t0 = clock_ns();                                                                                       \
+        rl_vkacct_from((uintptr_t)__builtin_return_address(0));                                                       \
         ret res_ = ((PFN_##name)real[VKG_##name]) args;                                                                   \
+        rl_vkacct_from(0); /* not every wrapped call is one the accounting counts */                                  \
         note(VKG_##name, t0);                                                                                          \
         return res_;                                                                                                   \
     }
@@ -75,7 +78,9 @@ static inline void note(unsigned cmd, int64_t t0)
     static void w_##name params                                                                                        \
     {                                                                                                                  \
         int64_t t0 = clock_ns();                                                                                       \
+        rl_vkacct_from((uintptr_t)__builtin_return_address(0));                                                       \
         ((PFN_##name)real[VKG_##name]) args;                                                                           \
+        rl_vkacct_from(0);                                                                                             \
         note(VKG_##name, t0);                                                                                          \
     }
 

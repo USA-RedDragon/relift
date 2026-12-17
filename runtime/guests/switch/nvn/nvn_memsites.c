@@ -8,6 +8,7 @@
  * beyond these is the driver's own (pipelines, descriptor pools, command buffers).
  */
 #include "nvn_vk.h"
+#include "vkacct.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -122,6 +123,7 @@ static VkResult alloc_wrap(VkDevice d, const VkMemoryAllocateInfo *ai,
                                                  const VkAllocationCallbacks *cb, VkDeviceMemory *m)
 {
     uintptr_t at = (uintptr_t)__builtin_return_address(0);
+    rl_vkacct_from(at); /* the core's object accounting below counts it at the same site */
     VkResult r = S.real_alloc(d, ai, cb, m);
     if (r == VK_SUCCESS)
         note(*m, ai->allocationSize, ai->memoryTypeIndex, at);
