@@ -19,6 +19,7 @@ typedef struct entry {
 typedef struct frame {
     entry *e;
     uint32_t n, cap;
+    bool sorted;
 } frame;
 
 typedef struct candidate {
@@ -86,6 +87,7 @@ void rl_drawpair_begin(rl_drawpair *t)
 {
     t->cur ^= 1;
     t->f[t->cur].n = 0;
+    t->f[t->cur].sorted = false;
 }
 
 uint32_t rl_drawpair_count(const rl_drawpair *t) { return t->f[t->cur].n; }
@@ -107,6 +109,7 @@ uint32_t rl_drawpair_add(rl_drawpair *t, const rl_drawkey *k, const float place[
     e->model = model_of(k);
     e->index = f->n;
     memcpy(e->place, place, sizeof e->place);
+    f->sorted = false;
     return f->n++;
 }
 
@@ -210,17 +213,16 @@ uint32_t rl_drawpair_pair(rl_drawpair *t, uint32_t *before)
         before[i] = RL_DRAWPAIR_NONE;
     if (!fa->n || !fb->n)
         return 0;
-    /* Sorted copies, so the frame's own order (entry i at index i) stays for rl_drawpair_add's next frame. */
-    entry *a = malloc(sizeof *a * fa->n), *b = malloc(sizeof *b * fb->n);
-    if (!a || !b) {
-        free(a);
-        free(b);
-        return 0;
+    /* Entries carry their draw indices; sorting private storage does not change the public draw order. */
+    entry *a = fa->e, *b = fb->e;
+    if (!fa->sorted) {
+        qsort(a, fa->n, sizeof *a, by_model);
+        fa->sorted = true;
     }
-    memcpy(a, fa->e, sizeof *a * fa->n);
-    memcpy(b, fb->e, sizeof *b * fb->n);
-    qsort(a, fa->n, sizeof *a, by_model);
-    qsort(b, fb->n, sizeof *b, by_model);
+    if (!fb->sorted) {
+        qsort(b, fb->n, sizeof *b, by_model);
+        fb->sorted = true;
+    }
     uint32_t paired = 0, i = 0, j = 0;
     while (i < fa->n && j < fb->n) {
         if (a[i].model != b[j].model) {
@@ -239,7 +241,5 @@ uint32_t rl_drawpair_pair(rl_drawpair *t, uint32_t *before)
         i = ie;
         j = je;
     }
-    free(a);
-    free(b);
     return paired;
 }
