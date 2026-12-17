@@ -69,7 +69,7 @@ fn both16(bytes: &mut [u8], n: u16) {
 }
 
 fn record(name: &[u8], lba: u32, len: u32, flags: u8) -> Vec<u8> {
-    let mut bytes = vec![0; 33 + name.len() + usize::from(name.len() % 2 == 0)];
+    let mut bytes = vec![0; 33 + name.len() + usize::from(name.len().is_multiple_of(2))];
     bytes[0] = bytes.len() as u8;
     both32(&mut bytes[2..10], lba);
     both32(&mut bytes[10..18], len);
@@ -112,10 +112,9 @@ fn iso() -> Vec<u8> {
 fn raw(mode: u8, at: usize) -> Vec<u8> {
     let iso = iso();
     let mut raw = vec![0; (iso.len() / SECTOR + at) * 2352];
-    for (src, dst) in iso
-        .chunks_exact(SECTOR)
-        .zip(raw[at * 2352..].chunks_exact_mut(2352))
-    {
+    let (sectors, _) = iso.as_chunks::<SECTOR>();
+    let (records, _) = raw[at * 2352..].as_chunks_mut::<2352>();
+    for (src, dst) in sectors.iter().zip(records) {
         dst[1..11].fill(0xff);
         dst[15] = mode;
         let payload = if mode == 1 { 16 } else { 24 };
