@@ -3,6 +3,23 @@
 #include "runner.h"
 #include "ios.h"
 #include "hollywood.h"
+#include <relift/settings.h>
+#include <stdlib.h>
+
+TEST(wii_ios_init_declares_the_wii_settings_before_it_reads_them)
+{
+    /* A run sets debug.ios_trace by its environment variable alone: the setting must be declared by the time IOS
+     * reads it, before any NAND access declares the Wii settings. */
+    rl_settings_reset();
+    setenv("RELIFT_WII_IOS_TRACE", "1", 1);
+    rl_gc *m = rl_gc_create_model(RL_GC_WII);
+    CHECK(m && rl_wii_ios_init(m));
+    CHECK(rl_setting_bool("debug.ios_trace"));
+    unsetenv("RELIFT_WII_IOS_TRACE");
+    rl_wii_ios_destroy(m);
+    rl_gc_destroy(m);
+    rl_settings_reset();
+}
 
 TEST(wii_ios_hollywood)
 {
