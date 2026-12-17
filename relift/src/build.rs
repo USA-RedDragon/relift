@@ -1649,22 +1649,19 @@ impl EmitRecord {
 }
 
 /// Makes a build without `--cpu` use the CPU the project last built for
-/// ([`crate::cpu::sticky`]), and says so when a given one changes it. A
-/// folder that is no project yet is left alone.
-pub fn keep_cpu(settings: &mut Settings) -> Result<(), BoxError> {
+/// ([`crate::cpu::sticky`]), and returns a note when the choice changes.
+/// A folder that is no project yet is left alone.
+pub fn keep_cpu(settings: &mut Settings) -> Result<Option<String>, BoxError> {
     let Ok((_, out)) = project_out(settings) else {
-        return Ok(());
+        return Ok(None);
     };
     if !out.parent().is_some_and(Path::exists) {
-        return Ok(());
+        return Ok(None);
     }
     let explicit = std::env::args().any(|a| a == "--cpu" || a.starts_with("--cpu="));
     let (cpu, note) = crate::cpu::sticky(&out, &settings.cpu, explicit)?;
-    if let Some(n) = note {
-        eprintln!("{n}");
-    }
     settings.cpu = cpu;
-    Ok(())
+    Ok(note)
 }
 
 /// The project's name and its host build directory.

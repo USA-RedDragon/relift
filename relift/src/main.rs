@@ -61,13 +61,21 @@ fn main() -> ExitCode {
         }
         Ok(false) => {}
     }
-    if matches!(cli.command, Command::Build { .. })
-        && let Err(e) = relift::build::keep_cpu(&mut settings)
-    {
-        eprintln!("relift: {e}");
-        return ExitCode::FAILURE;
-    }
+    let cpu_note = if matches!(cli.command, Command::Build { .. }) {
+        match relift::build::keep_cpu(&mut settings) {
+            Ok(note) => note,
+            Err(e) => {
+                eprintln!("relift: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    } else {
+        None
+    };
     let mut ui = relift::ui::open(&settings, &cli);
+    if let Some(note) = cpu_note {
+        ui.note(&relift_progress::Line::new().text(note));
+    }
     let result = match &cli.command {
         Command::Import {
             dump,

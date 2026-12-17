@@ -128,6 +128,43 @@ fn build_and_run_without_a_project_say_what_is_missing() {
 }
 
 #[test]
+fn quiet_build_hides_the_cpu_change_note_but_not_a_build_error() {
+    let root = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("quiet-cpu-note");
+    let project = root.join("project");
+    let cache = root.join("cache");
+    let host = cache.join("projects/project/build/host");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::create_dir_all(&host).unwrap();
+    let cpu = host.join("cpu");
+    let cache = cache.to_str().unwrap();
+
+    for quiet in [false, true] {
+        relift_cache::write_if_changed(&cpu, b"any-pc\n").unwrap();
+        let mut cmd = relift_proc::command(env!("CARGO_BIN_EXE_relift"));
+        cmd.args(["--cache-dir", cache, "--cpu", "this-computer", "build"])
+            .current_dir(&project)
+            .env("RELIFT_JOBS", "1")
+            .env("NO_COLOR", "1");
+        if quiet {
+            cmd.arg("--quiet");
+        }
+        let out = cmd.output().expect("the relift binary runs");
+        let err = stderr(&out);
+        assert_eq!(out.status.code(), Some(1), "{err}");
+        assert_eq!(std::fs::read_to_string(&cpu).unwrap(), "this-computer\n");
+        assert!(
+            err.contains("relift build: relift.toml: not found"),
+            "{err}"
+        );
+        assert_eq!(
+            err.contains("cpu: this-computer (was any-pc): the compiled objects are rebuilt"),
+            !quiet,
+            "{err}"
+        );
+    }
+}
+
+#[test]
 fn settings_flags_work_before_and_after_a_subcommand() {
     for args in [
         &["-j", "2", "build"][..],
