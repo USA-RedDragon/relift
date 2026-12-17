@@ -207,6 +207,35 @@ TEST(nvn_gs_table_orders_the_vertices_of_each_input_primitive)
     }
 }
 
+/** The expanded lists are the stream-out indices measured by runtime/tools/prim_gl, not flat-shading rotations. */
+TEST(nvn_xfb_uses_the_streamed_primitives_for_each_input_mode)
+{
+    const uint32_t eight[] = { 8, 4, 8, 7, 2, 6, 6, 4, 6, 6, 2, 5, 1, 2 };
+    for (uint32_t mode = 0; mode < 14; mode++) {
+        uint32_t n = 0;
+        CHECK(nvn_xfb_primitives(mode, 8, &n));
+        CHECK_EQ(n, eight[mode]);
+        CHECK(nvn_xfb_primitives(mode, 0, &n));
+        CHECK_EQ(n, 0u);
+    }
+    uint32_t n;
+    CHECK(!nvn_xfb_primitives(NVN_DRAW_PATCHES, 8, &n)); /* depends on tessellation, not the input count */
+    CHECK(!nvn_xfb_primitives(15, 8, &n));
+    static const uint32_t modes[] = { 2, 7, 8, 9 };
+    for (uint32_t i = 0; i < 4; i++) {
+        uint32_t mode = modes[i], corners = mode == 2 ? 2 : 3;
+        CHECK_EQ(nvn_gs_corners(mode), corners);
+        for (uint32_t count = 0; count <= 11; count++) {
+            uint32_t list[33];
+            CHECK(nvn_xfb_primitives(mode, count, &n));
+            CHECK_EQ(nvn_prim_expand(mode, NULL, 0, count, false, false, false, list), n * corners);
+            for (uint32_t p = 0; p < n; p++)
+                for (uint32_t k = 0; k < corners; k++)
+                    CHECK_EQ(nvn_gs_vertex_at(mode, p, k, count), list[p * corners + k]);
+        }
+    }
+}
+
 TEST(nvn_xfb_counter_reports_only_complete_primitives_across_submits)
 {
     nvn_probes p;

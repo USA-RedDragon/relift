@@ -145,7 +145,12 @@ TEST(nvn_prim_what_no_list_repeats_is_named)
     CHECK(nvn_prim_inexact(NVN_DRAW_POLYGON, false, &d));
     CHECK(!nvn_prim_inexact(NVN_DRAW_LINE_LOOP, false, &d));
     d = (nvn_prim_draw){ .fill = true, .xfb = true };
-    CHECK(nvn_prim_inexact(NVN_DRAW_LINE_LOOP, false, &d));
+    CHECK(!nvn_prim_inexact(NVN_DRAW_LINE_LOOP, false, &d));
+    CHECK(!nvn_prim_inexact(NVN_DRAW_QUADS, true, &d));
+    CHECK(!nvn_prim_inexact(NVN_DRAW_QUAD_STRIP, true, &d));
+    CHECK(!nvn_prim_inexact(NVN_DRAW_POLYGON, true, &d));
+    d.flat_inputs = true;
+    CHECK(nvn_prim_inexact(NVN_DRAW_QUAD_STRIP, true, &d));
     d = (nvn_prim_draw){ .fill = true, .vertex_atomics = true };
     CHECK(nvn_prim_inexact(NVN_DRAW_QUADS, false, &d));
 }

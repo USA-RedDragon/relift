@@ -36,7 +36,9 @@ void main() {
 '''
 # Interface records: buffer 0, stride 4; scratch bytes, slots, line strip; select word 0.
 memory = [(15, 0, 4, 0), (16, 8, 3, 6), (17, 0, 0, 0xffffff00)]
-shaders = [(program(1), 'vert', vertex, []), (program(2), 'geom', geometry, memory)]
+lines = geometry.replace('triangles', 'lines').replace('i<3', 'i<2')
+shaders = [(program(1), 'vert', vertex, []), (program(2), 'geom', geometry, memory),
+           (sha256(b'relift gs input lines' + program(2)).digest(), 'geom', lines, memory)]
 
 
 def table():

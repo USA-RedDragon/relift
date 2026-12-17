@@ -533,6 +533,10 @@ bool nvn_xfb_primitives(uint32_t mode, uint32_t count, uint32_t *n)
     switch (mode) {
     case 0: *n = count; return true;
     case 1: *n = count / 2; return true;
+    case NVN_DRAW_LINE_LOOP: *n = count >= 2 ? count : 0; return true;
+    case NVN_DRAW_QUADS: *n = count / 4 * 2; return true;
+    case NVN_DRAW_QUAD_STRIP: *n = count >= 4 ? (count / 2 - 1) * 2 : 0; return true;
+    case NVN_DRAW_POLYGON: *n = count > 2 ? count - 2 : 0; return true;
     case 3: *n = count ? count - 1 : 0; return true;
     case 4: *n = count / 3; return true;
     case 5:

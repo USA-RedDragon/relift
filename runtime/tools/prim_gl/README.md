@@ -36,3 +36,37 @@ Results on an RTX 3070 (NVIDIA 615.78.08):
   the inner edges of its triangles. No triangle list matches it.
 - Restart ends a polygon, loop or strip. A quad list counts its four
   vertices again after a restart (`recount` 0).
+
+## Stream-out order
+
+`feedback()` captures vertex IDs 0 through 7 with rasterization off, and
+queries `GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN`. NVIDIA RTX 3090,
+615.78.08, GL 4.6 compatibility: no GL errors. The rows below are the
+**NVIDIA hardware proxy** used for NVN, not measurements from a console.
+The mode numbers come from Longshot `gpu/render/nvn_api.h:724–738`.
+`gpu/vk/draw_key.h:73–89` maps raster topologies (no 2 or 8);
+`gpu/vk/vk_draw.cpp:8809–8835` confirms the two-triangle split for 7.
+Neither specifies feedback order. In particular, raster provoking-vertex
+rotations are not a way to infer it.
+
+| Mode | Count | Captured primitives (first provoking; last if different) |
+|---|---:|---|
+| 0 points | 8 | 0 1 2 3 4 5 6 7 |
+| 1 lines | 4 | 01 23 45 67 |
+| 2 loop | 8 | 01 12 23 34 45 56 67 70 |
+| 3 line strip | 7 | 01 12 23 34 45 56 67 |
+| 4 triangles | 2 | 012 345 |
+| 5 triangle strip | 6 | 012 132 234 354 456 576; last: 012 213 234 435 456 657 |
+| 6 fan | 6 | 120 230 340 450 560 670; last: 012 023 034 045 056 067 |
+| 7 quads | 4 | 012 023 456 467 |
+| 8 quad strip | 6 | 013 032 235 254 457 476 |
+| 9 polygon | 6 | 012 023 034 045 056 067 |
+| 10 lines with adjacency | 2 | 12 56 |
+| 11 line strip with adjacency | 5 | 12 23 34 45 56 |
+| 12 triangles with adjacency | 1 | 024 |
+| 13 triangle strip with adjacency | 2 | 024 264; last: 024 426 |
+
+These are **vertex-only** draws. A geometry stage sees adjacency vertices
+as inputs and captures its own emitted primitives, not the input table.
+14 (patches) requires tessellation: the input count alone does not determine
+the tessellator's output or the feedback size. This probe does not run it.

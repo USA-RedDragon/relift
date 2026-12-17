@@ -141,9 +141,8 @@ const char *nvn_prim_inexact(uint32_t mode, bool guest_last, const nvn_prim_draw
 {
     if (!nvn_prim_expands(mode))
         return NULL;
-    if (d->xfb)
-        return "transform feedback captures it, and the order the console's GPU streams its vertices out in is not "
-               "measured";
+    if (d->xfb && d->flat_inputs && guest_last && mode == NVN_DRAW_QUAD_STRIP)
+        return "the second triangle needs a rotation to provoke from the last vertex, changing the feedback order";
     if (d->vertex_atomics)
         return "its vertex program has atomics, and a list runs it once per use of a vertex where the console's GPU "
                "runs it once per vertex";
