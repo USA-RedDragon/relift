@@ -250,6 +250,11 @@ fn many_software_hmmas_bound_the_inlined_step_count() {
             native_f16,
             "widen native halves before the exact grid sum"
         );
+        assert_eq!(
+            s.spirv.contains(&0x7c00_7c00),
+            native_f16,
+            "keep both product exponents packed until after addition"
+        );
     }
 }
 
