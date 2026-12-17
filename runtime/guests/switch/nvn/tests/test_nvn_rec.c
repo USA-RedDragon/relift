@@ -1437,7 +1437,7 @@ static void cq_run(bool par, uint32_t *queries, uint64_t *hash)
     } else {
         static cq_range rr[CQ_RANGES];
         for (uint32_t i = 0; i < CQ_RANGES; i++) {
-            rr[i].st = st;
+            CHECK(nvn_gfx_range_copy(&rr[i].st, &st));
             rr[i].i = i;
             rr[i].ready = 0;
             if (!rr[i].rc)
@@ -1460,7 +1460,7 @@ static void cq_run(bool par, uint32_t *queries, uint64_t *hash)
             CHECK(nvn_counters_ctx_join(rr[i].cc, rr[i].seg, &rr[i].st, &st));
             CHECK(nvn_rec_seg_join(rr[i].seg));
             nvn_vk_rctx_adopt(rr[i].rc);
-            st = rr[i].st;
+            CHECK(nvn_gfx_range_adopt(&st, &rr[i].st));
         }
         for (uint32_t w = 0; w < SEG_WORKERS; w++)
             pthread_join(th[w], NULL);

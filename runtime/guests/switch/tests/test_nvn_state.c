@@ -1584,3 +1584,53 @@ TEST(nvn_a_chunk_due_inside_a_replay_range_is_split_at_the_ranges_end)
     for (unsigned i = 0; i < 32; i++)
         CHECK_EQ(t_mem()[mem + 0x100 + 0x40 * 9 + i], (uint8_t)((0xa0b0c0d0u + 4) >> (8 * (i % 4))));
 }
+
+/* ---- Queue state copies for replay ranges prepared by other threads: each owns its host bank copies. ---- */
+
+TEST(nvn_range_copies_of_a_queues_state_own_their_host_bank_buffers)
+{
+    static nvn_gfx owner, w1, w2;
+    memset(&owner, 0, sizeof owner);
+    memset(&w1, 0, sizeof w1);
+    memset(&w2, 0, sizeof w2);
+    nvn_gfx_init(&owner);
+    /* the owner holds a patched copy of stage 1's bank 2 and an unpatched one of stage 0's bank 0 */
+    owner.ubo_host[1][2] = malloc(NVN_UBO_HOST_BYTES);
+    owner.ubo_host[0][0] = malloc(NVN_UBO_HOST_BYTES);
+    CHECK(owner.ubo_host[1][2] && owner.ubo_host[0][0]);
+    memset(owner.ubo_host[1][2], 0x5a, NVN_UBO_HOST_BYTES);
+    memset(owner.ubo_host[0][0], 0x11, NVN_UBO_HOST_BYTES);
+    owner.ubo_patched[1] = 1u << 2;
+    owner.line_width = 3.0f;
+    CHECK(nvn_gfx_range_copy(&w1, &owner));
+    CHECK(nvn_gfx_range_copy(&w2, &owner));
+    /* the copies have the owner's state and bytes, in buffers of their own */
+    CHECK(w1.line_width == 3.0f && w2.line_width == 3.0f);
+    CHECK(w1.ubo_host[1][2] && w2.ubo_host[1][2]);
+    CHECK(w1.ubo_host[1][2] != owner.ubo_host[1][2] && w2.ubo_host[1][2] != owner.ubo_host[1][2]);
+    CHECK(w1.ubo_host[1][2] != w2.ubo_host[1][2]);
+    CHECK_EQ(w1.ubo_host[1][2][100], 0x5au);
+    /* a bank the owner has not patched names no buffer of the owner's in the copies */
+    CHECK(w1.ubo_host[0][0] != owner.ubo_host[0][0] && w2.ubo_host[0][0] != owner.ubo_host[0][0]);
+    /* the ranges write their copies; the owner's buffers are untouched */
+    memset(w1.ubo_host[1][2], 0x77, NVN_UBO_HOST_BYTES);
+    memset(w2.ubo_host[1][2], 0x99, NVN_UBO_HOST_BYTES);
+    CHECK_EQ(owner.ubo_host[1][2][100], 0x5au);
+    CHECK_EQ(owner.ubo_host[0][0][100], 0x11u);
+    /* a second copy into the same range state reuses its buffer */
+    uint8_t *kept = w1.ubo_host[1][2];
+    CHECK(nvn_gfx_range_copy(&w1, &owner));
+    CHECK(w1.ubo_host[1][2] == kept);
+    CHECK_EQ(w1.ubo_host[1][2][100], 0x5au);
+    /* the owner adopts range 2's end state: its bytes, in the owner's own buffer */
+    uint8_t *mine = owner.ubo_host[1][2];
+    w2.line_width = 5.0f;
+    CHECK(nvn_gfx_range_adopt(&owner, &w2));
+    CHECK(owner.line_width == 5.0f);
+    CHECK(owner.ubo_host[1][2] == mine);
+    CHECK_EQ(owner.ubo_host[1][2][100], 0x99u);
+    CHECK(owner.ubo_host[1][2] != w2.ubo_host[1][2]);
+    nvn_gfx_range_free(&w1);
+    nvn_gfx_range_free(&w2);
+    nvn_gfx_range_free(&owner);
+}
