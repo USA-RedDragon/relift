@@ -2,6 +2,7 @@
  * @brief The lifted runner through shared window, audio, input and SIO APIs.
  */
 #include "runner.h"
+#include "pacing_test.h"
 #include "ps1_int.h"
 #include "ps1main.h"
 #include "ps1run.h"
@@ -128,10 +129,8 @@ static uint32_t audio_queued(rl_audio_out *out)
     (void)out;
     if (!simulated_ns)
         return f.queued;
-    uint64_t elapsed = simulated_ns - 1u;
-    uint64_t played = elapsed > f.hold_ns ? (elapsed - f.hold_ns) * 44100u / 1000000000u : 0;
-    uint64_t written = f.queued + f.audio_frames;
-    return played >= written ? 0 : (uint32_t)(written - played);
+    return pacing_test_queued(f.queued + f.audio_frames,
+                              pacing_test_played(simulated_ns - 1u, f.hold_ns, f.audio_rate));
 }
 static void audio_pause(rl_audio_out *out, bool pause)
 {
@@ -379,7 +378,7 @@ TEST(ps1_main_paces_pal_at_50_hz)
 #ifdef RL_PS1_TEST_WRAP_CLOCK
 TEST(ps1_main_progressive_ntsc_does_not_outpace_the_audio_device)
 {
-    enum { frames = 3600 };
+    enum { frames = PACING_TEST_FRAMES };
     /* Prime the test sink with two frames of output. It never blocks; it only
      * consumes at 44.1 kHz against elapsed host time. */
     CHECK_EQ(run_fixture_with_options(false, false, NULL, false, 1474, frames, 0), 0);

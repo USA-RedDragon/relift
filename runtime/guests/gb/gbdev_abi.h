@@ -21,6 +21,8 @@ typedef struct rlgbd_regs {
     uint8_t ime;
 } rlgbd_regs;
 
+/** @brief LCD dots per second (single-speed master clock). */
+#define RLGBD_DOT_HZ 4194304u
 /** @brief Dots in one frame of the picture unit. */
 #define RLGBD_FRAME_DOTS 70224u
 
