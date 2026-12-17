@@ -141,6 +141,9 @@ uint64_t nvn_rec_seg_hash(const nvn_rec_seg *s);
 uint32_t nvn_rec_seg_calls(const nvn_rec_seg *s);
 /** @brief On the thread that records the batch: puts s's calls into the batch after every call before (false: not ready). */
 bool nvn_rec_seg_join(nvn_rec_seg *s);
+#ifdef RL_CHECKS
+void nvn_diff_stream(uint32_t index);
+#endif
 /**
  * @brief Before s joins: adds base to the query index of every vkCmdBeginQuery, vkCmdEndQuery and vkCmdWriteTimestamp
  * in s on pool (a range's queries were numbered from 0 within the range; nvn_counters_ctx_join).

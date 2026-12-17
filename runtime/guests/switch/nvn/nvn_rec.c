@@ -229,9 +229,20 @@ static uint64_t hash_bytes(uint64_t h, uint32_t id, const void *p, size_t n)
 }
 
 /** @brief In check mode, hashes a call as the recorder runs it (its re-encoding). */
-static void run_hash(uint32_t id, const void *p, size_t n)
+#ifdef RL_CHECKS
+static void diff_record(uint32_t id, const void *p, size_t n, bool buffers);
+static void diff_pipe(VkPipeline pl, bool bind);
+static void diff_begin(void);
+static void diff_end(void);
+#endif
+#define run_hash(i, p, n) run_hash_impl(i, p, n, false)
+static void run_hash_impl(uint32_t id, const void *p, size_t n, bool buffers)
 {
+    (void)buffers;
     if (R.check) {
+#ifdef RL_CHECKS
+        diff_record(id, p, n, buffers);
+#endif
         R.h_run = hash_bytes(R.h_run, id, p, n);
         R.n_run++;
     }
@@ -363,6 +374,9 @@ static void stop(void)
         }
         R.hist[R.nhist++ % 64] = R.h_enc;
     }
+#ifdef RL_CHECKS
+    diff_end();
+#endif
     R.cb = NULL;
     R.check = false;
     __atomic_store_n(&nvn_rec_busy, 0, __ATOMIC_RELAXED);
@@ -390,6 +404,10 @@ void nvn_rec_external(VkCommandBuffer cb)
     /* External recorders use their own Vulkan table. Even with the recorder thread off, their writes separate
      * the input and output barriers: the second cannot be elided as a duplicate of the first. */
     nvn_vk_call_note();
+#ifdef RL_CHECKS
+    if (nvn_rec_busy && cb == R.cb && producer() && getenv("NVN_DIFF_TRACE"))
+        abort();
+#endif
     if (nvn_rec_busy && cb == R.cb && producer())
         stop();
     else
@@ -449,6 +467,10 @@ void nvn_rec_start(VkCommandBuffer cb)
     rec_gfx = NULL;
     nvn_rec_init();
     int m = mode();
+#ifdef RL_CHECKS
+    if (getenv("NVN_DIFF_TRACE"))
+        m = 2;
+#endif
     if (m <= 0)
         return;
     bool ring = m == 1 || m == 2 ? R.force < 0 || R.force_ring : false;
@@ -473,6 +495,13 @@ void nvn_rec_start(VkCommandBuffer cb)
             rl_log(RL_LOG_WARN, "nvn", "the command recorder thread did not start; calls are made at once");
         }
     }
+#ifdef RL_CHECKS
+    if (getenv("NVN_DIFF_TRACE")) {
+        if (!R.thread_ok)
+            abort();
+        ring = true;
+    }
+#endif
     if (!R.thread_ok)
         return;
     if (!ring && m != 2)
@@ -484,6 +513,9 @@ void nvn_rec_start(VkCommandBuffer cb)
     R.h_enc = R.h_run = 0xcbf29ce484222325ull;
     R.n_enc = R.n_run = 0;
     R.st.batches++;
+#ifdef RL_CHECKS
+    diff_begin();
+#endif
     V.on = true;
     nvn_ab_engaged++;
     __atomic_store_n(&nvn_rec_busy, 1, __ATOMIC_RELAXED);
@@ -1648,7 +1680,7 @@ static void x_buffers(const void *p)
     const uint8_t *r = p;
     const A_buffers *a = get(&r, sizeof *a);
     const nvn_buffer_write *writes = get(&r, a->n * sizeof *writes);
-    run_hash(VKG_vkUpdateDescriptorSets, p, (size_t)(r - (const uint8_t *)p));
+    run_hash_impl(VKG_vkUpdateDescriptorSets, p, (size_t)(r - (const uint8_t *)p), true);
     update_buffers(a->dev, a->sets, a->n, writes);
 }
 
@@ -1695,7 +1727,6 @@ static void x_sets(const void *p)
     const uint8_t *r = p;
     const A_sets *a = get(&r, sizeof *a);
     const nvn_buffer_write *writes = get(&r, a->n * sizeof *writes);
-    run_hash(VKG_vkAllocateDescriptorSets, p, (size_t)(r - (const uint8_t *)p));
     VkDescriptorSet s[2];
     VkDescriptorSet *map = a->local ? rec_seg->map : V.map;
     uint32_t id = a->id;
@@ -1708,6 +1739,7 @@ static void x_sets(const void *p)
     }
     map[id] = s[0];
     map[id + 1] = s[1];
+    run_hash(VKG_vkAllocateDescriptorSets, p, (size_t)(r - (const uint8_t *)p));
     update_buffers(g.dev, s, a->n, writes);
 }
 
@@ -1841,6 +1873,9 @@ static void x_pipe_packed(const void *p)
                    a->has[0] ? a->keys[0] : "none", a->has[1] ? a->keys[1] : "none", nvn_pipe_why());
         return;
     }
+#ifdef RL_CHECKS
+    diff_pipe(pl, pl != rec_gfx);
+#endif
     if (pl != rec_gfx) {
         rec_gfx = pl;
         FN(vkCmdBindPipeline)(a->cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pl);
@@ -2424,6 +2459,10 @@ void nvn_rec_sync_call(unsigned cmd)
         seg_fault(vkg_cmds[cmd].name ? vkg_cmds[cmd].name : "a Vulkan call with no encoder");
     if (!producer())
         return;
+#ifdef RL_CHECKS
+    if (nvn_rec_busy && getenv("NVN_DIFF_TRACE") && vkg_cmds[cmd].name && !strncmp(vkg_cmds[cmd].name, "vkCmd", 5))
+        abort();
+#endif
     if (nvn_rec_sync_cmds[cmd] == NVN_REC_STOP)
         stop();
     else
@@ -2506,3 +2545,5 @@ uint64_t nvn_spec_recording(void)
     return h;
 }
 #endif
+
+#include "nvn_rec_diff.inc"
