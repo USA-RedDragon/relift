@@ -98,11 +98,56 @@ static void texpage(rl_ps1 *m, uint32_t bits, bool from_e1)
         g->stat &= ~STAT_TEXDISABLE | (dis << 15);
 }
 
+static bool fifo_exempt(uint32_t op)
+{
+    return op == 0x00 || (op >= 0x04 && op <= 0x1E) || op == 0xE0 || (op >= 0xE3 && op <= 0xEF);
+}
+
+/** @brief Words waiting in the command FIFO during rendering. */
+static uint32_t fifo_words(const ps1_gpu *g, uint64_t now)
+{
+    uint32_t words = 0;
+    for (uint32_t i = 0; i < g->fifo_n; i++)
+        if (g->fifo_start[i] > now)
+            words += g->fifo_words[i];
+    if (now < g->busy_until && g->n && !fifo_exempt(g->cmd[0] >> 24))
+        words += g->n; /* words already received for the current partial packet */
+    return words;
+}
+
+/**
+ * @brief A command that arrives while the GPU is busy waits in the 16-word FIFO until the GPU is free (psx-spx "GPU I/O
+ * Ports": 64-byte (16-word) command FIFO; "GP0(E3h..E5h) do not take up space in the FIFO"; GP0(00h), GP0(04h..1Eh),
+ * GP0(E0h), GP0(E7h..EFh) "don't take up space in the FIFO"). A command is never refused: when the FIFO is full the CPU
+ * is expected to wait on GPUSTAT bit 25 (inferred: the stall itself is not charged to the CPU).
+ */
+static void fifo_push(rl_ps1 *m, uint32_t op, uint32_t n)
+{
+    ps1_gpu *g = &m->gpu;
+    uint64_t now = ps1_now(m);
+    if (fifo_exempt(op))
+        return;
+    if (g->busy_until <= now)
+        return;
+    uint32_t keep = 0;
+    for (uint32_t i = 0; i < g->fifo_n; i++)
+        if (g->fifo_start[i] > now) {
+            g->fifo_start[keep] = g->fifo_start[i];
+            g->fifo_words[keep++] = g->fifo_words[i];
+        }
+    g->fifo_n = keep;
+    if (g->fifo_n < 16) {
+        g->fifo_start[g->fifo_n] = g->busy_until;
+        g->fifo_words[g->fifo_n++] = n > 16 ? 16 : (uint8_t)n;
+    }
+}
+
 /** @brief A whole GP0 command: the state it changes, then the renderer. */
 static void gp0_command(rl_ps1 *m, const uint32_t *w, uint32_t n)
 {
     ps1_gpu *g = &m->gpu;
     uint32_t op = w[0] >> 24;
+    fifo_push(m, op, n);
     if (op >= 0xE2 && op <= 0xE5)
         /* coverage: ps1/modes gp0.E2 gp0.E3 gp0.E4 gp0.E5 */
         g->env[op - 0xE2] = w[0] & 0xFFFFFFu;
@@ -195,6 +240,7 @@ void rl_ps1_gp1(rl_ps1 *m, uint32_t word)
         break;
     /* coverage: ps1/modes gp1.01 */
     case 0x01:
+        g->fifo_n = 0;
         g->n = 0;
         g->need = 0;
         g->polyline = false;
@@ -271,9 +317,8 @@ void rl_ps1_gp1(rl_ps1 *m, uint32_t word)
  * @brief GPUSTAT. Bits 26 (ready for a command) and 28 (ready for DMA
  * blocks) are clear while the GPU is busy drawing (ps1_gpu_busy).
  *
- * inferred: commands still take effect when they arrive (the 16-word
- * command FIFO is not modeled); only the status bits and the DMA request
- * follow the drawing time.
+ * The FIFO occupancy drives DMA direction 1’s request (bit 25), but
+ * command effects still take place on arrival; the CPU is not stalled.
  */
 /* coverage: ps1/registers 0x1F801814.R */
 uint32_t rl_ps1_gpustat(const rl_ps1 *m)
@@ -287,8 +332,8 @@ uint32_t rl_ps1_gpustat(const rl_ps1 *m)
         s |= STAT_DMA_REQ;
     else if (dir == 3 && (s & STAT_READY_VRAM))
         s |= STAT_DMA_REQ;
-    else if (dir == 1)
-        s |= STAT_DMA_REQ;
+    else if (dir == 1 && fifo_words(&m->gpu, ps1_now(m)) < 16u)
+        s |= STAT_DMA_REQ; /* GP0 write FIFO not full */
     return s;
 }
 

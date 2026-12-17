@@ -44,6 +44,10 @@ typedef struct ps1_gpu {
     bool hrange_written, vrange_written;
     uint64_t drawn;
     uint64_t busy_until;
+    /* Queued complete packets, with their start time and FIFO word cost. */
+    uint64_t fifo_start[16];
+    uint8_t fifo_words[16];
+    uint32_t fifo_n;
     rl_event event;
 } ps1_gpu;
 
