@@ -1873,3 +1873,37 @@ TEST(nvn_a_range_worker_leaves_the_batchs_write_marks_alone)
     nvn_vk_rctx_free(j.rc);
     (void)heap;
 }
+
+typedef struct {
+    nvn_rctx *rc;
+    bool left;
+} core_job;
+
+static void *core_worker(void *arg)
+{
+    core_job *j = arg;
+    nvn_vk_rctx_use(j->rc);
+    nvn_core_leave();
+    j->left = nvn_core_left();
+    nvn_core_return();
+    nvn_vk_rctx_use(NULL);
+    return NULL;
+}
+
+/**
+ * A thread preparing a replay range holds no guest core, so the draw path's leave and return of the core (around a
+ * pipeline make) do nothing there; giving up a core it does not hold stalled Scarlet's presents at 776.
+ */
+TEST(nvn_a_range_worker_never_leaves_a_guest_core)
+{
+    static core_job j;
+    memset(&j, 0, sizeof j);
+    j.rc = nvn_vk_rctx_new();
+    CHECK(j.rc != NULL);
+    nvn_vk_rctx_copy(j.rc, NULL);
+    pthread_t th;
+    CHECK_EQ(pthread_create(&th, NULL, core_worker, &j), 0);
+    pthread_join(th, NULL);
+    CHECK(!j.left);
+    nvn_vk_rctx_free(j.rc);
+}
