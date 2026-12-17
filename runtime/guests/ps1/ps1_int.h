@@ -16,6 +16,7 @@ typedef struct ps1_timer {
     uint32_t mode;
     uint64_t at;
     bool fired;
+    bool synced; /* sync mode 3: the blank has occurred once */
 } ps1_timer;
 
 /** @brief One DMA channel's registers. */
@@ -342,6 +343,8 @@ uint64_t ps1_video_cycles(const rl_ps1 *m, uint64_t c);
 /** @brief The CPU cycle at which video cycle v has happened (rounded up). */
 uint64_t ps1_video_to_cpu(const rl_ps1 *m, uint64_t v);
 void ps1_vblank_attach(rl_ps1 *m);
+/** @brief The vertical blank frame boundaries around cycle c. */
+void ps1_vblank_edges(const rl_ps1 *m, uint64_t c, uint64_t *start, uint64_t *next);
 /** @brief A read of the timer registers (0x1F801100 to 0x1F80112F). */
 bool ps1_timers_read(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t *value);
 /** @brief A write of the timer registers. */

@@ -36,6 +36,19 @@ static uint64_t frame_end(const rl_ps1 *m, uint64_t n)
     return (uint64_t)((unsigned __int128)n * ps1_video_line_cycles(m) * ps1_video_lines(m) * CPU_HZ / ps1_video_hz(m));
 }
 
+/** @brief The vertical blank edges around CPU cycle c: *start = the latest edge at or before c, *next = the one after. */
+void ps1_vblank_edges(const rl_ps1 *m, uint64_t c, uint64_t *start, uint64_t *next)
+{
+    uint64_t base = m->vblank_base;
+    uint64_t j = c > base ? (c - base) / frame_end(m, 1) : 0;
+    while (base + frame_end(m, j + 1) <= c)
+        j++;
+    while (j && base + frame_end(m, j) > c)
+        j--;
+    *start = base + frame_end(m, j);
+    *next = base + frame_end(m, j + 1);
+}
+
 /** @brief GPUSTAT bit 31: in a 480-line interlaced mode the field alternates each frame, else 0. */
 uint32_t ps1_video_field(const rl_ps1 *m)
 {
