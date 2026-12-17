@@ -12,7 +12,7 @@
 #include "hostlib.h"
 
 #include <relift/audio.h>
-#include <relift/pacing.h>
+#include "frame_pacing.h"
 #include <relift/ports.h>
 #include <relift/post.h>
 #include <relift/settings.h>
@@ -42,7 +42,7 @@ typedef struct host {
     const char *png_dir;
     uint32_t png_every;
     const char *dump;
-    uint64_t next_ns;
+    rl_pacing_frame_clock frame_clock;
     uint64_t last_cycles;
     bool audio;
     rl_audio_out *out;
@@ -332,7 +332,7 @@ static void on_frame(void *user, rl_n64 *m)
     }
     audio_drain(H);
     uint64_t cycles = rl_sched_cycles(H->run.k);
-    uint64_t span = (cycles - H->last_cycles) * 1000000000ull / RL_N64_HZ;
+    uint64_t span_cycles = cycles - H->last_cycles;
     H->last_cycles = cycles;
     if (H->win) {
         if (H->have) {
@@ -340,7 +340,7 @@ static void on_frame(void *user, rl_n64 *m)
             rl_n64_scanout_shown(H->run.m, H->w, H->h, &sw, &sh);
             rl_window_present_rgb_shown(H->win, H->rgb, H->w, H->h, sw, sh);
         }
-        uint64_t wait_ns = rl_pacing_frame_wait_ns(&H->next_ns, now_ns(), span);
+        uint64_t wait_ns = n64_frame_wait(&H->frame_clock, now_ns(), span_cycles);
         if (wait_ns)
             rl_sleep_ns(wait_ns);
     }
