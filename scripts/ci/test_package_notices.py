@@ -105,6 +105,29 @@ class PackageNotices(unittest.TestCase):
                 self.assertIn(b'remains unresolved', notice)
                 self.assertNotIn(b'0b928930', notice)  # runtime pin is not evidence for CPU provenance
 
+    def test_ui_metadata_and_multiple_sources_preserve_all_notice_bytes(self):
+        module = generator()
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            manifest_path = root / module.MANIFEST
+            manifest_path.parent.mkdir(parents=True)
+            a = b'Copyright from upstream\r\n'
+            b = b'Permission and disclaimer.\n'
+            (root / 'provenance').write_bytes(a)
+            (root / 'terms').write_bytes(b)
+            manifest_path.write_text(json.dumps({
+                'version': 1, 'description': 'Test fixture', 'output': 'bundle.txt',
+                'components': [{'name': 'New font', 'notice': 'provenance', 'also': ['terms'],
+                                'group': 'Game fonts', 'license': 'OFL',
+                                'links': [['Source', 'https://example.org/source']]}],
+            }))
+            _, rendered = module.render(root)
+            self.assertIn(b'===== New font =====\nGroup: Game fonts\nLicense: OFL\n'
+                          b'Link: Source | https://example.org/source\n', rendered)
+            self.assertIn(a, rendered)
+            self.assertIn(b, rendered)
+            self.assertEqual(rendered.count(b'===== New font ====='), 1)
+
     def test_runtime_notice_bundle_is_current(self):
         script = ROOT / 'scripts/ci/package_notices.py'
         self.assertTrue(script.is_file(), 'notice bundle generator is missing')

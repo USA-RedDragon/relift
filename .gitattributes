@@ -32,3 +32,5 @@ cpus/x86/gen/missing.txt linguist-generated=true
 cpus/x86/src/lift/generated64/*.rs linguist-generated=true
 cpus/x86/tests/kat64/*.txt linguist-generated=true
 cpus/x86/gen/missing64.txt linguist-generated=true
+# The aggregate reproduces upstream CRLF and trailing whitespace verbatim.
+relift/licenses/runtime-NOTICES -text whitespace=-blank-at-eol linguist-generated=true

@@ -7,6 +7,7 @@ Run --write after reviewing changes to its inputs; --check is read-only.
 import argparse
 import json
 from pathlib import Path
+import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -23,6 +24,12 @@ def inside(root, relative):
     return full
 
 
+def field(value):
+    if not isinstance(value, str) or not value or re.search(r'[\x00-\x1f\x7f]', value):
+        raise ValueError(f'invalid notice metadata: {value!r}')
+    return value
+
+
 def render(root):
     manifest = json.loads((root / MANIFEST).read_text())
     if manifest['version'] != 1 or not manifest['components']:
@@ -34,17 +41,35 @@ def render(root):
                b'Upstream notices below are reproduced verbatim, including provenance.\n')
     seen = set()
     for component in manifest['components']:
-        path = component['notice']
-        if path in seen:
-            raise ValueError(f'duplicate notice: {path}')
-        seen.add(path)
-        data = inside(root, path).read_bytes()
-        if not data.strip():
-            raise ValueError(f'empty notice: {path}')
-        out.extend(f'\n===== {component["name"]} =====\nSource in relift: {path}\n\n'.encode())
-        out.extend(data)
-        if not data.endswith(b'\n'):
-            out.extend(b'\n')
+        name = field(component['name'])
+        out.extend(f'\n===== {name} =====\n'.encode())
+        if 'group' in component:
+            out.extend(f'Group: {field(component["group"])}\n'.encode())
+        if 'license' in component:
+            out.extend(f'License: {field(component["license"])}\n'.encode())
+        for label, url in component.get('links', []):
+            label, url = field(label), field(url)
+            if ' | ' in label or not re.fullmatch(r'https://[^/\s\\][^\s\\]*', url):
+                raise ValueError(f'invalid HTTPS notice source link: {url!r}')
+            out.extend(f'Link: {label} | {url}\n'.encode())
+        paths = [component['notice'], *component.get('also', [])]
+        for path in paths:
+            out.extend(f'Source in relift: {field(path)}\n'.encode())
+        out.extend(b'\n')
+        for path in paths:
+            if path in seen:
+                raise ValueError(f'duplicate notice: {path}')
+            seen.add(path)
+            data = inside(root, path).read_bytes()
+            if not data.strip():
+                raise ValueError(f'empty notice: {path}')
+            if b'\0' in data or re.search(rb'^===== .+ =====\r?$', data, flags=re.MULTILINE):
+                raise ValueError(f'invalid notice bytes or reserved aggregate section header: {path}')
+            if path != paths[0]:
+                out.extend(b'\n')
+            out.extend(data)
+            if not data.endswith(b'\n'):
+                out.extend(b'\n')
     return inside(root, manifest['output']), bytes(out)
 
 
