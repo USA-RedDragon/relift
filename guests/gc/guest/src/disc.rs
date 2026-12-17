@@ -293,7 +293,7 @@ fn emit_units(
     for (id, bytes) in modules {
         let dir = cdir.join(format!("rel{id}"));
         fs::create_dir_all(&dir)?;
-        let lifted = program::rel::lift_profile(bytes, fe)?;
+        let lifted = program::rel::lift_profile(bytes, fe, modules)?;
         let mut current = BTreeSet::new();
         for file in lifted.output.files {
             relift_cache::write_if_changed(&dir.join(&file.name), file.text.as_bytes())?;

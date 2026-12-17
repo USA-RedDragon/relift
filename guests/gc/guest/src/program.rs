@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 
 pub(crate) mod rel;
-pub use rel::lift_rel;
+pub use rel::{lift_rel, lift_rel_among};
 
 use relift_analyze::Insn;
 use relift_emit::{Options, Output};

@@ -114,10 +114,23 @@ fn relocate(b: &mut Block, word: u32, patched: bool) -> Result<(), &'static str>
 /// # Errors
 /// Invalid REL, unsupported executable relocation or malformed instruction.
 pub fn lift_rel(file: &[u8]) -> Result<Lifted, &'static str> {
-    lift_profile(file, Gekko::default())
+    lift_profile(file, Gekko::default(), &BTreeMap::new())
 }
 
-pub(crate) fn lift_profile(file: &[u8], mut fe: Gekko) -> Result<Lifted, &'static str> {
+/// Like [`lift_rel`], with the other modules of the disc (`modules`, by id):
+/// the code they import from this one is an entry of it too.
+pub fn lift_rel_among(
+    file: &[u8],
+    modules: &BTreeMap<u32, Vec<u8>>,
+) -> Result<Lifted, &'static str> {
+    lift_profile(file, Gekko::default(), modules)
+}
+
+pub(crate) fn lift_profile(
+    file: &[u8],
+    mut fe: Gekko,
+    modules: &BTreeMap<u32, Vec<u8>>,
+) -> Result<Lifted, &'static str> {
     let rel = Rel::parse(file)?;
     let mut image = file.to_vec();
     let mut patches = BTreeSet::new();
@@ -144,6 +157,28 @@ pub(crate) fn lift_profile(file: &[u8], mut fe: Gekko) -> Result<Lifted, &'stati
                 SectionKind::Data
             },
         });
+    }
+    // What the other modules import from this one: a function only another
+    // module calls may lie past padding no gap seed gets over.
+    for (&id, other) in modules {
+        if id == rel.id {
+            continue;
+        }
+        let other = Rel::parse(other)?;
+        for r in other
+            .imports
+            .iter()
+            .filter(|i| i.id == rel.id)
+            .flat_map(|i| &i.patches)
+        {
+            if let Some(target) = rel.sections.get(r.target as usize)
+                && target.text
+                && r.addend < target.size
+                && r.addend.is_multiple_of(4)
+            {
+                roots.insert(target.offset + r.addend);
+            }
+        }
     }
     for imp in &rel.imports {
         for r in &imp.patches {
