@@ -16329,8 +16329,20 @@ static const char *par_prepare(range_merge *m, vk_run *u)
 
 /* Publication point. check_publish.py follows this entire call graph. The
  * scheduler notifies the consumer only after the transaction is complete. */
-static void par_publish(range_merge *m, vk_run *u)
+static void par_publish(range_merge *m, vk_run *u, uint32_t draws, int64_t h0, int64_t j0)
 {
+    int64_t j1 = now_ns();
+    uint32_t bk = draws < 2 ? 0 : draws < 4 ? 1 : draws < 8 ? 2 : draws < 16 ? 3 : draws < 32 ? 4 : 5;
+    par.job_ns += (uint64_t)(par.job_t1 - par.job_t0);
+    par.hand_ns += (uint64_t)(j1 - h0);
+    par.join_ns += (uint64_t)(j1 - j0);
+    par.bucket_n[bk]++;
+    par.bucket_draws[bk] += draws;
+    par.bucket_job_ns[bk] += (uint64_t)(par.job_t1 - par.job_t0);
+    par.joined++;
+    par.all_joined++;
+    par.draws_joined += draws;
+
     nvn_counters_publish_draws(par.cc, &par.wst, u->r.st);
     marks_publish(&m->marks);
     arena_publish(par.rc, m->base);
@@ -16451,23 +16463,12 @@ static par_result par_try(vk_run *u, uint32_t pos)
     }
     static range_merge merge;
     int64_t j0 = now_ns();
-    why = par_prepare(&merge, u);
-    if (why) {
-        par_why(why);
+    const char *refusal = par_prepare(&merge, u);
+    if (refusal) {
+        par_why(refusal);
         return PAR_REFUSED;
     }
-    int64_t j1 = now_ns();
-    uint32_t bk = draws < 2 ? 0 : draws < 4 ? 1 : draws < 8 ? 2 : draws < 16 ? 3 : draws < 32 ? 4 : 5;
-    par.job_ns += (uint64_t)(par.job_t1 - par.job_t0);
-    par.hand_ns += (uint64_t)(j1 - h0);
-    par.join_ns += (uint64_t)(j1 - j0);
-    par.bucket_n[bk]++;
-    par.bucket_draws[bk] += draws;
-    par.bucket_job_ns[bk] += (uint64_t)(par.job_t1 - par.job_t0);
-    par.joined++;
-    par.all_joined++;
-    par.draws_joined += draws;
-    par_publish(&merge, u);
+    par_publish(&merge, u, draws, h0, j0);
     return PAR_ACCEPTED;
 }
 

@@ -14,7 +14,7 @@ class Publication(unittest.TestCase):
         cls.addClassCleanup(tmp.cleanup)
         cls.binary = checker.build(tmp.name)
 
-    def reject(self, mutation, diagnostic, marker='static void par_publish(range_merge *m, vk_run *u)\n{', prefix=''):
+    def reject(self, mutation, diagnostic, marker='static void par_publish(range_merge *m, vk_run *u, uint32_t draws, int64_t h0, int64_t j0)\n{', prefix=''):
         unit = 'nvn_vk.c'
         original = (checker.NVN / unit).read_text()
         self.assertEqual(original.count(marker), 1)
@@ -39,17 +39,24 @@ class Publication(unittest.TestCase):
         self.reject('if (pos == 42) return PAR_ACCEPTED;', 'par_try:.*acceptance',
                     marker='static par_result par_try(vk_run *u, uint32_t pos)\n{')
 
+    # The former join site is now the edge straight from successful preparation.
+    accepted = '        par_why(refusal);\n        return PAR_REFUSED;\n    }'
+
     def test_helper_jump(self):
-        self.reject('jump_if(pos);', 'par_try:.*jump_if',
-                    marker='    par.draws_joined += draws;',
+        self.reject('jump_if(pos);', 'par_try:.*successful preparation',
+                    marker=self.accepted,
                     prefix='#include <setjmp.h>\nextern jmp_buf probe_buf;\n'
                            'static void jump_if(unsigned pos) { if (pos == 42) longjmp(probe_buf, 1); }\n')
 
     def test_self_contained_jump(self):
-        self.reject('if (setjmp(jb)) return PAR_REFUSED; abort_join(pos);', 'par_try:.*setjmp',
-                    marker='    par.draws_joined += draws;',
+        self.reject('if (setjmp(jb)) return PAR_REFUSED; abort_join(pos);', 'par_try:.*successful preparation',
+                    marker=self.accepted,
                     prefix='#include <setjmp.h>\nstatic jmp_buf jb;\n'
                            'static void abort_join(unsigned pos) { if (pos == 42) longjmp(jb, 1); }\n')
+
+    def test_jump_after_accounting(self):
+        self.reject('#ifdef RL_CHECKS\n(void)setjmp(jb);\n#endif', 'checks:.*setjmp',
+                    marker='    par.draws_joined += draws;', prefix='#include <setjmp.h>\nstatic jmp_buf jb;\n')
 
     def test_early_return(self):
         self.reject('if (m->trim) return;', 'par_publish:.*publication')

@@ -31,7 +31,7 @@ static bool branch(const Instruction *i)
 
 // Require a single exit and a single direct publication. Reject exceptional
 // exits and any region with no path to the exit (not a loop termination proof).
-static void terminal(Function &f, StringRef target, bool accepted)
+static CallInst *terminal(Function &f, StringRef target, bool accepted)
 {
     ReturnInst *ret = nullptr;
     CallInst *publish = nullptr;
@@ -70,7 +70,7 @@ static void terminal(Function &f, StringRef target, bool accepted)
         // the segment handoff: it immediately precedes the only return.
         if (publish->getNextNode() != ret)
             reject(f, "path bypasses terminal segment publication");
-        return;
+        return publish;
     }
     // Only the unconditional edge immediately following par_publish may
     // supply PAR_ACCEPTED (1). All other edges must supply PAR_REFUSED (0).
@@ -85,6 +85,33 @@ static void terminal(Function &f, StringRef target, bool accepted)
         if (!v || !(published ? v->isOne() : v->isZero()))
             reject(f, "acceptance does not match publication");
     }
+    return publish;
+}
+
+// The null result is the acceptance decision, not the later return of 1.
+// Require an empty corridor: even a store or a helper returning normally on
+// one path could otherwise commit a join before an unexamined refusal edge.
+static void acceptance(Function &attempt, CallInst *publish)
+{
+    CallInst *prepare = nullptr;
+    for (auto &i : instructions(attempt)) {
+        auto *call = dyn_cast<CallInst>(&i);
+        if (call && call->getCalledFunction() && call->getCalledFunction()->getName() == "par_prepare") {
+            if (prepare)
+                reject(attempt, "duplicate preparation");
+            prepare = call;
+        }
+    }
+    auto *cmp = prepare ? dyn_cast<ICmpInst>(prepare->getNextNode()) : nullptr;
+    auto *br = cmp ? cmp->getNextNode() : nullptr;
+    if (!cmp || cmp->getPredicate() != ICmpInst::ICMP_NE || cmp->getOperand(0) != prepare ||
+        !isa<ConstantPointerNull>(cmp->getOperand(1)) || !branch(br) || br->getNumSuccessors() != 2 ||
+        br->getOperand(0) != cmp || br->getSuccessor(1) != publish->getParent() ||
+        publish->getParent()->getSinglePredecessor() != prepare->getParent() ||
+        &publish->getParent()->front() != publish)
+        reject(attempt, "successful preparation must enter publication immediately");
+    if (!publish->doesNotThrow() || publish->hasFnAttr(Attribute::ReturnsTwice))
+        reject(attempt, "unsafe publication call");
 }
 
 int main(int argc, char **argv)
@@ -108,10 +135,12 @@ int main(int argc, char **argv)
     auto *publish = modules.at(0)->getFunction("par_publish");
     if (!attempt || !publish || attempt->isDeclaration() || publish->isDeclaration())
         return 2;
-    terminal(*attempt, "par_publish", true);
+    acceptance(*attempt, terminal(*attempt, "par_publish", true));
     terminal(*publish, "nvn_rec_seg_publish", false);
+    const std::set<StringRef> jumps{"setjmp", "_setjmp", "sigsetjmp", "__sigsetjmp", "longjmp",
+                                    "_longjmp", "siglongjmp", "__longjmp_chk"};
     const std::set<StringRef> pure{"arena_mask",         "strlen",          "strncmp", "rl_frame_count",
-                                   "nvn_vk_flush_epoch", "nvn_vk_submitted"};
+                                   "nvn_vk_flush_epoch", "nvn_vk_submitted", "now_ns", "clock_gettime"};
     const std::set<StringRef> reviewed{"arena_publish",
                                        "draw_history_join",
                                        "gfx_publish",
@@ -144,6 +173,14 @@ int main(int argc, char **argv)
                 reject(*f, "indirect or unknown call");
             StringRef name = callee->getName();
             outs() << f->getName() << " -> " << name << '\n';
+            if (jumps.count(name) || call->hasFnAttr(Attribute::ReturnsTwice))
+                reject(*f, "nonlocal jump " + name);
+            // Cross-unit C declarations often omit nounwind. Require it on
+            // the actual definition in that case, never assume it by name.
+            if (callee->isDeclaration() && external.count(name))
+                callee = external.at(name);
+            if (!call->doesNotThrow() && !callee->doesNotThrow())
+                reject(*f, "may unwind " + name);
             switch (callee->getIntrinsicID()) {
             case Intrinsic::cttz:
             case Intrinsic::memcpy:
@@ -160,9 +197,7 @@ int main(int argc, char **argv)
                 reject(*f, "potentially fallible " + name);
             if (!callee->isDeclaration())
                 work.push_back(callee);
-            else if (external.count(name))
-                work.push_back(external.at(name));
-            else if (name != "strlen" && name != "strncmp")
+            else if (name != "strlen" && name != "strncmp" && name != "clock_gettime")
                 reject(*f, "unreviewed external " + name);
         }
     }
