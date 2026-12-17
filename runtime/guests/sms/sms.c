@@ -315,6 +315,15 @@ static uint8_t cart_read(const sms *m, uint16_t a, uint8_t data)
     return data;
 }
 
+static void cart_ram_write(sms *m, uint32_t addr, uint8_t data)
+{
+    uint8_t *p = &m->cart_ram[addr & m->cart_ram_mask];
+    if (*p != data) {
+        *p = data;
+        m->cart_ram_dirty = true;
+    }
+}
+
 static void cart_write(sms *m, uint16_t a, uint8_t data)
 {
     switch (m->mapper) {
@@ -343,9 +352,9 @@ static void cart_write(sms *m, uint16_t a, uint8_t data)
         }
         if (a >= 0x8000 && a <= 0xBFFF) {
             if (m->ram_bank2)
-                m->cart_ram[((uint32_t)m->ram_bank2_select << 14 | (a & 0x3FFFu)) & m->cart_ram_mask] = data;
+                cart_ram_write(m, (uint32_t)m->ram_bank2_select << 14 | (a & 0x3FFFu), data);
         } else if (a >= 0xC000 && m->ram_bank3) {
-            m->cart_ram[a & 0x3FFFu & m->cart_ram_mask] = data;
+            cart_ram_write(m, a & 0x3FFFu, data);
         }
         return;
     case SMS_MAPPER_CODEMASTERS:
@@ -360,7 +369,7 @@ static void cart_write(sms *m, uint16_t a, uint8_t data)
             m->bank[2] = data;
         } else if (a <= 0xBFFF) {
             if (m->cm_ram)
-                m->cart_ram[a & 0x1FFFu] = data;
+                cart_ram_write(m, a, data);
             else
                 m->bank[2] = data;
         }

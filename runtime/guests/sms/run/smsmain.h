@@ -83,6 +83,9 @@ typedef int rl_sms_frame_hook(void *user, sms *m, uint64_t frame);
  */
 RL_RUNTIME_API int rl_sms_run(const rl_sms_program *p, const uint8_t *inputs, size_t input_count, rl_sms_frame_hook *hook,
                               void *user);
+/** @brief The launcher version of rl_sms_run, with an optional cart battery image. */
+int sms_run_saved(const rl_sms_program *p, const uint8_t *inputs, size_t input_count, rl_sms_frame_hook *hook,
+                  void *user, const char *save);
 /** @brief Makes the next run write its first count instructions to f: each boundary's T-state, pc and registers, interrupt entries and port accesses, in the form of the ares oracle's insn.tsv. */
 RL_RUNTIME_API void rl_sms_trace(FILE *f, uint64_t count);
 /** @brief Makes the next run write, for each frame, the hash of work RAM at the first instruction boundary at or after the start of the frame edge line (the ares oracle's ramhash.tsv). */
@@ -104,7 +107,8 @@ RL_RUNTIME_API const rl_sms_stats *rl_sms_stats_get(void);
  * --insn-count N (rl_sms_trace),
  * --png-dir DIR with --png-every N, --raw-dir DIR with --raw-from A and
  * --raw-to B (the VDP colours of frames A to B as fNNNNNN.bin), --wav FILE
- * (the sound as 44100 Hz stereo WAV), --no-audio, --stats. In a window the
+ * (the sound as 44100 Hz stereo WAV), --save FILE (override the cartridge
+ * battery path), --no-save, --no-audio, --stats. In a window the
  * sound goes to the host output and the frames are paced on its queue; with
  * --frames or --wav the program prints the sound's length, peak and hash.
  */

@@ -28,6 +28,7 @@
 
 #include <relift/sms/run.h>
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -528,7 +529,35 @@ static void release(void)
     sms_free(&G.m);
 }
 
+/* The mapper defines the image capacity. No cartridge-header flag identifies
+ * battery RAM; only a write to mapped cart RAM makes an image necessary. */
+static size_t battery_size(const sms *m)
+{
+    if (m->system == SMS_SYSTEM_SG || (m->mapper != SMS_MAPPER_SEGA && m->mapper != SMS_MAPPER_CODEMASTERS))
+        return 0;
+    return m->cart_ram_mask + 1u;
+}
+
+static bool battery_mount(sms *m, const char *path, size_t len)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return errno == ENOENT;
+    uint8_t image[sizeof m->cart_ram];
+    bool ok = fread(image, 1, len, f) == len && fgetc(f) == EOF && !ferror(f);
+    ok = fclose(f) == 0 && ok;
+    if (ok)
+        memcpy(m->cart_ram, image, len);
+    return ok;
+}
+
 int rl_sms_run(const rl_sms_program *p, const uint8_t *inputs, size_t input_count, rl_sms_frame_hook *hook, void *user)
+{
+    return sms_run_saved(p, inputs, input_count, hook, user, NULL);
+}
+
+int sms_run_saved(const rl_sms_program *p, const uint8_t *inputs, size_t input_count, rl_sms_frame_hook *hook,
+                  void *user, const char *save)
 {
     memset(&G, 0, sizeof G);
     G.hook = hook;
@@ -586,6 +615,11 @@ int rl_sms_run(const rl_sms_program *p, const uint8_t *inputs, size_t input_coun
     G.c = c;
     c->sp = p->system == SMS_SYSTEM_SG ? 0xFFFFu : 0xFFFDu;
     c->time.budget = 0;
+    size_t save_len = battery_size(&G.m);
+    if (save && save_len && !battery_mount(&G.m, save, save_len)) {
+        rl_log(RL_LOG_WARN, "sms", "could not load the save %s; leaving it untouched", save);
+        save = NULL;
+    }
     uint16_t pc = 0;
     int r;
     for (;;) {
@@ -616,6 +650,8 @@ int rl_sms_run(const rl_sms_program *p, const uint8_t *inputs, size_t input_coun
     }
     rl_pending *pend = &rl_common(c)->pend;
     int code = pend->kind == RL_PEND_EXIT_PROCESS ? (int)pend->code : 1;
+    if (save && save_len && G.m.cart_ram_dirty && !rl_file_save_write(save, G.m.cart_ram, save_len))
+        rl_log(RL_LOG_WARN, "sms", "could not write the save %s", save);
     release();
     return G.stop ? 0 : code;
 }

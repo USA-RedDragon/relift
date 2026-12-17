@@ -26,6 +26,7 @@
 
 typedef struct host {
     const rl_sms_program *p;
+    char save[4096];
     uint64_t frames;
     uint64_t stop_frames;
     bool stats;
@@ -352,7 +353,7 @@ static int run_body(void *arg)
         if (H->out)
             rl_audio_pause(H->out, false);
     }
-    H->code = rl_sms_run(H->p, H->inputs, H->input_count, on_frame, H);
+    H->code = sms_run_saved(H->p, H->inputs, H->input_count, on_frame, H, H->save[0] ? H->save : NULL);
     rl_audio_close(H->out);
     H->out = NULL;
     if (H->win)
@@ -415,12 +416,16 @@ int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
     H.p = p;
     H.audio = true;
     H.audio_hash = 0xcbf29ce484222325ull;
-    bool headless = false;
-    const char *log = NULL;
-    {
-        char id[64];
-        if (rl_sms_game_id(p->rom, p->rom_len, id, sizeof id))
-            rl_settings_set_game(id);
+    bool headless = false, no_save = false;
+    const char *log = NULL, *save = NULL;
+    char id[64];
+    if (rl_sms_game_id(p->rom, p->rom_len, id, sizeof id)) {
+        rl_settings_set_game(id);
+    } else {
+        uint64_t hash = 0xcbf29ce484222325ull;
+        for (size_t i = 0; i < p->rom_len; i++)
+            hash = (hash ^ p->rom[i]) * 0x100000001b3ull;
+        snprintf(id, sizeof id, "%s-%016llx", p->system == SMS_SYSTEM_GG ? "gg" : "sms", (unsigned long long)hash);
     }
     rl_settings_args(argc, argv);
     for (int i = 1; i < argc; i++) {
@@ -473,6 +478,10 @@ int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
             H.raw_to = strtoull(arg_value(argc, argv, &i), NULL, 10);
         else if (!strcmp(a, "--wav"))
             H.wav = arg_value(argc, argv, &i);
+        else if (!strcmp(a, "--save"))
+            save = arg_value(argc, argv, &i);
+        else if (!strcmp(a, "--no-save"))
+            no_save = true;
         else if (!strcmp(a, "--no-audio"))
             H.audio = false;
         else if (!strcmp(a, "--stats"))
@@ -482,6 +491,17 @@ int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
         else {
             fprintf(stderr, "relift-sms: unknown option %s\n", a);
             return 2;
+        }
+    }
+    if (!no_save) {
+        if (save) {
+            if (strlen(save) >= sizeof H.save) {
+                fprintf(stderr, "relift-sms: save path is too long\n");
+                return 2;
+            }
+            strcpy(H.save, save);
+        } else if (!rl_file_save_path(H.save, sizeof H.save, id, ".sav")) {
+            H.save[0] = 0;
         }
     }
     if (H.png_dir && !H.png_every)
