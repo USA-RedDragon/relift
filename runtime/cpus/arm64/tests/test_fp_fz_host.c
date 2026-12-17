@@ -484,7 +484,7 @@ static unsigned mxcsr_insns(const unsigned char *p, const unsigned char *e)
 TEST(lifted_fp_without_flags_writes_no_mxcsr_per_operation_under_fz)
 {
     /* Setting the host's flush mode around each operation cost 5 to 10 ns where the operand checks cost under 1 ns; in
-     * Scarlet's FP-heavy main-thread functions every scalar operation paid it. The operations must still be exact. */
+     * an FP-heavy workload every scalar operation paid it. The operations must still be exact. */
     CHECK(__stop_rl_test_fz_ops > __start_rl_test_fz_ops);
     unsigned n = mxcsr_insns(__start_rl_test_fz_ops, __stop_rl_test_fz_ops);
     printf("  %u MXCSR loads and stores in %zu bytes of inline FP operations\n", n,

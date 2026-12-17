@@ -5,7 +5,7 @@
  * included, whatever the preemption hook does to it.
  *
  * Lifted code holds values in vector registers across a preemption point
- * (Pokemon Scarlet kept a frame's saved x19-x22 in ymm0 there). A hook that
+ * (one lifted program kept a frame's saved x19-x22 in ymm0 there). A hook that
  * runs AVX code and ends with vzeroupper, as libc's routines do, must not
  * reach them. Each test calls rl_preempt the way lifted code does, from
  * assembly with patterns in the registers, and reads the registers back.

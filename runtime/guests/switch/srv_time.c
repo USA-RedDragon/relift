@@ -268,7 +268,7 @@ static bool host_zone_is(const char *name)
 }
 
 /* The console's location list holds every tz database name, so a game may ask for a zone that is neither UTC nor the
- * host's (Scarlet loads "GMT"). Zero-offset names are UTC; any other name is read from the host's zoneinfo. */
+ * host's (for example, "GMT"). Zero-offset names are UTC; any other name is read from the host's zoneinfo. */
 static bool zone_is_utc_alias(const char *name)
 {
     static const char *const k_utc[] = { "GMT", "Etc/GMT", "GMT0", "Etc/GMT0", "Etc/GMT+0", "Etc/GMT-0", "Greenwich",
