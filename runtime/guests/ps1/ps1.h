@@ -237,6 +237,8 @@ RL_RUNTIME_API void rl_ps1_set_dma_port(rl_ps1 *m, uint32_t ch, const rl_ps1_dma
 
 /** @brief Vertical blanks since the machine was attached to a scheduler (vblank.c: IRQ0, 59.826 Hz). */
 RL_RUNTIME_API uint64_t rl_ps1_vblanks(const rl_ps1 *m);
+/** @brief The current guest field/frame duration as exact fractional nanoseconds, independent of host pacing. */
+RL_RUNTIME_API void rl_ps1_video_frame_period_ns(const rl_ps1 *m, uint64_t *numerator, uint32_t *denominator);
 /** @brief Calls hook(user, count) at each vertical blank, from the scheduler; NULL removes it. */
 RL_RUNTIME_API void rl_ps1_set_vblank_hook(rl_ps1 *m, void (*hook)(void *user, uint64_t count), void *user);
 
