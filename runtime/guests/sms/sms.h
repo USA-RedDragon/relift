@@ -111,6 +111,7 @@ typedef struct sms {
     /** @brief The cartridge RAM: 32 KiB on the Sega mapper, 8 KiB on the Codemasters one. */
     uint8_t cart_ram[0x8000];
     uint32_t cart_ram_mask;
+    bool cart_ram_dirty;
 
     /** @brief Sega mapper registers. */
     uint8_t bank[3];
