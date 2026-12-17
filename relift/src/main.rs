@@ -97,6 +97,7 @@ fn main() -> ExitCode {
         Command::Build { target, mods, dev, apple_sdk, .. } => {
             apple_sdk.as_deref().map(|p|relift::apple::remember(&settings,target,p)).transpose().and_then(|_|relift::build::run_build(&settings, target, mods, *dev, &mut ui))
         }
+        Command::ServeWeb { port } => relift::web_serve::run(*port).map_err(Into::into),
         Command::Push { target, device } => {
             relift::push::run_push(&settings, target, device.as_deref(), &mut ui)
         }

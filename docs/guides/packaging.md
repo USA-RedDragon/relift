@@ -222,21 +222,34 @@ below 64 MiB, with `write` to stdout or stderr, `exit` and `exit_group`.
 The freestanding `x86_64_syscall` corpus variant exercises this path;
 there is no Linux loader, libc startup, argument stack or `mmap` support.
 
-Open `runtime/host/wasm/index.html` locally in Chromium and select the
-trusted **compiled module**. For licenses, also choose the package's
-`licenses/runtime-NOTICES`; a web page cannot read files beside one picked by
-the user. When serving the page and a module from the same origin, you can
-instead open `index.html?module=/path/to/program.wasm`. The page loads
-`/path/to/licenses/runtime-NOTICES` if available. Commands take
-space-separated arguments and print output and exit status. Game Boy uses arrows, Z and X for A and B, right
-Shift for Select and Enter for Start. Game Boy, Game Boy Advance and Nintendo 64
-programs stream RGB frames to the page and block for the next key mask over
-the host channel (`runtime/host/wasm/channel.h`).
+Open `runtime/host/wasm/index.html` directly for non-streaming WASI commands.
+Select the trusted **compiled module**; commands take space-separated arguments
+and print output and exit status.
+
+Game Boy, Game Boy Advance and Nintendo 64 builds ship `index.html` and
+`licenses/` beside `program.wasm`. These games stream RGB frames and wait
+for input over a shared-memory host channel (`runtime/host/wasm/channel.h`),
+so they need an HTTP server that sets the cross-origin isolation headers. Run
+this command from the packaged folder:
+
+```sh
+relift serve-web
+```
+
+Open the printed address (normally `http://127.0.0.1:8000/`) in Firefox or
+Chromium and choose `program.wasm`. Also choose `licenses/runtime-NOTICES`
+to read the bundled licenses: the file picker cannot read a selected file's
+neighbors. Or open `http://127.0.0.1:8000/index.html?module=program.wasm` to
+load the game and its sibling notices automatically. If you open the packaged
+HTML directly (`file://`), Settings and Licenses still work, but streaming
+playback does not start. Game Boy uses arrows, Z and X for A and B, right Shift
+for Select and Enter for Start.
 
 The viewer embeds WebAssembly compiled from the native C notice parser, so it can
 read notices even when opened directly as a local HTML file. When changing the C
 parser or its browser interface, regenerate the embedded module with
-`python3 runtime/host/wasm/build-notice-parser.py` (Zig).
+`python3 runtime/host/wasm/build-notice-parser.py` (use the pinned Zig version
+from `scripts/ci/lib.sh`). CI checks the embedded Wasm bytes against a rebuild.
 
 For standalone execution, use `wasmtime command.wasm a b`. For Game Boy,
 give it a directory with `--dir DIR::/relift` holding the key messages in `in`

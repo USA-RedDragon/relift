@@ -3082,6 +3082,9 @@ pub fn run_build(
         // The native CLI leaves a linked module here. The WASI CLI emits C
         // for a separate linker; keep the same notices available to it.
         crate::runtime_notices::stage_dir(Path::new("licenses"))?;
+        if matches!(guest.map(|g| g.key), Some("gb" | "gba" | "n64")) {
+            crate::runtime_notices::stage_wasm_viewer(Path::new("."))?;
+        }
         return Ok(());
     }
     check_fp_mxcsr(settings, guest)?;

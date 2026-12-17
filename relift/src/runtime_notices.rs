@@ -154,6 +154,14 @@ pub fn beside(exe: &Path) -> io::Result<()> {
     stage_dir(&dir.join("licenses"))
 }
 
+/// Write the standalone viewer beside the streaming Wasm module and its notices.
+pub(crate) fn stage_wasm_viewer(dir: &Path) -> io::Result<()> {
+    let viewer = dir.join("index.html");
+    require_kind(&viewer, false)?;
+    relift_cache::write_if_changed(&viewer, include_bytes!("../../runtime/host/wasm/index.html"))?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

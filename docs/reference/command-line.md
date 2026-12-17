@@ -4,15 +4,18 @@ The usage of `relift` and of the tools that come with it, as each program prints
 
 ## relift
 
+For WebAssembly game packages, see [`relift serve-web`](../guides/packaging.md#webassembly-output).
+
 <!-- docgen:usage crate=relift bin=relift args="--help" -->
 ```text
-relift: recompile console game code to portable C11
+relift: executable and library compatibility through static recompilation
 
 Usage: relift [OPTIONS] <COMMAND>
 
 Commands:
-  import         Import a decrypted game dump into a project
+  import         Import a supported executable, library or console input into a project
   build          Lift, emit and compile the project
+  serve-web      Serve a packaged WebAssembly game from the current folder on loopback
   push           Copy the project's game data (romfs, DLC) onto a phone for the app `relift build --target` made, and check every file's size against the data manifest; files that differ are copied again, and the push fails naming the first file that still differs
   run            Build if needed, then run the project
   check          Compare lifted functions against the reference interpreter

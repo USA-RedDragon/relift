@@ -116,6 +116,12 @@ pub enum Command {
         #[arg(long)]
         dev: bool,
     },
+    /// Serve a packaged WebAssembly game from the current folder on loopback.
+    ServeWeb {
+        /// Local HTTP port (0 picks a free port).
+        #[arg(long, default_value_t = 8000)]
+        port: u16,
+    },
     /// Copy the project's game data (romfs, DLC) onto a phone for the app
     /// `relift build --target` made, and check every file's size against
     /// the data manifest; files that differ are copied again, and the push
@@ -339,6 +345,7 @@ impl Command {
         match self {
             Command::Import { .. } => "import",
             Command::Build { .. } => "build",
+            Command::ServeWeb { .. } => "serve-web",
             Command::Run { .. } => "run",
             Command::Push { .. } => "push",
             Command::Check { .. } => "check",

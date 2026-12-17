@@ -63,6 +63,7 @@ mod wasm;
 mod wasm_c;
 mod wasm_command;
 mod wasm_linux;
+pub mod web_serve;
 pub mod windows;
 pub mod winres;
 pub mod xlate;
