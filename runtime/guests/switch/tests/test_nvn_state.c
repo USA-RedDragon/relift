@@ -454,6 +454,40 @@ static void update_uniform_buffer(rl_ctx *c, uint64_t cb, uint64_t gpu, uint64_t
     CHECK_EQ(nvnh_nvnCommandBufferUpdateUniformBuffer(c, t_mem()), RET);
 }
 
+/* The indirect record is decoded before render enable is tested. Disable rendering so this needs no shaders. */
+TEST(nvn_an_indirect_draw_waits_for_a_clear_in_its_own_range)
+{
+    RECORDING(c, heap, cb);
+    IMPORTED_POOL(c, heap, gpu, mem, nvn_an_indirect_draw_waits_for_a_clear_in_its_own_range);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferSetRenderEnable, cb, 0, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferClearBuffer, cb, gpu, 4, 6), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferDrawArraysIndirect, cb, 4, gpu, 0), RET);
+    FINISHED(s, c, cb);
+    for (int par = 0; par <= 1; par++) {
+        uint64_t before[3], after[3], t0, j0, t1, j1;
+        memset(t_mem() + mem, 0, 16);
+        rl_st32(t_mem(), mem, 3);
+        rl_st32(t_mem(), mem + 4, 1);
+        nvn_vk_par_counts(&t0, &j0);
+        nvn_draw_indirect_counts(before);
+        nvn_vk_par_force(par, 1);
+        nvn_rec_test_mode(2, true);
+        int rc = nvn_vk_run(c, t_mem(), heap + 0x800, s);
+        CHECK(nvn_vk_settle());
+        nvn_rec_test_mode(-1, true);
+        nvn_vk_par_force(-1, 1);
+        CHECK_EQ(rc, RL_OK);
+        nvn_vk_par_counts(&t1, &j1);
+        nvn_draw_indirect_counts(after);
+        CHECK_EQ(rl_ld32(t_mem(), mem), 6u);
+        CHECK_EQ(t1 - t0, (uint64_t)par);
+        /* The fill lands eventually either way. Its consumer must wait, not read the old three vertices. */
+        CHECK_EQ(j1 - j0, 0u);
+        CHECK(after[0] > before[0]);
+        CHECK_EQ(after[2] - before[2], 0u);
+    }
+}
+
 TEST(nvn_clear_buffer_in_a_pool_fills_the_value_in_command_order)
 {
     RECORDING(c, heap, cb);
