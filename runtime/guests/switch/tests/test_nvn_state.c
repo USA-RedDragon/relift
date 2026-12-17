@@ -1718,6 +1718,38 @@ static int par_replay(rl_ctx *c, uint64_t heap, const nvn_cmdset *s, uint64_t me
     return rc;
 }
 
+/* The first fill models a storage write to an owned import. Even a second
+ * command in that range must not be published against the old backing. */
+TEST(nvn_worker_pool_migration_precedes_the_next_range)
+{
+    RECORDING(c, heap, cb);
+    uint64_t mem = heap + 0x100000;
+    CHECK(nvn_pool_make(heap + 0x100, mem, 0x10000, 0x18c));
+    uint64_t gpu = nvn_pool_gpu(heap + 0x100);
+    CHECK(gpu && gpu != mem);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferClearBuffer, cb, gpu, 4, 11), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferClearBuffer, cb, gpu + 4, 4, 22), RET);
+    FINISHED(s, c, cb);
+    uint64_t hash, joins[2], batches, mismatches, t0, j0, t1, j1;
+    uint64_t reads = nvn_pool_stored_setting_reads();
+    bool due[2];
+    nvn_vk_par_counts(&t0, &j0);
+    for (unsigned i = 0; i < 2; i++) {
+        nvn_test_store_gpu = i ? 0 : gpu;
+        CHECK_EQ(par_replay(c, heap, s, mem, true, &hash, &joins[i], &batches, &mismatches), RL_OK);
+        due[i] = nvn_pool_migrations_due();
+        CHECK_EQ(mismatches, 0u);
+        printf("range %u joins=%llu due=%d reads=%llu\n", i, (unsigned long long)joins[i], due[i],
+               (unsigned long long)(nvn_pool_stored_setting_reads() - reads));
+    }
+    nvn_vk_par_counts(&t1, &j1);
+    CHECK_EQ(nvn_pool_stored_setting_reads() - reads, 1u);
+    CHECK(!due[0] && !due[1]);
+    CHECK_EQ(t1 - t0, 2u);
+    CHECK_EQ(joins[0], 0u);
+    CHECK_EQ(joins[1], NVN_TEST_JOINS(1));
+}
+
 /**
  * Replay ranges prepared on the worker thread and joined write the bytes of the same ranges replayed in place, in the
  * same batches, and the recorder runs every joined call as encoded (check mode): three runs of buffer clears (each a
