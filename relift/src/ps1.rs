@@ -47,7 +47,7 @@ fn is_exe(path: &Path) -> bool {
 /// Whether the input is a PS-EXE or a disc with a PlayStation boot entry.
 #[must_use]
 pub fn is_input(path: &Path) -> bool {
-    is_exe(path) || crate::paths::canonical(path).is_ok_and(|p| disc::Boot::open(&p).is_ok())
+    is_exe(path) || crate::paths::canonical(path).is_ok_and(|p| disc::Boot::is_input(&p))
 }
 
 fn read_boot(path: &Path) -> Result<Vec<u8>, BoxError> {
