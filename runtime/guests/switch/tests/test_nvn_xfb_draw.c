@@ -1,0 +1,200 @@
+/**
+ * @file test_nvn_xfb_draw.c
+ * @brief Execute capturing draws through replay, including shader lookup, staging and submission.
+ */
+#include "nvn/nvn_priv.h"
+#include "nvn/nvn_vk.h"
+#include "tc.h"
+#include "xfb_shaders.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+static bool table_file(const char *path, const void *data, size_t size)
+{
+    FILE *f = fopen(path, "wb");
+    if (!f)
+        return false;
+    bool ok = fwrite(data, 1, size, f) == size;
+    return fclose(f) == 0 && ok;
+}
+
+static bool install_shaders(void)
+{
+    char dir[PATH_MAX], v[PATH_MAX + 16], i[PATH_MAX + 16];
+    if (!t_mkdtemp(dir, sizeof dir, "xfb-XXXXXX"))
+        return false;
+    snprintf(v, sizeof v, "%s/table.rlspv", dir);
+    snprintf(i, sizeof i, "%s/table.rlspi", dir);
+    bool ok = table_file(v, xfb_spv, sizeof xfb_spv) && table_file(i, xfb_spi, sizeof xfb_spi) &&
+              nvn_shader_added_read(dir) > 0;
+    remove(v);
+    remove(i);
+    rmdir(dir);
+    return ok;
+}
+
+typedef struct {
+    nvn_gfx st;
+    replay r;
+    uint64_t gpu, at, pool;
+} capture;
+
+static void setup(capture *f)
+{
+    rl_ctx *c = t_boot(NULL);
+    if (!nvn_vk_ready() || !g.geometry_shader) {
+        CHECK(!getenv("RELIFT_VK_REQUIRE"));
+        printf("  skipped: no geometry shader device\n");
+        return;
+    }
+    CHECK(install_shaders());
+    uint64_t heap = t_heap(c, 0x200000), hp = hos.vm.host_page, tex = heap + 0x800;
+    f->pool = heap + 0x100;
+    uint64_t start = (heap + 0x20000 + hp - 1) / hp * hp;
+    CHECK(nvn_pool_make(f->pool, start, 0x20000, 0));
+    f->at = start + 0x10000;
+    f->gpu = nvn_pool_gpu(f->pool) + 0x10000;
+    nvn_tex_desc d = { .target = 1, .format = 37, .width = 8, .height = 8, .depth = 1, .levels = 1,
+                       .flags = 1u << 4, .stride = 64, .swizzle = { 2, 3, 4, 5 }, .pool = f->pool };
+    CHECK(nvn_tex_layout(&d));
+    CHECK(nvn_texture_record(tex, &d, NULL));
+    nvn_gfx_init(&f->st);
+    f->r = (replay){ .c = c, .mem = t_mem(), .st = &f->st };
+    vimg *v = nvn_vk_image(&f->r, tex);
+    CHECK(v != NULL);
+    f->st.ncolor = 1;
+    f->st.color[0] = (rt){ .v = v, .layers = 1, .view = v->view, .format = v->format };
+    f->st.rasterizer_discard = true;
+    static const uint8_t branch[12] = { 0x47, 0x79, 0, 0, 0xf0, 0xff, 0xff, 0xff, 0xff, 0xff, 0x83, 3 };
+    for (uint32_t tag = 1; tag <= 2; tag++) {
+        uint64_t code = heap + 0x1000 * tag;
+        memcpy(t_mem() + code, branch, sizeof branch);
+        rl_st32(t_mem(), code + 12, tag);
+        f->st.code[tag == 1 ? 0 : 2] = code;
+    }
+    memset(t_mem() + f->at, 0xee, 0x1000);
+    nvn_lock();
+    CHECK(nvn_vk_begin(&f->r));
+    nvn_cmd bind = { .op = NVN_CMD_BIND_TRANSFORM_FEEDBACK_BUFFER, .x = { 0, 0, f->gpu, 256 } };
+    CHECK_EQ(nvn_draw_cmd(&f->r, &bind), RL_OK);
+}
+
+static void finish(capture *f)
+{
+    CHECK(nvn_vk_flush(&f->r));
+    nvn_unlock();
+    if (f->st.xfb.scratch.buf)
+        nvn_vk_staging_free(&f->st.xfb.scratch);
+    nvn_vk_staging_free(&f->st.xfb.counters);
+    f->r.c->x[0] = f->pool;
+    nvnh_nvnMemoryPoolFinalize(f->r.c, t_mem());
+}
+
+typedef struct {
+    VkDescriptorPool pool;
+    VkDescriptorSet set;
+    uint64_t last_use;
+    bool live;
+} draw_set;
+
+static draw_set sets[128];
+static uint32_t nsets, bound, retired;
+static bool overflow, early_reset;
+static PFN_vkAllocateDescriptorSets allocate_sets;
+static PFN_vkCmdBindDescriptorSets bind_sets;
+static PFN_vkResetDescriptorPool reset_pool;
+
+static VkResult watch_allocate(VkDevice dev, const VkDescriptorSetAllocateInfo *info,
+                               VkDescriptorSet *out)
+{
+    VkResult rc = allocate_sets(dev, info, out);
+    if (rc == VK_SUCCESS)
+        for (uint32_t i = 0; i < info->descriptorSetCount; i++) {
+            if (nsets == sizeof sets / sizeof sets[0]) {
+                overflow = true;
+                break;
+            }
+            sets[nsets++] = (draw_set){ .pool = info->descriptorPool, .set = out[i], .live = true };
+        }
+    return rc;
+}
+
+static void watch_bind(VkCommandBuffer cb, VkPipelineBindPoint bp, VkPipelineLayout layout,
+                       uint32_t first, uint32_t n, const VkDescriptorSet *handles,
+                       uint32_t noff, const uint32_t *offsets)
+{
+    for (uint32_t i = 0; i < n; i++)
+        for (uint32_t j = nsets; j > 0; j--)
+            if (handles[i] == sets[j - 1].set) {
+                CHECK(sets[j - 1].live); /* no bind of a set invalidated by the scratch flush */
+                sets[j - 1].last_use = nvn_vk_submitted() + 1;
+                bound++;
+                break;
+            }
+    bind_sets(cb, bp, layout, first, n, handles, noff, offsets);
+}
+
+static VkResult watch_reset(VkDevice dev, VkDescriptorPool pool, VkDescriptorPoolResetFlags flags)
+{
+    for (uint32_t i = 0; i < nsets; i++)
+        if (sets[i].live && sets[i].pool == pool) {
+            if (sets[i].last_use) {
+                early_reset |= sets[i].last_use > nvn_vk_finished();
+                retired++;
+            }
+            sets[i].live = false;
+        }
+    return reset_pool(dev, pool, flags);
+}
+
+TEST(nvn_xfb_draw_streams_each_instances_strip_in_order)
+{
+    capture f = { 0 };
+    setup(&f);
+    if (!f.r.st)
+        return;
+
+    nsets = bound = retired = 0;
+    overflow = early_reset = false;
+    allocate_sets = (PFN_vkAllocateDescriptorSets)g.fns.f[VKG_vkAllocateDescriptorSets];
+    bind_sets = (PFN_vkCmdBindDescriptorSets)g.fns.f[VKG_vkCmdBindDescriptorSets];
+    reset_pool = (PFN_vkResetDescriptorPool)g.fns.f[VKG_vkResetDescriptorPool];
+    g.fns.f[VKG_vkAllocateDescriptorSets] = (void (*)(void))watch_allocate;
+    g.fns.f[VKG_vkCmdBindDescriptorSets] = (void (*)(void))watch_bind;
+    g.fns.f[VKG_vkResetDescriptorPool] = (void (*)(void))watch_reset;
+    nvn_cmd begin = { .op = NVN_CMD_BEGIN_TRANSFORM_FEEDBACK, .x = { 0, f.gpu + 512 } };
+    nvn_cmd draw = { .op = NVN_CMD_DRAW_ARRAYS_INSTANCED, .x = { 0, 4, 7, 6, 2, 2 } };
+    nvn_cmd end = { .op = NVN_CMD_END_TRANSFORM_FEEDBACK, .x = { 0, f.gpu + 512 } };
+    CHECK_EQ(nvn_draw_cmd(&f.r, &begin), RL_OK);
+    CHECK_EQ(nvn_draw_cmd(&f.r, &draw), RL_OK);
+    CHECK_EQ(nvn_draw_cmd(&f.r, &end), RL_OK);
+    /* Use fresh descriptor/command-buffer generations and ensure both captures survive the rollover. */
+    CHECK(nvn_vk_flush(&f.r));
+    nvn_cmd bind = { .op = NVN_CMD_BIND_TRANSFORM_FEEDBACK_BUFFER, .x = { 0, 0, f.gpu + 256, 256 } };
+    CHECK_EQ(nvn_draw_cmd(&f.r, &bind), RL_OK);
+    begin.x[1] += 32;
+    end.x[1] += 32;
+    draw.x[4] += 2;
+    CHECK_EQ(nvn_draw_cmd(&f.r, &begin), RL_OK);
+    CHECK_EQ(nvn_draw_cmd(&f.r, &draw), RL_OK);
+    CHECK_EQ(nvn_draw_cmd(&f.r, &end), RL_OK);
+    finish(&f);
+    g.fns.f[VKG_vkAllocateDescriptorSets] = (void (*)(void))allocate_sets;
+    g.fns.f[VKG_vkCmdBindDescriptorSets] = (void (*)(void))bind_sets;
+    g.fns.f[VKG_vkResetDescriptorPool] = (void (*)(void))reset_pool;
+
+    CHECK(!overflow);
+    CHECK(!early_reset);
+    CHECK(bound >= 2);
+    CHECK(retired >= 2);
+    const uint32_t want[] = { 207, 208, 208, 209, 210, 211, 211, 212, 307, 308, 308, 309, 310, 311, 311, 312 };
+    CHECK_EQ(rl_ld32(t_mem(), f.at + 516), sizeof want);
+    CHECK_EQ(rl_ld32(t_mem(), f.at + 548), sizeof want);
+    for (uint32_t i = 0; i < sizeof want / 4; i++) {
+        CHECK_EQ(rl_ld32(t_mem(), f.at + 4 * i), want[i]);
+        CHECK_EQ(rl_ld32(t_mem(), f.at + 256 + 4 * i), want[i] + 200);
+    }
+}
