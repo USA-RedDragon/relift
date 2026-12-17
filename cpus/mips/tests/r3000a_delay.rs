@@ -78,7 +78,10 @@ struct NoIntrinsics;
 
 impl Intrinsics for NoIntrinsics {
     fn call(&mut self, name: &'static str, _a: &[u128]) -> Result<u128, Error> {
-        Err(Error::UnknownIntrinsic(name))
+        match name {
+            "ps1_gte_wait" | "ps1_gte_issue" => Ok(0),
+            _ => Err(Error::UnknownIntrinsic(name)),
+        }
     }
 }
 
@@ -417,4 +420,63 @@ fn a_load_takes_the_cycles_of_a_ram_load() {
         "a store goes to the write queue"
     );
     assert_eq!(tick(addu(3, 2, 0)), 1);
+}
+
+#[test]
+fn gte_interlock_allows_arithmetic_but_stalls_cop2_accesses() {
+    use relift_ir::Op;
+
+    const NCDT: u32 = 0x4A00_0016;
+    const NCLIP: u32 = 0x4A00_0006;
+    let run = |now: &mut u64, ready: &mut u64, word, slot| {
+        let l = lift::lift(BASE, word, slot).expect("lifts");
+        l.block.verify().expect("valid IR");
+        let mut waited = 0;
+        for inst in &l.block.insts {
+            match &inst.op {
+                Op::Tick(n) => *now += u64::from(*n),
+                Op::Intrinsic(c) if c.name == "ps1_gte_wait" => {
+                    waited += ready.saturating_sub(*now);
+                    *now = (*now).max(*ready);
+                }
+                Op::Intrinsic(c) if c.name == "ps1_gte_issue" => {
+                    let Op::Const(n) = l.block.insts[c.args[0].index()].op else {
+                        panic!("GTE command latency must be a constant");
+                    };
+                    *ready = *now + n.get() as u64;
+                }
+                Op::IoLoad { .. } | Op::IoStore { .. } => {
+                    assert!(*now >= *ready, "COP2 memory access before GTE ready");
+                }
+                _ => {}
+            }
+        }
+        waited
+    };
+
+    for (op, word, issue_cycles) in [
+        ("command", NCLIP, 1),
+        ("mfc2", mfc2(2, 24), 1),
+        ("cfc2", cfc2(2, 24), 1),
+        ("mtc2", 0x4882_C000, 1),
+        ("ctc2", 0x48C2_C000, 1),
+        ("lwc2", lwc2(24, 0), u64::from(lift::LOAD_CYCLES)),
+        ("swc2", i_type(0x3A, 1, 24, 0), 1),
+    ] {
+        let mut now = 0;
+        let mut ready = 0;
+        assert_eq!(run(&mut now, &mut ready, NCDT, NOP), 0);
+        assert_eq!(now, 1, "NCDT doesn't stall its own issue");
+        assert_eq!(ready, 44, "NCDT takes 44 cycles");
+        assert_eq!(run(&mut now, &mut ready, addu(3, 2, 0), NOP), 0);
+        assert_eq!(now, 2, "independent arithmetic runs while NCDT is busy");
+        assert_eq!(run(&mut now, &mut ready, word, NOP), 42, "{op}");
+        assert_eq!(now, 44 + issue_cycles, "{op} finishes after its stall");
+        assert_eq!(ready, if word == NCLIP { 52 } else { 44 }, "{op}");
+    }
+
+    let (mut now, mut ready) = (0, 0);
+    run(&mut now, &mut ready, NCDT, NOP);
+    assert_eq!(run(&mut now, &mut ready, beq(0, 0, 2), NCLIP), 42);
+    assert_eq!((now, ready), (45, 52), "the branch ticks before its slot");
 }

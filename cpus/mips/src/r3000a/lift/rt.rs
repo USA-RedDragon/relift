@@ -47,6 +47,7 @@ pub struct St {
     pending_in: Option<u8>,
     pending_out: Option<(u8, Value)>,
     wrote: Vec<u8>,
+    pub(super) wait_before_memory: bool,
 }
 
 impl St {
@@ -57,6 +58,7 @@ impl St {
             pending_in: None,
             pending_out: None,
             wrote: Vec::new(),
+            wait_before_memory: false,
         }
     }
 
@@ -272,6 +274,39 @@ impl St {
         b.zext(pa, Width::W64)
     }
 
+    /// Waits for the current geometry command before a COP2 access.
+    pub(super) fn gte_wait(b: &mut Builder) {
+        b.intrinsic("ps1_gte_wait", &[], None);
+    }
+
+    /// Issue a command after the previous one finishes. The CPU pays its
+    /// normal issue cycle and independently executes until the next COP2 access.
+    pub(super) fn gte_command(b: &mut Builder, word: u32) {
+        // psx-spx, GTE Command Summary. Unrecognized functions are no-ops.
+        let cycles = match word & 0x3F {
+            0x01 => 15,
+            0x06 => 8,
+            0x0C => 6,
+            0x10 | 0x11 | 0x12 | 0x29 => 8,
+            0x13 => 19,
+            0x14 => 13,
+            0x16 => 44,
+            0x1B => 17,
+            0x1C => 11,
+            0x1E => 14,
+            0x20 => 30,
+            0x28 | 0x2D | 0x3D | 0x3E => 5,
+            0x2A => 17,
+            0x2E => 6,
+            0x30 => 23,
+            0x3F => 39,
+            _ => 1,
+        };
+        Self::gte_wait(b);
+        let n = b.konst(Width::W32, cycles);
+        b.intrinsic("ps1_gte_issue", &[n], None);
+    }
+
     /// A little-endian load of `n` bytes at `pa` under `g`; the
     /// instruction takes [`LOAD_CYCLES`] in all (a load from RAM, from the
     /// ps1-tests cpu/access-time hardware log), and a load the runtime
@@ -285,6 +320,9 @@ impl St {
         g: Option<Value>,
     ) -> Value {
         let pa = b.trunc(pa, Width::W32);
+        if self.wait_before_memory {
+            Self::gte_wait(b);
+        }
         self.core.cycles(b, LOAD_CYCLES - 1, g);
         self.core.load(b, pa, n, Exc::AdEL, g)
     }
@@ -292,6 +330,9 @@ impl St {
     /// A little-endian store of `n` bytes of `v` at `pa` under `g`.
     pub fn store(&mut self, b: &mut Builder, pa: Value, n: u32, v: Value, g: Option<Value>) {
         let pa = b.trunc(pa, Width::W32);
+        if self.wait_before_memory {
+            Self::gte_wait(b);
+        }
         self.core.store(b, pa, n, v, Exc::AdES, g);
     }
 

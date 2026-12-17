@@ -6,6 +6,7 @@
  * the interrupt line and the PS-EXE loader.
  */
 #include "ps1run.h"
+#include "ps1_int.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -15,6 +16,18 @@ static rl_ps1_run *g_run;
 rl_ps1_run *rl_ps1_run_current(void) { return g_run; }
 
 static rl_ps1 *machine(rl_ctx *c) { return c->machine; }
+
+static uint64_t cpu_cycle(const rl_ctx *c) { return c->time.deadline - (uint64_t)c->time.budget; }
+
+void rl_ps1_gte_issue(rl_ctx *c, uint32_t n) { machine(c)->gte_ready = cpu_cycle(c) + n; }
+
+void rl_ps1_gte_wait(rl_ctx *c)
+{
+    uint64_t ready = machine(c)->gte_ready;
+    uint64_t now = cpu_cycle(c);
+    if (now < ready)
+        c->time.budget -= (int64_t)(ready - now);
+}
 
 static uint32_t le32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 
@@ -105,6 +118,7 @@ int rl_ps1_run_init(rl_ps1_run *r, rl_ps1 *m, const rl_ps1_exe *x)
     rl_thread_bind(r->t);
     r->c = r->t->ctx;
     r->c->machine = m;
+    m->gte_ready = 0;
     rl_ps1_attach(m, r->s, r->k);
     g_run = r;
     rl_ps1_kernel_install();

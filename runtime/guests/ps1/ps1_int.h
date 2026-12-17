@@ -323,6 +323,7 @@ struct rl_ps1 {
     bool dma_slicing[7];
     bool dma_in_slice[7];
     ps1_gpu gpu;
+    uint64_t gte_ready; /* CPU cycle at which the current command finishes */
     uint16_t vram[1024 * 512];
     rl_ps1_gpu_sink gpu_sink;
     ps1_cdrom cd;
