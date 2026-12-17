@@ -344,9 +344,10 @@ bool ps1_kernel_libc(rl_ctx *c, char cls, uint32_t fn)
     case 0x3F: /* Printf */
         c->r[2] = do_printf(c, a0, 0);
         return true;
+    /* coverage: ps1/modes bios.A0.3E */
     case 0x3E: /* puts */
         if (!a0) {
-            for (const char *z = "\\<NULL>"; *z; z++)
+            for (const char *z = "<NULL>"; *z; z++)
                 tty_putc((uint8_t)*z);
         } else {
             for (uint32_t i = 0; rb(c, a0 + i); i++)

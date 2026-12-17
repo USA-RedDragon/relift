@@ -133,9 +133,10 @@ static uint64_t kernel_a(rl_ctx *c, uint8_t *mem)
 {
     ktrace("A", c);
     switch (c->r[9]) {
-    case 0x49: /* GPU_cw(word): a GP0 command word */
+    /* coverage: ps1/modes bios.A0.49 */
+    case 0x49: /* GPU_cw(word): a GP0 command word; returns gpu_sync's value */
         rl_ps1_gp0(rl_ps1_run_current()->m, c->r[4]);
-        return back(c, mem);
+        return (c->r[2] = 0, back(c, mem));
     case 0x72: /* CdRemove: the disc driver is the program's */
         return (c->r[2] = 0, back(c, mem));
     case 0x44: /* FlushCache: the lifted code has no instruction cache to flush. */

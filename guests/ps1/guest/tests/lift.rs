@@ -239,6 +239,21 @@ fn the_kernel_calls_run_on_the_runtime() {
     assert!(text.contains("run: 753 251 0xC0FFEE"), "{text}");
 }
 
+/// BIOS puts(0) prints exactly "<NULL>". GPU_cw(GP0 NOP) clears stale $v0
+/// to 0 and preserves the sentinel in $s0 (0x1234).
+#[test]
+fn bios_null_puts_and_gpu_cw_follow_their_abi() {
+    let text = run_on_runtime("libc", None);
+    assert_eq!(
+        (
+            text.contains("[<NULL>]"),
+            text.contains("run: 0 4660 0xC0FFEE"),
+        ),
+        (true, true),
+        "{text}"
+    );
+}
+
 /// A dense switch (`jt.exe`): clang's bounds check, `sll; lui; addu; lw`,
 /// the load delay's `nop`, and `jr` through a table. The load's delay twin
 /// sits at another address than the word before the `jr`, and discovery
