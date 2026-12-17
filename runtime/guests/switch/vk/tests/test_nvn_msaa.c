@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 /** @brief A replay over 64 KiB of guest memory, all zeros, with a pool over all of it. */
 typedef struct rig {
@@ -104,6 +105,69 @@ TEST(nvn_multisample_textures_need_a_multisample_target_and_one_level)
     CHECK(!nvn_vk_can_image(&d));
     d.samples = 1;
     CHECK(nvn_vk_can_image(&d));
+}
+
+/** @brief Captures the brief guest stop line without writing a shared scratch file. */
+static void image_preflight_report(rig *k, const nvn_tex_desc *d, uint64_t tex, char *out, size_t size)
+{
+    int pipes[2];
+    CHECK_EQ(pipe(pipes), 0);
+    fflush(stderr);
+    int old = dup(STDERR_FILENO);
+    CHECK(old >= 0);
+    CHECK_EQ(dup2(pipes[1], STDERR_FILENO), STDERR_FILENO);
+    close(pipes[1]);
+    int level = rl_cfg()->log_level;
+    rl_cfg()->log_level = RL_LOG_ERROR;
+    vimg *image = nvn_vk_image_desc(&k->r, d, tex);
+    rl_cfg()->log_level = level;
+    fflush(stderr);
+    int restored = dup2(old, STDERR_FILENO);
+    close(old);
+    CHECK_EQ(restored, STDERR_FILENO);
+    FILE *stream = fdopen(pipes[0], "r");
+    CHECK(stream != NULL);
+    size_t n = fread(out, 1, size - 1, stream);
+    fclose(stream);
+    out[n] = '\0';
+    CHECK(image == NULL);
+    CHECK_EQ(rl_common(&k->c)->pend.code, RL_EXIT_SOFTWARE);
+}
+
+TEST(nvn_rgb565_default_samples_and_image_preflight_report_distinct_reasons)
+{
+    static rig k;
+    static const rl_guest_desc guest = { .name = "nvn-formats", .page_size = 4096, .address_bits = 36,
+                                         .tick_hz = 19200000 };
+    CHECK_EQ(rl_core_init(&guest, rl_arm64_cpu()), 0);
+    const uint64_t pool = 0x110;
+    if (!rig_up(&k, pool))
+        return;
+    nvn_tex_desc d = { .target = 1, .format = 60, .width = 4, .height = 4, .depth = 1, .levels = 1,
+                       .pool = pool, .offset = 0x1000 };
+    CHECK(nvn_tex_layout(&d));
+    for (uint32_t samples = 0; samples <= 1; samples++) {
+        d.samples = samples;
+        d.offset = 0x1000 + samples * 0x1000;
+        CHECK(nvn_vk_can_image(&d));
+        vimg *v = nvn_vk_image_desc(&k.r, &d, 0x210 + samples * 16);
+        CHECK(v != NULL);
+        CHECK_EQ(v->ci.samples, VK_SAMPLE_COUNT_1_BIT);
+        CHECK_EQ(v->format, VK_FORMAT_B5G6R5_UNORM_PACK16);
+        CHECK(nvn_vk_flush(&k.r));
+    }
+    char no_format[1024] = { 0 }, no_samples[1024] = { 0 };
+    d.offset = 0x3000;
+    d.format = UINT32_MAX;
+    d.samples = 0;
+    image_preflight_report(&k, &d, 0x310, no_format, sizeof no_format);
+    d.format = 60;
+    d.samples = 4; /* 2D without a multisample target. */
+    image_preflight_report(&k, &d, 0x320, no_samples, sizeof no_samples);
+    CHECK(strstr(no_format, "the format has no host format"));
+    CHECK(!strstr(no_format, "the target or sample count has no host image"));
+    CHECK(strstr(no_samples, "the target or sample count has no host image"));
+    CHECK(!strstr(no_samples, "the format has no host format"));
 }
 
 TEST(nvn_render_targets_report_their_common_sample_count)

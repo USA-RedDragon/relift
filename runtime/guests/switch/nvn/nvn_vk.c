@@ -10475,8 +10475,11 @@ static vimg *image_of_desc(replay *r, const nvn_tex_desc *d, uint64_t tex, bool 
     VkFormat f = nvn_vk_format(d->format, &aspect);
     bool buffer = d->target == NVN_TARGET_BUFFER, line = d->target == 0 || d->target == 3;
     if (!nvn_vk_can_image(d)) {
-        nvn_vk_fatal(r->c, "texture 0x%llx: format %u, target %u, %u samples not handled",
-                       (unsigned long long)tex, d->format, d->target, d->samples);
+        /* Default zero is single-sample; distinguish a missing mapping from incompatible image parameters. */
+        const char *why = f == VK_FORMAT_UNDEFINED ? "the format has no host format"
+                                                   : "the target or sample count has no host image";
+        nvn_vk_fatal(r->c, "texture 0x%llx: %s (format %u, target %u, %u samples, %u levels)",
+                     (unsigned long long)tex, why, d->format, d->target, d->samples, d->levels);
         return NULL;
     }
     vimg *v = calloc(1, sizeof *v);

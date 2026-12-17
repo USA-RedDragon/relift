@@ -1906,12 +1906,12 @@ TEST(nvn_rgb565_decodes_red_in_the_low_bits_and_blue_in_the_high_bits)
     nvn_gfx st = { 0 };
     replay r = { .c = &c, .mem = mem, .st = &st };
     const uint64_t pool = 0x1b0, tex = 0x2b0;
-    const uint16_t words[] = { 0x001f, 0x07e0, 0xf800, 0xffff };
-    const uint8_t expected[] = { 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255 };
+    const uint16_t words[] = { 0x001f, 0x4210, 0x07e0, 0xf800, 0xffff };
+    const uint8_t expected[] = { 255, 0, 0, 255, 132, 65, 66, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255 };
     memcpy(mem + 0x4000, words, sizeof words);
     CHECK(nvn_pool_make(pool, 0, 0x10000, 0x2a1));
-    nvn_tex_desc d = { .target = 1, .format = 60, .width = 4, .height = 1, .depth = 1, .levels = 1, .flags = 1u << 4,
-                       .stride = 32, .pool = pool, .offset = 0x4000 };
+    nvn_tex_desc d = { .target = 1, .format = 60, .width = 5, .height = 1, .depth = 1, .levels = 1, .flags = 1u << 4,
+                       .stride = 32, .swizzle = { 2, 3, 4, 5 }, .pool = pool, .offset = 0x4000 };
     CHECK(nvn_tex_layout(&d));
     CHECK(nvn_vk_can_image(&d));
     CHECK(nvn_texture_record(tex, &d, NULL));
@@ -1922,6 +1922,21 @@ TEST(nvn_rgb565_decodes_red_in_the_low_bits_and_blue_in_the_high_bits)
     CHECK(!memcmp(px, expected, sizeof expected));
     free(px);
     CHECK(nvn_vk_flush(&r));
+    /* The existing shader fetches texel (1,0) through the registered sampled-image handle. */
+    if (nvn_texset_layout()) {
+        c.x[1] = 5;
+        c.x[2] = tex;
+        c.x[3] = 0;
+        nvnh_nvnTexturePoolRegisterTexture(&c, mem);
+        CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
+        CHECK(nvn_vk_flush(&r));
+        uint32_t out[2];
+        run_read_handle(5u | 7u << 20, out);
+        CHECK_EQ(out[0], 0xff424184u);
+        CHECK_EQ(out[1], 5u);
+    } else {
+        CHECK(!getenv("RELIFT_VK_REQUIRE"));
+    }
 }
 
 TEST(nvn_an_integer_texture_reads_back_bit_for_bit)
