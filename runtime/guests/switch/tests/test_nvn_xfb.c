@@ -3,6 +3,7 @@
  * @brief Transform feedback: what the replay keeps of the buffer binds, and the memory path's packing of the records a
  * capturing program wrote (nvn_xfb_pack) as the hardware streams the vertices out.
  */
+#include "nvn/nvn_capture.h"
 #include "nvn/nvn_gs_table.h"
 #include "nvn/nvn_module.h"
 #include "tc.h"
@@ -38,6 +39,64 @@ TEST(nvn_xfb_draw_rejects_a_table_missing_the_bound_programs_capture)
     CHECK_EQ(nvn_xfb_draw_prepare(&r, &last, 0, 3, &x), RL_OK);
     st.xfb.on = true;
     CHECK_EQ(nvn_xfb_draw_prepare(&r, &last, 0, 3, &x), RL_PENDING);
+}
+
+TEST(nvn_xfb_capacity_stops_one_stream_without_stopping_the_next)
+{
+    /* A point for buffers 0 and 1 of one stream, a point for buffer 2 of another, then repeat. */
+    static const nvn_module m = { .xfb_mask = 7, .xfb_stride = { 4, 4, 4 }, .xfb_record = 24, .xfb_topology = 1 };
+    const uint32_t records[][6] = {
+        { 11, 1, 21, 1, 0, 0 }, { 0, 0, 0, 0, 31, 1 }, { 12, 1, 22, 1, 0, 0 }, { 0, 0, 0, 0, 32, 1 },
+    };
+    uint8_t out[3][8] = { 0 };
+    uint8_t *dst[4] = { out[0], out[1], out[2] };
+    uint64_t size[4] = { 8, 4, 8 };
+    uint32_t count[4] = { 0 };
+    nvn_xfb_pack(&m, (const uint8_t *)records, 4, dst, size, count);
+    CHECK_EQ(count[0], 4u);
+    CHECK_EQ(count[1], 4u);
+    CHECK_EQ(count[2], 8u);
+    CHECK_EQ(rl_ld32(out[0], 4), 0u);
+    CHECK_EQ(rl_ld32(out[2], 4), 32u);
+}
+
+TEST(nvn_xfb_tracked_strip_keeps_all_expanded_vertices_and_gaps)
+{
+    rl_ctx *c = t_boot(NULL);
+    if (!nvn_vk_ready())
+        return;
+    uint64_t heap = t_heap(c, 0x200000);
+    nvn_gfx st = { 0 };
+    nvn_gfx_init(&st);
+    replay r = { .c = c, .mem = t_mem(), .st = &st };
+    static const nvn_module m = { .xfb_mask = 1, .xfb_stride = { 8 }, .xfb_record = 12, .xfb_topology = 7,
+                                  .xfb_select = { { 0, 0xff } } };
+    nvn_xfb_draw draw = { .mem = &m, .slots = 5, .instances = 2 };
+    uint8_t counters[16] = { 0 }, scratch[120] = { 0 };
+    for (uint32_t i = 0; i < 10; i++) {
+        rl_st32(scratch, 12 * i, i);
+        rl_st32(scratch, 12 * i + 8, i % 5 + 1);
+    }
+    st.xfb.counters.map = counters;
+    st.xfb.scratch.map = scratch;
+    st.xfb.addr[0] = heap;
+    st.xfb.size[0] = 256;
+    memset(t_mem() + heap, 0xee, 256);
+    nvn_capture_force(1);
+    nvn_replay_writes_force(1);
+    CHECK(nvn_replay_writes_on());
+    nvn_lock();
+    bool ok = nvn_vk_begin(&r) && nvn_xfb_draw_finish(&r, &draw) == RL_OK && nvn_vk_flush(&r);
+    nvn_unlock();
+    nvn_replay_writes_force(-1);
+    nvn_capture_force(-1);
+    CHECK(ok);
+    const uint32_t want[] = { 0, 1, 2, 1, 3, 2, 2, 3, 4 };
+    CHECK_EQ(rl_ld32(counters, 0), 144u);
+    for (uint32_t i = 0; i < 18; i++) {
+        CHECK_EQ(rl_ld32(t_mem(), heap + 8 * i), want[i % 9] + 5 * (i / 9));
+        CHECK_EQ(rl_ld32(t_mem(), heap + 8 * i + 4), 0xeeeeeeeeu);
+    }
 }
 
 TEST(nvn_xfb_records_pack_in_slot_order_with_only_the_selected_words)

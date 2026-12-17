@@ -37,7 +37,22 @@ void main() {
 # Interface records: buffer 0, stride 4; scratch bytes, slots, line strip; select word 0.
 memory = [(15, 0, 4, 0), (16, 8, 3, 6), (17, 0, 0, 0xffffff00)]
 lines = geometry.replace('triangles', 'lines').replace('i<3', 'i<2')
+native = '''
+layout(triangles) in;
+layout(line_strip, max_vertices=3) out;
+layout(location=0) flat in uint value[];
+layout(location=0, xfb_buffer=0, xfb_stride=4, xfb_offset=0) flat out uint captured;
+void main() {
+    for (int i=0; i<3; i++) {
+        captured = value[i];
+        gl_Position = gl_in[i].gl_Position;
+        EmitVertex();
+    }
+    EndPrimitive();
+}
+'''
 shaders = [(program(1), 'vert', vertex, []), (program(2), 'geom', geometry, memory),
+           (program(4), 'geom', native, [(15, 0, 4, 0)]),
            (sha256(b'relift gs input lines' + program(2)).digest(), 'geom', lines, memory)]
 
 

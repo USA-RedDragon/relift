@@ -612,14 +612,25 @@ void nvn_xfb_pack(const nvn_module *m, const uint8_t *scratch, uint32_t slots, u
      * does the same): a line from each vertex past the first, a triangle from each past the second, the odd ones with
      * their last two vertices swapped. */
     uint32_t corners = xfb_corners(m->xfb_topology);
+    /* One record carries validity only for buffers of the emitted stream. The whole primitive must fit
+     * in every one of those buffers. A short buffer in a different stream must not stop this one. */
     for (uint32_t s = 0; s < slots; s++) {
+        const uint8_t *rec = scratch + (uint64_t)s * m->xfb_record;
+        uint32_t active = 0;
         for (uint32_t i = 0; i < NVN_XFB_BUFFERS; i++) {
-            if (!(m->xfb_mask & 1u << i))
+            if (!(m->xfb_mask & 1u << i) || !rl_ld32(rec, at[i] + m->xfb_stride[i]))
                 continue;
-            const uint8_t *rec = scratch + (uint64_t)s * m->xfb_record;
+            uint64_t end = count[i] + (uint64_t)corners * m->xfb_stride[i];
+            if (end > size[i] || end > UINT32_MAX) {
+                active = 0;
+                break;
+            }
+            active |= 1u << i;
+        }
+        for (uint32_t i = 0; i < NVN_XFB_BUFFERS; i++) {
+            if (!(active & 1u << i))
+                continue;
             uint32_t valid = rl_ld32(rec, at[i] + m->xfb_stride[i]);
-            if (!valid)
-                continue;
             if (corners == 1) {
                 pack_vertex(m, at, rec, i, dst, size, count);
                 continue;
@@ -663,7 +674,11 @@ static bool pack_tracked(replay *r, const nvn_xfb_draw *x, const uint8_t *scratc
         uint32_t stride = m->xfb_stride[i], runs = 0;
         room[i] = st->xfb.size[i] > count[i] ? st->xfb.size[i] - count[i] : 0;
         uint64_t most = xfb_list_vertices(m->xfb_topology, x->slots) * stride;
-        uint64_t bytes = room[i] < most ? room[i] : most;
+        if (room[i] > UINT32_MAX - count[i])
+            room[i] = UINT32_MAX - count[i];
+        if (room[i] > most)
+            room[i] = most;
+        uint64_t bytes = room[i];
         for (uint32_t w = 0; w < stride / 4; w++)
             runs += selected(m, i, w) && (w == 0 || !selected(m, i, w - 1));
         uint64_t verts = stride ? bytes / stride : 0;
