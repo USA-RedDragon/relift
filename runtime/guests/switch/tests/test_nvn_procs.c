@@ -117,6 +117,88 @@ TEST(nvn_a_proc_the_games_driver_does_not_have_is_null)
     CHECK(proc(c, heap, "nvnCUDAInteropFunction") != 0);
 }
 
+/* Fake only the title's SDK getters; the relift dispatch and layout code are real. */
+static uint64_t offset_layout_getter(rl_ctx *c, uint8_t *mem)
+{
+    for (unsigned i = 0; i < 6; i++) {
+        if (c->pc == t_code(1 + i)) {
+            c->x[0] = rl_ld32(mem, c->x[0] + 4 * i);
+            return c->x[30];
+        }
+    }
+    if (c->pc == t_code(7) || c->pc == t_code(8)) {
+        rl_st32(mem, c->x[1], rl_ld32(mem, c->x[0] + (c->pc == t_code(7) ? 0 : 4)));
+        rl_st32(mem, c->x[2], 1);
+        c->x[0] = 1;
+    } else
+        c->x[0] = 0;
+    return c->x[30];
+}
+
+static uint64_t offset_layout_loader(rl_ctx *c, uint8_t *mem)
+{
+    static const char *const names[] = {
+        "nvnTextureBuilderGetTarget", "nvnTextureBuilderGetFormat", "nvnTextureBuilderGetWidth",
+        "nvnTextureBuilderGetHeight", "nvnTextureBuilderGetDepth", "nvnTextureBuilderGetLevels",
+        "nvnTextureViewGetLevels", "nvnTextureViewGetLayers",
+    };
+    const char *name = (const char *)(mem + c->x[0]);
+    c->x[0] = !strncmp(name, "nvnTextureBuilderGet", sizeof("nvnTextureBuilderGet") - 1) ? t_code(9) : 0;
+    for (unsigned i = 0; i < sizeof names / sizeof *names; i++)
+        if (!strcmp(name, names[i]))
+            c->x[0] = t_code(1 + i);
+    return c->x[30];
+}
+
+static void offset_layout_driver(rl_ctx *c)
+{
+    static const struct rl_nvn_driver driver = { .generation = 1 };
+    rl_nvn_set_driver(&driver);
+    const rl_switch_hook *h = rl_nvn_switch_hook();
+    uint64_t code_free = 0x9000000ull, addrs[10];
+    rl_fn fns[10] = { offset_layout_loader };
+    for (unsigned i = 0; i < 10; i++) {
+        addrs[i] = t_code(i);
+        if (i)
+            fns[i] = offset_layout_getter;
+    }
+    t_guest_fns(addrs, fns, 10);
+    CHECK_EQ(h->start(h->user, &code_free), 0);
+    rl_dispatch_view(c);
+    h->defined(h->user, "nvnBootstrapLoaderInternal", t_code(0));
+}
+
+TEST(nvn_view_offset_uses_selected_subresource_of_retained_layout)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000), tex = heap + 0x200, builder = heap + 0x400, view = heap + 0x600;
+    uint8_t *mem = t_mem();
+    c->sp = heap + 0x80000;
+    offset_layout_driver(c);
+    const uint32_t bc1[] = { 4, 65, 16, 16, 3, 3 };
+    memcpy(mem + builder, bc1, sizeof bc1);
+    rl_st32(mem, view, 2);
+    rl_st32(mem, view + 4, 2);
+    uint64_t offset = 0;
+    CHECK_EQ(nvn_proc_call(c, mem, "nvnTextureBuilderGetViewOffset", (uint64_t[]){builder, view}, 2, &offset), RL_OK);
+    CHECK_EQ(offset, 4096); /* (Two layers × three levels + two levels) × 512 bytes per GOB. */
+    nvn_tex_desc d = { .target = 4, .format = 65, .width = 16, .height = 16, .depth = 3, .levels = 3, .offset = 0x9000 };
+    CHECK(nvn_tex_layout(&d));
+    CHECK(nvn_texture_record(tex, &d, mem + builder));
+    const uint32_t volume[] = { 2, 37, 8, 8, 4, 3 };
+    memcpy(mem + builder, volume, sizeof volume);
+    CHECK_EQ(nvn_proc_call(c, mem, "nvnTextureGetViewOffset", (uint64_t[]){tex, view}, 2, &offset), RL_OK);
+    CHECK_EQ(offset, 4096);
+    CHECK_EQ(nvn_proc_call(c, mem, "nvnTextureGetViewOffset", (uint64_t[]){tex, 0}, 2, &offset), RL_OK);
+    CHECK_EQ(offset, 0);
+    rl_st32(mem, view + 4, 0);
+    CHECK_EQ(nvn_proc_call(c, mem, "nvnTextureBuilderGetViewOffset", (uint64_t[]){builder, view}, 2, &offset), RL_OK);
+    CHECK_EQ(offset, 3072); /* Four GOB slices at level 0, two at level 1. */
+    rl_st32(mem, view, 3);
+    CHECK_EQ(nvn_proc_call(c, mem, "nvnTextureGetViewOffset", (uint64_t[]){tex, view}, 2, &offset), RL_PENDING);
+    CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
+}
+
 static uint64_t sampler_loader(rl_ctx *c, uint8_t *mem)
 {
     c->x[0] = !strcmp((const char *)(mem + c->x[0]), "nvnSamplerInitialize") ? t_code(4) : 0;

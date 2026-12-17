@@ -137,6 +137,7 @@ static const nvn_async_entry async_table[] = {
     AF(nvnSamplerSetDebugLabel),
     AD(nvnSyncFinalize), AD(nvnSyncInitialize), AF(nvnSyncSetDebugLabel), AQ(nvnSyncWait),
     AF(nvnTextureBuilderGetStorageAlignment), AF(nvnTextureBuilderGetStorageClass), AF(nvnTextureBuilderGetStorageSize),
+    AF(nvnTextureBuilderGetViewOffset), AF(nvnTextureGetViewOffset),
     AF(nvnTextureBuilderGetZCullStorageSize), AF(nvnTextureCompare), AF(nvnTextureFinalize), AD(nvnTextureFlushTexels),
     AF(nvnTextureGetDepth), AF(nvnTextureGetDepthStencilMode), AF(nvnTextureGetFlags), AF(nvnTextureGetFormat),
     AF(nvnTextureGetHeight), AF(nvnTextureGetLevels), AF(nvnTextureGetMemoryOffset), AF(nvnTextureGetMemoryPool),
