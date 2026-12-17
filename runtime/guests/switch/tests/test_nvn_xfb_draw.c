@@ -220,6 +220,42 @@ TEST(nvn_xfb_resume_keeps_only_complete_lines_like_native_feedback)
         CHECK_EQ(memcmp(t_mem() + f.at, t_mem() + f.at + 128, 128), 0);
 }
 
+TEST(nvn_xfb_counter14_counts_written_lines_across_instances)
+{
+    capture f = { 0 };
+    setup(&f);
+    if (!f.r.st)
+        return;
+    if (!g.query_ok) {
+        finish(&f);
+        CHECK(!getenv("RELIFT_VK_REQUIRE"));
+        return;
+    }
+    for (uint32_t tag = 2; tag <= 3; tag++) {
+        memset(t_mem() + f.at, 0xee, 64);
+        rl_st32(t_mem(), f.st.code[2] + 12, tag);
+        const nvn_cmd cmds[] = {
+            { .op = NVN_CMD_BIND_TRANSFORM_FEEDBACK_BUFFER, .x = { 0, 0, f.gpu, 52 } },
+            { .op = NVN_CMD_RESET_COUNTER, .x = { 0, 14 } },
+            { .op = NVN_CMD_BEGIN_TRANSFORM_FEEDBACK },
+            { .op = NVN_CMD_DRAW_ARRAYS_INSTANCED, .x = { 0, 4, 7, 6, 2, 2 } },
+            { .op = NVN_CMD_END_TRANSFORM_FEEDBACK },
+            { .op = NVN_CMD_REPORT_COUNTER, .x = { 0, 14, f.gpu + 512 } },
+        };
+        for (uint32_t i = 0; i < sizeof cmds / sizeof cmds[0]; i++)
+            CHECK_EQ(nvn_draw_cmd(&f.r, &cmds[i]), RL_OK);
+        CHECK(nvn_vk_flush(&f.r));
+        /* Four lines from the first instance, two of the second instance's four fit. */
+        CHECK_EQ(rl_ld64(t_mem(), f.at + 512), 6u);
+        CHECK_EQ(rl_ld32(f.st.xfb.counters.map, 0), 48u);
+        const uint32_t words[] = { 207, 208, 208, 209, 210, 211, 211, 212, 307, 308, 308, 309,
+                                   0xeeeeeeee, 0xeeeeeeee };
+        CHECK_EQ(memcmp(t_mem() + f.at, words, sizeof words), 0);
+        rl_st64(t_mem(), f.at + 512, UINT64_MAX);
+    }
+    finish(&f);
+}
+
 static PFN_vkCmdDispatch dispatch;
 static uint32_t dispatches;
 
