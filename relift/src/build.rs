@@ -3572,13 +3572,15 @@ mod project_dir_tests {
     #[test]
     fn a_folder_named_otherwise_than_the_one_cached_project_is_refused_with_both_names() {
         let root = scratch("one");
-        std::fs::create_dir_all(root.join("projects").join("oot")).unwrap();
+        std::fs::create_dir_all(root.join("projects").join("clockwork-harbor")).unwrap();
         let e = check_project_dir(&root, "relink").unwrap_err().to_string();
         assert!(
-            e.contains("`relink`") && e.contains("`oot`") && e.contains("rename the folder"),
+            e.contains("`relink`")
+                && e.contains("`clockwork-harbor`")
+                && e.contains("rename the folder"),
             "{e}"
         );
-        assert!(check_project_dir(&root, "oot").is_ok());
+        assert!(check_project_dir(&root, "clockwork-harbor").is_ok());
         let _ = std::fs::remove_dir_all(&root);
     }
 
