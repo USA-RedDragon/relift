@@ -423,13 +423,6 @@ fn rint(b: u64, rn: u8) -> u64 {
     r.to_bits()
 }
 
-// Historical attribution for the retired segment tables:
-// The Cell PPE's `vlogefp` estimate per 1/16 of the significand, in
-// 2048ths with a step per 1/2048 (RPCS3's `ppu_vlogefp_segments`).
-
-// The Cell PPE's `vexptefp` significand per 1/16 of the fraction of the
-// exponent (RPCS3's `ppu_vexptefp_segments`).
-
 /// The half of the single `x`, rounded toward zero.
 fn half_of(x: u32) -> u16 {
     let sign = ((x >> 16) & 0x8000) as u16;
