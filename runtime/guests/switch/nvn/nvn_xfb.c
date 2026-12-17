@@ -504,6 +504,10 @@ static int draw_auto(replay *r, uint32_t mode, uint64_t control)
 
 int nvn_xfb_cmd(replay *r, const nvn_cmd *e)
 {
+    /* transform feedback's begin, end and counters change device byte counts and their provenance: the replay
+     * thread's, in order (a range holding one is replayed there) */
+    if (nvn_vk_range_worker())
+        return nvn_vk_range_fail("a transform feedback command");
     switch (e->op) {
     case NVN_CMD_BIND_TRANSFORM_FEEDBACK_BUFFER:
         return bind(r, (uint32_t)e->x[1], e->x[2], e->x[3]);
@@ -785,6 +789,8 @@ int nvn_xfb_draw_prepare(replay *r, const nvn_module *last, uint32_t mode, uint3
         st->xfb.stride0 = last->xfb_stride[0];
     if (!st->xfb.on || !last)
         return RL_OK;
+    if (nvn_vk_range_worker())
+        return nvn_vk_range_fail("a draw that captures transform feedback");
     if (!last->xfb_mask) {
         /* A noncapturing program is legal here, but an old pack can lose a capturing program's control. */
         unsigned buffers = (unsigned)last->stage < NVN_STAGES ? st->consts[last->stage].xfb_buffers : 0;

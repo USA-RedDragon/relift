@@ -717,6 +717,8 @@ void nvn_draw_range_begin(void);
 bool nvn_vk_rctx_join_arena(nvn_rctx *c, nvn_rec_seg *seg);
 /** @brief Whether nvn_vk_rctx_join_arena would place c's window now (no submit, the same slot and tracking). */
 bool nvn_vk_rctx_arena_fits(const nvn_rctx *c);
+/** @brief Makes the batch write marks range context c logged, in order, on the replay thread (at the range's join). */
+void nvn_vk_rctx_join_marks(const nvn_rctx *c);
 /**
  * @brief Test hook: replay ranges go to the worker thread (on 1, off 0, -1 the default) when they hold at least
  * min_draws draws (the default 1, until the hand-off's measured cost per range sets it).

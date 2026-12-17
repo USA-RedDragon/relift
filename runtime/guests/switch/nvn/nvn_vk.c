@@ -307,6 +307,15 @@ struct nvn_rctx {
             bool used;
         } *banks;
     } arena;
+    /**
+     * @brief The batch write marks the range made (nvn_vk_mark_*), in order, as bytes: the replay makes them at the
+     * join through the same functions, so the batch's marks are those of a serial replay and a refused range leaves
+     * none. Each record: kind, then its fields (mark_log_put).
+     */
+    struct {
+        uint8_t *buf;
+        size_t used, cap;
+    } marks;
 };
 
 /** @brief Every attachment bit of open_pass.wrote and read. */
@@ -348,6 +357,7 @@ void nvn_vk_rctx_free(nvn_rctx *c)
         free(c->arena.buf);
         free(c->arena.span);
         free(c->arena.banks);
+        free(c->marks.buf);
     }
     free(c);
 }
@@ -358,12 +368,15 @@ void nvn_vk_rctx_copy(nvn_rctx *to, const nvn_rctx *from)
      * arena window is to's own: its buffers are kept and emptied. */
     const nvn_rctx *f = from ? from : &rc_main;
     __typeof__(to->arena) keep = to->arena;
+    __typeof__(to->marks) keep_marks = to->marks;
     size_t at = offsetof(nvn_rctx, call_seq), past = at + sizeof f->call_seq;
     memcpy(to, f, at);
     memcpy((uint8_t *)to + past, (const uint8_t *)f + past, sizeof *to - past);
     to->call_seq = __atomic_load_n(&f->call_seq, __ATOMIC_RELAXED);
     to->failed = NULL;
     to->arena = keep;
+    to->marks = keep_marks;
+    to->marks.used = 0;
     to->arena.used = 0;
     to->arena.nspan = 0;
     if (to->arena.banks)
@@ -385,6 +398,7 @@ void nvn_vk_rctx_adopt(const nvn_rctx *from)
     rc_main.bar_seq = seq - since;
     rc_main.failed = NULL;
     memset(&rc_main.arena, 0, sizeof rc_main.arena);
+    memset(&rc_main.marks, 0, sizeof rc_main.marks);
 }
 
 VkBuffer nvn_vk_arena_buf(void) { return __builtin_expect(rc_cur != NULL, 0) ? NVN_VK_VARENA : g.arena.buf; }
@@ -4780,8 +4794,50 @@ static struct {
 /** @brief The program whose writes the next marks are for (nvn_vk_mark_program); "" when none. */
 static _Thread_local char mark_key[24];
 
+/** @brief Kinds of a range's logged write marks. */
+enum { MARK_AT = 1, MARK_RANGED, MARK_STORE, MARK_RANGE, MARK_UNIFORM, MARK_PROGRAM };
+
+/** @brief Appends n bytes to the range's mark log; false (the range fails) out of memory. */
+static bool mark_log_put(const void *p, size_t n)
+{
+    nvn_rctx *c = rc_cur;
+    if (c->marks.used + n > c->marks.cap) {
+        size_t cap = c->marks.cap ? c->marks.cap * 2 : 4096;
+        while (cap < c->marks.used + n)
+            cap *= 2;
+        uint8_t *b = realloc(c->marks.buf, cap);
+        if (!b)
+            return rctx_fail("no memory for the range's write marks");
+        c->marks.buf = b;
+        c->marks.cap = cap;
+    }
+    memcpy(c->marks.buf + c->marks.used, p, n);
+    c->marks.used += n;
+    return true;
+}
+
+typedef struct {
+    uint32_t kind, line, n, marked;
+    const char *file;
+    uint64_t guest, size;
+} mark_rec;
+
+static void mark_log(uint32_t kind, const char *file, int line, uint32_t n, bool marked, uint64_t guest, uint64_t size,
+                     const void *a, size_t an, const void *b, size_t bn)
+{
+    mark_rec m = { kind, (uint32_t)line, n, marked, file, guest, size };
+    (void)(mark_log_put(&m, sizeof m) && (!an || mark_log_put(a, an)) && (!bn || mark_log_put(b, bn)));
+}
+
 void nvn_vk_mark_program(const char *key, int stage)
 {
+    if (__builtin_expect(rc_cur != NULL, 0)) {
+        /* the key goes with the range's marks (mark_write_at copies it) */
+        char k[24];
+        snprintf(k, sizeof k, "%.8s stage %d", key ? key : "", stage);
+        mark_log(MARK_PROGRAM, NULL, 0, 0, false, 0, 0, k, sizeof k, NULL, 0);
+        return;
+    }
     snprintf(mark_key, sizeof mark_key, "%.8s stage %d", key ? key : "", stage);
 }
 
@@ -4790,6 +4846,10 @@ static uint64_t g_writes_gen = 1, ranged_arm;
 
 void nvn_vk_mark_write_at(const char *file, int line)
 {
+    if (__builtin_expect(rc_cur != NULL, 0)) {
+        mark_log(MARK_AT, file, line, 0, false, 0, 0, NULL, 0, NULL, 0);
+        return;
+    }
     nvn_xfb_stride_forget_all();
     g_writes.all_marks++;
     ranged_arm = g_writes_gen;
@@ -4810,6 +4870,11 @@ void nvn_vk_mark_write_at(const char *file, int line)
 
 void nvn_vk_mark_write_ranged(const uint64_t *lo, const uint64_t *hi, uint32_t n)
 {
+    if (__builtin_expect(rc_cur != NULL, 0)) {
+        size_t bytes = n == UINT32_MAX ? 0 : (size_t)n * 8;
+        mark_log(MARK_RANGED, NULL, 0, n, false, 0, 0, lo, bytes, hi, bytes);
+        return;
+    }
     bool armed = ranged_arm == g_writes_gen;
     ranged_arm = 0;
     if (!armed || !g_writes.all || n == UINT32_MAX || g_writes.rn + n > RANGED_MARKS) {
@@ -4859,6 +4924,10 @@ bool nvn_vk_marks_cover_stores(void)
 
 void nvn_vk_mark_store_at(bool marked, const char *file, int line)
 {
+    if (__builtin_expect(rc_cur != NULL, 0)) {
+        mark_log(MARK_STORE, file, line, 0, marked, 0, 0, NULL, 0, NULL, 0);
+        return;
+    }
     if (!marked || !nvn_vk_marks_cover_stores()) {
         nvn_vk_mark_write_at(file, line);
         return;
@@ -4960,11 +5029,20 @@ static void note_readback(uint64_t guest, uint64_t size)
 
 void nvn_vk_mark_write_range(uint64_t guest, uint64_t size)
 {
+    if (__builtin_expect(rc_cur != NULL, 0)) {
+        /* Log before notification: even a binding invalidates a baked XFB stride. */
+        mark_log(MARK_RANGE, NULL, 0, NVN_WRITE_BOUND, false, guest, size, NULL, 0, NULL, 0);
+        return;
+    }
     nvn_notify_write(guest, size, NVN_WRITE_BOUND, NULL);
 }
 
 void nvn_vk_mark_uniform_update(uint64_t guest, uint64_t size, const void *data)
 {
+    if (__builtin_expect(rc_cur != NULL, 0)) {
+        mark_log(MARK_UNIFORM, NULL, 0, 0, false, guest, size, data, (size_t)size, NULL, 0);
+        return;
+    }
     marking_uniform = true;
     nvn_notify_write(guest, size, NVN_WRITE_DEVICE, NULL);
     marking_uniform = false;
@@ -4979,6 +5057,59 @@ void nvn_vk_mark_uniform_update(uint64_t guest, uint64_t size, const void *data)
     g_ub.size[g_ub.n] = size;
     g_ub.off[g_ub.n++] = g_ub.used;
     g_ub.used += (uint32_t)size;
+}
+
+void nvn_vk_rctx_join_marks(const nvn_rctx *c)
+{
+    /* the range's marks, in order, through the functions it called (on the replay thread: they land) */
+    const uint8_t *at = c->marks.buf, *end = at + c->marks.used;
+    while (at < end) {
+        mark_rec m;
+        memcpy(&m, at, sizeof m);
+        at += sizeof m;
+        switch (m.kind) {
+        case MARK_PROGRAM:
+            memcpy(mark_key, at, sizeof mark_key);
+            at += sizeof mark_key;
+            break;
+        case MARK_AT:
+            nvn_vk_mark_write_at(m.file, (int)m.line);
+            break;
+        case MARK_RANGED: {
+            size_t bytes = m.n == UINT32_MAX ? 0 : (size_t)m.n * 8;
+            uint64_t *lo = bytes ? malloc(bytes) : NULL, *hi = bytes ? malloc(bytes) : NULL;
+            if (bytes && (!lo || !hi)) {
+                /* as a ranged mark the set cannot hold: the batch's write-anywhere mark stays unranged */
+                free(lo);
+                free(hi);
+                nvn_vk_mark_write_ranged(NULL, NULL, UINT32_MAX);
+            } else {
+                if (bytes) {
+                    memcpy(lo, at, bytes);
+                    memcpy(hi, at + bytes, bytes);
+                }
+                nvn_vk_mark_write_ranged(lo, hi, m.n);
+                free(lo);
+                free(hi);
+            }
+            at += 2 * bytes;
+            break;
+        }
+        case MARK_STORE:
+            nvn_vk_mark_store_at(m.marked != 0, m.file, (int)m.line);
+            break;
+        case MARK_RANGE:
+            nvn_notify_write(m.guest, m.size, (nvn_write_kind)m.n, NULL);
+            break;
+        case MARK_UNIFORM:
+            nvn_vk_mark_uniform_update(m.guest, m.size, at);
+            g.uniform_pending = true;
+            at += m.size;
+            break;
+        default:
+            return;
+        }
+    }
 }
 
 /** @brief Whether the set's ranges hold any byte of [lo, hi): a binary search over the sorted ranges. */
@@ -5096,6 +5227,8 @@ static uint64_t ws_holder(const write_set *w)
 bool nvn_vk_mark_write_verified(const uint64_t *lo, const uint64_t *hi, uint32_t n, uint64_t word, uint32_t size,
                                 const uint8_t *bytes, uint64_t stamp)
 {
+    if (__builtin_expect(rc_cur != NULL, 0))
+        return rctx_fail("a verified write mark");
     if (g_writes.all || g_writes.nv == sizeof g_writes.v / sizeof g_writes.v[0] || !size ||
         size > sizeof g_writes.v[0].b ||
         (g_writes.nv ? ranges_into(&g_writes, word, word + size) || (g_writes.marks && nvn_mirror_guest(word, size))
@@ -12479,6 +12612,8 @@ static int clear_buffer(replay *r, const nvn_cmd *e)
         return RL_OK;
     if (size % 4 == 0 && nvn_guest_buffer(at, size, &pool, &off) && off % 4 == 0) {
         bool mirror = nvn_mirror_buffer(pool);
+        if (mirror && rc_cur)
+            return nvn_vk_range_fail("a mirrored buffer write");
         if (mirror && !nvn_mirror_sync(r, false))
             return nvn_vk_stop(r, "the host device failed to bring a memory pool up to date for "
                                   "nvnCommandBufferClearBuffer: %s",
@@ -12491,9 +12626,14 @@ static int clear_buffer(replay *r, const nvn_cmd *e)
         nvn_vk_barrier(g.cb);
         if (mirror)
             nvn_mirror_written_by(e->x[1], size, NVN_MW_FILL);
-        nvn_notify_write(at, size, NVN_WRITE_DEVICE, NULL);
+        if (rc_cur)
+            mark_log(MARK_RANGE, NULL, 0, NVN_WRITE_DEVICE, false, at, size, NULL, 0, NULL, 0);
+        else
+            nvn_notify_write(at, size, NVN_WRITE_DEVICE, NULL);
         return RL_OK;
     }
+    if (rc_cur)
+        return nvn_vk_range_fail("a buffer clear needs a guest write");
     if (!nvn_vk_reading_guest(at, size))
         return nvn_vk_stop(r, "the host device failed a submit");
     nvn_replay_fill32(NVN_RW_FILL, nvn_guest(r->mem), at, value, size);
@@ -12537,6 +12677,8 @@ static int update_uniform_buffer(replay *r, const nvn_cmd *e)
     void *pool;
     if (size <= 65536 && size % 4 == 0 && nvn_guest_buffer(at, size, &pool, &off) && off % 4 == 0) {
         bool mirror = nvn_mirror_buffer(pool);
+        if (mirror && rc_cur)
+            return nvn_vk_range_fail("a mirrored buffer write");
         if (mirror && !nvn_mirror_sync(r, false))
             return nvn_vk_stop(r, "the host device failed to bring a memory pool up to date for %s: %s",
                                nvn_cmd_name(e->op), nvn_mirror_failure());
@@ -12568,9 +12710,12 @@ static int update_uniform_buffer(replay *r, const nvn_cmd *e)
         RC()->ubo_owed.owed = true;
         if (!share)
             ubo_pay();
-        g.uniform_pending = true;
+        if (!rc_cur)
+            g.uniform_pending = true;
         return RL_OK;
     }
+    if (rc_cur)
+        return nvn_vk_range_fail("a uniform update needs a guest write");
     if (!nvn_vk_reading_guest(at, size))
         return nvn_vk_stop(r, "the host device failed a submit");
     nvn_wwatch_note(at, size, "nvnCommandBufferUpdateUniformBuffer on the CPU");
@@ -15544,7 +15689,11 @@ static void par_job(void)
         const nvn_cmd *e = par.u->items[k].e;
         par.wr.s = par.u->items[k].s;
         par.wr.pos = k;
-        rc = run_cmd(&par.wr, e);
+        /* Counters join before marks. A later report must not be masked by an earlier write. */
+        if (e->op == NVN_CMD_REPORT_COUNTER && rc_cur->marks.used)
+            rc = nvn_vk_range_fail("a report follows a range-local write");
+        else
+            rc = run_cmd(&par.wr, e);
         RC()->batch_work += op_is_work(e->op);
         if (rc == RL_OK && RC()->failed)
             rc = RL_PENDING;
@@ -15702,6 +15851,7 @@ static bool par_try(vk_run *u, uint32_t pos)
     }
     int64_t j0 = now_ns();
     /* from here the range's effects are in the batch: a refusal would leave it half joined */
+    nvn_vk_rctx_join_marks(par.rc);
     if (!nvn_vk_rctx_join_arena(par.rc, par.seg) || !nvn_texset_log_join(&u->r, par.log) || !nvn_rec_seg_join(par.seg) ||
         !nvn_gfx_range_adopt(u->r.st, &par.wst)) {
         nvn_vk_stop(&u->r, "a replay range prepared on another thread could not be joined after its counters were");
