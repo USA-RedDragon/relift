@@ -122,6 +122,17 @@ static void pad_byte(ps1_sio_pad *p, uint8_t o)
     }
 }
 
+static void card_written(ps1_sio_card *c) { c->dirty++; }
+
+static void card_store(ps1_sio_card *c, uint32_t offset, const uint8_t *src, uint32_t size)
+{
+    c->flag &= (uint8_t)~0x08u;
+    if (memcmp(c->data + offset, src, size) != 0) {
+        memcpy(c->data + offset, src, size);
+        card_written(c);
+    }
+}
+
 /** @brief The memory card takes byte o (psx-spx "Memory Card Read/Write Commands", a Sony card). */
 static void card_byte(ps1_sio_card *c, uint8_t o)
 {
@@ -245,11 +256,7 @@ static void card_byte(ps1_sio_card *c, uint8_t o)
             end = 0xFF;
         } else {
             end = 'G';
-            c->flag &= (uint8_t)~0x08u;
-            if (memcmp(c->data + c->addr * 128u, c->pending, 128) != 0) {
-                memcpy(c->data + c->addr * 128u, c->pending, 128);
-                c->dirty++;
-            }
+            card_store(c, c->addr * 128u, c->pending, 128);
         }
         reply1(d, end);
         d->phase = -2;
@@ -560,8 +567,44 @@ void rl_ps1_set_card(rl_ps1 *m, uint32_t slot, uint8_t *data)
     run_until(m, ps1_now(m));
     ps1_sio_card *c = &m->sio.card[slot];
     c->data = data;
+    if (++c->insertion == 0)
+        ++c->insertion;
     c->flag = 0x08;
     device_deselect(&c->dev);
+}
+
+const uint8_t *rl_ps1_card_image(rl_ps1 *m, uint32_t slot)
+{
+    if (slot >= 2)
+        return NULL;
+    run_until(m, ps1_now(m));
+    return m->sio.card[slot].data;
+}
+
+uint64_t rl_ps1_card_insertion(const rl_ps1 *m, uint32_t slot)
+{
+    return slot < 2 && m->sio.card[slot].data ? m->sio.card[slot].insertion : 0;
+}
+
+bool rl_ps1_card_write_bytes(rl_ps1 *m, uint32_t slot, uint32_t offset, const uint8_t *src, uint32_t size)
+{
+    if (offset > RL_PS1_CARD_SIZE || size > RL_PS1_CARD_SIZE - offset ||
+        !rl_ps1_card_image(m, slot))
+        return false;
+    if (size)
+        card_store(&m->sio.card[slot], offset, src, size);
+    return true;
+}
+
+bool rl_ps1_card_format_inserted(rl_ps1 *m, uint32_t slot)
+{
+    if (!rl_ps1_card_image(m, slot))
+        return false;
+    ps1_sio_card *c = &m->sio.card[slot];
+    rl_ps1_card_format(c->data);
+    c->flag &= (uint8_t)~0x08u;
+    card_written(c);
+    return true;
 }
 
 uint64_t rl_ps1_card_writes(const rl_ps1 *m, uint32_t slot) { return slot > 1 ? 0 : m->sio.card[slot].dirty; }
