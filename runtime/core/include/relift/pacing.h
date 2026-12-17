@@ -4,6 +4,8 @@
 #ifndef RELIFT_PACING_H
 #define RELIFT_PACING_H
 
+#include <assert.h>
+
 #include <relift/audio.h>
 
 /** @brief Poll in 1 ms only while more than three nominal 60 Hz frames of PCM are queued. */
@@ -20,28 +22,52 @@ static inline uint64_t rl_pacing_audio_wait(bool quit, rl_audio_out *out, uint32
 
 typedef struct rl_pacing_frame_clock {
     uint64_t deadline_ns;
-    uint32_t remainder, denominator;
+    rl_u128 remainder, denominator;
 } rl_pacing_frame_clock;
 
-/** @brief Advance a zero-initialized deadline by numerator_ns/denominator; denominator must be nonzero.
- * Keep sub-nanosecond phase across frames instead of rounding each frame. A change of denominator
- * starts a new fractional phase but does not discard the existing presentation deadline.
- * Re-anchor only when strictly more than four intervals late. Zero return means no sleep.
+/** @brief Increase a zero-initialized deadline by numerator_ns/denominator.
+ * Keep the exact sub-nanosecond phase as a rational, even on rate changes.
+ * The denominator must be nonzero and the LCM of denominators with nonzero
+ * fractional contributions must fit in 128 bits. Re-anchor only when strictly
+ * more than four intervals late. Zero return means no sleep.
  */
 static inline uint64_t rl_pacing_frame_wait_ratio_ns(rl_pacing_frame_clock *clock, uint64_t now_ns,
                                                       uint64_t numerator_ns, uint32_t denominator)
 {
-    if (clock->denominator != denominator) {
-        clock->denominator = denominator;
-        clock->remainder = 0;
-    }
     uint64_t interval = numerator_ns / denominator;
-    uint64_t fraction = numerator_ns % denominator + clock->remainder;
-    if (fraction >= denominator) {
-        interval++;
-        fraction -= denominator;
+    uint32_t fraction = (uint32_t)(numerator_ns % denominator);
+    if (fraction) {
+        if (!clock->remainder) {
+            clock->denominator = denominator;
+            clock->remainder = fraction;
+        } else {
+            rl_u128 add = fraction;
+            /* Expand both fractions to the LCM. Once the clock has seen both
+             * modes, switching between them no longer changes its timebase. */
+            if (clock->denominator != denominator) {
+                uint32_t a = denominator, b = (uint32_t)(clock->denominator % denominator);
+                while (b) {
+                    uint32_t r = a % b;
+                    a = b;
+                    b = r;
+                }
+                uint32_t scale = denominator / a;
+                assert(clock->denominator <= ~(rl_u128)0 / scale);
+                clock->denominator *= scale;
+                clock->remainder *= scale;
+                add *= clock->denominator / denominator;
+            }
+            /* Check for a carry before adding so the sum cannot overflow. */
+            if (clock->remainder >= clock->denominator - add) {
+                clock->remainder -= clock->denominator - add;
+                interval++;
+            } else {
+                clock->remainder += add;
+            }
+        }
+    } else if (!clock->denominator) {
+        clock->denominator = 1;
     }
-    clock->remainder = (uint32_t)fraction;
     if (!clock->deadline_ns || now_ns > clock->deadline_ns + 4 * interval)
         clock->deadline_ns = now_ns;
     clock->deadline_ns += interval;

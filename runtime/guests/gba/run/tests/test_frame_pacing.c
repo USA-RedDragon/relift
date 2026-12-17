@@ -8,8 +8,10 @@ TEST(gba_muted_frame_pacing_keeps_pcm_phase)
     rl_pacing_frame_clock clock = {0};
     for (uint64_t i = 1; i <= PACING_TEST_FRAMES; i++) {
         /* GBATEK: 1232 cycles per line, 228 lines at 16.777216 MHz. */
-        uint64_t expected_ns = i * 1232u * 228u * PACING_TEST_SECOND / 16777216u;
+        uint64_t elapsed = i * 1232u * 228u * PACING_TEST_SECOND;
+        uint64_t expected_ns = elapsed / 16777216u;
         pacing_test_frame(&sink, gba_frame_wait(&clock, sink.now_ns), expected_ns);
+        CHECK(clock.remainder * 16777216u == elapsed % 16777216u * clock.denominator);
     }
     CHECK_EQ(sink.now_ns - 1, sink.elapsed_guest_ns);
     CHECK_EQ(sink.wrong_deadlines, 0u);

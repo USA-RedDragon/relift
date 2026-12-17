@@ -3,7 +3,8 @@
 
 #include <relift/pacing.h>
 
-/* GX2 models a 60 Hz output grid independently of the swap interval. */
+/* GX2’s software model uses an exact 60 Hz output grid independent of the
+ * swap interval. This is not a measured rate of the TV or GamePad panel. */
 #define GX2_VSYNC_NS_NUM 1000000000ull
 #define GX2_VSYNC_HZ 60u
 

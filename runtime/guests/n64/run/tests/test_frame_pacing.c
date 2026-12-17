@@ -13,8 +13,10 @@ TEST(n64_vi_spans_keep_pcm_phase)
     uint64_t prev_cycles = 0;
     for (uint64_t i = 1; i <= PACING_TEST_FRAMES; i++) {
         uint64_t cycles = i * clocks_per_field * 93750000u / 48681818u;
-        uint64_t expected_ns = cycles * PACING_TEST_SECOND / 93750000u;
+        uint64_t elapsed = cycles * PACING_TEST_SECOND;
+        uint64_t expected_ns = elapsed / 93750000u;
         pacing_test_frame(&sink, n64_frame_wait(&clock, sink.now_ns, cycles - prev_cycles), expected_ns);
+        CHECK(clock.remainder * 93750000u == elapsed % 93750000u * clock.denominator);
         prev_cycles = cycles;
     }
     CHECK_EQ(sink.now_ns - 1, sink.elapsed_guest_ns);

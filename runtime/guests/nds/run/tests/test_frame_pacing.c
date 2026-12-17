@@ -10,8 +10,10 @@ TEST(nds_muted_frame_pacing_keeps_pcm_phase)
     rl_pacing_frame_clock clock = {0};
     for (uint64_t i = 1; i <= PACING_TEST_FRAMES; i++) {
         /* GBATEK DS Video: 355 dots * 263 lines, six ARM7 cycles per dot. */
-        uint64_t expected_ns = i * 355u * 263u * 6u * PACING_TEST_SECOND / 33513982u;
+        uint64_t elapsed = i * 355u * 263u * 6u * PACING_TEST_SECOND;
+        uint64_t expected_ns = elapsed / 33513982u;
         pacing_test_frame(&sink, nds_frame_wait(&clock, sink.now_ns), expected_ns);
+        CHECK(clock.remainder * 33513982u == elapsed % 33513982u * clock.denominator);
     }
     if (sink.wrong_deadlines)
         fprintf(stderr, "NDS pacing: drift %lld ns; %u underruns (%llu missing samples), %u dropped samples\n",
