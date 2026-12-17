@@ -72,7 +72,7 @@ static void play_battery(sms_system system, sms_mapper mapper, const char *dir, 
         ram_address = 0xA123;
     }
 
-    char setting[256];
+    char setting[PATH_MAX + 16];
     snprintf(setting, sizeof setting, "save.dir=%s", dir);
     char *argv[] = {"sms", "--headless", "--no-audio", "--relift-set", setting};
     pid_t child = fork();
@@ -82,14 +82,8 @@ static void play_battery(sms_system system, sms_mapper mapper, const char *dir, 
     if (!child) {
         after = update;
         read_back = -1;
-        if (profile_dir) {
-            char cwd[4096], profile[4352];
-            if (!getcwd(cwd, sizeof cwd))
-                _exit(2);
-            int n = snprintf(profile, sizeof profile, "%s/%s", cwd, profile_dir);
-            if (n < 0 || (size_t)n >= sizeof profile || setenv("XDG_DATA_HOME", profile, 1) != 0)
-                _exit(2);
-        }
+        if (profile_dir && setenv("XDG_DATA_HOME", profile_dir, 1) != 0)
+            _exit(2);
         int rc = rl_sms_main(&p, profile_dir ? 3 : sizeof argv / sizeof *argv, argv);
         _exit(rc == 23 && (initial < 0 || read_back == initial) ? 0 : 1);
     }
@@ -100,8 +94,8 @@ static void play_battery(sms_system system, sms_mapper mapper, const char *dir, 
 
 static void relaunch_battery(sms_system system, sms_mapper mapper, size_t len, size_t offset)
 {
-    char dir[] = "sms-battery.XXXXXX", path[256];
-    CHECK(mkdtemp(dir));
+    char dir[PATH_MAX], path[PATH_MAX + 64];
+    CHECK(t_mkdtemp(dir, sizeof dir, "sms-battery.XXXXXX"));
     snprintf(path, sizeof path, "%s/%s-1234.sav", dir, system == SMS_SYSTEM_GG ? "gg" : "sms");
     play_battery(system, mapper, dir, -1, 0x5A);
     FILE *f = fopen(path, "rb");
@@ -133,8 +127,8 @@ TEST(game_gear_codemasters_battery_is_8k_and_survives_relaunch)
 
 static void keep_malformed_battery(sms_system system, sms_mapper mapper, size_t image_len)
 {
-    char dir[] = "sms-battery.XXXXXX", path[256];
-    CHECK(mkdtemp(dir));
+    char dir[PATH_MAX], path[PATH_MAX + 64];
+    CHECK(t_mkdtemp(dir, sizeof dir, "sms-battery.XXXXXX"));
     snprintf(path, sizeof path, "%s/%s-1234.sav", dir, system == SMS_SYSTEM_GG ? "gg" : "sms");
     uint8_t expected[0x8000 + 1], got[sizeof expected];
     for (size_t i = 0; i < image_len; i++)
@@ -190,8 +184,8 @@ static void check_image(const char *path, size_t len, size_t offset, int updated
 
 TEST(gg_and_sms_with_the_same_product_code_have_separate_saves)
 {
-    char dir[] = "sms-battery.XXXXXX", sms_path[256], gg_path[256];
-    CHECK(mkdtemp(dir));
+    char dir[PATH_MAX], sms_path[PATH_MAX + 64], gg_path[PATH_MAX + 64];
+    CHECK(t_mkdtemp(dir, sizeof dir, "sms-battery.XXXXXX"));
     snprintf(sms_path, sizeof sms_path, "%s/sms-1234.sav", dir);
     snprintf(gg_path, sizeof gg_path, "%s/gg-1234.sav", dir);
     // Use the same mapper and image size, not just the same product code.
@@ -206,8 +200,8 @@ TEST(gg_and_sms_with_the_same_product_code_have_separate_saves)
 
 TEST(gg_migrates_a_matching_legacy_save_on_first_write_only)
 {
-    char dir[] = "sms-battery.XXXXXX", legacy[256], gg[256];
-    CHECK(mkdtemp(dir));
+    char dir[PATH_MAX], legacy[PATH_MAX + 64], gg[PATH_MAX + 64];
+    CHECK(t_mkdtemp(dir, sizeof dir, "sms-battery.XXXXXX"));
     snprintf(legacy, sizeof legacy, "%s/sms-1234.sav", dir);
     snprintf(gg, sizeof gg, "%s/gg-1234.sav", dir);
     write_image(legacy, 0x2000, 0x69);
@@ -227,8 +221,8 @@ TEST(gg_migrates_a_matching_legacy_save_on_first_write_only)
 
 TEST(gg_migration_does_not_replace_an_image_created_during_play)
 {
-    char dir[] = "sms-battery.XXXXXX", legacy[256], gg[256];
-    CHECK(mkdtemp(dir));
+    char dir[PATH_MAX], legacy[PATH_MAX + 64], gg[PATH_MAX + 64];
+    CHECK(t_mkdtemp(dir, sizeof dir, "sms-battery.XXXXXX"));
     snprintf(legacy, sizeof legacy, "%s/sms-1234.sav", dir);
     snprintf(gg, sizeof gg, "%s/gg-1234.sav", dir);
     write_image(legacy, 0x2000, 0x69);
@@ -246,8 +240,8 @@ typedef enum legacy_state { LEGACY_ABSENT, LEGACY_UNREADABLE, LEGACY_INCOMPATIBL
 
 static void check_gg_race_without_usable_legacy(legacy_state state)
 {
-    char dir[] = "sms-battery.XXXXXX", legacy[256], gg[256];
-    CHECK(mkdtemp(dir));
+    char dir[PATH_MAX], legacy[PATH_MAX + 64], gg[PATH_MAX + 64];
+    CHECK(t_mkdtemp(dir, sizeof dir, "sms-battery.XXXXXX"));
     snprintf(legacy, sizeof legacy, "%s/sms-1234.sav", dir);
     snprintf(gg, sizeof gg, "%s/gg-1234.sav", dir);
     if (state == LEGACY_UNREADABLE) {
@@ -294,8 +288,8 @@ TEST(gg_preserves_a_save_created_during_play_when_legacy_is_incompatible)
 
 TEST(gg_never_mounts_a_legacy_save_of_the_wrong_mapper_size)
 {
-    char dir[] = "sms-battery.XXXXXX", legacy[256], gg[256];
-    CHECK(mkdtemp(dir));
+    char dir[PATH_MAX], legacy[PATH_MAX + 64], gg[PATH_MAX + 64];
+    CHECK(t_mkdtemp(dir, sizeof dir, "sms-battery.XXXXXX"));
     snprintf(legacy, sizeof legacy, "%s/sms-1234.sav", dir);
     snprintf(gg, sizeof gg, "%s/gg-1234.sav", dir);
     write_image(legacy, 0x8000, 0x69);
@@ -310,9 +304,9 @@ TEST(gg_never_mounts_a_legacy_save_of_the_wrong_mapper_size)
 #if defined(__linux__) && !defined(__ANDROID__)
 TEST(gg_keeps_the_legacy_per_game_save_directory)
 {
-    char dir[] = "sms-battery.XXXXXX", app[256], games[256], game[256], settings[256];
-    char saves[256], legacy[256], gg[256];
-    CHECK(mkdtemp(dir));
+    char dir[PATH_MAX], app[PATH_MAX + 64], games[PATH_MAX + 64], game[PATH_MAX + 64], settings[PATH_MAX + 64];
+    char saves[PATH_MAX + 64], legacy[PATH_MAX + 64], gg[PATH_MAX + 64];
+    CHECK(t_mkdtemp(dir, sizeof dir, "sms-battery.XXXXXX"));
     snprintf(app, sizeof app, "%s/relift", dir);
     snprintf(games, sizeof games, "%s/relift/games", dir);
     snprintf(game, sizeof game, "%s/relift/games/sms-1234", dir);
@@ -349,8 +343,8 @@ TEST(gg_keeps_the_legacy_per_game_save_directory)
 
 TEST(gg_rejected_destination_does_not_fall_back_to_legacy)
 {
-    char dir[] = "sms-battery.XXXXXX", legacy[256], gg[256];
-    CHECK(mkdtemp(dir));
+    char dir[PATH_MAX], legacy[PATH_MAX + 64], gg[PATH_MAX + 64];
+    CHECK(t_mkdtemp(dir, sizeof dir, "sms-battery.XXXXXX"));
     snprintf(legacy, sizeof legacy, "%s/sms-1234.sav", dir);
     snprintf(gg, sizeof gg, "%s/gg-1234.sav", dir);
     write_image(legacy, 0x2000, 0x69);
