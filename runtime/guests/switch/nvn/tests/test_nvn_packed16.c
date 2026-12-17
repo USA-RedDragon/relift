@@ -325,6 +325,7 @@ static void texels_read_as_the_guest_integers(uint32_t format, uint64_t pool, ui
 /** @brief RGB5A1 (format 59): red in bits 0-4, green 5-9, blue 10-14, alpha 15. */
 TEST(nvn_rgb5a1_texels_sample_as_the_guests_red_green_blue_and_alpha)
 {
+    CHECK_EQ(setenv("RELIFT_NVN_PACKED_RT", "0", 1), 0);
     const uint16_t words[4] = { 5 | 13 << 5 | 26 << 10 | 1 << 15, 31, 31 << 10 | 1 << 15, 31 << 5 };
     const float e[4][4] = { { 5 / 31.f, 13 / 31.f, 26 / 31.f, 1 },
                             { 1, 0, 0, 0 },
@@ -336,6 +337,7 @@ TEST(nvn_rgb5a1_texels_sample_as_the_guests_red_green_blue_and_alpha)
 /** @brief RGB5 (format 58): the RGB5A1 bits without alpha: the top bit is unused and alpha reads one. */
 TEST(nvn_rgb5_texels_sample_as_the_guests_red_green_blue_with_alpha_one)
 {
+    CHECK_EQ(setenv("RELIFT_NVN_PACKED_RT", "0", 1), 0);
     const uint16_t words[4] = { 5 | 13 << 5 | 26 << 10 | 1 << 15, 31, 31 << 10 | 1 << 15, 31 << 5 };
     const float e[4][4] = { { 5 / 31.f, 13 / 31.f, 26 / 31.f, 1 },
                             { 1, 0, 0, 1 },
@@ -669,6 +671,7 @@ TEST(nvn_rgb3_odd_rgb32_rows_have_exact_guest_writeback) { odd_rgb_rows(0x22, 4)
 
 TEST(nvn_rgba4_samples_asymmetric_nibbles_and_composes_the_guest_view)
 {
+    CHECK_EQ(setenv("RELIFT_NVN_PACKED_RT", "0", 1), 0);
     const uint16_t words[4] = { 3 | 6 << 4 | 9 << 8 | 12 << 12, 15 | 7 << 8 | 1 << 12, 15 << 12, 15 << 4 };
     const float expect[4][4] = { { 3 / 15.f, 6 / 15.f, 9 / 15.f, 12 / 15.f }, { 1, 0, 7 / 15.f, 1 / 15.f },
                                  { 0, 0, 0, 1 }, { 0, 1, 0, 0 } };
@@ -683,4 +686,228 @@ TEST(nvn_rgba4_samples_asymmetric_nibbles_and_composes_the_guest_view)
         for (uint32_t k = 0; k < 3; k++)
             CHECK(fabsf(got[i][k] - expect[i][0]) <= 1e-3f);
     }
+}
+/** @brief GLSL, by `glslc --target-env=vulkan1.3 -O`: fullscreen triangle from gl_VertexIndex. */
+static const uint32_t packed_draw_vert[] = {
+    0x07230203, 0x00010600, 0x000d000b, 0x00000028, 0x00000000, 0x00020011, 0x00000001, 0x0006000b,
+    0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e, 0x00000000, 0x0003000e, 0x00000000, 0x00000001,
+    0x0007000f, 0x00000000, 0x00000004, 0x6e69616d, 0x00000000, 0x0000000d, 0x0000001a, 0x00030047,
+    0x0000000b, 0x00000002, 0x00050048, 0x0000000b, 0x00000000, 0x0000000b, 0x00000000, 0x00050048,
+    0x0000000b, 0x00000001, 0x0000000b, 0x00000001, 0x00050048, 0x0000000b, 0x00000002, 0x0000000b,
+    0x00000003, 0x00050048, 0x0000000b, 0x00000003, 0x0000000b, 0x00000004, 0x00040047, 0x0000001a,
+    0x0000000b, 0x0000002a, 0x00030047, 0x0000001d, 0x00000018, 0x00020013, 0x00000002, 0x00030021,
+    0x00000003, 0x00000002, 0x00030016, 0x00000006, 0x00000020, 0x00040017, 0x00000007, 0x00000006,
+    0x00000004, 0x00040015, 0x00000008, 0x00000020, 0x00000000, 0x0004002b, 0x00000008, 0x00000009,
+    0x00000001, 0x0004001c, 0x0000000a, 0x00000006, 0x00000009, 0x0006001e, 0x0000000b, 0x00000007,
+    0x00000006, 0x0000000a, 0x0000000a, 0x00040020, 0x0000000c, 0x00000003, 0x0000000b, 0x0004003b,
+    0x0000000c, 0x0000000d, 0x00000003, 0x00040015, 0x0000000e, 0x00000020, 0x00000001, 0x0004002b,
+    0x0000000e, 0x0000000f, 0x00000000, 0x00040017, 0x00000010, 0x00000006, 0x00000002, 0x0004002b,
+    0x00000008, 0x00000011, 0x00000003, 0x0004001c, 0x00000012, 0x00000010, 0x00000011, 0x0004002b,
+    0x00000006, 0x00000013, 0xbf800000, 0x0005002c, 0x00000010, 0x00000014, 0x00000013, 0x00000013,
+    0x0004002b, 0x00000006, 0x00000015, 0x40400000, 0x0005002c, 0x00000010, 0x00000016, 0x00000015,
+    0x00000013, 0x0005002c, 0x00000010, 0x00000017, 0x00000013, 0x00000015, 0x0006002c, 0x00000012,
+    0x00000018, 0x00000014, 0x00000016, 0x00000017, 0x00040020, 0x00000019, 0x00000001, 0x0000000e,
+    0x0004003b, 0x00000019, 0x0000001a, 0x00000001, 0x00040020, 0x0000001c, 0x00000007, 0x00000012,
+    0x00040020, 0x0000001e, 0x00000007, 0x00000010, 0x0004002b, 0x00000006, 0x00000021, 0x00000000,
+    0x0004002b, 0x00000006, 0x00000022, 0x3f800000, 0x00040020, 0x00000026, 0x00000003, 0x00000007,
+    0x00050036, 0x00000002, 0x00000004, 0x00000000, 0x00000003, 0x000200f8, 0x00000005, 0x0005003b,
+    0x0000001c, 0x0000001d, 0x00000007, 0x00000018, 0x0004003d, 0x0000000e, 0x0000001b, 0x0000001a,
+    0x00050041, 0x0000001e, 0x0000001f, 0x0000001d, 0x0000001b, 0x0004003d, 0x00000010, 0x00000020,
+    0x0000001f, 0x00050051, 0x00000006, 0x00000023, 0x00000020, 0x00000000, 0x00050051, 0x00000006,
+    0x00000024, 0x00000020, 0x00000001, 0x00070050, 0x00000007, 0x00000025, 0x00000023, 0x00000024,
+    0x00000021, 0x00000022, 0x00050041, 0x00000026, 0x00000027, 0x0000000d, 0x0000000f, 0x0003003e,
+    0x00000027, 0x00000025, 0x000100fd, 0x00010038,
+};
+
+/** @brief GLSL, by `glslc --target-env=vulkan1.3 -O`: write the vec4 fragment push constant. */
+static const uint32_t packed_draw_frag[] = {
+    0x07230203, 0x00010600, 0x000d000b, 0x00000012, 0x00000000, 0x00020011, 0x00000001, 0x0006000b,
+    0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e, 0x00000000, 0x0003000e, 0x00000000, 0x00000001,
+    0x0007000f, 0x00000004, 0x00000004, 0x6e69616d, 0x00000000, 0x00000009, 0x0000000c, 0x00030010,
+    0x00000004, 0x00000007, 0x00040047, 0x00000009, 0x0000001e, 0x00000000, 0x00030047, 0x0000000a,
+    0x00000002, 0x00050048, 0x0000000a, 0x00000000, 0x00000023, 0x00000000, 0x00020013, 0x00000002,
+    0x00030021, 0x00000003, 0x00000002, 0x00030016, 0x00000006, 0x00000020, 0x00040017, 0x00000007,
+    0x00000006, 0x00000004, 0x00040020, 0x00000008, 0x00000003, 0x00000007, 0x0004003b, 0x00000008,
+    0x00000009, 0x00000003, 0x0003001e, 0x0000000a, 0x00000007, 0x00040020, 0x0000000b, 0x00000009,
+    0x0000000a, 0x0004003b, 0x0000000b, 0x0000000c, 0x00000009, 0x00040015, 0x0000000d, 0x00000020,
+    0x00000001, 0x0004002b, 0x0000000d, 0x0000000e, 0x00000000, 0x00040020, 0x0000000f, 0x00000009,
+    0x00000007, 0x00050036, 0x00000002, 0x00000004, 0x00000000, 0x00000003, 0x000200f8, 0x00000005,
+    0x00050041, 0x0000000f, 0x00000010, 0x0000000c, 0x0000000e, 0x0004003d, 0x00000007, 0x00000011,
+    0x00000010, 0x0003003e, 0x00000009, 0x00000011, 0x000100fd, 0x00010038,
+};
+
+/* A1B5G5R5 is not named in the generated Vulkan header. */
+static const VkFormat exact_rgb5 = (VkFormat)1000470000;
+
+static bool advertises_packed_attachment(bool rgba4, VkFormat format)
+{
+    VkFormatProperties props;
+    VK(vkGetPhysicalDeviceFormatProperties)(g.phys, format, &props);
+    VkFormatFeatureFlags need = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT |
+                                VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT;
+    if ((props.optimalTilingFeatures & need) != need)
+        return false;
+    uint32_t count = 0;
+    if (VK(vkEnumerateDeviceExtensionProperties)(g.phys, NULL, &count, NULL) != VK_SUCCESS || !count)
+        return false;
+    VkExtensionProperties *exts = malloc(count * sizeof *exts);
+    if (!exts)
+        return false;
+    bool found = false;
+    if (VK(vkEnumerateDeviceExtensionProperties)(g.phys, NULL, &count, exts) == VK_SUCCESS)
+        for (uint32_t i = 0; i < count; i++)
+            if (strcmp(exts[i].extensionName, rgba4 ? "VK_EXT_4444_formats" : "VK_KHR_maintenance5") == 0)
+                found = true;
+    free(exts);
+    if (!found)
+        return false;
+    struct {
+        VkStructureType sType;
+        void *pNext;
+        VkBool32 feature[2];
+    } feat = { .sType = rgba4 ? (VkStructureType)1000340000 : (VkStructureType)1000470000 };
+    VkPhysicalDeviceFeatures2 f = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &feat };
+    VK(vkGetPhysicalDeviceFeatures2)(g.phys, &f);
+    return feat.feature[rgba4 ? 1 : 0];
+}
+
+static bool draw_packed_color(replay *r, vimg *v, const float color[4])
+{
+    VkShaderModule shaders[2] = { NULL, NULL };
+    VkPipelineLayout layout = NULL;
+    VkPipeline pipe = NULL;
+    VkShaderModuleCreateInfo info = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+                                      .codeSize = sizeof packed_draw_vert, .pCode = packed_draw_vert };
+    bool ok = VK(vkCreateShaderModule)(g.dev, &info, NULL, &shaders[0]) == VK_SUCCESS;
+    info.codeSize = sizeof packed_draw_frag;
+    info.pCode = packed_draw_frag;
+    ok = ok && VK(vkCreateShaderModule)(g.dev, &info, NULL, &shaders[1]) == VK_SUCCESS;
+    VkPushConstantRange push = { VK_SHADER_STAGE_FRAGMENT_BIT, 0, 4 * sizeof(float) };
+    VkPipelineLayoutCreateInfo li = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+                                      .pushConstantRangeCount = 1, .pPushConstantRanges = &push };
+    ok = ok && VK(vkCreatePipelineLayout)(g.dev, &li, NULL, &layout) == VK_SUCCESS;
+    VkPipelineShaderStageCreateInfo stages[2] = {
+        { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT,
+          .module = shaders[0], .pName = "main" },
+        { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_FRAGMENT_BIT,
+          .module = shaders[1], .pName = "main" },
+    };
+    VkPipelineVertexInputStateCreateInfo vi = { .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO };
+    VkPipelineInputAssemblyStateCreateInfo ia = { .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
+                                                  .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST };
+    VkViewport vp = { 0, 0, 4, 4, 0, 1 };
+    VkRect2D sc = { { 0, 0 }, { 4, 4 } };
+    VkPipelineViewportStateCreateInfo vps = { .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
+                                              .viewportCount = 1, .pViewports = &vp, .scissorCount = 1, .pScissors = &sc };
+    VkPipelineRasterizationStateCreateInfo rs = { .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+                                                  .polygonMode = VK_POLYGON_MODE_FILL, .lineWidth = 1 };
+    VkPipelineMultisampleStateCreateInfo ms = { .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
+                                                .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT };
+    VkPipelineColorBlendAttachmentState ba = { .colorWriteMask = 0xf };
+    VkPipelineColorBlendStateCreateInfo bs = { .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
+                                               .attachmentCount = 1, .pAttachments = &ba };
+    VkPipelineRenderingCreateInfo ri = { .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
+                                         .colorAttachmentCount = 1, .pColorAttachmentFormats = &v->format };
+    VkGraphicsPipelineCreateInfo pi = { .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = &ri,
+                                        .stageCount = 2, .pStages = stages, .pVertexInputState = &vi,
+                                        .pInputAssemblyState = &ia, .pViewportState = &vps,
+                                        .pRasterizationState = &rs, .pMultisampleState = &ms,
+                                        .pColorBlendState = &bs, .layout = layout };
+    ok = ok && VK(vkCreateGraphicsPipelines)(g.dev, NULL, 1, &pi, NULL, &pipe) == VK_SUCCESS && nvn_vk_begin(r);
+    if (ok) {
+        VkRenderingAttachmentInfo attachment = { .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+                                                  .imageView = v->view, .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
+                                                  .loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+                                                  .storeOp = VK_ATTACHMENT_STORE_OP_STORE };
+        VkRenderingInfo render = { .sType = VK_STRUCTURE_TYPE_RENDERING_INFO, .renderArea = sc, .layerCount = 1,
+                                    .colorAttachmentCount = 1, .pColorAttachments = &attachment };
+        nvn_vk_barrier(g.cb);
+        VK(vkCmdBeginRendering)(g.cb, &render);
+        VK(vkCmdBindPipeline)(g.cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+        VK(vkCmdPushConstants)(g.cb, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, 4 * sizeof(float), color);
+        VK(vkCmdDraw)(g.cb, 3, 1, 0, 0);
+        VK(vkCmdEndRendering)(g.cb);
+        nvn_vk_barrier(g.cb);
+        nvn_vk_written(v);
+        ok = nvn_vk_flush(r);
+    }
+    if (pipe)
+        VK(vkDestroyPipeline)(g.dev, pipe, NULL);
+    if (layout)
+        VK(vkDestroyPipelineLayout)(g.dev, layout, NULL);
+    for (uint32_t i = 0; i < 2; i++)
+        if (shaders[i])
+            VK(vkDestroyShaderModule)(g.dev, shaders[i], NULL);
+    return ok;
+}
+
+static void packed_attachment_round_trip(uint32_t format, bool restricted)
+{
+    CHECK_EQ(setenv("RELIFT_NVN_PACKED_RT", restricted ? "0" : "1", 1), 0);
+    nvn_probes probes;
+    CHECK(nvn_vk_probes(&probes));
+    bool rgba4 = format == 57;
+    VkFormat native = rgba4 ? VK_FORMAT_A4B4G4R4_UNORM_PACK16 : exact_rgb5;
+    bool exact = !restricted && advertises_packed_attachment(rgba4, native);
+    fprintf(stderr, "packed format %u: %s attachment path\n", format, exact ? "exact" : "no");
+    VkImageAspectFlags aspect;
+    CHECK_EQ(nvn_vk_format(format, &aspect), exact ? native : rgba4 ? VK_FORMAT_R4G4B4A4_UNORM_PACK16
+                                                                  : VK_FORMAT_A1R5G5B5_UNORM_PACK16);
+    if (!hos.vm.host_page) {
+        hos.vm.host_page = 4096;
+        hos.vm.size = 0x10000;
+    }
+    static rl_ctx c;
+    static uint8_t mem[0x10000];
+    static replay r;
+    nvn_gfx st = { 0 };
+    memset(&r, 0, sizeof r);
+    memset(mem, 0, sizeof mem);
+    r.c = &c;
+    r.mem = mem;
+    r.st = &st;
+    uint64_t pool = 0x900 + format, tex = pool + 0x100;
+    CHECK(nvn_pool_make(pool, 0, sizeof mem, 0x2a1));
+    uint64_t offset = 0x4000 + (format - 57) * 1024;
+    nvn_tex_desc d = { .target = 1, .format = format, .width = 4, .height = 4, .depth = 1, .levels = 1, .flags = 1u << 4,
+                      .stride = 32, .pool = pool, .offset = offset, .swizzle = { 2, 3, 4, 5 } };
+    const float color[4] = { rgba4 ? 3 / 15.f : 5 / 31.f, rgba4 ? 6 / 15.f : 13 / 31.f,
+                             rgba4 ? 9 / 15.f : 26 / 31.f, rgba4 ? 12 / 15.f : format == 59 ? 1.f : 0.f };
+    uint16_t word = rgba4 ? 0xc963 : (5 | 13 << 5 | 26 << 10 | (format == 59 ? 1 << 15 : 0));
+    if (!exact) {
+        for (uint32_t x = 0; x < 4; x++)
+            memcpy(mem + offset + 2 * x, &word, 2);
+    }
+    CHECK(nvn_tex_layout(&d));
+    CHECK(nvn_texture_record(tex, &d, NULL));
+    vimg *v = nvn_vk_image(&r, tex);
+    CHECK(v != NULL);
+    CHECK_EQ(!!(v->usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT), exact);
+    CHECK(nvn_vk_flush(&r));
+    if (exact) {
+        CHECK(draw_packed_color(&r, v, color));
+        CHECK(nvn_vk_store_plain(&r, v));
+        for (uint32_t y = 0; y < 4; y++)
+            for (uint32_t x = 0; x < 4; x++) {
+                uint16_t got;
+                memcpy(&got, mem + offset + y * d.stride + 2 * x, 2);
+                CHECK_EQ(got & (format == 58 ? 0x7fff : 0xffff), word);
+            }
+    }
+    VkImageView sampled = nvn_vk_view(v, VK_IMAGE_VIEW_TYPE_2D, NULL);
+    float got[4][4];
+    CHECK(sampled && fetch_row_with(fetchrow_spv, sizeof fetchrow_spv, sampled, 4, got));
+    for (uint32_t x = 0; x < 4; x++)
+        for (uint32_t k = 0; k < 4; k++)
+            CHECK(fabsf(got[x][k] - (format == 58 && k == 3 ? 1 : color[k])) <= 1e-3f);
+}
+
+TEST(nvn_packed16_draw_rgba4_preserves_guest_bits) { packed_attachment_round_trip(57, false); }
+TEST(nvn_packed16_draw_rgb5_preserves_guest_bits) { packed_attachment_round_trip(58, false); }
+TEST(nvn_packed16_draw_rgb5a1_preserves_guest_bits) { packed_attachment_round_trip(59, false); }
+TEST(nvn_packed16_draw_restricted_formats_only_sample)
+{
+    packed_attachment_round_trip(57, true);
+    packed_attachment_round_trip(58, true);
+    packed_attachment_round_trip(59, true);
 }

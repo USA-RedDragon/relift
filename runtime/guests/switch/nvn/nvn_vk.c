@@ -1077,6 +1077,11 @@ static bool test_prefer_khr;
 void nvn_vk_test_prefer_khr(void) { test_prefer_khr = true; }
 
 /** @brief Feature structs of extensions the generated headers do not hold. */
+/* Values for extension features/formats not named by the generated Vulkan interface. */
+#define NVN_STYPE_4444_FORMATS ((VkStructureType)1000340000)
+#define NVN_STYPE_MAINTENANCE5 ((VkStructureType)1000470000)
+#define NVN_HOST_A1B5G5R5 ((VkFormat)1000470000)
+
 typedef struct ext_features {
     VkStructureType sType;
     void *pNext;
@@ -1241,6 +1246,7 @@ static const char *const device_exts[] = { "VK_EXT_depth_clip_control",         
 /** @brief The feature chain the device is made with; it lives until the core's vkCreateDevice returns. */
 static struct {
     ext_features clip_control, clock, afloat, i64, recon, fma, coop, rob2, provoking, gpl, mesh, fault, xfb, placed, sri, pexec, pq, cond, cr, fsr;
+    ext_features packed_4444, maintenance5;
     VkPhysicalDeviceVulkan13Features f13;
     VkPhysicalDeviceVulkan12Features f12;
     VkPhysicalDeviceVulkan11Features f11;
@@ -1309,6 +1315,16 @@ static void probe_khr_rates(void *fn)
                 for (unsigned s = 0; s < 7; s++)
                     if (rates[i].samples & (1u << s))
                         g.khr_rates[s] |= 1u << (5 + j);
+}
+
+/** @brief Exact packed formats must support sampling and normal (including blended) color attachments. */
+static bool packed_attachment_format(VkFormat format)
+{
+    const VkFormatFeatureFlags needed = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT |
+                                        VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT;
+    VkFormatProperties properties;
+    VK(vkGetPhysicalDeviceFormatProperties)(g.phys, format, &properties);
+    return (properties.optimalTilingFeatures & needed) == needed;
 }
 
 /** @brief The core's device hook: the extensions and features the NVN layer needs, enabled when the device has them. */
@@ -1403,6 +1419,12 @@ static bool device_hook(void *user, rl_vkdev_build *b)
         if (strstr(exts[i].extensionName, "performance_query"))
             rl_log(RL_LOG_INFO, "nvn", "the host driver has %s", exts[i].extensionName);
     bool map2 = false, placed = false, cr_on = false;
+    bool packed4444_on = false, maintenance5_on = false;
+    feat.packed_4444 = (ext_features){ .sType = NVN_STYPE_4444_FORMATS };
+    feat.maintenance5 = (ext_features){ .sType = NVN_STYPE_MAINTENANCE5 };
+    /* This override lets tests exercise the sampled-only path even on a capable device. */
+    const char *packed = getenv("RELIFT_NVN_PACKED_RT");
+    bool packed_rt = !packed || strcmp(packed, "0");
     for (uint32_t i = 0; exts && i < next; i++) {
         if (tl_no_drm && !strcmp(exts[i].extensionName, "VK_EXT_physical_device_drm"))
             tl_no_drm = false; /* DRM backend, not KGSL. */
@@ -1454,6 +1476,16 @@ static bool device_hook(void *user, rl_vkdev_build *b)
             feat.cr.pNext = f13->pNext;
             f13->pNext = &feat.cr;
             cr_on = true;
+        } else if (packed_rt && !strcmp(exts[i].extensionName, "VK_EXT_4444_formats") &&
+                   packed_attachment_format(VK_FORMAT_A4B4G4R4_UNORM_PACK16) && rl_vkdev_add_ext(b, "VK_EXT_4444_formats")) {
+            feat.packed_4444.pNext = f13->pNext;
+            f13->pNext = &feat.packed_4444;
+            packed4444_on = true;
+        } else if (packed_rt && !strcmp(exts[i].extensionName, "VK_KHR_maintenance5") &&
+                   packed_attachment_format(NVN_HOST_A1B5G5R5) && rl_vkdev_add_ext(b, "VK_KHR_maintenance5")) {
+            feat.maintenance5.pNext = f13->pNext;
+            f13->pNext = &feat.maintenance5;
+            maintenance5_on = true;
         } else if (!strcmp(exts[i].extensionName, "VK_NV_fragment_coverage_to_color")) {
             rl_vkdev_add_ext(b, "VK_NV_fragment_coverage_to_color");
             g.coverage_to_color = true;
@@ -1542,6 +1574,8 @@ static bool device_hook(void *user, rl_vkdev_build *b)
     g.cond_render = cond_on && feat.cond.b[0] && feat.f12.bufferDeviceAddress;
     feat.cond.b[1] = VK_FALSE;
     g.coverage_reduction = cr_on && feat.cr.b[0];
+    g.a4b4g4r4_exact = packed4444_on && feat.packed_4444.b[1];
+    g.a1b5g5r5_exact = maintenance5_on && feat.maintenance5.b[0];
     g.pipe_exec = nvn_pipe_stats_on() && feat.pexec.b[0];
     g.perf_query = getenv("RELIFT_GPU_COUNTERS") && feat.pq.b[0];
     feat.pq.b[1] = VK_FALSE;
@@ -2488,11 +2522,11 @@ VkFormat nvn_vk_format(uint32_t f, VkImageAspectFlags *aspect)
     case 0x76: return VK_FORMAT_R32G32B32A32_SFLOAT;
     case 0x77: return VK_FORMAT_R32G32B32A32_UINT;
     case 0x78: return VK_FORMAT_R32G32B32A32_SINT;
-    /* Host R4G4B4A4 orders the same nibble bits in reverse; the sampled view restores the guest channels. */
-    case 57: return VK_FORMAT_R4G4B4A4_UNORM_PACK16;
-    /* Guest red is in bits 0–4, so sampling swaps host red and blue. */
+    /* Prefer the renderable guest layout; fallback views reverse the channels to sample the same bytes. */
+    case 57: return g.a4b4g4r4_exact ? VK_FORMAT_A4B4G4R4_UNORM_PACK16 : VK_FORMAT_R4G4B4A4_UNORM_PACK16;
+    /* Guest red is in bits 0–4. On fallback, sampling swaps host red and blue. */
     case 58:
-    case 59: return VK_FORMAT_A1R5G5B5_UNORM_PACK16;
+    case 59: return g.a1b5g5r5_exact ? NVN_HOST_A1B5G5R5 : VK_FORMAT_A1R5G5B5_UNORM_PACK16;
     case 60: return VK_FORMAT_B5G6R5_UNORM_PACK16;
     case 61: return VK_FORMAT_A2B10G10R10_UNORM_PACK32;
     case 62: return VK_FORMAT_A2B10G10R10_UINT_PACK32;
@@ -10563,7 +10597,11 @@ static VkResult image_alloc(const VkMemoryRequirements *req, bool prefer_sysmem,
 /* Attachment views cannot swap the channels to match the guest. */
 static bool nvn_vk_format_renders_as_guest(uint32_t format)
 {
-    return format != 57 && format != 58 && format != 59 && !rgb_component_bytes(format);
+    if (format == 57)
+        return g.a4b4g4r4_exact;
+    if (format == 58 || format == 59)
+        return g.a1b5g5r5_exact;
+    return !rgb_component_bytes(format);
 }
 
 /**
@@ -11121,8 +11159,8 @@ VkFormat nvn_vk_view_format(const vimg *v, uint32_t format, VkImageAspectFlags *
 /* Compose the guest view's component selection with the packed host format's channel order. */
 static void nvn_vk_view_swizzle(uint32_t format, const uint32_t swz[4], VkComponentSwizzle out[4])
 {
-    bool reverse = format == 57;
-    bool swap_rb = format == 58 || format == 59;
+    bool reverse = format == 57 && !g.a4b4g4r4_exact;
+    bool swap_rb = (format == 58 || format == 59) && !g.a1b5g5r5_exact;
     bool alpha_one = format == 58 || format == 0x37 || (format >= 0x6d && format <= 0x78) ||
                      format == 0x96 || format == 0x99 || format == 0x9b;
     for (uint32_t i = 0; i < 4; i++) {
