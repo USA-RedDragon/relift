@@ -129,6 +129,131 @@ TEST(window_main_runs_the_loop_on_the_caller)
     rl_window_set_backend(NULL);
 }
 
+/* I: init, S: pump start, C: close, B: body, W: wake, E: pump cleanup,
+ * T: thread exit, R: return. The pump releases the guest after both closes;
+ * wake holds the guest until pump cleanup. */
+static struct {
+    pthread_mutex_t lock;
+    pthread_cond_t changed;
+    pthread_t caller;
+    pthread_key_t exit_key;
+    bool fail_init, released, woke, cleaned;
+    size_t len;
+    char marks[32];
+} session_trace = { .lock = PTHREAD_MUTEX_INITIALIZER, .changed = PTHREAD_COND_INITIALIZER };
+
+static const rl_window_backend trace_backend;
+
+static void trace_mark(char mark)
+{
+    if (session_trace.len < sizeof session_trace.marks - 1)
+        session_trace.marks[session_trace.len++] = mark;
+}
+
+static int trace_init(void)
+{
+    trace_mark(rl_window_backend_current() == NULL ? 'I' : '?');
+    return session_trace.fail_init ? -1 : 0;
+}
+
+static void trace_close(void *user, rl_window *w, int event)
+{
+    (void)user;
+    trace_mark(w == &g_win && event == RL_WINDOW_CLOSE && rl_window_backend_current() == &trace_backend ? 'C' : '?');
+}
+
+static void trace_run(bool (*done)(void *), void *user)
+{
+    pthread_mutex_lock(&session_trace.lock);
+    trace_mark(!done(user) && pthread_equal(pthread_self(), session_trace.caller) ? 'S' : '?');
+    rl_window_emit(&g_win, RL_WINDOW_CLOSE);
+    rl_window_emit(&g_win, RL_WINDOW_CLOSE);
+    session_trace.released = true;
+    pthread_cond_broadcast(&session_trace.changed);
+    while (!session_trace.woke)
+        pthread_cond_wait(&session_trace.changed, &session_trace.lock);
+    trace_mark(done(user) ? 'E' : '?');
+    session_trace.cleaned = true;
+    pthread_cond_broadcast(&session_trace.changed);
+    pthread_mutex_unlock(&session_trace.lock);
+}
+
+static void trace_wake(void)
+{
+    pthread_mutex_lock(&session_trace.lock);
+    trace_mark('W');
+    session_trace.woke = true;
+    pthread_cond_broadcast(&session_trace.changed);
+    while (!session_trace.cleaned)
+        pthread_cond_wait(&session_trace.changed, &session_trace.lock);
+    pthread_mutex_unlock(&session_trace.lock);
+}
+
+static void trace_thread_exit(void *unused)
+{
+    (void)unused;
+    pthread_mutex_lock(&session_trace.lock);
+    trace_mark(rl_window_backend_current() == &trace_backend ? 'T' : '?');
+    pthread_mutex_unlock(&session_trace.lock);
+}
+
+static int trace_body(void *arg)
+{
+    bool inline_body = pthread_equal(pthread_self(), session_trace.caller);
+    pthread_mutex_lock(&session_trace.lock);
+    if (!inline_body) {
+        while (!session_trace.released)
+            pthread_cond_wait(&session_trace.changed, &session_trace.lock);
+        if (pthread_setspecific(session_trace.exit_key, arg) != 0)
+            trace_mark('?');
+    }
+    const rl_window_backend *expected = session_trace.fail_init ? NULL : &trace_backend;
+    trace_mark(inline_body == session_trace.fail_init && rl_window_backend_current() == expected ? 'B' : '?');
+    pthread_mutex_unlock(&session_trace.lock);
+    return *(int *)arg;
+}
+
+static const rl_window_backend trace_backend = {
+    .name = "session trace",
+    .init = trace_init,
+    .run = trace_run,
+    .wake = trace_wake,
+};
+
+static void check_session_trace(bool fail_init, const char *expected)
+{
+    reset();
+    session_trace.caller = pthread_self();
+    session_trace.fail_init = fail_init;
+    CHECK_EQ(pthread_key_create(&session_trace.exit_key, trace_thread_exit), 0);
+    rl_window_set_backend(&trace_backend);
+    rl_window_set_events(trace_close, NULL);
+    static int result = 27;
+    int rc = rl_window_main_with_code(trace_body, &result, 0);
+    pthread_mutex_lock(&session_trace.lock);
+    trace_mark(rl_window_backend_current() == NULL ? 'R' : '?');
+    char actual[sizeof session_trace.marks];
+    memcpy(actual, session_trace.marks, sizeof actual);
+    pthread_mutex_unlock(&session_trace.lock);
+    rl_window_set_events(NULL, NULL);
+    rl_window_set_backend(NULL);
+    pthread_key_delete(session_trace.exit_key);
+    CHECK_EQ(rc, result);
+    if (strcmp(actual, expected) != 0)
+        fprintf(stderr, "window session trace: got %s, expected %s\n", actual, expected);
+    CHECK(strcmp(actual, expected) == 0);
+}
+
+TEST(window_session_init_failure_runs_inline_without_pump_or_wake)
+{
+    check_session_trace(true, "IBR");
+}
+
+TEST(window_session_delivers_both_early_closes_and_joins_before_return)
+{
+    check_session_trace(false, "ISCCBWETR");
+}
+
 static int g_closes;
 
 static void on_close(void *user, rl_window *w, int event)
