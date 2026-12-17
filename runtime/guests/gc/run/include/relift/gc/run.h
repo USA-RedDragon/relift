@@ -159,9 +159,12 @@ RL_RUNTIME_API int rl_gc_halt(rl_ctx *c, uint8_t *mem);
 RL_RUNTIME_API int64_t rl_gc_msr_written_v2(rl_ctx *c, int64_t budget, uint64_t msr);
 
 /**
- * @brief After rfi writes msr: as rl_gc_msr_written outside an interrupt entry, where the rfi block's exit sync point
- * then takes the interrupt at the rfi's target; budget unchanged inside an entry, whose close (the run layer) takes
- * an interrupt the return lets in, before the code it returns to (the Gekko frontend's gc.rfi_written).
+ * @brief After rfi writes msr: as rl_gc_msr_written_v2 outside an interrupt entry.
+ * Inside a clocked entry, preserve deadline minus budget and return 0 to force
+ * the RFI exit sync. That sync accounts the Tick and devices, then returns a
+ * private close to unwind lifted callers. The run layer retires the entry and
+ * pumps pending interrupts before publishing any final return/redirect target
+ * (the Gekko frontend's gc.rfi_written).
  */
 RL_RUNTIME_API int64_t rl_gc_rfi_written(rl_ctx *c, int64_t budget, uint64_t msr);
 
