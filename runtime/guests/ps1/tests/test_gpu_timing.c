@@ -51,6 +51,29 @@ TEST(gp0_1f_delivers_gpu_irq_and_can_retrigger)
     rl_ps1_destroy(m);
 }
 
+/** GPU version 2: only defined info indices update the readback latch. */
+TEST(gp1_info_readback_distinguishes_zero_and_unmapped_indices)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    rl_ps1_gp0(m, 0xE2012345u);
+    rl_ps1_gp1(m, 0x10000002u);
+    CHECK_EQ(rl_ps1_gpuread(m), 0x012345u);
+    rl_ps1_gp1(m, 0x10000008u);
+    CHECK_EQ(rl_ps1_gpuread(m), 0u);
+
+    rl_ps1_gp1(m, 0x10000002u);
+    for (uint32_t i = 9; i <= 0xFu; i++) {
+        rl_ps1_gp1(m, 0x10000000u | i);
+        CHECK_EQ(rl_ps1_gpuread(m), 0x012345u);
+    }
+    rl_ps1_gp1(m, 0x11000017u);
+    CHECK_EQ(rl_ps1_gpuread(m), 2u);
+    rl_ps1_gp1(m, 0x1F000018u);
+    CHECK_EQ(rl_ps1_gpuread(m), 0u);
+    rl_ps1_destroy(m);
+}
+
 /** dma/chopping, SyncMode 1, 8192 bytes: the console took 22819 cycles with 1-word blocks, 3607 with 16 and 2471 with 128; the model is within 2%. */
 TEST(gpu_slice_dma_time_follows_the_chopping_log)
 {

@@ -239,12 +239,16 @@ void rl_ps1_gp1(rl_ps1 *m, uint32_t word)
         g->allow_texdisable = word & 1u;
         break;
     /* coverage: ps1/modes gp1.10-1F */
-    case 0x10: {
-        uint32_t i = word & 7u;
+    case 0x10: case 0x11: case 0x12: case 0x13: case 0x14: case 0x15: case 0x16: case 0x17:
+    case 0x18: case 0x19: case 0x1A: case 0x1B: case 0x1C: case 0x1D: case 0x1E: case 0x1F: {
+        /* GP1(10h) aliases share a four-bit index; undefined indices leave the latch alone. */
+        uint32_t i = word & 0xFu;
         if (i >= 2 && i <= 5)
             g->gpuread = g->env[i - 2] & (i == 2 ? 0xFFFFFu : i == 5 ? 0x3FFFFFu : 0xFFFFFu);
         else if (i == 7)
             g->gpuread = 2u;
+        else if (i == 8)
+            g->gpuread = 0u;
         break;
     }
     default:
