@@ -79,7 +79,7 @@ struct NoIntrinsics;
 impl Intrinsics for NoIntrinsics {
     fn call(&mut self, name: &'static str, _a: &[u128]) -> Result<u128, Error> {
         match name {
-            "ps1_gte_wait" | "ps1_gte_issue" => Ok(0),
+            "ps1_gte_wait" | "ps1_gte_issue" | "ps1_fetch" => Ok(0),
             _ => Err(Error::UnknownIntrinsic(name)),
         }
     }
@@ -479,4 +479,48 @@ fn gte_interlock_allows_arithmetic_but_stalls_cop2_accesses() {
     run(&mut now, &mut ready, NCDT, NOP);
     assert_eq!(run(&mut now, &mut ready, beq(0, 0, 2), NCLIP), 42);
     assert_eq!((now, ready), (45, 52), "the branch ticks before its slot");
+}
+
+#[test]
+fn branch_and_slot_each_fetch_once_per_execution() {
+    #[derive(Default)]
+    struct Fetches {
+        lines: std::collections::BTreeSet<u32>,
+        trace: Vec<(u32, u32)>,
+    }
+    impl Intrinsics for Fetches {
+        fn call(&mut self, name: &'static str, args: &[u128]) -> Result<u128, Error> {
+            if let ("ps1_fetch", [pc]) = (name, args) {
+                let pc = *pc as u32;
+                let miss = self.lines.insert(pc & !15);
+                let cycles = if miss { 7 - ((pc & 15) / 4) } else { 0 };
+                self.trace.push((pc, cycles));
+                Ok(0)
+            } else {
+                Err(Error::UnknownIntrinsic(name))
+            }
+        }
+    }
+
+    // Put the branch at the end of one line and its delay slot in the next.
+    let pc = BASE + 12;
+    let block = lift::lift(pc, beq(0, 0, -1), li(2, 17))
+        .expect("lifts")
+        .block;
+    let mut state = State::new(regs::regs().len());
+    let mut mem = FlatMemory {
+        base: 0,
+        bytes: Vec::new(),
+    };
+    let mut fetches = Fetches::default();
+    for _ in 0..2 {
+        let out = interp::run(&block, &mut state, &mut mem, &mut fetches).expect("runs");
+        assert_eq!(out.next, u64::from(pc));
+        assert_eq!(state.regs[regs::gpr(2).index()], 17, "slot executed");
+    }
+    assert_eq!(
+        fetches.trace,
+        [(pc, 4), (pc + 4, 7), (pc, 0), (pc + 4, 0)],
+        "only the executed branch and its slot fetch; the repeat hits both lines",
+    );
 }

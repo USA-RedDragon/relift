@@ -22,7 +22,7 @@ struct NoIntrinsics;
 impl Intrinsics for NoIntrinsics {
     fn call(&mut self, name: &'static str, _a: &[u128]) -> Result<u128, Error> {
         match name {
-            "ps1_gte_wait" | "ps1_gte_issue" => Ok(0),
+            "ps1_gte_wait" | "ps1_gte_issue" | "ps1_fetch" => Ok(0),
             _ => Err(Error::UnknownIntrinsic(name)),
         }
     }
