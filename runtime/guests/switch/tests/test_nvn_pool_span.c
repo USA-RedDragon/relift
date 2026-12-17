@@ -209,7 +209,7 @@ TEST(nvn_pool_span_wait_waits_only_for_binds_of_code_in_a_code_span)
 
 #define TRET 0x7000000ull
 
-static uint64_t tcall(rl_ctx *c, rl_fn_t *fn, uint64_t x0, uint64_t x1, uint64_t x2, uint64_t x3)
+static uint64_t tcall(rl_ctx *c, nvn_proc_fn *fn, uint64_t x0, uint64_t x1, uint64_t x2, uint64_t x3)
 {
     c->x[0] = x0;
     c->x[1] = x1;

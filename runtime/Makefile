@@ -972,8 +972,14 @@ vk-device-isolation:
 		-Wl,--gc-sections core/tests/vulkan/test_vk_devices.c -lvulkan -lpthread -o $(BUILD)/vk_device_isolation
 	timeout 30 $(abspath $(BUILD))/vk_device_isolation
 
+.PHONY: nvn-guards
+nvn-guards:
+	CC="$(CC)" python3 guests/switch/tests/check_nvn_memory.py
+	python3 guests/switch/tests/audit_nvn_commands.py
+	python3 guests/switch/tests/test_nvn_commands.py
+
 # The forwarding layer tests on each host Vulkan device (RELIFT_VK_DEVICE set: that one only).
-vk-tests: $(VK_TESTS) $(SWITCH_TESTS) vk-regression-tests
+vk-tests: $(VK_TESTS) $(SWITCH_TESTS) vk-regression-tests nvn-guards
 	@if [ -n "$$RELIFT_VK_REQUIRE" ]; then sh core/tests/vk-choice.sh $(abspath $(SWITCH_TESTS)) $(abspath $(VK_TESTS)); fi
 	@if [ -n "$$RELIFT_VK_DEVICE" ]; then echo "$(VK_TESTS) on $$RELIFT_VK_DEVICE"; $(abspath $(VK_TESTS)); \
 	else devs=$$(RELIFT_VK_LIST_DEVICES=1 $(abspath $(VK_TESTS)) 2>/dev/null); \

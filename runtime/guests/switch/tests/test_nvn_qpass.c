@@ -192,7 +192,7 @@ typedef struct qrun {
 static int qpass_run(replay *r, uint64_t at, qrun *q)
 {
     nvn_gfx *st = r->st;
-    uint8_t *mem = r->mem;
+    uint8_t *mem = (uint8_t *)r->mem; /* Test fixture initializes guest memory as the CPU. */
     memset(mem + at, 0xaa, 32 * REPORTS);
     for (uint32_t i = 0; i < REPORTS; i++)
         rl_st64(mem, at + 32 * i + 16, 0);

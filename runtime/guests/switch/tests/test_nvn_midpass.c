@@ -217,7 +217,7 @@ typedef struct mrun {
  */
 static int midpass_run(replay *r, uint64_t at, bool split, vimg *cv, mrun *m)
 {
-    uint8_t *mem = r->mem;
+    uint8_t *mem = (uint8_t *)r->mem; /* Test fixture initializes guest memory as the CPU. */
     memset(mem + at, 0xaa, 32);
     rl_st64(mem, at + 16, 0);
     uint64_t s0 = nvn_vk_submitted(), p0 = nvn_vk_passes_begun();

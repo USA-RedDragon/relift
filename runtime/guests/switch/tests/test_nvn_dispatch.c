@@ -808,6 +808,28 @@ static void xfb_counts_in_order(bool mirror)
     uint32_t stride;
     CHECK(nvn_xfb_stride_known(k, &stride));
     CHECK_EQ(stride, 24);
+
+    /* End/Pause writes one count vector, not four independent words. Force
+     * CPU fallback over a mapped pool extending past the test VM limit. */
+    uint64_t saved = hos.vm.size, out = at + 0x904;
+    bool feedback = g.transform_feedback;
+    g.transform_feedback = false;
+    e.x[1] = gpu + 0x900;
+    hos.vm.size = out + 8;
+    int rc = nvn_xfb_cmd(&r, &e);
+    hos.vm.size = saved;
+    g.transform_feedback = feedback;
+    CHECK_EQ(rc, RL_OK);
+    CHECK_EQ(rl_ld64(m, out), UINT64_C(0xeeeeeeeeeeeeeeee));
+    CHECK_EQ(rl_ld64(m, out + 8), UINT64_C(0xeeeeeeeeeeeeeeee));
+    g.transform_feedback = false;
+    rc = nvn_xfb_cmd(&r, &e);
+    g.transform_feedback = feedback;
+    CHECK_EQ(rc, RL_OK);
+    CHECK_EQ(rl_ld64(m, out), 0u);
+    CHECK_EQ(rl_ld64(m, out + 8), 0u);
+    CHECK_EQ(rl_ld32(m, out - 4), 0xeeeeeeeeu);
+    CHECK_EQ(rl_ld32(m, out + 16), 0xeeeeeeeeu);
     c->x[0] = pool;
     nvnh_nvnMemoryPoolFinalize(c, t_mem());
     CHECK(!nvn_xfb_stride_known(k, &stride));

@@ -1582,6 +1582,8 @@ TEST(nvn_a_target_drawn_over_from_its_start_is_never_written_back_by_an_alias_sy
     r.c = &c;
     r.mem = mem;
     r.st = &st;
+    hos.vm.base = mem;
+    hos.vm.size = sizeof mem;
     CHECK(nvn_pool_make(0x100, 0, 0x10000, 0x2a1));
     /* Without the rule the dead 8x8 target's cleared texels reach the bytes the read takes (the bloom flash). */
     nvn_vk_dead_targets_force(0);

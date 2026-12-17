@@ -156,11 +156,11 @@ TEST(nvn_marks_the_layers_own_writes_dirty_the_page_but_are_no_guest_cpu_write)
     CHECK(nvn_watch_start_exact(&w, at + 4 * hp, hp));
     uint64_t since = nvn_watch_now(), f0 = marks_faults();
     bool was = nvn_watch_internal(true);
-    nvn_st32(hos.vm.base, at + 2 * hp + 4, 0xabcdu);
+    nvn_st32(nvn_guest(hos.vm.base), at + 2 * hp + 4, 0xabcdu);
     memset(hos.vm.base + at + 3 * hp, 0x11, 64);
-    nvn_wrote(hos.vm.base, at + 3 * hp, 64);
+    nvn_wrote(nvn_guest(hos.vm.base), at + 3 * hp, 64);
     /* an exactly watched page faults as before, and the layer's write is still no guest CPU write */
-    nvn_st64(hos.vm.base, at + 4 * hp + 8, 1);
+    nvn_st64(nvn_guest(hos.vm.base), at + 4 * hp + 8, 1);
     nvn_watch_internal(was);
     CHECK_EQ(marks_faults(), f0 + 1);
     CHECK(!nvn_watch_cpu_after(at + 4 * hp, hp, since));
@@ -169,7 +169,7 @@ TEST(nvn_marks_the_layers_own_writes_dirty_the_page_but_are_no_guest_cpu_write)
     CHECK_EQ(seen_hi, at + 5 * hp);
     /* a host buffer is not guest memory: nothing marked */
     uint8_t local[16];
-    nvn_st64(local, 0, 5);
+    rl_st64(local, 0, 5);
     CHECK_EQ(collect_pages(), 0u);
     nvn_track_remove(at, 32 * hp);
 }
@@ -198,7 +198,7 @@ TEST(nvn_marks_an_exact_watch_on_a_tracked_page_sees_each_cpu_write_after_a_gpu_
 
 #if defined(__linux__)
 /** @brief Model a concurrent shadow allocation while a guest page is away. The hint makes the race deterministic. */
-static void allocate_during_move(uint8_t *dst, void *user)
+static void allocate_during_move(const uint8_t *dst, void *user)
 {
     uint8_t *guest = user;
     size_t hp = hos.vm.host_page;
@@ -208,10 +208,10 @@ static void allocate_during_move(uint8_t *dst, void *user)
     CHECK(shadow != guest);
     if (shadow != MAP_FAILED)
         munmap(shadow, hp);
-    *dst = 42;
+    *(uint8_t *)dst = 42;
 }
 
-static void allocate_during_run(uint8_t *dst, uint64_t guest, uint64_t n, void *user)
+static void allocate_during_run(const uint8_t *dst, uint64_t guest, uint64_t n, void *user)
 {
     (void)user;
     for (uint64_t i = 0; i < n; i += hos.vm.host_page)
@@ -655,18 +655,23 @@ TEST(nvn_marks_the_layers_writers_pass_the_check)
     uint8_t *m = hos.vm.base, w[32];
     memset(w, 0x3c, sizeof w);
     bool was = nvn_watch_internal(true);
-    nvn_st8(m, at + 1 * hp, 1);
-    nvn_st16(m, at + 2 * hp + 2, 2);
-    nvn_st32(m, at + 3 * hp + 4, 3);
-    nvn_st64(m, at + 4 * hp + 8, 4);
+    nvn_st8(nvn_guest(m), at + 1 * hp, 1);
+    nvn_st16(nvn_guest(m), at + 2 * hp + 2, 2);
+    nvn_st32(nvn_guest(m), at + 3 * hp + 4, 3);
+    nvn_st64(nvn_guest(m), at + 4 * hp + 8, 4);
     memcpy(m + at + 5 * hp, w, sizeof w);
-    nvn_wrote(m, at + 5 * hp, sizeof w);
+    nvn_wrote(nvn_guest(m), at + 5 * hp, sizeof w);
     /* replay writes, off (a plain copy) and on (put into the captures, the one writer that sets no mark) */
     nvn_replay_writes_force(0);
-    nvn_replay_write(NVN_RW_COPY, m, at + 6 * hp, w, sizeof w);
-    nvn_replay_fill32(NVN_RW_FILL, m, at + 7 * hp, 0x01020304u, 16);
+    nvn_replay_write(NVN_RW_COPY, nvn_guest(m), at + 6 * hp, w, sizeof w);
+    nvn_replay_fill32(NVN_RW_FILL, nvn_guest(m), at + 7 * hp, 0x01020304u, 16);
     nvn_replay_writes_force(1);
-    nvn_replay_write(NVN_RW_COPY, m, at + 8 * hp, w, sizeof w);
+    uint64_t before[8], after[8];
+    nvn_replay_write_stats(before);
+    nvn_replay_write(NVN_RW_COPY, nvn_guest(m + 1), at + 8 * hp - 1, w, sizeof w);
+    nvn_replay_write_stats(after);
+    CHECK_EQ(after[0], before[0] + 1);
+    CHECK(!memcmp(m + at + 8 * hp, w, sizeof w));
     nvn_replay_writes_force(-1);
     nvn_watch_internal(was);
     check_settle();
@@ -964,7 +969,7 @@ TEST(nvn_import_a_guest_store_is_seen_by_an_exact_watch_and_a_layer_write_is_no_
     uint64_t since = nvn_watch_now();
     /* the layer writes the page (a GPU result put back): changed, but no guest CPU write */
     bool was = nvn_watch_internal(true);
-    nvn_st32(hos.vm.base, p + 16, 7);
+    nvn_st32(nvn_guest(hos.vm.base), p + 16, 7);
     nvn_watch_internal(was);
     CHECK(!nvn_watch_cpu_after(p, hp, since));
     CHECK(nvn_watch_changed(&w));
