@@ -2444,7 +2444,21 @@ VkFormat nvn_vk_format(uint32_t f, VkImageAspectFlags *aspect)
     case 52: *aspect = VK_IMAGE_ASPECT_DEPTH_BIT; return VK_FORMAT_D32_SFLOAT;
     case 53: *aspect = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT; return depth24_stencil8_format();
     case 54: *aspect = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT; return VK_FORMAT_D32_SFLOAT_S8_UINT;
+    /* RGBX shares the matching RGBA storage; sampling supplies one in place of X. */
+    case 0x37:
     case 56: return VK_FORMAT_R8G8B8A8_SRGB;
+    case 0x6d: return VK_FORMAT_R8G8B8A8_UNORM;
+    case 0x6e: return VK_FORMAT_R8G8B8A8_SNORM;
+    case 0x6f: return VK_FORMAT_R8G8B8A8_UINT;
+    case 0x70: return VK_FORMAT_R8G8B8A8_SINT;
+    case 0x71: return VK_FORMAT_R16G16B16A16_SFLOAT;
+    case 0x72: return VK_FORMAT_R16G16B16A16_UNORM;
+    case 0x73: return VK_FORMAT_R16G16B16A16_SNORM;
+    case 0x74: return VK_FORMAT_R16G16B16A16_UINT;
+    case 0x75: return VK_FORMAT_R16G16B16A16_SINT;
+    case 0x76: return VK_FORMAT_R32G32B32A32_SFLOAT;
+    case 0x77: return VK_FORMAT_R32G32B32A32_UINT;
+    case 0x78: return VK_FORMAT_R32G32B32A32_SINT;
     /* Guest red is in bits 0–4, so sampling swaps host red and blue. */
     case 58:
     case 59: return VK_FORMAT_A1R5G5B5_UNORM_PACK16;
@@ -11016,7 +11030,8 @@ VkFormat nvn_vk_view_format(const vimg *v, uint32_t format, VkImageAspectFlags *
 static void nvn_vk_view_swizzle(uint32_t format, const uint32_t swz[4], VkComponentSwizzle out[4])
 {
     bool swap_rb = format == 58 || format == 59;
-    bool alpha_one = format == 58 || format == 0x96 || format == 0x99 || format == 0x9b;
+    bool alpha_one = format == 58 || format == 0x37 || (format >= 0x6d && format <= 0x78) ||
+                     format == 0x96 || format == 0x99 || format == 0x9b;
     for (uint32_t i = 0; i < 4; i++) {
         if (!swap_rb && !alpha_one && swz[i] > 5) {
             out[i] = VK_COMPONENT_SWIZZLE_IDENTITY;
