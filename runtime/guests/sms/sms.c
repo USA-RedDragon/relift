@@ -279,6 +279,28 @@ static uint32_t sega_offset(const sms *m, unsigned slot, uint16_t a)
     return (uint32_t)m->bank_upper << 17 | (uint32_t)m->bank[slot] << 14 | (a & 0x3FFFu);
 }
 
+typedef struct cart_ram_view {
+    const uint8_t *bytes;
+    size_t len;
+} cart_ram_view;
+
+/* The mapper mask defines the exposed extent, not the size of work RAM. */
+static cart_ram_view cart_ram(const sms *m)
+{
+    return (cart_ram_view){m->cart_ram, (size_t)m->cart_ram_mask + 1u};
+}
+
+static size_t cart_ram_offset(cart_ram_view view, uint32_t addr)
+{
+    return addr & (view.len - 1u);
+}
+
+static uint8_t cart_ram_read(const sms *m, uint32_t addr)
+{
+    cart_ram_view view = cart_ram(m);
+    return view.bytes[cart_ram_offset(view, addr)];
+}
+
 /* coverage: sms/registers 0x4000 */
 static uint8_t cart_read(const sms *m, uint16_t a, uint8_t data)
 {
@@ -291,16 +313,16 @@ static uint8_t cart_read(const sms *m, uint16_t a, uint8_t data)
             /* coverage: sms/registers 0x8000 */
             if (a >= 0x8000 && m->ram_bank2)
                 /* coverage: sms/registers cardram */
-                return m->cart_ram[((uint32_t)m->ram_bank2_select << 14 | (a & 0x3FFFu)) & m->cart_ram_mask];
+                return cart_ram_read(m, (uint32_t)m->ram_bank2_select << 14 | (a & 0x3FFFu));
             return rom_at(m, sega_offset(m, a >> 14, a));
         }
-        return m->ram_bank3 ? m->cart_ram[a & 0x3FFFu & m->cart_ram_mask] : data;
+        return m->ram_bank3 ? cart_ram_read(m, a & 0x3FFFu) : data;
     /* coverage: sms/registers cm:0x0000 */
     case SMS_MAPPER_CODEMASTERS:
         if (a <= 0x9FFF)
             return rom_at(m, (uint32_t)m->bank[a >> 14] << 14 | (a & 0x3FFFu));
         if (a <= 0xBFFF)
-            return m->cm_ram ? m->cart_ram[a & 0x1FFFu] : rom_at(m, (uint32_t)m->bank[2] << 14 | (a & 0x3FFFu));
+            return m->cm_ram ? cart_ram_read(m, a & 0x1FFFu) : rom_at(m, (uint32_t)m->bank[2] << 14 | (a & 0x3FFFu));
         return data;
     /* coverage: sms/registers kr:0xA000 */
     case SMS_MAPPER_KOREA:
@@ -319,7 +341,7 @@ static uint8_t cart_read(const sms *m, uint16_t a, uint8_t data)
 
 static void cart_ram_write(sms *m, uint32_t addr, uint8_t data)
 {
-    uint8_t *p = &m->cart_ram[addr & m->cart_ram_mask];
+    uint8_t *p = &m->cart_ram[cart_ram_offset(cart_ram(m), addr)];
     if (*p != data) {
         *p = data;
         m->cart_ram_dirty = true;
