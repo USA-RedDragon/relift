@@ -37,8 +37,8 @@
  * batches. RELIFT_NVN_RECORDER=check runs the recorder and hashes every call twice, as encoded and as the recorder
  * decoded it again for the driver; a batch whose two hashes differ is logged as an error.
  *
- * The barrier dedupe (nvn_vk_barrier) counts calls in VK(), which the encoders go through and the recorder does not:
- * its count follows the calls as they are encoded, so where it drops a barrier does not depend on the recorder.
+ * Barrier dedupe (nvn_vk_barrier) follows calls as they are encoded. The recorder counts its own host calls
+ * separately, so when it creates a descriptor pool cannot decide where replay drops a barrier.
  */
 #include "nvn_rec.h"
 #include <relift/thread_name.h>
@@ -261,6 +261,10 @@ static void wake_waiters(void)
 static void *recorder_main(void *arg)
 {
     rl_thread_name("relift-record");
+    /* Descriptor pool creation can go through VK() while decoding. Only
+     * the producer's encoded calls separate barriers, not these host calls. */
+    static _Thread_local uint64_t recorder_calls;
+    nvn_vk_call_seq_tl = &recorder_calls;
     (void)arg;
     for (;;) {
         uint64_t t = R.tail;

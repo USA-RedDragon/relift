@@ -470,6 +470,11 @@ static void claim_or_wait(uint32_t s)
 static void *reports_main(void *arg)
 {
     rl_thread_name("relift-reports");
+    /* Timeline waits and query readbacks on this thread never record into
+     * the replay command buffer. They must not break barrier deduplication
+     * on the owner according to when a previous batch happens to finish. */
+    static _Thread_local uint64_t report_calls;
+    nvn_vk_call_seq_tl = &report_calls;
     (void)arg;
     pthread_mutex_lock(&rq.mu);
     for (;;) {
@@ -993,6 +998,8 @@ bool nvn_counters_store_span(replay *r, uint64_t guest, uint64_t size, uint32_t 
 {
     if (!size)
         return true;
+    if (NVN_OWNER("order a shader store after a report"))
+        return false;
     for (;;) {
         uint64_t addr = 0, through = 0;
         uint32_t value = 0;

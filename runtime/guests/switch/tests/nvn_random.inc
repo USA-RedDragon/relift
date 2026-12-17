@@ -237,10 +237,17 @@ TEST(nvn_random_streams)
             CHECK_EQ(call(c, nvnh_nvnCommandBufferAddCommandMemory, cb, heap, 0, 0x4000), RET);
             CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RET);
         }
+        memset(t_mem() + color, 0, 16);
+        rl_st32(t_mem(), color + 8, (uint32_t)bits((float)(key >> 24) / 255.0f));
         uint64_t child = 0, handles = heap + 0xc000;
         if (scenario == NESTED) {
             c->x[4] = c->x[5] = 0;
             CHECK_EQ(call(c, nvnh_nvnCommandBufferSetRenderTargets, cb, 1, list, 0), RET);
+            /* With a full clear the child can discard the pending attachment.
+             * Without it sync_alias must publish stamps on the owner. Exercise
+             * both outcomes here and after the event pair. */
+            if (index & 8)
+                CHECK_EQ(call(c, nvnh_nvnCommandBufferClearColor, cb, 0, color, 15), RET);
             c->x[4] = 8;
             CHECK_EQ(call(c, nvnh_nvnCommandBufferSetScissor, cb, 8, 0, 8), RET);
             CHECK_EQ(call(c, nvnh_nvnCommandBufferDrawArrays, cb, 4, 6, 6), RET);
@@ -254,8 +261,6 @@ TEST(nvn_random_streams)
         memset(t_mem() + mem, 0, 256);
         memset(t_mem() + mem + 0x1000, 0xcd, 512);
         memcpy(t_mem() + mem + 16, (uint32_t[]){ 3, 1, (key & 4) ? 6 : 0, 0 }, 16);
-        memset(t_mem() + color, 0, 16);
-        rl_st32(t_mem(), color + 8, (uint32_t)bits((float)(key >> 24) / 255.0f));
         CHECK_EQ(call(c, nvnh_nvnCommandBufferBindProgram, cb, graphics, 3, 0), RET);
         CHECK_EQ(call(c, nvnh_nvnCommandBufferBindProgram, cb, compute, 1u << NVN_STAGE_COMPUTE, 0), RET);
         c->x[4] = 4;
@@ -274,6 +279,17 @@ TEST(nvn_random_streams)
         uint64_t queue = heap + 0x800;
         if (scenario) {
             CHECK_EQ(call(c, nvnh_nvnCommandBufferDrawArrays, cb, 4, 0, 3), RET);
+            /* End the common draw's range before the scenario. On half the streams
+             * a barrier keeps the prefix serial, so the single worker segment is
+             * available regardless of how fast the recorder drains it. */
+            if (index & 4)
+                CHECK_EQ(call(c, nvnh_nvnCommandBufferBarrier, cb, 0, 0, 0), RET);
+            if (scenario != NESTED && scenario != EVENTS) {
+                c->x[4] = c->x[5] = 0;
+                CHECK_EQ(call(c, nvnh_nvnCommandBufferSetRenderTargets, cb, 1, list, 0), RET);
+                if (scenario <= SHARED_QUEUES)
+                    CHECK_EQ(call(c, nvnh_nvnCommandBufferClearColor, cb, 0, color, 15), RET);
+            }
             if (scenario == PREDICATE || scenario == INDEXED_COUNT) {
                 /* Alternate CPU and ordered GPU writes, and exercise both values on each. */
                 uint32_t value = (index & 1) + (scenario == INDEXED_COUNT);
@@ -320,6 +336,13 @@ TEST(nvn_random_streams)
                     CHECK_EQ(call(c, nvnh_nvnCommandBufferResumeTransformFeedback, cb, gpu + 64, 0, 0), RET);
                 }
                 CHECK_EQ(call(c, nvnh_nvnCommandBufferEndTransformFeedback, cb, gpu + 64, 0, 0), RET);
+                /* On alternating streams, first consume the pending count on
+                 * the owner. The later range can then read it without a wait. */
+                if (index & 8) {
+                    c->x[4] = 1;
+                    c->x[5] = 16;
+                    CHECK_EQ(call(c, nvnh_nvnCommandBufferMultiDrawArraysIndirectCount, cb, 4, gpu + 16, gpu + 68), RET);
+                }
                 break;
             case POOLS:
                 for (unsigned j = 0; j < 2; j++) {
@@ -327,6 +350,11 @@ TEST(nvn_random_streams)
                     uint64_t smp_pool = samplers + 256 * (((key >> 1) ^ j) & 1);
                     CHECK_EQ(call(c, nvnh_nvnCommandBufferSetTexturePool, cb, tex_pool, 0, 0), RET);
                     CHECK_EQ(call(c, nvnh_nvnCommandBufferSetSamplerPool, cb, smp_pool, 0, 0), RET);
+                    if (j) {
+                        c->x[4] = c->x[5] = 0;
+                        CHECK_EQ(call(c, nvnh_nvnCommandBufferSetRenderTargets, cb, 1, list, 0), RET);
+                        CHECK_EQ(call(c, nvnh_nvnCommandBufferClearColor, cb, 0, color, 15), RET);
+                    }
                     CHECK_EQ(call(c, nvnh_nvnCommandBufferDrawArrays, cb, 4, 6 * j, 6), RET);
                 }
                 break;
@@ -353,9 +381,17 @@ TEST(nvn_random_streams)
                  * and exercise the resulting state on the worker, not a random tail. */
                 c->x[4] = c->x[5] = 0;
                 CHECK_EQ(call(c, nvnh_nvnCommandBufferSetRenderTargets, cb, 1, list, 0), RET);
-                if (scenario != NESTED && scenario != EVENTS)
+                if (scenario != NESTED && (scenario != EVENTS || (index & 8)))
                     CHECK_EQ(call(c, nvnh_nvnCommandBufferClearColor, cb, 0, color, 15), RET);
-                CHECK_EQ(call(c, nvnh_nvnCommandBufferDrawArraysIndirect, cb, 4, gpu + 16, 0), RET);
+                if (scenario == FEEDBACK) {
+                    /* Capture and its counters are owner-only. Feed the byte count
+                     * written by EndTransformFeedback to a worker draw (max one). */
+                    c->x[4] = 1;
+                    c->x[5] = 16;
+                    CHECK_EQ(call(c, nvnh_nvnCommandBufferMultiDrawArraysIndirectCount, cb, 4, gpu + 16, gpu + 68), RET);
+                } else {
+                    CHECK_EQ(call(c, nvnh_nvnCommandBufferDrawArraysIndirect, cb, 4, gpu + 16, 0), RET);
+                }
             }
             CHECK_EQ(call(c, nvnh_nvnCommandBufferDrawArrays, cb, 4, 0, 3), RET);
         }
@@ -441,10 +477,45 @@ TEST(nvn_random_streams)
             CHECK_EQ(signals, scenario == EVENTS);
             CHECK_EQ(waits, scenario == EVENTS);
         }
+        /* Locate the operation independently of the worker, in the same flattened
+         * coordinate system as sched_exec. Never substitute a later tail draw. */
+        uint32_t target = 0, capture = 0;
+        nvn_test_ranges ranges = { 0 };
+        if (scenario) {
+            nvn_sched_item *items;
+            uint32_t n;
+            uint64_t bad;
+            CHECK_EQ(nvn_sched_flatten(s, &items, &n, &bad), 0);
+            CHECK(n > 10 && n <= 32);
+            CHECK_EQ(items[9].e->op, NVN_CMD_DRAW_ARRAYS);
+            uint32_t pools = 0;
+            for (uint32_t i = 10; i < n && !target; i++) {
+                uint32_t op = items[i].e->op;
+                pools += op == NVN_CMD_SET_SAMPLER_POOL;
+                if (op == NVN_CMD_BIND_TRANSFORM_FEEDBACK_BUFFER)
+                    capture = 1u << i;
+                if ((scenario == PREDICATE && op == NVN_CMD_DRAW_ARRAYS &&
+                     items[i - 1].e->op == NVN_CMD_SET_RENDER_ENABLE_CONDITIONAL) ||
+                    (scenario == INDEXED_COUNT && op == NVN_CMD_MULTI_DRAW_ELEMENTS_INDIRECT_COUNT) ||
+                    (scenario == NESTED && items[i].s == nvn_cmdset_of(child) && op == NVN_CMD_DRAW_ARRAYS) ||
+                    (scenario == POOLS && pools == 2 && op == NVN_CMD_DRAW_ARRAYS &&
+                     items[i - 1].e->op == NVN_CMD_CLEAR_COLOR) ||
+                    (scenario == FEEDBACK && op == NVN_CMD_MULTI_DRAW_ARRAYS_INDIRECT_COUNT &&
+                     items[i - 1].e->op == NVN_CMD_CLEAR_COLOR) ||
+                    ((scenario == SHARED_QUEUES || scenario == UNIFORM || scenario == EVENTS) &&
+                     op == NVN_CMD_DRAW_ARRAYS_INDIRECT))
+                    target = 1u << i;
+            }
+            CHECK(target && (scenario != FEEDBACK || capture));
+            nvn_sched_items_release(items, n);
+            free(items);
+            nvn_vk_test_ranges(&ranges);
+        }
         nvn_vk_par_counts(&t0, &j0);
         nvn_vk_chunk_split_counts(&sp0, &deferred, &made);
         CHECK_EQ(nvn_vk_run(c, t_mem(), queue, s), RL_OK);
         CHECK(nvn_vk_settle());
+        nvn_vk_test_ranges(NULL);
         nvn_vk_par_counts(&t1, &j1);
         nvn_vk_chunk_split_counts(&sp1, &deferred, &made);
         nvn_cmdset_free(handle);
@@ -452,7 +523,7 @@ TEST(nvn_random_streams)
             nvn_cmdset_free(child);
         if (scenario == EVENTS)
             CHECK_EQ(rl_ld32(t_mem(), mem + 16), 3);
-        /* Native little-endian Linux: <IIII256s512sI. Compare every deterministic
+        /* Native little-endian Linux: <IIII256s512s7I. Compare every deterministic
          * byte; never modify guest memory to erase a report's timestamp. */
         uint32_t header[] = { index, (uint32_t)(t1 - t0), (uint32_t)(j1 - j0), (uint32_t)(sp1 - sp0) };
         uint8_t bytes[256];
@@ -464,7 +535,9 @@ TEST(nvn_random_streams)
         CHECK_EQ(fwrite(header, sizeof header, 1, out), 1);
         CHECK_EQ(fwrite(bytes, sizeof bytes, 1, out), 1);
         CHECK_EQ(fwrite(t_mem() + mem + 0x1000, 512, 1, out), 1);
-        CHECK_EQ(fwrite(&scenario, sizeof scenario, 1, out), 1);
+        uint32_t coverage[] = { target, ranges.attempted, ranges.joined, ranges.alias_sync,
+                                capture, ranges.owner_only, scenario };
+        CHECK_EQ(fwrite(coverage, sizeof coverage, 1, out), 1);
         CHECK_EQ(fflush(out), 0);
         if (scenario == UNIFORM)
             CHECK_EQ(rl_ld32(bytes, 16), rl_ld32(bytes, 32));

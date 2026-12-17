@@ -2138,7 +2138,7 @@ static void bank_sizes(const nvn_gfx *st, uint32_t s, uint32_t w[BANK_SIZE_WORDS
 static int bank_sizes_bind(replay *r, const uint32_t w[BANK_SIZE_WORDS], VkDescriptorBufferInfo *bi, bank_memo *m)
 {
     uint64_t off;
-    if (m->flushes == g.flushes && m->n == sizeof(uint32_t) * BANK_SIZE_WORDS && !memcmp(m->bytes, w, m->n)) {
+    if (m->flushes == g.memo_gen && m->n == sizeof(uint32_t) * BANK_SIZE_WORDS && !memcmp(m->bytes, w, m->n)) {
         *bi = m->bi;
         return RL_OK;
     }
@@ -2148,7 +2148,7 @@ static int bank_sizes_bind(replay *r, const uint32_t w[BANK_SIZE_WORDS], VkDescr
     memcpy(m->bytes, w, sizeof(uint32_t) * BANK_SIZE_WORDS);
     m->n = sizeof(uint32_t) * BANK_SIZE_WORDS;
     m->bi = *bi;
-    m->flushes = g.flushes;
+    m->flushes = g.memo_gen;
     return RL_OK;
 }
 
@@ -4818,6 +4818,8 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
     /* A DrawTransformFeedback the device counts (vkCmdDrawIndirectByteCountEXT) is for the plain host path; every
      * other path needs the count now and waits for the words, as before. */
     bool bytecount = st->xfb.bc.on;
+    if (bytecount && NVN_OWNER("draw from a transform feedback byte count"))
+        return RL_PENDING;
     st->xfb.bc.on = false;
     uint32_t demote = bytecount ? nvn_xfb_demote_why(indexed, gsc, nvn_trace_active, last && last->xfb_record,
                                                      nvn_objmotion_on())
@@ -7890,8 +7892,15 @@ bool nvn_draw_indirect_settle(replay *r, uint64_t guest, uint64_t size)
     bool ok = k == 2 && !mirror ? true : k ? nvn_vk_reading_guest(guest, size) : nvn_vk_flush(r);
     /* Waiting for the writer leaves on-demand pages inaccessible. Resolve small argument blocks now,
      * without a signal on the first load. Don't walk the holes of a large strided multi-draw. */
-    if (ok && mirror && size <= 20)
-        nvn_mirror_resolve(guest, size);
+    if (ok && mirror && size <= 20) {
+        if (nvn_vk_range_worker()) {
+            if (nvn_mirror_on_demand()) {
+                nvn_vk_range_fail("resolve indirect mirror pages");
+                return false;
+            }
+        } else
+            nvn_mirror_resolve(guest, size);
+    }
     if (ok)
         nvn_stat_add(&ind_counts[k], 1);
     return ok;
