@@ -37,21 +37,26 @@ uint64_t ps1_video_half_lines_to_cpu(const rl_ps1 *m, uint32_t half_lines)
     return ((uint64_t)half_lines * ps1_video_line_cycles(m) * CPU_HZ + hz4 - 1) / hz4;
 }
 
-/** @brief The CPU cycle, from attach, at which frame n ends in the current mode. */
+/** @brief The CPU cycles from the phase origin through n frames of the current mode. */
 static uint64_t frame_end(const rl_ps1 *m, uint64_t n)
 {
     return (uint64_t)((unsigned __int128)n * ps1_video_line_cycles(m) * ps1_video_frame_half_lines(m) * CPU_HZ /
                       (2u * ps1_video_hz(m)));
 }
 
+static uint64_t frame_edge(const rl_ps1 *m, uint64_t n)
+{
+    return m->vblank_base + (n ? m->vblank_delay + frame_end(m, n) : 0);
+}
+
 /** @brief The index of the most recent frame edge at or before c. */
 static uint64_t frame_index(const rl_ps1 *m, uint64_t c)
 {
-    uint64_t base = m->vblank_base;
-    uint64_t j = c > base ? (c - base) / frame_end(m, 1) : 0;
-    while (base + frame_end(m, j + 1) <= c)
+    uint64_t origin = m->vblank_base + m->vblank_delay;
+    uint64_t j = c > origin ? (c - origin) / frame_end(m, 1) : 0;
+    while (frame_edge(m, j + 1) <= c)
         j++;
-    while (j && base + frame_end(m, j) > c)
+    while (j && frame_edge(m, j) > c)
         j--;
     return j;
 }
@@ -59,8 +64,8 @@ static uint64_t frame_index(const rl_ps1 *m, uint64_t c)
 void ps1_vblank_edges(const rl_ps1 *m, uint64_t c, uint64_t *start, uint64_t *next)
 {
     uint64_t j = frame_index(m, c);
-    *start = m->vblank_base + frame_end(m, j);
-    *next = m->vblank_base + frame_end(m, j + 1);
+    *start = frame_edge(m, j);
+    *next = frame_edge(m, j + 1);
 }
 
 /** @brief GPUSTAT bit 31: in a 480-line interlaced mode the field alternates each frame, else 0. */
@@ -68,18 +73,33 @@ uint32_t ps1_video_field(const rl_ps1 *m)
 {
     if (!(m->gpu.stat >> 22 & 1u) || !(m->gpu.stat >> 19 & 1u))
         return 0;
-    return (uint32_t)(frame_index(m, ps1_now(m)) & 1u);
+    return (uint32_t)((m->vblank_n0 + frame_index(m, ps1_now(m))) & 1u);
 }
 
 static void fire(rl_sched *s, rl_event *e, uint64_t when)
 {
     rl_ps1 *m = e->opaque;
     m->vblanks++;
+    m->vblank_last = when;
+    rl_sched_post(s, e, frame_edge(m, m->vblanks - m->vblank_n0 + 1u));
     rl_ps1_irq_raise(m, RL_PS1_IRQ_VBLANK);
     if (m->vblank_hook)
         m->vblank_hook(m->vblank_user, m->vblanks);
-    (void)when;
-    rl_sched_post(s, e, m->vblank_base + frame_end(m, m->vblanks + 1));
+}
+
+void ps1_vblank_rephase(rl_ps1 *m, uint32_t old_stat)
+{
+    if (!((old_stat ^ m->gpu.stat) & ((1u << 20) | (1u << 22))) ||
+        !m->s || !rl_event_queued(&m->vblank_event))
+        return;
+    m->vblank_base = m->vblank_last;
+    m->vblank_n0 = m->vblanks;
+    uint64_t next = m->vblank_base + frame_end(m, 1);
+    uint64_t now = ps1_now(m);
+    /* Don't backdate a new edge. Keep the delay in the shared timeline so
+     * the timer gate and field bit see the same edge as the IRQ event. */
+    m->vblank_delay = next <= now ? now - next + 1u : 0;
+    rl_sched_post(m->s, &m->vblank_event, frame_edge(m, 1));
 }
 
 void ps1_vblank_attach(rl_ps1 *m)
@@ -90,8 +110,10 @@ void ps1_vblank_attach(rl_ps1 *m)
     m->vblank_event.opaque = m;
     if (!rl_event_queued(&m->vblank_event))
     {
-        m->vblank_base = ps1_now(m);
-        rl_sched_post(m->s, &m->vblank_event, m->vblank_base + frame_end(m, m->vblanks + 1));
+        m->vblank_base = m->vblank_last = ps1_now(m);
+        m->vblank_n0 = m->vblanks;
+        m->vblank_delay = 0;
+        rl_sched_post(m->s, &m->vblank_event, frame_edge(m, 1));
     }
 }
 
