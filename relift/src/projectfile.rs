@@ -294,23 +294,44 @@ mod tests {
 
     fn id_of<'a>(version: u32, mods: &'a [(String, String)]) -> DumpId<'a> {
         DumpId {
-            title_id: "0100000000001000",
+            title_id: "0100feedcafe0000",
             version,
             modules: mods,
         }
     }
 
-    const PIN: &str = "[game]\nguest = \"switch\"\ntitle_id = \"0100000000001000\"\nversion = 1\n[[game.module]]\nname = \"main\"\nbuild_id = \"e0f3aaaabbbbccccdddd\"\n";
+    const PIN: &str = "[game]\nguest = \"switch\"\ntitle_id = \"0100feedcafe0000\"\nversion = 1\n[[game.module]]\nname = \"main\"\nbuild_id = \"e0f3aaaabbbbccccdddd\"\n";
 
     #[test]
     fn a_matching_dump_passes_the_pin() {
         let pin: toml::Table = PIN.parse().unwrap();
         let mods = [("main".to_string(), "E0F3AAAABBBBCCCCDDDD".to_string())];
         assert!(check_pin(&pin, "switch", &id_of(1, &mods)).is_ok());
+        let upper = DumpId {
+            title_id: "0100FEEDCAFE0000",
+            ..id_of(1, &mods)
+        };
+        assert!(check_pin(&pin, "switch", &upper).is_ok());
         let none: toml::Table = "jobs = 2\n".parse().unwrap();
         assert!(check_pin(&none, "switch", &id_of(9, &mods)).is_ok());
         let guest_only: toml::Table = "[game]\nguest = \"switch\"\n".parse().unwrap();
         assert!(check_pin(&guest_only, "switch", &id_of(9, &mods)).is_ok());
+    }
+
+    #[test]
+    fn a_different_title_is_refused_even_with_the_same_version_and_build() {
+        let pin: toml::Table = PIN.parse().unwrap();
+        let mods = [("main".to_string(), "e0f3aaaabbbbccccdddd".to_string())];
+        let other = DumpId {
+            title_id: "0100feedcafe2000",
+            ..id_of(1, &mods)
+        };
+        let e = check_pin(&pin, "switch", &other).unwrap_err();
+        let (_, details) = e.split_once('\n').unwrap();
+        assert_eq!(
+            details,
+            "  title id: project 0100feedcafe0000, dump 0100feedcafe2000"
+        );
     }
 
     #[test]
@@ -322,7 +343,7 @@ mod tests {
         ];
         let e = check_pin(&pin, "switch", &id_of(2, &mods)).unwrap_err();
         assert!(
-            e.starts_with("this project is for title 0100000000001000 v1 (main build e0f3aaaa...); the dump is title 0100000000001000 v2 (main build 12345678...): import the matching version\n"),
+            e.starts_with("this project is for title 0100feedcafe0000 v1 (main build e0f3aaaa...); the dump is title 0100feedcafe0000 v2 (main build 12345678...): import the matching version\n"),
             "{e}"
         );
         assert!(e.contains("  version: project 1, dump 2"), "{e}");
