@@ -1457,11 +1457,10 @@ uint64_t nvnh_nvnTexturePoolRegisterImage(rl_ctx *c, uint8_t *mem)
     return register_texture(c, mem, true);
 }
 
-uint64_t nvn_register_sampler(rl_ctx *c, const uint8_t builder[128], uint64_t address)
+static bool sampler_apply(uint64_t pool, uint32_t id, const uint8_t builder[128], uint64_t address)
 {
-    uint32_t id = (uint32_t)c->x[1];
     pthread_mutex_lock(&reg_lock);
-    descriptor_table *table = table_for(true, c->x[0], true);
+    descriptor_table *table = table_for(true, pool, true);
     if (table && id >= table->nsampler && id < (1u << 12)) {
         uint32_t cap = cap_for(table->nsampler, id + 1);
         struct sampler_slot *sm = grow(table->sampler, sizeof *sm, table->nsampler, cap);
@@ -1472,30 +1471,68 @@ uint64_t nvn_register_sampler(rl_ctx *c, const uint8_t builder[128], uint64_t ad
     }
     if (!table || id >= table->nsampler) {
         pthread_mutex_unlock(&reg_lock);
-        return (uint64_t)rl_guest_fatal(c, "nvn", "cannot register sampler %u", id);
+        return false;
     }
     table->sampler[id].address = address;
     table->sampler[id].present = builder != NULL;
     if (builder)
         memcpy(table->sampler[id].bytes, builder, 128);
     nvn_valid_touch_by(1);
-    if (selected[1] == c->x[0])
+    if (selected[1] == pool)
         note_pending(1, id);
     pthread_mutex_unlock(&reg_lock);
+    return true;
+}
+
+uint64_t nvn_register_sampler(rl_ctx *c, const uint8_t builder[128], uint64_t address)
+{
+    if (!sampler_apply(c->x[0], (uint32_t)c->x[1], builder, address))
+        return (uint64_t)rl_guest_fatal(c, "nvn", "cannot register sampler %u", (uint32_t)c->x[1]);
     return nvn_ret(c);
+}
+
+/** The worker must not dereference a guest builder or acquire a live sampler object. */
+typedef struct sampler_reg_job {
+    uint64_t pool, address;
+    uint32_t id;
+    bool present;
+    uint8_t bytes[128];
+} sampler_reg_job;
+
+static void sampler_reg_run(void *arg)
+{
+    sampler_reg_job *j = arg;
+    if (!sampler_apply(j->pool, j->id, j->present ? j->bytes : NULL, j->address))
+        rl_log(RL_LOG_ERROR, "nvn", "cannot register sampler %u", j->id);
+    free(j);
 }
 
 /** @brief nvnSamplerPoolRegisterSampler(const NVNsamplerPool *, int id, const NVNsampler *). */
 uint64_t nvnh_nvnSamplerPoolRegisterSampler(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
+    sampler_reg_job j = { .pool = c->x[0], .id = (uint32_t)c->x[1] };
+    if (j.id >= (1u << 12))
+        return (uint64_t)rl_guest_fatal(c, "nvn", "cannot register sampler %u", j.id);
     nvn_sampler *o = (nvn_sampler *)nvn_obj_acquire(c->x[2], NVN_SAMPLER);
-    uint8_t bytes[128];
     if (o) {
-        memcpy(bytes, o->builder_copy, sizeof bytes);
+        j.present = true;
+        j.address = c->x[2];
+        memcpy(j.bytes, o->builder_copy, sizeof j.bytes);
         nvn_obj_release(&o->o);
     }
-    return nvn_register_sampler(c, o ? bytes : NULL, o ? c->x[2] : 0);
+    if (reg_queued_on() && !nvn_async_on_worker() && nvn_async_pending() && nvn_render_thread_on() && nvn_async_enabled()) {
+        sampler_reg_job *q = malloc(sizeof *q);
+        if (q) {
+            *q = j;
+            if (nvn_async_post_at("nvnSamplerPoolRegisterSampler", sampler_reg_run, q))
+                return nvn_ret(c);
+            free(q);
+        }
+    }
+    if (!nvn_async_on_worker())
+        nvn_async_drain();
+    return nvn_register_sampler(c, j.present ? j.bytes : NULL, j.address);
 }
 
 /** @brief The first level and layer a texture view selects (0 and 0 for no view), read through the driver's getters. */
