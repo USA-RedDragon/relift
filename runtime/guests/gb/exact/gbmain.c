@@ -98,9 +98,8 @@ static uint64_t now_ns(void)
     return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
 }
 
-static uint8_t *read_file(const char *path, size_t *n)
+static uint8_t *read_stream(FILE *f, size_t *n)
 {
-    FILE *f = fopen(path, "rb");
     if (!f)
         return NULL;
     uint8_t *b = NULL;
@@ -121,6 +120,8 @@ static uint8_t *read_file(const char *path, size_t *n)
     fclose(f);
     return b;
 }
+
+static uint8_t *read_file(const char *path, size_t *n) { return read_stream(fopen(path, "rb"), n); }
 
 static void save_now(host *H)
 {
@@ -153,7 +154,7 @@ static void load_save(host *H)
     if (!H->save || !*H->save || !rlgbd_save_size(H->h))
         return;
     size_t n = 0;
-    uint8_t *b = read_file(H->save, &n);
+    uint8_t *b = read_stream(rl_file_save_open(H->save), &n);
     if (!b)
         return;
     if (rlgbd_load_save(H->h, b, n) == 0) {
@@ -618,6 +619,9 @@ int rl_gb_main(const rl_gb_program *p, int argc, char **argv)
     memset(&H, 0, sizeof H);
     H.p = p;
     H.save = p->save;
+#if defined(_WIN32)
+    char save_arg[4096];
+#endif
     H.learn = p->learn && *p->learn ? p->learn : NULL;
     const char *model = p->model, *case_file = NULL, *input = NULL;
     bool headless = false, check = false, no_audio = false;
@@ -655,9 +659,14 @@ int rl_gb_main(const rl_gb_program *p, int argc, char **argv)
             H.wav = arg_value(argc, argv, &i);
         else if (!strcmp(a, "--no-audio"))
             no_audio = true;
-        else if (!strcmp(a, "--save"))
+        else if (!strcmp(a, "--save")) {
             H.save = arg_value(argc, argv, &i);
-        else if (!strcmp(a, "--no-save"))
+#if defined(_WIN32)
+            if (!rl_file_save_cli_path(save_arg, sizeof save_arg, H.save))
+                return 2;
+            H.save = save_arg;
+#endif
+        } else if (!strcmp(a, "--no-save"))
             H.save = NULL;
         else if (!strcmp(a, "--stats"))
             H.stats = true;

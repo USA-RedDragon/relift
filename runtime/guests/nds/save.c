@@ -65,7 +65,7 @@ int rl_nds_save_load(rl_nds *m, const uint8_t *data, size_t len)
 
 int rl_nds_save_read(rl_nds *m, const char *path)
 {
-    FILE *f = fopen(path, "rb");
+    FILE *f = rl_file_save_open(path);
     if (!f)
         return 1;
     uint8_t *buf = malloc(NDS_BACKUP_MAX + 1);

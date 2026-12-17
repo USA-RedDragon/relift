@@ -873,13 +873,22 @@ pub struct Program<'a> {
     /// (`dmg`, `cgb`, ...; see `rl_gb_model_parse`).
     pub model: &'a str,
     /// The save file the program reads and writes unless told otherwise.
-    pub save: &'a str,
+    pub save: Save<'a>,
     /// How the program enters.
     pub entry: Entry,
     /// The file the program adds the ROM locations it ran without lifted
     /// code to, which the next build reads ([`read_learned`]); empty for
     /// none.
     pub learn: &'a str,
+}
+
+/// The configured save filename, or a native ROM path whose extension is replaced at launch.
+#[derive(Clone, Copy, Debug)]
+pub enum Save<'a> {
+    /// Exact path on desktop; exact filename in the platform's app directory on mobile.
+    File(&'a str),
+    /// Keep the native desktop save beside its original ROM.
+    BesideRom(&'a str),
 }
 
 pub use relift_guest::Entry;
@@ -890,6 +899,8 @@ fn c_string(s: &str) -> String {
         match b {
             b'"' => o.push_str("\\\""),
             b'\\' => o.push_str("\\\\"),
+            // Avoid C11 trigraphs in literal paths and titles.
+            b'?' => o.push_str("\\077"),
             0x20..=0x7E => o.push(char::from(b)),
             _ => {
                 let _ = write!(o, "\\{b:03o}");
@@ -1321,11 +1332,18 @@ pub fn program_c(
         let _ = writeln!(t, "    {{ &{}, UINT32_C({:#x}) }},", u.symbol, u.bank);
     }
     t.push_str("};\nRL_TEXT_BOUNDS_DEFINE()\nextern int relift_info_main(void);\n");
+    let (save, beside_rom) = match p.save {
+        Save::File(path) => (c_string(path), false),
+        Save::BesideRom(rom) => (c_string(rom), true),
+    };
+    if beside_rom && p.entry == Entry::Main {
+        t.push_str("#include <relift/filesave.h>\n");
+    }
     let mobile = |t: &mut String, header: &str, sig: &str, init: &str, dir: &str| {
         let _ = write!(
             t,
-            "#include <stdio.h>\n#include <relift/{header}>\n#include <relift/settings.h>\n{sig}\n{{\n    {init}();\n    rl_settings_set_app(\"relift\");\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n    const char *dir = {dir}();\n    char save[4096];\n    snprintf(save, sizeof save, \"%s/%s\", dir ? dir : \".\", {});\n",
-            c_string(p.save)
+            "#include <relift/filesave.h>\n#include <relift/{header}>\n#include <relift/settings.h>\n{sig}\n{{\n    {init}();\n    rl_settings_set_app(\"relift\");\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n    const char *dir = {dir}();\n    char save[4096];\n    (void)rl_file_save_path_in(save, sizeof save, dir, {});\n",
+            save
         );
     };
     match p.entry {
@@ -1347,14 +1365,20 @@ pub fn program_c(
             "#if defined(__wasi__)\nint rl_wasi_boot(void)\n{\n    int argc = 0;\n    char **argv = NULL;\n#else\nint main(int argc, char **argv)\n{\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n#endif\n",
         ),
     }
+    if beside_rom && p.entry == Entry::Main {
+        let _ = writeln!(
+            t,
+            "    char save[sizeof {save} + sizeof \".sav\"];\n    if (!rl_file_save_path_adjacent(save, sizeof save, {save}, \".sav\"))\n        save[0] = '\\0';"
+        );
+    }
     let _ = write!(
         t,
         "    rl_gb_program prog = {{ rl_gb_rom, rl_gb_rom_len, units, {}u, {}, {}, {}, {}, {}, {}u, {}, {}u, {}, {}u, {}, {}u }};\n    int status = rl_gb_main(&prog, argc, argv);\n{}    return rl_finish_main(status);\n}}\n",
         units.iter().filter(listed).count(),
         c_string(p.title),
         c_string(p.model),
-        if p.entry == Entry::Main {
-            c_string(p.save)
+        if p.entry == Entry::Main && !beside_rom {
+            save
         } else {
             "save".into()
         },
@@ -1512,7 +1536,7 @@ mod tests {
             &Program {
                 title: "T",
                 model: "dmg",
-                save: "",
+                save: Save::File(""),
                 entry: Entry::Main,
                 learn: "",
             },
@@ -1731,7 +1755,7 @@ mod tests {
             &Program {
                 title: "T",
                 model: "dmg",
-                save: "",
+                save: Save::File(""),
                 entry: Entry::Main,
                 learn: "",
             },
@@ -1870,7 +1894,7 @@ mod tests {
             &Program {
                 title: "T",
                 model: "dmg",
-                save: "",
+                save: Save::File(""),
                 entry: Entry::Main,
                 learn: "",
             },
@@ -1893,7 +1917,7 @@ mod tests {
             &Program {
                 title: "T\"",
                 model: "cgb",
-                save: "a.sav",
+                save: Save::File("a.sav"),
                 entry: Entry::Main,
                 learn: "",
             },
@@ -1904,6 +1928,31 @@ mod tests {
         );
         assert!(c.contains("{ &rl_unit_gb_b001, UINT32_C(0x1) },"), "{c}");
         assert!(c.contains("\"T\\\"\", \"cgb\", \"a.sav\", \"\""), "{c}");
+    }
+
+    #[test]
+    fn native_desktop_resolves_the_original_rom_path_at_launch() {
+        let c = program_c(
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &Program {
+                title: "T",
+                model: "cgb",
+                save: Save::BesideRom("/a.b/Some ??- Game.gbc"),
+                entry: Entry::Main,
+                learn: "",
+            },
+        );
+        assert!(
+            c.contains(
+                "rl_file_save_path_adjacent(save, sizeof save, \"/a.b/Some \\077\\077- Game.gbc\", \".sav\")"
+            ),
+            "{c}"
+        );
+        assert!(c.contains("\"T\", \"cgb\", save, \"\""), "{c}");
     }
 
     #[test]
@@ -1920,7 +1969,7 @@ mod tests {
             &Program {
                 title: "T",
                 model: "cgb",
-                save: "a.sav",
+                save: Save::File("a.sav"),
                 entry: Entry::Android,
                 learn: "",
             },
@@ -1928,6 +1977,10 @@ mod tests {
         assert!(c.contains("int SDL_main(int argc, char **argv)"), "{c}");
         assert!(!c.contains("int main("), "{c}");
         assert!(c.contains("rl_android_files_dir()"), "{c}");
+        assert!(
+            c.contains("rl_file_save_path_in(save, sizeof save, dir, \"a.sav\")"),
+            "{c}"
+        );
         assert!(c.contains("\"T\", \"cgb\", save, \"\""), "{c}");
     }
 
@@ -1945,7 +1998,7 @@ mod tests {
             &Program {
                 title: "T",
                 model: "cgb",
-                save: "a.sav",
+                save: Save::File("a.sav"),
                 entry: Entry::Ios,
                 learn: "",
             },
@@ -1953,6 +2006,10 @@ mod tests {
         assert!(c.contains("int rl_ios_main(int argc, char **argv)"), "{c}");
         assert!(!c.contains("int main("), "{c}");
         assert!(c.contains("rl_ios_documents_dir()"), "{c}");
+        assert!(
+            c.contains("rl_file_save_path_in(save, sizeof save, dir, \"a.sav\")"),
+            "{c}"
+        );
         assert!(c.contains("rl_ios_flush();"), "{c}");
     }
 }

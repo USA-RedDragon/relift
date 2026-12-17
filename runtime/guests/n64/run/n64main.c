@@ -457,6 +457,9 @@ int rl_n64_main(const rl_n64_program *p, int argc, char **argv)
     memset(&H, 0, sizeof H);
     H.p = p;
     const char *save = NULL;
+#if defined(_WIN32)
+    char save_arg[4096];
+#endif
     bool no_save = false, headless = false, no_audio = false;
     rl_n64_declare_settings(p->picture);
     {
@@ -487,9 +490,14 @@ int rl_n64_main(const rl_n64_program *p, int argc, char **argv)
             H.png_every = (uint32_t)strtoul(arg_value(argc, argv, &i), NULL, 10);
         else if (!strcmp(a, "--dump"))
             H.dump = arg_value(argc, argv, &i);
-        else if (!strcmp(a, "--save"))
+        else if (!strcmp(a, "--save")) {
             save = arg_value(argc, argv, &i);
-        else if (!strcmp(a, "--no-save"))
+#if defined(_WIN32)
+            if (!rl_file_save_cli_path(save_arg, sizeof save_arg, save))
+                return 2;
+            save = save_arg;
+#endif
+        } else if (!strcmp(a, "--no-save"))
             no_save = true;
         else if (!strcmp(a, "--stats"))
             H.stats = true;

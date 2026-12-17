@@ -566,7 +566,7 @@ pub fn program_c(p: &Program<'_>) -> String {
     let mobile = |s: &mut String, header: &str, sig: &str, init: &str, dir: &str| {
         let _ = write!(
             s,
-            "#include <stdio.h>\n#include <relift/{header}>\n#include <relift/settings.h>\n{sig}\n{{\n    {init}();\n    rl_settings_set_app(\"relift\");\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n    const char *dir = {dir}();\n    char save[4096];\n    snprintf(save, sizeof save, \"%s/%s\", dir ? dir : \".\", {});\n",
+            "#include <relift/filesave.h>\n#include <relift/{header}>\n#include <relift/settings.h>\n{sig}\n{{\n    {init}();\n    rl_settings_set_app(\"relift\");\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n    const char *dir = {dir}();\n    char save[4096];\n    (void)rl_file_save_path_in(save, sizeof save, dir, {});\n",
             c_string(p.save)
         );
     };
@@ -751,7 +751,7 @@ mod tests {
         );
         assert!(android.contains("rl_android_init();"), "{android}");
         assert!(
-            android.contains("\"%s/%s\", dir ? dir : \".\", \"battery.sav\")"),
+            android.contains("rl_file_save_path_in(save, sizeof save, dir, \"battery.sav\")"),
             "{android}"
         );
         assert!(android.contains("\"T\", \"\", save, ram, 0u"), "{android}");
@@ -774,6 +774,10 @@ mod tests {
             "{ios}"
         );
         assert!(ios.contains("rl_ios_documents_dir()"), "{ios}");
+        assert!(
+            ios.contains("rl_file_save_path_in(save, sizeof save, dir, \"battery.sav\")"),
+            "{ios}"
+        );
         assert!(ios.contains("rl_ios_flush();"), "{ios}");
     }
 

@@ -75,7 +75,7 @@ int rl_n64_save_load(rl_n64 *m, const char *base)
     }
     for (unsigned i = 0; i < sizeof stores / sizeof stores[0]; i++) {
         snprintf(path, bl + 5, "%s%s", base, stores[i].ext);
-        FILE *f = fopen(path, "rb");
+        FILE *f = rl_file_save_open(path);
         if (!f)
             continue;
         size_t n = fread(buf, 1, FLASH_LEN + 1, f);

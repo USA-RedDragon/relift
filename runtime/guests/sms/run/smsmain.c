@@ -418,6 +418,9 @@ int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
     H.audio_hash = 0xcbf29ce484222325ull;
     bool headless = false, no_save = false;
     const char *log = NULL, *save = NULL;
+#if defined(_WIN32)
+    char save_arg[4096];
+#endif
     char id[64];
     if (rl_sms_game_id(p->rom, p->rom_len, id, sizeof id)) {
         rl_settings_set_game(id);
@@ -478,9 +481,14 @@ int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
             H.raw_to = strtoull(arg_value(argc, argv, &i), NULL, 10);
         else if (!strcmp(a, "--wav"))
             H.wav = arg_value(argc, argv, &i);
-        else if (!strcmp(a, "--save"))
+        else if (!strcmp(a, "--save")) {
             save = arg_value(argc, argv, &i);
-        else if (!strcmp(a, "--no-save"))
+#if defined(_WIN32)
+            if (!rl_file_save_cli_path(save_arg, sizeof save_arg, save))
+                return 2;
+            save = save_arg;
+#endif
+        } else if (!strcmp(a, "--no-save"))
             no_save = true;
         else if (!strcmp(a, "--no-audio"))
             H.audio = false;

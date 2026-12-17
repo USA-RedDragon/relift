@@ -540,7 +540,7 @@ static size_t battery_size(const sms *m)
 
 static bool battery_mount(sms *m, const char *path, size_t len)
 {
-    FILE *f = fopen(path, "rb");
+    FILE *f = rl_file_save_open(path);
     if (!f)
         return errno == ENOENT;
     uint8_t image[sizeof m->cart_ram];

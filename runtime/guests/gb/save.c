@@ -74,7 +74,7 @@ int rl_gb_load(rl_gb *g, const char *path)
 {
     if (!g->cart.battery)
         return 1;
-    FILE *f = fopen(path, "rb");
+    FILE *f = rl_file_save_open(path);
     if (!f)
         return 1;
     size_t cap = rl_gb_save_size(g) + 1;

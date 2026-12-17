@@ -9,18 +9,47 @@ export TMPDIR=$work ZIG_LOCAL_CACHE_DIR=$work/zig-local ZIG_GLOBAL_CACHE_DIR=$wo
 cat > "$work/windows-probe.c" <<'EOF'
 #include "core.h"
 #include <relift/settings.h>
+#include <stdlib.h>
+#include <string.h>
+#include <windows.h>
 
 const char *rl_setting_str(const char *key) { (void)key; return ""; }
-const char *rl_settings_app(void) { return NULL; }
+const char *rl_settings_app(void) { return "probe"; }
 bool rl_settings_user_dir(char *out, size_t size, const char *app)
 {
     (void)out; (void)size; (void)app;
     return false;
 }
-
-int main(int argc, char **argv)
+bool rl_settings_dir_for(char *out, size_t size, rl_dir_os os, const char *app, const char *home,
+                         const char *xdg_data, const char *appdata)
 {
-    return argc != 2 || !rl_file_save_write(argv[1], "save", 4);
+    (void)home; (void)xdg_data;
+    if (os != RL_DIR_WINDOWS || !appdata || strcmp(appdata, "C:\\App-\xf0\x9f\x8e\xae"))
+        return false;
+    int n = snprintf(out, size, "%s\\%s", appdata, app);
+    return n >= 0 && (size_t)n < size;
+}
+
+int main(void)
+{
+    char resolved[256];
+    if (_wputenv_s(L"APPDATA", L"C:\\App-\U0001f3ae") ||
+        !rl_file_save_path(resolved, sizeof resolved, "cart.gb", ".sav") ||
+        strcmp(resolved, "C:\\App-\xf0\x9f\x8e\xae\\probe/save/cart.sav"))
+        return 3;
+    char converted[256];
+    char native[256];
+    if (!WideCharToMultiByte(CP_ACP, 0, L"cart-\u00e9.sav", -1, native, sizeof native, NULL, NULL) ||
+        !rl_file_save_cli_path(converted, sizeof converted, native) || strcmp(converted, "cart-\xc3\xa9.sav"))
+        return 4;
+    const char *path = "data-\xf0\x9f\x8e\xae/cart-\xc3\xa9.sav";
+    if (!rl_file_save_write(path, "old!", 4) || !rl_file_save_write(path, "save", 4))
+        return 1;
+    FILE *f = rl_file_save_open(path);
+    char data[4];
+    if (!f || fread(data, 1, sizeof data, f) != sizeof data || fgetc(f) != EOF || fclose(f) != 0)
+        return 2;
+    return memcmp(data, "save", 4) != 0;
 }
 EOF
 fail=0
