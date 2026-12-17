@@ -146,6 +146,12 @@ bool nvn_rec_seg_join(nvn_rec_seg *s);
  * in s on pool (a range's queries were numbered from 0 within the range; nvn_counters_ctx_join).
  */
 void nvn_rec_seg_rebase_query(nvn_rec_seg *s, VkQueryPool pool, uint32_t base);
+/**
+ * @brief Before s joins: every buffer reference to virt in s (vertex and index binds, indirect draws, buffer copies, the
+ * draws' descriptor buffer writes) becomes real at its offset plus base. False when a word of s still names virt (a call
+ * this does not know): the segment is then not joined.
+ */
+bool nvn_rec_seg_rebase_buffer(nvn_rec_seg *s, VkBuffer virt, VkBuffer real, uint64_t base);
 /** @brief Whether the recorder has made every call of joined segment s (it may be reset or freed). */
 bool nvn_rec_seg_done(const nvn_rec_seg *s);
 

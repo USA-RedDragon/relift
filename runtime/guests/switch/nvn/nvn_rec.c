@@ -1771,6 +1771,69 @@ int nvn_rec_sets(uint32_t slot, const VkDescriptorSetLayout layouts[2], uint32_t
     return NVN_REC_SETS_OK;
 }
 
+/** @brief Moves one buffer reference: buf names virt, so it becomes real and its offset moves by base. */
+static inline void rebase_one(VkBuffer *buf, VkDeviceSize *off, VkBuffer virt, VkBuffer real, uint64_t base)
+{
+    if (*buf == virt) {
+        *buf = real;
+        *off += base;
+    }
+}
+
+bool nvn_rec_seg_rebase_buffer(nvn_rec_seg *s, VkBuffer virt, VkBuffer real, uint64_t base)
+{
+    for (size_t at = 0; at < s->len;) {
+        seg_hdr *h = (seg_hdr *)(s->buf + at);
+        uint8_t *p = (uint8_t *)(h + 1);
+        if (h->id == VKG_vkCmdBindVertexBuffers) {
+            A_vkCmdBindVertexBuffers *a = (A_vkCmdBindVertexBuffers *)p;
+            VkBuffer *bufs = (VkBuffer *)(p + A8(sizeof *a));
+            VkDeviceSize *offs = (VkDeviceSize *)((uint8_t *)bufs + A8(a->n * sizeof *bufs));
+            for (uint32_t i = 0; i < a->n; i++)
+                rebase_one(&bufs[i], &offs[i], virt, real, base);
+        } else if (h->id == VKG_vkCmdBindIndexBuffer) {
+            A_vkCmdBindIndexBuffer *a = (A_vkCmdBindIndexBuffer *)p;
+            rebase_one(&a->a1, &a->a2, virt, real, base);
+        } else if (h->id == VKG_vkCmdDrawIndirect) {
+            A_vkCmdDrawIndirect *a = (A_vkCmdDrawIndirect *)p;
+            rebase_one(&a->a1, &a->a2, virt, real, base);
+        } else if (h->id == VKG_vkCmdDrawIndexedIndirect) {
+            A_vkCmdDrawIndexedIndirect *a = (A_vkCmdDrawIndexedIndirect *)p;
+            rebase_one(&a->a1, &a->a2, virt, real, base);
+        } else if (h->id == VKG_vkCmdCopyBuffer) {
+            A_vkCmdCopyBuffer *a = (A_vkCmdCopyBuffer *)p;
+            VkBufferCopy *c = (VkBufferCopy *)(p + A8(sizeof *a));
+            bool src = a->src == virt, dst = a->dst == virt;
+            for (uint32_t i = 0; i < a->n; i++) {
+                if (src)
+                    c[i].srcOffset += base;
+                if (dst)
+                    c[i].dstOffset += base;
+            }
+            if (src)
+                a->src = real;
+            if (dst)
+                a->dst = real;
+        } else if (h->run == x_sets || h->run == x_buffers) {
+            /* the draws' set records: the header, then the buffer writes */
+            uint32_t n = h->run == x_sets ? ((A_sets *)p)->n : ((A_buffers *)p)->n;
+            size_t head = h->run == x_sets ? sizeof(A_sets) : sizeof(A_buffers);
+            nvn_buffer_write *w = (nvn_buffer_write *)(p + A8(head));
+            for (uint32_t i = 0; i < n; i++)
+                rebase_one(&w[i].info.buffer, &w[i].info.offset, virt, real, base);
+        }
+        /* any word still naming the window is a call the join cannot move: the range is replayed in place */
+        for (size_t k = 0; k + 8 <= h->n; k += 8) {
+            uint64_t word;
+            memcpy(&word, p + k, 8);
+            if (word == (uint64_t)(uintptr_t)virt)
+                return false;
+        }
+        at += SEG_REC(h->n);
+    }
+    return true;
+}
+
 void nvn_rec_sets_test_forget(void)
 {
     /* a test's stand-in pools are forgotten, not reset, so a later batch on a real device makes its own */

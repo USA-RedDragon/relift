@@ -441,7 +441,7 @@ uint64_t nvn_objmotion_slot(replay *r, uint64_t vbuf, uint64_t iaddr, uint64_t p
     rl_drawkey k = { .vbuf = vbuf, .ibuf = iaddr, .program = program, .count = count, .base_vertex = indexed ? base : first };
     if (nvn_objmotion_file(&k) == RL_DRAWPAIR_NONE)
         return 0;
-    if (indexed && (!ibuf || ibuf == g.arena.buf)) /* indices in the upload arena are gone by the motion draw */
+    if (indexed && (!ibuf || ibuf == nvn_vk_arena_buf())) /* indices in the upload arena are gone by the motion draw */
         ibuf = NULL;
     om_draw *d = &f->draws[f->n - 1];
     *d = (om_draw){ .at = f->used, .capacity = capacity, .count = count, .first = first, .base = base,

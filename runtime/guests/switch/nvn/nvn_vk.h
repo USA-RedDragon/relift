@@ -683,6 +683,19 @@ void nvn_vk_rctx_use(nvn_rctx *c);
  */
 enum { NVN_HZ_CUT, NVN_HZ_READ, NVN_HZ_SLOT, NVN_HZ_IMAGE, NVN_HZ_PIPELINE, NVN_HZ_MIRROR, NVN_HZ_COUNTERS, NVN_HZ_KINDS };
 void nvn_vk_range_hazard(uint32_t kind);
+/**
+ * @brief The upload arena's buffer as the calling thread's calls name it: the batch's, or, on a thread preparing a range,
+ * the virtual buffer its uploads are joined from (nvn_vk_rctx_join_arena rebases it in the range's calls).
+ */
+#define NVN_VK_VARENA ((VkBuffer)(uintptr_t)0xfff6000000000000ull)
+VkBuffer nvn_vk_arena_buf(void);
+/**
+ * @brief Joins a range's upload window into the batch's arena, where a serial replay would have put it (the next
+ * RANGE_ALIGN boundary), with the same dirty tracking, and moves every reference to it in seg's calls to the arena.
+ * False when it would not fit (a serial replay would have submitted inside the range) or seg names the window in a call
+ * the join cannot move: the range is then replayed in place.
+ */
+bool nvn_vk_rctx_join_arena(nvn_rctx *c, nvn_rec_seg *seg);
 /** @brief Whether a range prepared with c needs the replay thread instead, and why. */
 bool nvn_vk_rctx_failed(const nvn_rctx *c, const char **why);
 /** @brief The replay's context becomes from's (after joining the range from recorded), its call count moved on. */
