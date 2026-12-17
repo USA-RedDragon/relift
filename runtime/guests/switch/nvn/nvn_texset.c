@@ -1199,6 +1199,7 @@ void nvn_texset_rebinds(uint64_t *flushed, uint64_t *free_of_wait)
  */
 static uint32_t ring_take(replay *r)
 {
+    nvn_vk_range_hazard(NVN_HZ_SLOT);
     for (int pass = 0; pass < 2; pass++) {
         uint64_t finished = nvn_vk_finished();
         for (uint32_t i = 0; i < t.ring_n; i++) {

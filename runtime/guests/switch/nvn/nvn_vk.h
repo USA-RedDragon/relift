@@ -675,6 +675,14 @@ void nvn_vk_rctx_free(nvn_rctx *c);
 void nvn_vk_rctx_copy(nvn_rctx *to, const nvn_rctx *from);
 /** @brief The calling thread records with c from now (NULL: the replay's context again). */
 void nvn_vk_rctx_use(nvn_rctx *c);
+/**
+ * @brief What in a replay range, replayed in place, would keep a range prepared by another thread on the replay thread:
+ * a submit inside it, a guest read of bytes the device writes (a wait or flush), a texture slot taken from the ring,
+ * an image made or uploaded, a pipeline made, a mirror sync with mirrors, the counters (NVN_CC_*). Counted per range
+ * on the replay thread only (nvn_vk_range_hazard), for the per-present line; it changes nothing replayed.
+ */
+enum { NVN_HZ_CUT, NVN_HZ_READ, NVN_HZ_SLOT, NVN_HZ_IMAGE, NVN_HZ_PIPELINE, NVN_HZ_MIRROR, NVN_HZ_COUNTERS, NVN_HZ_KINDS };
+void nvn_vk_range_hazard(uint32_t kind);
 /** @brief Whether a range prepared with c needs the replay thread instead, and why. */
 bool nvn_vk_rctx_failed(const nvn_rctx *c, const char **why);
 /** @brief The replay's context becomes from's (after joining the range from recorded), its call count moved on. */

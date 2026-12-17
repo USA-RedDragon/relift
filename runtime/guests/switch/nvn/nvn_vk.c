@@ -6708,8 +6708,10 @@ bool(nvn_vk_reading_guest)(uint64_t guest, uint64_t size)
 {
     uint64_t lo = guest, hi = guest + (size ? size : 1);
     bool held = (g_recording && writes_into(&g_writes, lo, hi)) || nvn_vk_pending_write(guest, size);
-    if (held)
+    if (held) {
         __atomic_add_fetch(&ab.read_waits, 1, __ATOMIC_RELAXED);
+        nvn_vk_range_hazard(NVN_HZ_READ);
+    }
     /* RELIFT_NVN_BOUND: the read takes guest memory as it is now, under the batch recorded or in flight. */
     if (nvn_vk_bound_on() && !bound_keeps(nvn_wait_site)) {
         if (held)
@@ -8072,6 +8074,8 @@ int nvn_vk_ring_check(void)
 
 int nvn_vk_stage(replay *r, int (*stage)(replay *r, void *arg), void *arg, const char *what)
 {
+    if (nvn_mirror_any())
+        nvn_vk_range_hazard(NVN_HZ_MIRROR);
     if (!nvn_mirror_sync(r, true))
         return nvn_vk_stop(r, "the host device failed to bring a memory pool up to date for %s: %s", what,
                            nvn_mirror_failure());
@@ -8948,6 +8952,7 @@ static bool upload_body(replay *r, vimg *v)
     /* The combined fallback has two Vulkan planes, not the guest's single raw depth/stencil plane. */
     if (v->aspect != nvn_vk_guest_aspect(v))
         return false;
+    nvn_vk_range_hazard(NVN_HZ_IMAGE);
     dump_upload(r, v);
     const nvn_tex_desc *d = &v->d;
     /* A move on the GPU reads the pool after what the device wrote there (the batches run in order, with a barrier
@@ -14922,7 +14927,16 @@ static struct {
     uint64_t pad, cut;
     /** @brief Ranges whose counters would keep them off a worker, by why (NVN_CC_*), and their draws. */
     uint64_t cc[NVN_CC_FAIL_KINDS], cc_draws, draws_at;
+    /** @brief The range's hazards so far (bits 1 << NVN_HZ_*); ranges and draws with each, and with none. */
+    uint32_t hz;
+    uint64_t hz_ranges[NVN_HZ_KINDS], hz_draws[NVN_HZ_KINDS], clean_ranges, clean_draws;
 } rng;
+
+void nvn_vk_range_hazard(uint32_t kind)
+{
+    if (rng.in && !rc_cur && kind < NVN_HZ_KINDS)
+        rng.hz |= 1u << kind;
+}
 
 /**
  * @brief Alignment of a range's first arena upload, the largest any upload asks (a constant bank's 256): a range's
@@ -14981,8 +14995,23 @@ static void range_end(void)
     uint32_t why = nvn_counters_range_take();
     for (uint32_t i = 0; i < NVN_CC_FAIL_KINDS; i++)
         rng.cc[i] += why >> i & 1u;
-    if (why)
+    if (why) {
         rng.cc_draws += rng.draws - rng.draws_at;
+        rng.hz |= 1u << NVN_HZ_COUNTERS;
+    }
+    if (g.flushes != rng.flushes_at)
+        rng.hz |= 1u << NVN_HZ_CUT;
+    uint64_t nd = rng.draws - rng.draws_at;
+    for (uint32_t i = 0; i < NVN_HZ_KINDS; i++)
+        if (rng.hz >> i & 1u) {
+            rng.hz_ranges[i]++;
+            rng.hz_draws[i] += nd;
+        }
+    if (!rng.hz) {
+        rng.clean_ranges++;
+        rng.clean_draws += nd;
+    }
+    rng.hz = 0;
     if (g.flushes == rng.flushes_at && g.arena_used >= rng.arena_at) {
         uint64_t used = g.arena_used - rng.arena_at;
         rng.arena_bytes += used;
@@ -15007,6 +15036,7 @@ static bool range_start(replay *r)
     if (g_recording)
         range_align();
     rng.in = true;
+    rng.hz = 0;
     rng.ranges++;
     rng.draws_at = rng.draws;
     (void)nvn_counters_range_take();
@@ -15067,6 +15097,21 @@ static void range_report(uint64_t presents)
            "write a report at once, %.1f need a pool made, %.1f find no room; %.0f draws in them",
            (double)rng.cc[NVN_CC_WAIT] / 300, (double)rng.cc[NVN_CC_REPORT] / 300, (double)rng.cc[NVN_CC_POOL] / 300,
            (double)rng.cc[NVN_CC_ROOM] / 300, (double)rng.cc_draws / 300);
+    rl_log(RL_LOG_INFO, "nvn",
+           "replay ranges per present a worker could prepare: %.1f with %.0f draws; kept on the replay thread (ranges, "
+           "draws) by a submit inside %.1f %.0f, a guest read the device writes %.1f %.0f, texture slots taken %.1f "
+           "%.0f, an image made or uploaded %.1f %.0f, a pipeline made %.1f %.0f, mirrors %.1f %.0f, counters %.1f %.0f",
+           (double)rng.clean_ranges / 300, (double)rng.clean_draws / 300, (double)rng.hz_ranges[NVN_HZ_CUT] / 300,
+           (double)rng.hz_draws[NVN_HZ_CUT] / 300, (double)rng.hz_ranges[NVN_HZ_READ] / 300,
+           (double)rng.hz_draws[NVN_HZ_READ] / 300, (double)rng.hz_ranges[NVN_HZ_SLOT] / 300,
+           (double)rng.hz_draws[NVN_HZ_SLOT] / 300, (double)rng.hz_ranges[NVN_HZ_IMAGE] / 300,
+           (double)rng.hz_draws[NVN_HZ_IMAGE] / 300, (double)rng.hz_ranges[NVN_HZ_PIPELINE] / 300,
+           (double)rng.hz_draws[NVN_HZ_PIPELINE] / 300, (double)rng.hz_ranges[NVN_HZ_MIRROR] / 300,
+           (double)rng.hz_draws[NVN_HZ_MIRROR] / 300, (double)rng.hz_ranges[NVN_HZ_COUNTERS] / 300,
+           (double)rng.hz_draws[NVN_HZ_COUNTERS] / 300);
+    memset(rng.hz_ranges, 0, sizeof rng.hz_ranges);
+    memset(rng.hz_draws, 0, sizeof rng.hz_draws);
+    rng.clean_ranges = rng.clean_draws = 0;
     memset(rng.cc, 0, sizeof rng.cc);
     rng.cc_draws = 0;
     rng.ranges = rng.cmds = rng.draws = rng.arena_bytes = rng.arena_max = rng.pad = rng.cut = 0;
