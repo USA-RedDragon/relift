@@ -13,7 +13,11 @@
  * Build flags: -DRL_X86_MO=0..3 (and -DRL_X86_MO_ALL) choose the lowering
  * of guest accesses (relift/x86/abi.h); -DRL_STR_MODE=0..2 the lowering of
  * REP MOVS (0: element by element, plain; 1: one fenced block copy; 2:
- * element by element, each ordered).
+ * element by element, each ordered). kernels.c may be versioned by
+ * loopver.py; RL_MT=0 in the environment then runs the plain loop bodies
+ * (only correct while one thread runs: the four-thread mutex and the litmus
+ * tests set the flag as clone would, except litmus under RL_MT=0, which
+ * shows what a missing flag would do).
  */
 #define _GNU_SOURCE
 #include <fcntl.h>
@@ -39,6 +43,9 @@
 
 static uint8_t *mem;
 
+/** @brief The process-wide "more than one guest thread" flag of versioned loops (loopver.py); RL_MT=0 clears it. */
+int rl_guest_mt = 1;
+
 uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *m)
 {
     (void)m;
@@ -61,11 +68,10 @@ int rl_x86_guard_trap(rl_ctx *c, uint8_t *m, uint32_t code, uint64_t pc) { (void
 int rl_undefined(rl_ctx *c, uint8_t *m, uint64_t pc, uint64_t insn) { (void)c; (void)m; (void)insn; fprintf(stderr, "undefined at 0x%llx\n", (unsigned long long)pc); abort(); }
 uint64_t rl_counted_insns;
 
-uint32_t rl_x86_str(rl_ctx *c, uint8_t *m, uint32_t spec, uint32_t esi, uint32_t edi, uint32_t ecx)
+static uint32_t str_n(uint8_t *m, uint32_t spec, uint32_t esi, uint32_t edi, uint32_t n, uint32_t df)
 {
-    unsigned kind = spec & 15u, rep = (spec >> 4) & 15u, size = (spec >> 8) & 15u;
-    uint32_t n = rep ? ecx : 1;
-    if (kind != 0 || c->df) {
+    unsigned kind = spec & 15u, size = (spec >> 8) & 15u;
+    if (kind != 0 || df) {
         fprintf(stderr, "only forward MOVS\n");
         abort();
     }
@@ -84,6 +90,19 @@ uint32_t rl_x86_str(rl_ctx *c, uint8_t *m, uint32_t spec, uint32_t esi, uint32_t
     }
 #endif
     return n;
+}
+
+uint32_t rl_x86_str(uint8_t *m, uint32_t spec, uint32_t esi, uint32_t edi, uint32_t ecx, uint32_t eax, uint32_t df)
+{
+    (void)eax;
+    return str_n(m, spec, esi, edi, (spec >> 4) & 15u ? ecx : 1, df);
+}
+
+uint32_t rl_x86_strv(uint8_t *m, uint32_t spec, uint32_t esi, uint32_t edi, uint32_t n, uint32_t eax, uint32_t df)
+{
+    (void)eax;
+    str_n(m, spec, esi, edi, n, df);
+    return 0;
 }
 
 static void load_guest(const char *path)
@@ -270,7 +289,10 @@ static int bench(int reps)
     s32(G_k_count, 0);
     double mu1 = best(reps, 1, F_k_mutex, G_k_mutex);
     s32(G_k_count, 0);
+    int was = rl_guest_mt;
+    rl_guest_mt = 1;
     double mu4 = best(reps, 4, F_k_mutex, G_k_mutex);
+    rl_guest_mt = was;
     uint32_t count = g32(G_k_count);
     printf("copy_ns_per_KiB %.1f\n", copy / (2000.0 * 64));
     printf("repmovs_ns_per_KiB %.1f\n", rep / (2000.0 * 64));
@@ -298,6 +320,9 @@ int main(int argc, char **argv)
         perror("mmap");
         return 2;
     }
+    const char *mt = getenv("RL_MT");
+    if (mt)
+        rl_guest_mt = atoi(mt);
     const char *dir = getenv("GUEST");
     load_guest(dir ? dir : "guest.elf");
     if (run_litmus)

@@ -23,6 +23,13 @@ become acquire, stores release, except ESP- and EBP-relative ones), then
 existing bundle. Use a new directory to rebuild. With `TMPDIR` set to writable
 scratch, run `python3 -B test_bundle.py` to check packaging on x86 Linux.
 
+`loopver.py` versions call-free loops on an `rl_guest_mt` flag (`version kernels.c kernels-v.c`, then build run.c with kernels-v.c; `RL_MT=0` runs the plain bodies) and counts how many ordered accesses sit in such loops (`stats`).
+
+These are recovered experiment assets. The lifted recipe above requires the
+historical `RELIFT_X86_TSO_POC` lowering, not provided by the current emitter.
+With `TMPDIR` set to a writable scratch directory, run `python3 -B test_native.py`
+on x86 Linux and `python3 -B test_loopver.py` on any host with a C compiler.
+
 `run.c` runs the lifted functions on host threads over one 4 GiB guest
 window, with no Linux guest layer. `matrix.sh` builds one harness per
 lowering (`relift/x86/abi.h`, `RL_X86_MO`). `unaligned.c` checks whether an
