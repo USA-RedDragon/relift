@@ -667,6 +667,43 @@ TEST(dma_stalls_the_cpu_and_completes_at_its_last_cycle)
     rl_ps1_destroy(m);
 }
 
+/** Two 4-word DMA windows have one 4-cycle CPU gap; the gap does not stall the CPU. */
+TEST(dma_chopping_delays_completion_irq_without_extra_cpu_stall)
+{
+    for (uint32_t chop = 0; chop <= 1; chop++) {
+        rl_ps1 *m = rl_ps1_create();
+        rl_sched *s = rl_sched_create(NULL);
+        CHECK(m && s);
+        rl_sched_cpu *k = rl_sched_add_cpu(s, 1);
+        CHECK(k);
+        rl_ps1_attach(m, s, k);
+        rl_ps1_dma_port p = {port_write, port_read, NULL, NULL, NULL};
+        rl_ps1_set_dma_port(m, 4, &p);
+        port_n = 0;
+        CHECK(rl_ps1_write(m, DPCR, 4, 0x076B4321u));
+        CHECK(rl_ps1_write(m, DICR, 4, (1u << 23) | (1u << 20)));
+        CHECK(rl_ps1_write(m, 0x1F8010C0u, 4, 0x2000));
+        CHECK(rl_ps1_write(m, 0x1F8010C4u, 4, 8));
+        uint64_t c0 = rl_sched_cycles(k);
+        CHECK(rl_ps1_write(m, 0x1F8010C8u, 4, 0x11220001u | (chop << 8)));
+        CHECK_EQ(rl_sched_cycles(k) - c0, 33u);
+        CHECK_EQ(port_n, 8u);
+        if (chop)
+            rl_sched_stall(k, 3);
+        rl_sched_run(k);
+        if (chop) {
+            CHECK_EQ(rl_ps1_irq_stat(m) & RL_PS1_IRQ_DMA, 0u);
+            CHECK_EQ(rd32(m, 0x1F8010C8u) & 0x01000000u, 0x01000000u);
+            rl_sched_stall(k, 1);
+            rl_sched_run(k);
+        }
+        CHECK_EQ(rl_ps1_irq_stat(m) & RL_PS1_IRQ_DMA, RL_PS1_IRQ_DMA);
+        CHECK_EQ(rd32(m, 0x1F8010C8u) & 0x01000000u, 0u);
+        rl_ps1_destroy(m);
+        rl_sched_destroy(s);
+    }
+}
+
 /** psx-spx GPU Timings: NTSC frames are 263 lines of 3413 video clocks at 53.693175 MHz; IRQ0 at each frame's end. */
 TEST(vblank_comes_at_the_ntsc_frame_rate)
 {

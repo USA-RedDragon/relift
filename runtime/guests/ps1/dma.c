@@ -11,9 +11,9 @@
  * psx-spx's per-channel rate ("DMA Transfer Rates"): per 100h words, 110h
  * cycles for MDEC, GPU and OTC, 420h for the SPU, 1400h for PIO, and for the
  * CD-ROM 1800h or 2800h by the DEV5 delay register (inferred: see
- * ps1_dma_cycles). Not modeled: the CPU running on
- * from its cache or scratchpad during a transfer, the GPU's pace in
- * SyncMode 1 (ps1-tests dma/chopping) and chopping.
+ * ps1_dma_cycles). SyncMode 0 chopping delays completion by the CPU windows;
+ * this does not interleave the moved words with CPU execution. CPU run-on
+ * from cache or scratchpad during a DMA window is not modeled.
  *
  * Facts: psx-spx "DMA Channels" and the hardware log of ps1-tests dma/otc-test
  * and dma/dpcr (MIT): OTC's CHCR keeps only bits 24, 28 and 30 with bit 1
@@ -134,6 +134,16 @@ static void finish(rl_sched *s, rl_event *e, uint64_t when)
     done(m, (uint32_t)(e - m->dma_event));
 }
 
+/** @brief Cycles the CPU gets between consecutive SyncMode 0 DMA windows. */
+static uint64_t chop_cpu_cycles(const rl_ps1 *m, uint32_t ch, uint64_t n)
+{
+    uint32_t c = m->dma[ch].chcr;
+    if (ch == 6 || !n || (c & 0x700u) != 0x100u)
+        return 0;
+    uint64_t words = 1ull << ((c >> 16) & 7u);
+    return ((n - 1u) / words) * (1ull << ((c >> 20) & 7u));
+}
+
 /** @brief n words of channel ch have moved: the CPU waits while the DMA holds the bus. */
 static void hold_bus(rl_ps1 *m, uint32_t ch, uint64_t n)
 {
@@ -156,7 +166,7 @@ static void took(rl_ps1 *m, uint32_t ch, uint64_t n)
         rl_sched_cancel(m->s, e);
     e->fire = finish;
     e->opaque = m;
-    rl_sched_post(m->s, e, rl_sched_now(m->k));
+    rl_sched_post(m->s, e, rl_sched_now(m->k) + chop_cpu_cycles(m, ch, n));
 }
 
 /** @brief The end of a transfer: CHCR's start bits clear, DICR's flag for the channel when its enable is set. */
