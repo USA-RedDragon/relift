@@ -431,6 +431,30 @@ mod tests {
     }
 
     #[test]
+    fn rgb565_expands_every_word_in_screen_order() {
+        let m = map(TF_RGB565, 256, 256);
+        let bytes: Vec<u8> = (0..=u16::MAX).flat_map(u16::to_be_bytes).collect();
+        let rgba = m.decode(&bytes, &[]).unwrap();
+        for y in 0..256 {
+            for x in 0..256 {
+                let tile = (y / 4 * 64 + x / 4) * 16;
+                let word = tile + y % 4 * 4 + x % 4;
+                let (r, g, b) = (word >> 11, (word >> 5) & 63, word & 31);
+                assert_eq!(
+                    px(&rgba, 256, x, y),
+                    [
+                        (r * 8 + r / 4) as u8,
+                        (g * 4 + g / 16) as u8,
+                        (b * 8 + b / 4) as u8,
+                        255
+                    ],
+                    "({x}, {y}), RGB565 word {word:#06x}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn rgb5a3_has_two_modes() {
         let m = map(TF_RGB5A3, 4, 4);
         let mut b = vec![0u8; 32];
