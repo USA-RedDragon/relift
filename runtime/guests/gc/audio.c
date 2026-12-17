@@ -131,7 +131,7 @@ void rl_gc_dsp_write(rl_gc *m, uint32_t offset, uint16_t v)
     case 0x5016: return;
     case 0x501a: v &= 0x7ff; break;
     case 0x503a: return;
-    case 0x5030:
+    case 0x5030: v &= m->model == RL_GC_WII ? 0x1fff : 0x03ff; break;
     case 0x5020:
     case 0x5024: v &= 0x3ff; break;
     case 0x5028: v &= 0x83ff; break;

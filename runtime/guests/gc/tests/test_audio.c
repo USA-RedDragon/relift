@@ -141,6 +141,29 @@ TEST(gc_aid_latches_a_buffer_and_reloads_the_next_on_block_completion)
     rl_audio_set_backend(NULL);
 }
 
+TEST(wii_aid_keeps_mem2_address_bits_when_programmed_and_reloaded)
+{
+    rl_gc *m = rl_gc_create_model(RL_GC_WII);
+    CHECK(m != NULL);
+    rl_audio_set_backend(rl_audio_null_backend());
+    rl_gc_write(m, DSP + 0x30, 4, 0x9000021f);
+    CHECK_EQ(rl_gc_read(m, DSP + 0x30, 4), 0x10000200);
+    rl_gc_write(m, DSP + 0x36, 2, 0x8002);
+    CHECK_EQ(m->aid_addr, 0x10000200);
+    CHECK(rl_gc_ram(m, m->aid_addr, 32) == m->mem2 + 0x200);
+    rl_gc_write(m, DSP + 0x30, 2, 0xd3ff);
+    rl_gc_write(m, DSP + 0x32, 2, 0xffef);
+    CHECK_EQ(rl_gc_read(m, DSP + 0x30, 4), 0x13ffffe0);
+    CHECK_EQ(m->aid_addr, 0x10000200); /* the active buffer remains latched */
+    rl_gc_set_now(m, rl_gc_ticks(m, 10116));
+    CHECK_EQ(m->aid_addr, 0x10000220);
+    rl_gc_set_now(m, rl_gc_ticks(m, 20232));
+    CHECK_EQ(m->aid_addr, 0x13ffffe0);
+    CHECK(rl_gc_ram(m, m->aid_addr, 32) == m->mem2 + RL_GC_MEM2_SIZE - 32);
+    rl_gc_destroy(m);
+    rl_audio_set_backend(NULL);
+}
+
 TEST(gc_aram_transfers_both_ways_and_interrupts_after_the_last_line)
 {
     rl_gc *m = rl_gc_create();
