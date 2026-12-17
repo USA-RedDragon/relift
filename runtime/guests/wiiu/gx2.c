@@ -24,6 +24,7 @@
  */
 #include "gx2.h"
 #include <relift/finish.h>
+#include <relift/pacing.h>
 #include "gx2_gpu.h"
 
 #include "png.h"
@@ -483,6 +484,7 @@ typedef struct scan {
 static scan g_tv, g_drc;
 static uint32_t g_swaps, g_flips, g_swap_interval = 1;
 static uint64_t g_t0, g_last_flip_ns;
+static const uint64_t vsync_period_ns = 1000000000ull / 60;
 static uint32_t g_draws, g_draws_logged;
 static uint32_t g_alloc_fn, g_free_fn;
 
@@ -1000,8 +1002,7 @@ static uint64_t gx2_swap_status(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
     pthread_mutex_lock(&g_lock);
-    uint64_t now = now_ns(), period = 1000000000ull / 60;
-    uint64_t vs = g_t0 + (now - g_t0) / period * period;
+    uint64_t vs = rl_pacing_period_boundary_ns(g_t0, now_ns(), vsync_period_ns, false);
     if (arg(c, 0))
         st(arg(c, 0), g_swaps);
     if (arg(c, 1))
@@ -1027,9 +1028,9 @@ static uint64_t gx2_wait_vsync(rl_ctx *c, uint8_t *mem)
     const char *v = getenv("RELIFT_WIIU_VSYNC");
     if (v && strcmp(v, "free") == 0)
         return c->lr;
-    uint64_t period = 1000000000ull / 60, now = now_ns();
-    uint64_t next = g_t0 + ((now - g_t0) / period + 1) * period;
-    struct timespec ts = {(time_t)((next - now) / 1000000000ull), (long)((next - now) % 1000000000ull)};
+    uint64_t now = now_ns();
+    uint64_t wait_ns = rl_pacing_period_boundary_ns(g_t0, now, vsync_period_ns, true) - now;
+    struct timespec ts = {(time_t)(wait_ns / 1000000000ull), (long)(wait_ns % 1000000000ull)};
     nanosleep(&ts, NULL);
     return c->lr;
 }

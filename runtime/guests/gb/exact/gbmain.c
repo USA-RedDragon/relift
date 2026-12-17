@@ -12,6 +12,7 @@
 #include "sm83.h"
 
 #include <relift/audio.h>
+#include <relift/pacing.h>
 #include <relift/ports.h>
 #include <relift/settings.h>
 #include <relift/touchpad.h>
@@ -35,7 +36,6 @@ extern const rl_touchpad_guest *rl_gb_touchpad(void);
 #define FRAME_NS 16742706ull
 #define SAVE_EVERY 600u
 #define AUDIO_CHUNK 2048u
-#define AUDIO_AHEAD (3u * RLGBD_AUDIO_RATE / 60u)
 
 static const struct {
     const char *name;
@@ -242,9 +242,10 @@ static void save_if_asked(host *H)
 
 static void audio_pace(host *H)
 {
-    while (!__atomic_load_n(&H->quit, __ATOMIC_ACQUIRE) && rl_audio_queued(H->out) > AUDIO_AHEAD) {
+    uint64_t wait_ns;
+    while ((wait_ns = rl_pacing_audio_wait(__atomic_load_n(&H->quit, __ATOMIC_ACQUIRE), H->out, RLGBD_AUDIO_RATE))) {
         save_if_asked(H);
-        struct timespec d = {0, 1000000L};
+        struct timespec d = {(time_t)(wait_ns / 1000000000ull), (long)(wait_ns % 1000000000ull)};
         nanosleep(&d, NULL);
     }
 }
@@ -276,12 +277,9 @@ static void on_frame(host *H)
     if (H->win && H->out) {
         audio_pace(H);
     } else if (H->win) {
-        uint64_t t = now_ns();
-        if (!H->next_ns || t > H->next_ns + 4 * FRAME_NS)
-            H->next_ns = t;
-        H->next_ns += FRAME_NS;
-        if (H->next_ns > t) {
-            struct timespec d = {(time_t)((H->next_ns - t) / 1000000000ull), (long)((H->next_ns - t) % 1000000000ull)};
+        uint64_t wait_ns = rl_pacing_frame_wait_ns(&H->next_ns, now_ns(), FRAME_NS);
+        if (wait_ns) {
+            struct timespec d = {(time_t)(wait_ns / 1000000000ull), (long)(wait_ns % 1000000000ull)};
             nanosleep(&d, NULL);
         }
     }

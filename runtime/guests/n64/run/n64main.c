@@ -12,6 +12,7 @@
 #include "hostlib.h"
 
 #include <relift/audio.h>
+#include <relift/pacing.h>
 #include <relift/ports.h>
 #include <relift/post.h>
 #include <relift/settings.h>
@@ -339,12 +340,9 @@ static void on_frame(void *user, rl_n64 *m)
             rl_n64_scanout_shown(H->run.m, H->w, H->h, &sw, &sh);
             rl_window_present_rgb_shown(H->win, H->rgb, H->w, H->h, sw, sh);
         }
-        uint64_t t = now_ns();
-        if (!H->next_ns || t > H->next_ns + 4 * span)
-            H->next_ns = t;
-        H->next_ns += span;
-        if (H->next_ns > t)
-            rl_sleep_ns(H->next_ns - t);
+        uint64_t wait_ns = rl_pacing_frame_wait_ns(&H->next_ns, now_ns(), span);
+        if (wait_ns)
+            rl_sleep_ns(wait_ns);
     }
     if ((H->stop_frames && H->frames >= H->stop_frames) || __atomic_load_n(&H->quit, __ATOMIC_ACQUIRE)) {
         H->stop = true;

@@ -11,6 +11,7 @@
 #include "cpu.h"
 
 #include <relift/audio.h>
+#include <relift/pacing.h>
 #include <relift/ports.h>
 #include <relift/settings.h>
 #include <relift/touchpad.h>
@@ -57,7 +58,6 @@ typedef struct host {
 } host;
 
 #define AUDIO_CHUNK 1024u
-#define AUDIO_AHEAD (3u * RL_GBA_AUDIO_RATE / 60u)
 
 static uint64_t now_ns(void)
 {
@@ -285,15 +285,14 @@ static void on_frame(void *user, const uint16_t *pixels, uint64_t when)
     if (H->win) {
         rl_gba_present(H->win, pixels);
         if (H->out) {
-            while (!__atomic_load_n(&H->quit, __ATOMIC_ACQUIRE) && rl_audio_queued(H->out) > AUDIO_AHEAD)
-                rl_sleep_ns(1000000ull);
+            uint64_t wait_ns;
+            while ((wait_ns = rl_pacing_audio_wait(__atomic_load_n(&H->quit, __ATOMIC_ACQUIRE), H->out,
+                                                   RL_GBA_AUDIO_RATE)))
+                rl_sleep_ns(wait_ns);
         } else {
-            uint64_t t = now_ns();
-            if (!H->next_ns || t > H->next_ns + 4 * FRAME_NS)
-                H->next_ns = t;
-            H->next_ns += FRAME_NS;
-            if (H->next_ns > t)
-                rl_sleep_ns(H->next_ns - t);
+            uint64_t wait_ns = rl_pacing_frame_wait_ns(&H->next_ns, now_ns(), FRAME_NS);
+            if (wait_ns)
+                rl_sleep_ns(wait_ns);
         }
     }
     if ((H->stop_frames && H->frames >= H->stop_frames) || __atomic_load_n(&H->quit, __ATOMIC_ACQUIRE)) {
