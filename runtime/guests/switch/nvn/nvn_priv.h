@@ -1000,6 +1000,12 @@ uint32_t nvn_gate_pause(void);
  * (12: the maker never got a place). Leaves its two threads stalled on failure: a test only.
  */
 int nvn_pipe_claim_check(uint32_t limit_ms);
+/**
+ * @brief Test hook: a thread preparing a replay range neither claims a pipeline no one made nor waits for one being
+ * made (it gets none and its range fails), and leaves nothing claimed or failed, so the replay thread makes it. 0 when
+ * so, else the step that failed.
+ */
+int nvn_pipe_range_claim_check(void);
 /** @brief Takes back the place nvn_gate_pause gave up, waiting at the gate like nvn_gate_enter; 0 does nothing. */
 void nvn_gate_resume(uint32_t depth);
 /** @brief How long, in ms, a compile that is alone at the gate waits for memory before it runs anyway (default 2000). */

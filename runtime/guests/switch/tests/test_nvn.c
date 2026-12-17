@@ -101,6 +101,16 @@ TEST(nvn_warm_gate_lets_a_compile_finish_that_a_waiting_worker_needs)
     nvn_gate_set_lone_wait(2000);
 }
 
+/**
+ * A thread preparing a replay range takes only pipelines already made: one nobody made, or one being made, fails its
+ * range without being claimed or waited for, so a make the worker could not do is never recorded as failed (in
+ * Scarlet's battle that record made the replay thread stop: "an earlier make of the same pipeline or library failed").
+ */
+TEST(nvn_a_range_worker_never_claims_or_waits_for_a_pipeline)
+{
+    CHECK_EQ(nvn_pipe_range_claim_check(), 0);
+}
+
 TEST(nvn_warm_gate_fit_counts_what_running_compiles_will_still_take)
 {
     uint64_t G = 1ull << 30;
