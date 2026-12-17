@@ -1825,3 +1825,51 @@ TEST(nvn_a_range_worker_stages_a_draw_when_the_mirrors_have_nothing_to_sync)
     CHECK(j.why == NULL);
     nvn_vk_rctx_free(j.rc);
 }
+
+typedef struct {
+    nvn_rctx *rc;
+    const char *why;
+} mark_job;
+
+static void *mark_worker(void *arg)
+{
+    mark_job *j = arg;
+    nvn_vk_rctx_use(j->rc);
+    nvn_vk_mark_write_range(0x5000000, 64);
+    nvn_vk_rctx_use(NULL);
+    nvn_vk_rctx_failed(j->rc, &j->why);
+    return NULL;
+}
+
+/**
+ * The batch's write marks are the replay thread's: a thread preparing a range logs the guest writes it marks and
+ * leaves the batch's marks as they were (a refused range leaves nothing behind); joining the range makes them.
+ */
+TEST(nvn_a_range_worker_leaves_the_batchs_write_marks_alone)
+{
+    RECORDING(c, heap, cb);
+    (void)cb;
+    if (!nvn_vk_ready()) {
+        CHECK(!getenv("RELIFT_VK_REQUIRE"));
+        printf("  skipped: no host Vulkan device\n");
+        return;
+    }
+    replay r = { .c = c, .mem = t_mem() };
+    CHECK(nvn_vk_begin(&r));
+    CHECK(!nvn_vk_recording_writes(0x5000000, 64));
+    static mark_job j;
+    memset(&j, 0, sizeof j);
+    j.rc = nvn_vk_rctx_new();
+    CHECK(j.rc != NULL);
+    nvn_vk_rctx_copy(j.rc, NULL);
+    pthread_t th;
+    CHECK_EQ(pthread_create(&th, NULL, mark_worker, &j), 0);
+    pthread_join(th, NULL);
+    CHECK(j.why == NULL);
+    CHECK(!nvn_vk_recording_writes(0x5000000, 64));
+    nvn_vk_rctx_join_marks(j.rc);
+    CHECK(nvn_vk_recording_writes(0x5000000, 64));
+    CHECK(nvn_vk_flush(&r));
+    nvn_vk_rctx_free(j.rc);
+    (void)heap;
+}
