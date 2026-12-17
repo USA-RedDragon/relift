@@ -60,6 +60,13 @@ void rl_gxvk_destroy(rl_gxvk *g);
 bool rl_gxvk_sync(rl_gxvk *g);
 /** @brief Fills s with the renderer's draw and copy callbacks (user = g); PE callbacks are left NULL for the machine. */
 void rl_gxvk_sink(rl_gxvk *g, rlfl_sink *s);
+/** Optional typed sink. The owner installs it on one matching front end and
+ * unregisters it before renderer teardown. Rebind MEM1/2 on every binding change. */
+rlfl_texture_views_v1 rl_gxvk_views(rl_gxvk *g);
+/** Publish a complete tight MEM1 RGB565 view and its exact preconverted RGBA8
+ * pixels (4 * width * height). Caller certifies copy eligibility and current
+ * frontend epoch. Pixels are copied before return. False leaves no live token. */
+bool rl_gxvk_publish(rl_gxvk *g, const rlfl_view_key_v1 *key, const uint8_t *rgba);
 /** @brief The sink's draw callback (user is the rl_gxvk). */
 void rl_gxvk_draw(void *user, const rlfl_draw *d);
 /** @brief Update the EFB access format even when no triangle survived setup. */
