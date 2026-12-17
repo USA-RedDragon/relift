@@ -1486,7 +1486,7 @@ TEST(romfs_system_data_by_data_id_from_the_imported_archive_or_a_stop)
     tc_obj a;
     image ia;
     char sys[512], dir[700];
-    const uint64_t id = 0x0100000000000823ull; /* NgWord2, the archive Scarlet's name check opens */
+    const uint64_t id = 0x0100000000000823ull; /* NgWord2, the system name-filter archive */
     CHECK(rl_fs_is_system_data(id));
     CHECK(!rl_fs_is_system_data(0x0100000000001003ull));
     CHECK(!strcmp(rl_fs_system_data_name(id), "NgWord2"));

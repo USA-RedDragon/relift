@@ -3790,7 +3790,7 @@ void nvn_draw_cond_report(double frames)
 
 /**
  * @brief Whether a samples-passed condition is decided on the device, with no wait (on; with the early hand-off of
- * recorded work it measured 19.6 ms a frame against 21.6 on Ocarina's house). RELIFT_NVN_COND_GPU=0 waits, for a
+ * recorded work it measured 19.6 ms a frame against 21.6 in one indoor scene). RELIFT_NVN_COND_GPU=0 waits, for a
  * measurement; check decides both ways and compares.
  */
 static int cond_gpu_mode(void)
@@ -5518,8 +5518,9 @@ static int draw_mesh(replay *r, uint32_t first, uint32_t count, mesh_ind *ind)
 }
 
 /**
- * @brief Whether indirect mesh draws run on the device (RELIFT_NVN_MESH_GPU_INDIRECT=1; off by default: measured on
- * Ocarina it cost 0.9 ms a present, its copies end the render pass; per draw, so an A/B switches within a run).
+ * @brief Whether indirect mesh draws run on the device (RELIFT_NVN_MESH_GPU_INDIRECT=1; off by default: it cost
+ * 0.9 ms a present in one measured workload, and its copies end the render pass; per draw, so an A/B switches
+ * within a run).
  */
 static bool mesh_gpu_indirect_on(void)
 {

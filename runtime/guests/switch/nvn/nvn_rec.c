@@ -27,9 +27,9 @@
  * Only the threads that record the batch (the one that began it, and those holding the layer's lock) encode or
  * wait; any other thread's calls are made at once, as they were.
  *
- * It was off by default once: an early Ocarina measurement found it cost 0.3 ms a present, before a texture slot's
+ * It was off by default once: an early measurement found it cost 0.3 ms a present, before a texture slot's
  * replaced views stopped draining it at each rebind. Measured since on the same binary in one run (in-run A/B r1/r2,
- * Link's house on downstairs' RTX 3070, 240 s, frame attribution off): frame -1.48 ms [-1.70, -1.25] a present over
+ * one indoor scene on an RTX 3070, 240 s, frame attribution off): frame -1.48 ms [-1.70, -1.25] a present over
  * 37 pairs, mean 21.70 -> 20.31 ms, p95 30.7 -> 29.0 ms; on the RTX 3090 (tlrec1, 82 pairs) -0.30 ms [-0.51, -0.07].
  *
  * The switch is read when a batch begins, so an A/B (RELIFT_NVN_AB=RELIFT_NVN_RECORDER:30) flips it between

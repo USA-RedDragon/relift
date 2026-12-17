@@ -533,7 +533,7 @@ const char *rl_fs_system_data_name(uint64_t id)
         uint64_t id;
         const char *name;
     } names[] = {
-        /* switchbrew Title list; 0823 confirmed by Scarlet's name check (its profanity filter opens it) */
+        /* switchbrew Title list; one observed profanity filter also opens 0823 */
         { 0x0100000000000806ull, "NgWord" },
         { 0x010000000000080eull, "TimeZoneBinary" },
         { 0x0100000000000823ull, "NgWord2" },

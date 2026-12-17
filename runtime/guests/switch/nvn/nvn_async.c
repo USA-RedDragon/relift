@@ -516,7 +516,7 @@ void nvn_async_drain(void)
     pthread_mutex_lock(&A.mu);
     /* Only the items posted before the call: work another thread posts while it waits cannot be something the call
      * needs (it was not queued when the call began), and chasing it made drains with ~1 ms queued wait 19-25 ms
-     * (Scarlet, drain-why d5: 110-115 items posted during each wait). */
+     * (in one measured workload, 110-115 items were posted during each wait). */
     uint64_t posted0 = A.posted;
     if (why)
         queue_census(&ah);

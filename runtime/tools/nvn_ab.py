@@ -12,8 +12,8 @@ was biased. This tool:
   * takes a trimmed mean per block (first present, the flip, dropped; 10% cut from the top),
   * signs each pair's difference as on-minus-off (order inside the pair does not matter),
   * subtracts nothing by guesswork: with the runtime's random pair order drift enters pairs with random sign and
-    averages out, and the interval comes from a a moving-block bootstrap over the pair differences (the second block of a pair
-    is about 1 ms cheaper in Ocarina's house, the 30-present cycle puts its spike in the first block, so the pair
+    averages out, and the interval comes from a moving-block bootstrap over the pair differences (the second block of a pair
+    was about 1 ms cheaper in one measured indoor scene, the 30-present cycle puts its spike in the first block, so the pair
     differences are wide: that width is real and is kept; --stratify removes it but under-covers),
   * refuses to claim precision for a fixed order: if every pair has the same order the CSV is flagged biased and the
     interval is widened by the worst-case drift term (half the 90th-percentile step between adjacent block means).
