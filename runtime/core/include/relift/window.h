@@ -154,6 +154,8 @@ RL_RUNTIME_API void rl_window_set_quit_grace(uint32_t ms);
  * body runs on the calling thread and rl_window_backend_current is NULL.
  */
 RL_RUNTIME_API int rl_window_main(int (*body)(void *arg), void *arg);
+/** @brief Like rl_window_main, but read ahead the image containing code instead of body; 0 skips read-ahead. */
+RL_RUNTIME_API int rl_window_main_with_code(int (*body)(void *arg), void *arg, uintptr_t code);
 
 /**
  * @brief Shows an RGB888 frame in w through the backend's present_rgb; returns false when the backend has none.

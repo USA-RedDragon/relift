@@ -782,6 +782,20 @@ static bool wants_hook(const rl_switch_program *p, const rl_switch_hook *h)
     return false;
 }
 
+/* Static units are emitted into the program even when this loader is in a shared runtime. */
+static uintptr_t lifted_code(const rl_switch_program *p)
+{
+    if (p && p->units)
+        for (uint32_t i = 0; i < p->unit_count; ++i) {
+            const rl_unit *unit = p->units[i];
+            if (unit && unit->fns)
+                for (uint32_t j = 0; j < unit->fn_count; ++j)
+                    if (unit->fns[j].fn)
+                        return (uintptr_t)unit->fns[j].fn;
+        }
+    return 0;
+}
+
 int rl_switch_main(const rl_switch_program *p, int argc, char **argv)
 {
 #if defined(_WIN32)
@@ -808,7 +822,7 @@ int rl_switch_main(const rl_switch_program *p, int argc, char **argv)
         rl_log(RL_LOG_INFO, "loader", "hook %s turned on by the program's symbols", h->name ? h->name : "?");
     }
     rl_window_quit_on_signals();
-    int ret = g_nhooks ? rl_window_main(run_program, &a) : run_program(&a);
+    int ret = g_nhooks ? rl_window_main_with_code(run_program, &a, lifted_code(p)) : run_program(&a);
     while (g_nhooks > base)
         g_hooks[--g_nhooks] = NULL;
     return ret;

@@ -12,6 +12,10 @@
 #include "crash.h"
 
 #include <dirent.h>
+#if defined(__linux__) && !defined(__ANDROID__)
+#include <dlfcn.h>
+#include <link.h>
+#endif
 #include <pthread.h>
 #include <sched.h>
 #include <stdlib.h>
@@ -825,6 +829,53 @@ TEST(core_dev_miss_without_a_server_says_why)
 #endif
     rl_thread_free(t);
 }
+
+#if defined(__linux__) && !defined(__ANDROID__)
+#include "prefetch.h"
+
+typedef struct prefetch_fixture {
+    uintptr_t code;
+    uint64_t size, footprint;
+    bool shared;
+} prefetch_fixture;
+
+static int prefetch_fixture_segment(struct dl_phdr_info *info, size_t size, void *opaque)
+{
+    (void)size;
+    prefetch_fixture *f = opaque;
+    for (int i = 0; i < info->dlpi_phnum; ++i) {
+        const ElfW(Phdr) *p = &info->dlpi_phdr[i];
+        uintptr_t start = info->dlpi_addr + p->p_vaddr;
+        if (p->p_type == PT_LOAD && (p->p_flags & PF_X) && f->code >= start && f->code - start < p->p_filesz) {
+            f->size = p->p_filesz;
+            f->footprint = p->p_memsz;
+            f->shared = *info->dlpi_name != '\0';
+            return 1;
+        }
+    }
+    return 0;
+}
+
+TEST(core_prefetch_uses_the_right_image_and_respects_headroom)
+{
+    void *lib_fn = dlsym(RTLD_DEFAULT, "fgetc");
+    CHECK(lib_fn != NULL);
+    const uintptr_t code[] = { (uintptr_t)&core_prefetch_uses_the_right_image_and_respects_headroom,
+                               (uintptr_t)lib_fn };
+    bool stop = false;
+    for (unsigned i = 0; i < 2; ++i) {
+        prefetch_fixture f = { .code = code[i] };
+        CHECK_EQ(dl_iterate_phdr(prefetch_fixture_segment, &f), 1);
+        CHECK_EQ(f.shared, i != 0);
+        CHECK(f.size > 0);
+        CHECK_EQ(rl_prefetch_image(f.code, 4 * f.footprint - 1, &stop), 0);
+        CHECK_EQ(rl_prefetch_image(f.code, 4 * f.footprint, &stop), f.size);
+    }
+    CHECK_EQ(rl_prefetch_image((uintptr_t)&stop, UINT64_MAX, &stop), 0);
+    stop = true;
+    CHECK_EQ(rl_prefetch_image(code[0], UINT64_MAX, &stop), 0);
+}
+#endif
 
 TEST(core_pending_and_fatal_reports)
 {
