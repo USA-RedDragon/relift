@@ -942,6 +942,8 @@ typedef struct nvn_xfb_draw {
     const struct nvn_module *mem;
     uint32_t slots;
     uint64_t scratch;
+    /** @brief The memory path's instances (0 is 1): the scratch holds slots records for each, instance 0 first. */
+    uint32_t instances;
 } nvn_xfb_draw;
 
 /** @brief Sets a queue's draw state to the GPU's state before any command (nvn_vk.c). */
