@@ -114,9 +114,11 @@ static void gp0_command(rl_ps1 *m, const uint32_t *w, uint32_t n)
     /* coverage: ps1/modes gp0.E6 */
     else if (op == 0xE6)
         g->stat = (g->stat & ~(3u << 11)) | ((w[0] & 3u) << 11);
-    else if (op == 0x1F)
+    else if (op == 0x1F) {
         /* coverage: ps1/modes gp0.1F */
         g->stat |= 1u << 24;
+        rl_ps1_irq_raise(m, RL_PS1_IRQ_GPU);
+    }
     if (op == 0xE1)
         g->flip = (w[0] >> 12) & 3u;
     if ((op >> 5) == 6) {
