@@ -259,9 +259,12 @@ fn write_class(
     );
     let mut ok = Vec::new();
     for e in encs.iter().filter(|e| e.class == class) {
-        match stage::template::<Mips>(m, e) {
-            Ok(t) => {
-                s.push_str(&flat::flatten(&t));
+        let shard_cop2 = p.name == "r3000a" && e.name == "Cop2";
+        match stage::template::<Mips>(m, e)
+            .and_then(|t| flat::flatten(&t, shard_cop2).map_err(str::to_owned))
+        {
+            Ok(code) => {
+                s.push_str(&code);
                 s.push('\n');
                 ok.push(e.name.clone());
             }
@@ -269,8 +272,13 @@ fn write_class(
         }
     }
     for t in relift_sail::outline::take::<Mips>() {
-        s.push_str(&flat::flatten(&t));
-        s.push('\n');
+        match flat::flatten(&t, false) {
+            Ok(code) => {
+                s.push_str(&code);
+                s.push('\n');
+            }
+            Err(err) => fails.push(("outlined helper".into(), err.into())),
+        }
     }
     s.push_str("/// The generated template of `enc`, if there is one.\npub(crate) fn template(enc: Encoding) -> Option<GenFn> {\n    Some(match enc {\n");
     for n in &ok {
