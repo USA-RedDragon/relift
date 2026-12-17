@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_xfb.c
  * @brief NVN transform feedback on the host device, as the NVN2 driver programs the console's GPU (SDK 22 driver
@@ -51,10 +52,10 @@ static void put_word(replay *r, uint64_t at, uint32_t v)
     if (nvn_replay_writes_on()) {
         uint8_t b[4];
         rl_st32(b, 0, v);
-        nvn_replay_write(NVN_RW_XFB, r->mem, at, b, sizeof b);
+        nvn_replay_write(NVN_RW_XFB, nvn_guest(r->mem), at, b, sizeof b);
         return;
     }
-    nvn_st32(r->mem, at, v);
+    nvn_st32(nvn_guest(r->mem), at, v);
 }
 
 /** @brief Whether the queue's counter buffer exists (made the first time a capture begins). */
@@ -92,22 +93,27 @@ static int control_word(replay *r, uint64_t control, uint32_t k, uint64_t *at)
     return RL_OK;
 }
 
-/** @brief Control buffers whose word 0 a device-side Begin wrote (guest address, stride), most recent first. */
+/** @brief Control buffers whose word 0 a device-side Begin wrote (GPU address, guest address, stride), most recent first. */
 #define STRIDES 16u
-static struct { uint64_t control; uint32_t stride; } strides[STRIDES];
+static struct { uint64_t control, guest; uint32_t stride; } strides[STRIDES];
+static bool have_strides;
 static pthread_mutex_t strides_mu = PTHREAD_MUTEX_INITIALIZER;
 
 void nvn_xfb_stride_note(uint64_t control, uint32_t stride)
 {
+    uint64_t guest = nvn_gpu_guest(control);
     pthread_mutex_lock(&strides_mu);
     uint32_t at = STRIDES - 1;
     for (uint32_t i = 0; i < STRIDES; i++)
-        if (strides[i].stride && strides[i].control == control) {
+        if (strides[i].control == control) {
             at = i;
             break;
         }
     memmove(&strides[1], &strides[0], at * sizeof strides[0]);
     strides[0].control = control;
+    strides[0].guest = guest;
+    if (stride)
+        __atomic_store_n(&have_strides, true, __ATOMIC_RELEASE);
     strides[0].stride = stride; /* 0: no stride is known for the buffer */
     pthread_mutex_unlock(&strides_mu);
 }
@@ -134,10 +140,31 @@ void nvn_xfb_stride_release(uint64_t gpu, uint64_t size)
     pthread_mutex_unlock(&strides_mu);
 }
 
+/* The GPU consumes word 1 in order but the draw bakes word 0 into the command. Invalidate by guest bytes
+ * (including aliases and partial writes), not by batch: Begin itself is a write and seeds the cache afterwards. */
+void nvn_xfb_stride_written(uint64_t guest, uint64_t size)
+{
+    if (!size || !__atomic_load_n(&have_strides, __ATOMIC_ACQUIRE))
+        return;
+    pthread_mutex_lock(&strides_mu);
+    bool any = false;
+    for (uint32_t i = 0; i < STRIDES; i++) {
+        if (strides[i].guest - guest < size || guest - strides[i].guest < 4)
+            strides[i].stride = 0;
+        any |= strides[i].stride != 0;
+    }
+    if (!any)
+        __atomic_store_n(&have_strides, false, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&strides_mu);
+}
+
 void nvn_xfb_stride_forget_all(void)
 {
+    if (!__atomic_load_n(&have_strides, __ATOMIC_ACQUIRE))
+        return;
     pthread_mutex_lock(&strides_mu);
     memset(strides, 0, sizeof strides);
+    __atomic_store_n(&have_strides, false, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&strides_mu);
 }
 
@@ -253,6 +280,7 @@ void nvn_xfb_report(double frames)
 static int begin(replay *r, uint64_t control)
 {
     nvn_gfx *st = r->st;
+    st->xfb.at_start = true;
     int rc = shadow_stride(r);
     if (rc != RL_OK)
         return rc;
@@ -273,7 +301,7 @@ static int begin(replay *r, uint64_t control)
             uint32_t v = st->xfb.stride0;
             VK(vkCmdUpdateBuffer)(g.cb, cbuf, coff, 4, &v);
             nvn_mirror_written_by(control, 4, NVN_MW_XFB);
-            nvn_vk_mark_write_range(at, 4);
+            nvn_notify_write(at, 4, NVN_WRITE_DEVICE, NULL);
             nvn_xfb_stride_note(control, v);
         }
         nvn_vk_barrier(g.cb);
@@ -300,36 +328,47 @@ static int stop(replay *r, uint64_t control)
         return RL_OK;
     VkBuffer cbuf;
     VkDeviceSize coff;
+    /* Words 1..4 form one result. Resolve the whole vector before either
+     * path can write, invalidate older reports or wait for the device. */
+    const uint64_t size = 4u * NVN_XFB_BUFFERS;
+    if (control > UINT64_MAX - 4 - size)
+        return RL_OK;
+    if (!nvn_gpu_mapped(control + 4, size))
+        return nvn_vk_stop(r, "transform feedback count vector at 0x%llx is in no pool",
+                           (unsigned long long)(control + 4));
     uint64_t at;
-    int rc = control_word(r, control, 1, &at);
-    if (rc == RL_OK && (rc = control_word(r, control, NVN_XFB_BUFFERS, &at)) != RL_OK)
-        return rc;
+    if (!nvn_guest_range(nvn_guest(r->mem), nvn_gpu_guest(control + 4), size, &at))
+        return RL_OK;
     if (on_device(r, control, &cbuf, &coff)) {
         /* each buffer's byte count to words 1 to 4 when the GPU gets here, after the capturing draws before */
         if (!begin_move(r, cbuf))
             return nvn_vk_stop(r, "the host device failed a submit");
+
         nvn_vk_barrier(g.cb);
         VkBufferCopy cp = { 0, coff + 4, 4u * NVN_XFB_BUFFERS };
         VK(vkCmdCopyBuffer)(g.cb, st->xfb.counters.buf, cbuf, 1, &cp);
         nvn_mirror_written_by(control + 4, 4u * NVN_XFB_BUFFERS, NVN_MW_XFB);
-        nvn_vk_mark_write_range(nvn_gpu_guest(control + 4), 4u * NVN_XFB_BUFFERS);
+        nvn_notify_write(at, size, NVN_WRITE_DEVICE, NULL);
         nvn_vk_barrier(g.cb);
         return RL_OK;
     }
-    rc = settle(r);
+    int rc = settle(r);
+    if (rc != RL_OK)
+        return rc;
     uint32_t counters[NVN_XFB_BUFFERS];
-    if (rc == RL_OK && !nvn_vk_read_bytes(counters, st->xfb.counters.map, sizeof counters))
+    if (!nvn_vk_read_bytes(counters, st->xfb.counters.map, sizeof counters))
         return nvn_vk_stop(r, "transform feedback counters unavailable");
-    for (uint32_t i = 0; rc == RL_OK && i < NVN_XFB_BUFFERS; i++) {
-        if ((rc = control_word(r, control, 1 + i, &at)) == RL_OK)
-            put_word(r, at, counters[i]);
-    }
-    return rc;
+    if (nvn_replay_writes_on())
+        nvn_replay_write(NVN_RW_XFB, (nvn_guest_view){ 0 }, at, counters, size);
+    else
+        nvn_copy((nvn_guest_view){ 0 }, at, counters, size);
+    return RL_OK;
 }
 
 static int resume(replay *r, uint64_t control)
 {
     nvn_gfx *st = r->st;
+    st->xfb.at_start = false;
     if (!counters(st))
         return nvn_vk_stop(r, "cannot make the transform feedback counters");
     VkBuffer cbuf;
@@ -339,12 +378,24 @@ static int resume(replay *r, uint64_t control)
     if (rc == RL_OK && (rc = control_word(r, control, NVN_XFB_BUFFERS, &at)) != RL_OK)
         return rc;
     if (on_device(r, control, &cbuf, &coff)) {
-        /* the counts come from words 1 to 4 as they are when the GPU gets here */
-        if (!begin_move(r, cbuf))
+        /* Resume consumes counts, not a write to suppress. Never read a payload from
+         * the device buffer while its host-side publisher may still be writing it. */
+        uint32_t words[NVN_XFB_BUFFERS];
+        unsigned mask;
+        if (!nvn_counters_read_words(r, nvn_gpu_guest(control + 4), NVN_XFB_BUFFERS, words, &mask) ||
+            !begin_move(r, cbuf))
             return nvn_vk_stop(r, "the host device failed a submit");
         nvn_vk_barrier(g.cb);
-        VkBufferCopy cp = { coff + 4, 0, 4u * NVN_XFB_BUFFERS };
-        VK(vkCmdCopyBuffer)(g.cb, cbuf, st->xfb.counters.buf, 1, &cp);
+        for (unsigned i = 0, end; i < NVN_XFB_BUFFERS; i = end) {
+            end = i + 1;
+            while (end < NVN_XFB_BUFFERS && !(((mask >> i) ^ (mask >> end)) & 1))
+                end++;
+            VkBufferCopy cp = { coff + 4 + 4 * i, 4 * i, 4 * (end - i) };
+            if (mask & (1u << i))
+                VK(vkCmdUpdateBuffer)(g.cb, st->xfb.counters.buf, cp.dstOffset, cp.size, words + i);
+            else
+                VK(vkCmdCopyBuffer)(g.cb, cbuf, st->xfb.counters.buf, 1, &cp);
+        }
         nvn_vk_barrier(g.cb);
         st->xfb.on = true;
         return RL_OK;
@@ -368,6 +419,27 @@ static int bind(replay *r, uint32_t i, uint64_t addr, uint64_t size)
     return RL_OK;
 }
 
+/** @brief Shared by the CPU path and draws demoted after inspecting the graphics programs. */
+int nvn_xfb_read_count(replay *r, uint64_t w0, uint64_t w1, uint32_t *count)
+{
+    uint32_t words[2];
+    for (unsigned i = 0; i < 2; i++) {
+        uint64_t at = i ? w1 : w0;
+        unsigned mask;
+        if (!nvn_counters_read_words(r, at, 1, &words[i], &mask))
+            return nvn_vk_stop(r, "the host device failed a submit");
+        if (!mask) {
+            if (!nvn_draw_indirect_settle(r, at, 4))
+                return nvn_vk_stop(r, "the host device failed a submit");
+            words[i] = rl_ld32(nvn_rd("xfb control", r->mem, at, 4), 0);
+        }
+    }
+    if (!words[0])
+        return nvn_vk_stop(r, "nvnCommandBufferDrawTransformFeedback with a stride of 0 in its control buffer");
+    *count = words[1] / words[0];
+    return RL_OK;
+}
+
 /** @brief DrawTransformFeedback: control word 1 (buffer 0's byte count) over word 0 (the stride) vertices. */
 static int draw_auto(replay *r, uint32_t mode, uint64_t control)
 {
@@ -383,7 +455,23 @@ static int draw_auto(replay *r, uint32_t mode, uint64_t control)
     uint32_t known = 0;
     void *cbuf = NULL;
     uint64_t coff = 0;
-    bool have = g.xfb_draw_stride_limit && nvn_xfb_stride_known(control, &known);
+    /* Consume exactly the two control words. In particular, the timestamp following a
+     * ReportValue payload is not a dependency. Begin's stride can supply the other word
+     * when just the byte count is forwarded; don't read the pending device write back. */
+    uint32_t value[2];
+    unsigned stride, count_mask;
+    if (!nvn_counters_read_words(r, w0, 1, &value[0], &stride) ||
+        !nvn_counters_read_words(r, w1, 1, &value[1], &count_mask))
+        return nvn_vk_stop(r, "the host device failed a submit");
+    if (stride)
+        known = value[0];
+    else
+        nvn_xfb_stride_known(control, &known);
+    if (count_mask && known) {
+        nvn_xfb_auto_count(NVN_XFB_AUTO_NO_BUFFER);
+        return nvn_draw_arrays(r, mode, 0, value[1] / known);
+    }
+    bool have = g.xfb_draw_stride_limit && known && !count_mask;
     bool rw = nvn_replay_writes_on();
     bool buf = have && !rw && nvn_guest_buffer(w1, 4, &cbuf, &coff) && !(coff % 4);
     uint32_t why = nvn_xfb_auto_why(g.xfb_draw_stride_limit, known, rw, buf);
@@ -399,13 +487,19 @@ static int draw_auto(replay *r, uint32_t mode, uint64_t control)
         r->st->xfb.bc.on = false;
         return drc;
     }
-    if (!nvn_draw_indirect_settle(r, w0, 8))
-        return nvn_vk_stop(r, "the host device failed a submit");
-    uint32_t stride = rl_ld32(nvn_rd("xfb stride", r->mem, w0, 4), 0);
-    uint32_t bytes = rl_ld32(nvn_rd("xfb byte count", r->mem, w1, 4), 0);
-    if (!stride)
+    if (!known && !stride) {
+        if (!nvn_draw_indirect_settle(r, w0, 4))
+            return nvn_vk_stop(r, "the host device failed a submit");
+        known = rl_ld32(nvn_rd("xfb stride", r->mem, w0, 4), 0);
+    }
+    if (!known)
         return nvn_vk_stop(r, "nvnCommandBufferDrawTransformFeedback with a stride of 0 in its control buffer");
-    return nvn_draw_arrays(r, mode, 0, bytes / stride);
+    if (!count_mask) {
+        if (!nvn_draw_indirect_settle(r, w1, 4))
+            return nvn_vk_stop(r, "the host device failed a submit");
+        value[1] = rl_ld32(nvn_rd("xfb byte count", r->mem, w1, 4), 0);
+    }
+    return nvn_draw_arrays(r, mode, 0, value[1] / known);
 }
 
 int nvn_xfb_cmd(replay *r, const nvn_cmd *e)
@@ -595,7 +689,7 @@ static bool pack_tracked(replay *r, const nvn_xfb_draw *x, uint32_t count[NVN_XF
                 w = e;
             }
         if (n)
-            nvn_replay_writev_at(NVN_RW_XFB_DATA, nvn_capture_replay_take(), r->mem, segs[i], n);
+            nvn_replay_writev_at(NVN_RW_XFB_DATA, nvn_capture_replay_take(), nvn_guest(r->mem), segs[i], n);
         count[i] += got[i];
     }
     for (uint32_t i = 0; i < NVN_XFB_BUFFERS; i++) {
@@ -625,25 +719,12 @@ int nvn_xfb_draw_finish(replay *r, const nvn_xfb_draw *x)
     int rc = settle(r);
     if (rc != RL_OK)
         return rc;
-    uint8_t *dst[NVN_XFB_BUFFERS] = { NULL };
     uint32_t count[NVN_XFB_BUFFERS], before[NVN_XFB_BUFFERS];
     if (!nvn_vk_read_bytes(before, st->xfb.counters.map, sizeof before))
         return nvn_vk_stop(r, "transform feedback counters unavailable");
-    for (uint32_t i = 0; i < NVN_XFB_BUFFERS; i++) {
+    for (uint32_t i = 0; i < NVN_XFB_BUFFERS; i++)
         count[i] = before[i];
-        if (x->mem->xfb_mask & 1u << i)
-            dst[i] = r->mem + nvn_gpu_guest(st->xfb.addr[i]);
-    }
-    if (!nvn_replay_writes_on()) {
-        void *scratch = nvn_vk_snapshot(st->xfb.scratch.map, st->xfb.scratch.size);
-        if (!scratch)
-            return nvn_vk_stop(r, "transform feedback records unavailable");
-        nvn_xfb_pack(x->mem, scratch, x->slots, dst, st->xfb.size, count);
-        free(scratch);
-        for (uint32_t i = 0; i < NVN_XFB_BUFFERS; i++)
-            if (dst[i] && count[i] > before[i])
-                nvn_wrote(r->mem, nvn_gpu_guest(st->xfb.addr[i]) + before[i], count[i] - before[i]);
-    } else if (!pack_tracked(r, x, count))
+    if (!pack_tracked(r, x, count))
         return nvn_vk_stop(r, "no memory to write a draw's transform feedback records");
     /* settle completed every older reset/report, including the draw's own batch. Count a primitive once,
      * only when all its vertices fit in every active output, not once per buffer or per attempted emission. */
@@ -651,7 +732,7 @@ int nvn_xfb_draw_finish(replay *r, const nvn_xfb_draw *x)
     uint32_t written = UINT32_MAX;
     for (uint32_t i = 0; i < NVN_XFB_BUFFERS; i++) {
         rl_st32(st->xfb.counters.map, 4u * i, count[i]);
-        if (dst[i] && x->mem->xfb_stride[i]) {
+        if ((x->mem->xfb_mask & 1u << i) && x->mem->xfb_stride[i]) {
             uint32_t primitives = (count[i] - before[i]) / x->mem->xfb_stride[i] / corners;
             if (primitives < written)
                 written = primitives;
@@ -679,6 +760,7 @@ int nvn_xfb_draw_prepare(replay *r, const nvn_module *last, uint32_t mode, uint3
                                last->key, buffers);
         return RL_OK;
     }
+    st->xfb.at_start = false;
     if (last->xfb_record) {
         for (uint32_t i = 0; i < NVN_XFB_BUFFERS; i++)
             if (last->xfb_mask & 1u << i && (!st->xfb.addr[i] || !nvn_gpu_mapped(st->xfb.addr[i], st->xfb.size[i])))
