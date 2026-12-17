@@ -383,8 +383,10 @@ fn mem2_with_matching_mem1_offset_is_never_queried_as_resident() {
     );
     assert!(
         p.cpu_rgba
-            .chunks_exact(4)
-            .all(|rgba| rgba == [255, 0, 0, 255])
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|rgba| *rgba == [255, 0, 0, 255])
     );
     assert_eq!(p.cpu_rgba.len(), 128 * 128 * 4);
     // SAFETY: setter is called outside the callback/write; no bank remains bound.
@@ -599,7 +601,13 @@ fn mixed_retry_preserves_the_tmem_slot() {
     assert!(p.alias_rgba[0] == p.alias_rgba[1]);
     assert_eq!(p.alias_rgba[1].len(), 127 * 128 * 4);
     let black = [0, 0, 0, 255];
-    assert!(p.alias_rgba[1].chunks_exact(4).all(|px| px == black));
+    assert!(
+        p.alias_rgba[1]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|px| *px == black)
+    );
 
     // Both maps must still hit their last slots, not just the content cache.
     p.no_token = true;
@@ -639,13 +647,19 @@ fn mixed_retry_refreshes_the_cpu_alias_without_a_generation_change() {
         panic!("map 1 must be a CPU map on both attempts");
     };
     let red = [255, 0, 0, 255];
-    assert!(p.cpu_rgba.chunks_exact(4).all(|pixel| pixel == red));
+    assert!(
+        p.cpu_rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|pixel| *pixel == red)
+    );
     assert_eq!(p.cpu_rgba.len(), 128 * 128 * 4);
     assert_eq!(before.len(), 127 * 128 * 4);
-    assert!(before.chunks_exact(4).any(|pixel| pixel != red));
+    assert!(before.as_chunks::<4>().0.iter().any(|pixel| *pixel != red));
     assert_eq!(after.len(), 127 * 128 * 4);
     assert!(
-        after.chunks_exact(4).all(|pixel| pixel == red),
+        after.as_chunks::<4>().0.iter().all(|pixel| *pixel == red),
         "CPU alias retained stale pixels"
     );
 }
