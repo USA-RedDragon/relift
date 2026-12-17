@@ -712,6 +712,46 @@ TEST(sync_timer_coincident_target_and_overflow_toggle_once)
     }
 }
 
+TEST(vblank_edges_keep_fractional_phase_after_a_year)
+{
+    alarm(10);
+    const uint64_t year = CPU_HZ * 365u * 24u * 60u * 60u;
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    m->vblank_base = 8675309;
+    m->vblank_delay = 10001;
+    for (uint32_t mode = 0; mode < 4; mode++) {
+        bool pal = (mode & 1u) != 0, interlaced = (mode & 2u) != 0;
+        rl_ps1_set_now(m, 0);
+        rl_ps1_gp1(m, 0x08000000u | (pal ? 8u : 0u) | (interlaced ? 36u : 0u));
+        uint64_t num = (pal ? 6810ull : 6825ull) * (pal ? (interlaced ? 625u : 628u) : (interlaced ? 525u : 526u)) * CPU_HZ;
+        uint64_t den = 4u * (pal ? 53203425ull : 53693175ull);
+        uint64_t origin = m->vblank_base + m->vblank_delay, start, next;
+        ps1_vblank_edges(m, origin, &start, &next);
+        CHECK_EQ(start, m->vblank_base);
+        CHECK_EQ(next, origin + num / den);
+        /* Also check the cost near the high end of the cycle counter. An
+         * elapsed-time-dependent correction now has millions of iterations. */
+        for (uint32_t i = 0; i < 256; i++) {
+            uint64_t elapsed = i == 0 ? year : 10000u * year;
+            uint64_t f = (uint64_t)((unsigned __int128)elapsed * den / num) + i;
+            uint64_t before = origin + (uint64_t)((unsigned __int128)(f - 1u) * num / den);
+            uint64_t edge = origin + (uint64_t)((unsigned __int128)f * num / den);
+            uint64_t after = origin + (uint64_t)((unsigned __int128)(f + 1u) * num / den);
+            ps1_vblank_edges(m, edge - 1u, &start, &next);
+            CHECK_EQ(start, before);
+            CHECK_EQ(next, edge);
+            ps1_vblank_edges(m, edge, &start, &next);
+            CHECK_EQ(start, edge);
+            CHECK_EQ(next, after);
+            rl_ps1_set_now(m, edge);
+            CHECK_EQ(rl_ps1_gpustat(m) >> 31, interlaced ? f & 1u : 0u);
+        }
+    }
+    rl_ps1_destroy(m);
+    alarm(0);
+}
+
 /* Display ranges applied at present: psx-spx "GP1(06h) - Horizontal Display range" (x1 260h is the first visible pixel,
  * pixels per line = (((x2 - x1) / cycles_per_pix) + 2) AND NOT 3, in video clock units) and "GP1(07h) - Vertical Display
  * range" (lines = y2 - y1; 88h - 120 = 16 is the first line of a centered NTSC picture). The picture is placed at
