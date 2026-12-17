@@ -150,6 +150,26 @@ fn bookkeeping_values_at_a_branch_target_are_not_code_addresses() {
 }
 
 #[test]
+fn bookkeeping_derived_values_at_a_branch_target_are_not_code_addresses() {
+    let m = module(
+        &[
+            word(0x04, 0, 0x1024),
+            word(0x04, 1, 0x1004),
+            word(0x04, 2, 0),
+            word(0x05, 2, 1),
+            branch(0x01, 0, 2),
+            word(0x00, 0, 0),
+            word(0x0b, 2, 0),
+            word(0x03, 0, 0),
+        ],
+        &[0; 8],
+        &[BASE],
+    );
+    let a = discover(&Toy, &m);
+    assert!(address_taken(&m, 4, &a.functions[&BASE], &[relift_ir::Reg(1)], &[]).is_empty());
+}
+
+#[test]
 fn a_constant_known_on_one_path_only_is_forgotten_at_the_join() {
     let m = module(
         &[
