@@ -1,4 +1,5 @@
 Relift runtime source-component notices
+Runtime notice format: 1
 
 Common source-component notices for Relift game distributions; not a complete dependency or guest-rights inventory. Full individual shader, decoder and font notices are also shipped alongside this collection.
 
@@ -1715,3 +1716,5 @@ the following terms:
   https://github.com/facebook/zstd/blob/dev/LICENSE
 * zlib, licensed under the terms of
   https://zlib.net/zlib_license.html
+
+---- End of relift runtime notices ----

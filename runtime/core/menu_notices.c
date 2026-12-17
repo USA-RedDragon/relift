@@ -7,6 +7,8 @@
 #include <string.h>
 
 const char *const rl_notice_groups[] = { "Screen shaders", "Game fonts", "Game components", "Other game notices" };
+static const char k_format[] = "Relift runtime source-component notices\nRuntime notice format: 1\n";
+static const char k_end[] = "---- End of relift runtime notices ----\n";
 
 static char *line_end(char *p, const char *end)
 {
@@ -54,6 +56,29 @@ static int by_group(const void *a, const void *b)
     return (x->title > y->title) - (x->title < y->title);
 }
 
+static bool valid_utf8(const unsigned char *p, size_t n)
+{
+    for (size_t i = 0; i < n;) {
+        unsigned c = p[i++];
+        if (c < 0x80)
+            continue;
+        if (c < 0xc2 || c > 0xf4)
+            return false;
+        size_t rest = c < 0xe0 ? 1 : c < 0xf0 ? 2 : 3;
+        if (rest > n - i)
+            return false;
+        unsigned first = p[i];
+        /* Exclude overlong encodings, UTF-16 surrogates and values above U+10FFFF. */
+        if ((c == 0xe0 && first < 0xa0) || (c == 0xed && first >= 0xa0) ||
+            (c == 0xf0 && first < 0x90) || (c == 0xf4 && first >= 0x90))
+            return false;
+        for (size_t j = 0; j < rest; j++)
+            if ((p[i++] & 0xc0u) != 0x80u)
+                return false;
+    }
+    return true;
+}
+
 static void clear(rl_notices *n)
 {
     free(n->storage);
@@ -62,14 +87,36 @@ static void clear(rl_notices *n)
     *n = (rl_notices){ 0 };
 }
 
+static bool finish(rl_notice *section, const char *end)
+{
+    if (!section)
+        return true;
+    const char *p = section->body;
+    if (!p || p >= end)
+        return false;
+    for (; p < end; p++)
+        if (*p != ' ' && *p != '\n' && *p != '\r' && *p != '\t') {
+            section->body_len = (size_t)(end - section->body);
+            return true;
+        }
+    return false;
+}
+
 bool rl_notices_parse(rl_notices *n, const char *text, size_t len)
 {
     clear(n);
     if (!text)
         return false;
     n->invalid = true;
-    if (!len || len > RL_NOTICES_LIMIT || memchr(text, 0, len))
+    if (!len || len > RL_NOTICES_LIMIT || text[len - 1] != '\n' || memchr(text, 0, len) ||
+        !valid_utf8((const unsigned char *)text, len))
         return false;
+    if (starts(text, text + len, k_format)) {
+        if (len < sizeof k_format + sizeof k_end - 2 ||
+            memcmp(text + len - (sizeof k_end - 1), k_end, sizeof k_end - 1))
+            return false;
+        len -= sizeof k_end - 1;
+    }
     char *data = malloc(len + 1);
     if (!data)
         return false;
@@ -97,8 +144,8 @@ bool rl_notices_parse(rl_notices *n, const char *text, size_t len)
         e = line_end(line, end);
         char *te = section_title_end(line, e);
         if (te) {
-            if (cur)
-                cur->body_len = (size_t)(line - cur->body);
+            if (!finish(cur, line))
+                goto invalid;
             *te = 0;
             cur = &n->items[n->count++];
             cur->title = line + 6;
@@ -135,8 +182,8 @@ bool rl_notices_parse(rl_notices *n, const char *text, size_t len)
         }
         cur->body = e < end ? e + 1 : e;
     }
-    if (cur)
-        cur->body_len = (size_t)(end - cur->body);
+    if (!finish(cur, end))
+        goto invalid;
     qsort(n->items, (size_t)n->count, sizeof *n->items, by_group);
     n->invalid = false;
     return true;

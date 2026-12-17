@@ -1623,13 +1623,9 @@ static bool menu_event(const SDL_Event *e)
             return false;
         if (e->gaxis.axis == SDL_GAMEPAD_AXIS_RIGHTY) {
             uint64_t source = pad_source(e->gaxis.which, UINT32_MAX - 1);
-            if (!rl_menu_reading_notice()) {
-                rl_menu_release(&g_repeat, source);
-            } else {
-                int nav = rl_menu_stick(&g_repeat, source, 0, e->gaxis.value, SDL_GetTicks());
-                if (nav >= 0)
-                    rl_menu_nav(nav);
-            }
+            int nav = rl_menu_notice_stick(&g_repeat, source, e->gaxis.value, SDL_GetTicks());
+            if (nav >= 0)
+                rl_menu_nav(nav);
         } else if (e->gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX || e->gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY) {
             SDL_Gamepad *pad = SDL_GetGamepadFromID(e->gaxis.which);
             int x = e->gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX ? e->gaxis.value : SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);

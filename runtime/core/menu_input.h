@@ -12,7 +12,7 @@
 enum { RL_MENU_REPEAT_DELAY = 385, RL_MENU_REPEAT_INTERVAL = 75 };
 
 typedef struct rl_menu_repeat {
-    uint64_t source, deadline;
+    uint64_t source, deadline, notice_context;
     int nav;
 } rl_menu_repeat;
 
@@ -20,6 +20,7 @@ typedef struct rl_menu_repeat {
 static inline int rl_menu_press(rl_menu_repeat *r, int nav, uint64_t source, uint64_t now)
 {
     r->source = source;
+    r->notice_context = 0;
     r->nav = nav;
     r->deadline = nav >= RL_MENU_UP && nav <= RL_MENU_RIGHT ? now + RL_MENU_REPEAT_DELAY : 0;
     return nav;
@@ -34,6 +35,8 @@ static inline void rl_menu_release(rl_menu_repeat *r, uint64_t source)
 /** @brief Return at most one action after a slow frame, never a burst of stale steps. */
 static inline int rl_menu_tick(rl_menu_repeat *r, uint64_t now)
 {
+    if (r->deadline && r->notice_context && r->notice_context != rl_menu_notice_context())
+        r->deadline = 0;
     if (!r->deadline || now < r->deadline)
         return -1;
     r->deadline = now + RL_MENU_REPEAT_INTERVAL;
@@ -55,6 +58,20 @@ static inline int rl_menu_stick(rl_menu_repeat *r, uint64_t source, int x, int y
         return -1;
     int nav = ax > ay ? (x > 0 ? RL_MENU_RIGHT : RL_MENU_LEFT) : (y > 0 ? RL_MENU_DOWN : RL_MENU_UP);
     return rl_menu_press(r, nav, source, now);
+}
+
+/** @brief The right stick owns repeat only while this particular document is open. */
+static inline int rl_menu_notice_stick(rl_menu_repeat *r, uint64_t source, int y, uint64_t now)
+{
+    uint64_t context = rl_menu_notice_context();
+    if (!context || (r->source == source && r->notice_context != context))
+        rl_menu_release(r, source);
+    if (!context)
+        return -1;
+    int nav = rl_menu_stick(r, source, 0, y, now);
+    if (nav >= 0)
+        r->notice_context = context;
+    return nav;
 }
 
 enum rl_input_owner {

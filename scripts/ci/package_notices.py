@@ -12,6 +12,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = 'relift/licenses/runtime-notices.json'
+FORMAT = b'Relift runtime source-component notices\nRuntime notice format: 1\n'
+END = b'---- End of relift runtime notices ----\n'
 
 
 def inside(root, relative):
@@ -34,7 +36,7 @@ def render(root):
     manifest = json.loads((root / MANIFEST).read_text())
     if manifest['version'] != 1 or not manifest['components']:
         raise ValueError('unsupported or empty runtime notice manifest')
-    out = bytearray(b'Relift runtime source-component notices\n\n')
+    out = bytearray(FORMAT + b'\n')
     out.extend(manifest['description'].encode() + b'\n\n')
     out.extend(b'This collection may name components not selected in a particular build.\n'
                b'Recompilation does not grant rights to guest code or data.\n'
@@ -63,14 +65,15 @@ def render(root):
             data = inside(root, path).read_bytes()
             if not data.strip():
                 raise ValueError(f'empty notice: {path}')
-            if b'\0' in data or re.search(rb'^===== .+ =====\r?$', data, flags=re.MULTILINE):
+            data.decode('utf-8')
+            if b'\0' in data or END.rstrip() in data or re.search(rb'^===== .+ =====\r?$', data, flags=re.MULTILINE):
                 raise ValueError(f'invalid notice bytes or reserved aggregate section header: {path}')
             if path != paths[0]:
                 out.extend(b'\n')
             out.extend(data)
             if not data.endswith(b'\n'):
                 out.extend(b'\n')
-    return inside(root, manifest['output']), bytes(out)
+    return inside(root, manifest['output']), bytes(out + b'\n' + END)
 
 
 def check(root):
