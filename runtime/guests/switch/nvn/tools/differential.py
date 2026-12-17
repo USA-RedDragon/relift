@@ -29,6 +29,7 @@ def regressions():
     # Keep these independent: the old merge stopped the scheduler on the first one.
     failures = []
     for case, name in [
+        ('indexed', 'nvn_indexed_multidraw_on_the_worker_matches_serial_pixels'),
         ('payload', 'nvn_array_multidraw_on_the_worker_matches_serial_pixels'),
         ('chunk', 'nvn_a_chunk_due_inside_a_replay_range_is_split_at_the_ranges_end'),
         ('sync', 'nvn_replay_ranges_prepared_on_a_worker_thread_make_the_calls_of_the_ranges_in_place'),
@@ -39,12 +40,14 @@ def regressions():
             failures.append(case)
             print(result.stdout.decode(errors='replace'))
         print(case, result.returncode, flush=True)
+        for counts in re.findall(rb'mode=1 attempts=\d+ joins=\d+', result.stdout):
+            print(case, counts.decode(), flush=True)
     if failures:
         raise SystemExit('differential regressions: ' + ', '.join(failures))
 
 
 ROW = struct.Struct('<IIII256s512sI')
-SCENARIOS = ('predicate', 'indexed-count', 'shared-queues', 'feedback', 'pools', 'uniform')
+SCENARIOS = ('predicate', 'indexed-count', 'shared-queues', 'feedback', 'pools', 'uniform', 'nested', 'events')
 MAGIC = b'NVN_DIFF_STREAM!'
 
 
