@@ -69,7 +69,7 @@ static void memrep_anywhere(const nvn_module *m)
     }
 }
 
-#define UBO_BYTES 65536u
+#define UBO_BYTES NVN_UBO_HOST_BYTES
 #define SET_POOL_SETS 4096u
 /** @brief The user binding of constant bank c[24]: graphics push constant slot 0 (nvnCommandBufferPushGraphicsConstants). */
 #define PUSH_BINDING (NVN_GFX_PUSH_BANK - 3u)

@@ -13918,6 +13918,43 @@ static nvn_gfx *state_of(uint64_t queue)
     return st;
 }
 
+/** @brief Copies from's patched host bank copies into to's own buffers (made as needed); false out of memory. */
+static bool gfx_copy_banks(nvn_gfx *to, uint8_t *const own[NVN_STAGES][NVN_UBO_SLOTS], const nvn_gfx *from)
+{
+    for (uint32_t s = 0; s < NVN_STAGES; s++)
+        for (uint32_t b = 0; b < NVN_UBO_SLOTS; b++) {
+            to->ubo_host[s][b] = own[s][b];
+            if (!(from->ubo_patched[s] & 1u << b))
+                continue;
+            if (!to->ubo_host[s][b] && !(to->ubo_host[s][b] = malloc(NVN_UBO_HOST_BYTES)))
+                return false;
+            memcpy(to->ubo_host[s][b], from->ubo_host[s][b], NVN_UBO_HOST_BYTES);
+        }
+    return true;
+}
+
+bool nvn_gfx_range_copy(nvn_gfx *to, const nvn_gfx *from)
+{
+    uint8_t *own[NVN_STAGES][NVN_UBO_SLOTS];
+    memcpy(own, to->ubo_host, sizeof own);
+    memcpy(to, from, sizeof *to);
+    return gfx_copy_banks(to, own, from);
+}
+
+bool nvn_gfx_range_adopt(nvn_gfx *owner, const nvn_gfx *range)
+{
+    return nvn_gfx_range_copy(owner, range);
+}
+
+void nvn_gfx_range_free(nvn_gfx *st)
+{
+    for (uint32_t s = 0; s < NVN_STAGES; s++)
+        for (uint32_t b = 0; b < NVN_UBO_SLOTS; b++) {
+            free(st->ubo_host[s][b]);
+            st->ubo_host[s][b] = NULL;
+        }
+}
+
 void nvn_gfx_init(nvn_gfx *st)
 {
     st->line_width = 1.0f;

@@ -411,7 +411,8 @@ static int prange_run(replay *r, uint64_t at, bool par, uint64_t value[3], uint6
         rc = prange(r, at);
         nvn_rec_seg_end();
     } else if (!rc) {
-        j.st = *r->st;
+        if (!nvn_gfx_range_copy(&j.st, r->st))
+            rc = 18;
         j.r = *r;
         j.r.st = &j.st;
         j.at = at;
@@ -433,7 +434,8 @@ static int prange_run(replay *r, uint64_t at, bool par, uint64_t value[3], uint6
             rc = 14;
         if (!rc) {
             nvn_vk_rctx_adopt(j.rc);
-            *r->st = j.st;
+            if (!nvn_gfx_range_adopt(r->st, &j.st))
+                rc = 19;
         }
     }
     if (!rc && !nvn_rec_seg_ok(j.seg))

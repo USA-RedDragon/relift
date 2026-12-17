@@ -1013,6 +1013,17 @@ typedef struct nvn_xfb_draw {
 
 /** @brief Sets a queue's draw state to the GPU's state before any command (nvn_vk.c). */
 void nvn_gfx_init(nvn_gfx *st);
+/** @brief Bytes of a host copy of a user bank (st->ubo_host). */
+#define NVN_UBO_HOST_BYTES 65536u
+/**
+ * @brief A queue's state for a replay range prepared by another thread, and back: to becomes from, except that to's host
+ * bank copies (st->ubo_host) stay its own buffers (made as needed) holding from's bytes where from has them in use
+ * (ubo_patched), so two ranges never write one buffer. adopt gives the replay's queue state (owner) the range's end
+ * state the same way. free releases a range copy's own buffers. False out of memory.
+ */
+bool nvn_gfx_range_copy(nvn_gfx *to, const nvn_gfx *from);
+bool nvn_gfx_range_adopt(nvn_gfx *owner, const nvn_gfx *range);
+void nvn_gfx_range_free(nvn_gfx *st);
 /** @brief Builds the dynamic viewport and scissor ranges for this draw. */
 uint32_t nvn_draw_viewports(const nvn_gfx *st, VkRect2D area, uint32_t origin, VkViewport *out, VkRect2D *clips);
 
