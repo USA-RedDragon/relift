@@ -13,6 +13,7 @@
 #include "gxvk.h"
 #include "png.h"
 
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -572,6 +573,107 @@ TEST(gxvk_copies_to_the_xfb_clears_the_rectangle_and_dumps_the_frame)
     free(img);
     unlink(path);
     rmdir(dir);
+    rl_gxvk_destroy(g);
+}
+
+static void check_scanout_frame(rl_gxvk *g, uint64_t field, uint32_t height, const uint8_t *expected)
+{
+    uint8_t pixels[2 * 4 * 4] = { 0 };
+    uint32_t w = 0, h = 0;
+    CHECK_EQ(rl_gxvk_frame(g, pixels, sizeof pixels, &w, &h), field);
+    CHECK_EQ(w, 2);
+    CHECK_EQ(h, height);
+    CHECK(memcmp(pixels, expected, 2 * height * 4) == 0);
+}
+
+static void check_scanout_dump(const char *dir, uint64_t field, uint32_t height, const uint8_t *expected)
+{
+    char path[600];
+    snprintf(path, sizeof path, "%s/gc-frame-%u.png", dir, (unsigned)field);
+    FILE *fp = fopen(path, "rb");
+    CHECK(fp != NULL);
+    uint8_t png[512];
+    size_t n = fread(png, 1, sizeof png, fp);
+    fclose(fp);
+    uint32_t w = 0, h = 0;
+    uint8_t *pixels = rl_png_read_rgba(png, n, &w, &h);
+    CHECK(pixels != NULL);
+    CHECK_EQ(w, 2);
+    CHECK_EQ(h, height);
+    CHECK(memcmp(pixels, expected, 2 * height * 4) == 0);
+    free(pixels);
+}
+
+static void check_scanout_dumps(const char *dir, unsigned expected)
+{
+    DIR *d = opendir(dir);
+    CHECK(d != NULL);
+    unsigned count = 0;
+    for (struct dirent *e; (e = readdir(d));)
+        if (strcmp(e->d_name, ".") && strcmp(e->d_name, ".."))
+            count++;
+    closedir(d);
+    CHECK_EQ(count, expected);
+}
+
+TEST(gxvk_scanout_delivers_fields_independently_of_dump_selection)
+{
+    char dir[512], env[600];
+    snprintf(dir, sizeof dir, "%s/rl_gxvk_scanout_XXXXXX", t_tmpdir());
+    CHECK(mkdtemp(dir) != NULL);
+    snprintf(env, sizeof env, "%s:10,11,13,14", dir);
+    CHECK_EQ(setenv("RELIFT_GC_DUMP", env, 1), 0);
+    rl_gxvk *g = up();
+    CHECK_EQ(unsetenv("RELIFT_GC_DUMP"), 0);
+    if (!g) {
+        rmdir(dir);
+        return;
+    }
+
+    /* Two distinct YUYV fields with padding between rows. */
+    uint8_t ram[32] = {
+        [4] = 16, 128, 32, 128, [12] = 48, 128, 64, 128,
+        [20] = 16, 128, 32, 168, [28] = 96, 128, 112, 128,
+    };
+    static const uint8_t even[] = { 0, 0, 0, 255, 18, 18, 18, 255,
+                                    37, 37, 37, 255, 55, 55, 55, 255 };
+    static const uint8_t woven[] = { 0, 0, 0, 255, 18, 18, 18, 255,
+                                     63, 0, 0, 255, 82, 0, 18, 255,
+                                     37, 37, 37, 255, 55, 55, 55, 255,
+                                     93, 93, 93, 255, 111, 111, 111, 255 };
+    rl_gxvk_set_mem1(g, ram, sizeof ram, NULL);
+
+    rl_gxvk_scanout(g, 10, 4, 0, 2, 2, 8);
+    check_scanout_frame(g, 10, 2, even);
+    check_scanout_dump(dir, 10, 2, even);
+    check_scanout_dumps(dir, 1);
+
+    rl_gxvk_scanout(g, 11, 4, 20, 2, 2, 8);
+    check_scanout_frame(g, 11, 4, woven);
+    check_scanout_dump(dir, 11, 4, woven);
+    check_scanout_dumps(dir, 2);
+
+    /* A valid but unselected field is delivered without a dump. */
+    rl_gxvk_scanout(g, 12, 4, 0, 2, 2, 8);
+    check_scanout_frame(g, 12, 2, even);
+    check_scanout_dumps(dir, 2);
+
+    /* A selected field with an invalid odd address is not delivered or dumped. */
+    rl_gxvk_scanout(g, 13, 4, 28, 2, 2, 8);
+    check_scanout_frame(g, 12, 2, even);
+    check_scanout_dumps(dir, 2);
+
+    rl_gxvk_raw_capture(g, true);
+    rl_gxvk_scanout(g, 14, 4, 20, 2, 2, 8);
+    check_scanout_frame(g, 12, 2, even);
+    check_scanout_dumps(dir, 2);
+
+    char path[600];
+    snprintf(path, sizeof path, "%s/gc-frame-10.png", dir);
+    CHECK_EQ(unlink(path), 0);
+    snprintf(path, sizeof path, "%s/gc-frame-11.png", dir);
+    CHECK_EQ(unlink(path), 0);
+    CHECK_EQ(rmdir(dir), 0);
     rl_gxvk_destroy(g);
 }
 
