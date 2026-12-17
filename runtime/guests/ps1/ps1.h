@@ -317,7 +317,7 @@ RL_RUNTIME_API bool rl_ps1_pad_data(const rl_ps1 *m, uint32_t port, uint8_t out[
 RL_RUNTIME_API void rl_ps1_set_card(rl_ps1 *m, uint32_t slot, uint8_t *data);
 /** @brief View the inserted image after advancing SIO to the current cycle; NULL if empty. */
 RL_RUNTIME_API const uint8_t *rl_ps1_card_image(rl_ps1 *m, uint32_t slot);
-/** @brief Insertion identity, or 0 when the slot is empty. Not a write counter. */
+/** @brief Insertion/validation identity, or 0 when empty. Not a write counter. */
 RL_RUNTIME_API uint64_t rl_ps1_card_insertion(const rl_ps1 *m, uint32_t slot);
 /** @brief Write bytes to the inserted image, using the same write counter as SIO. */
 RL_RUNTIME_API bool rl_ps1_card_write_bytes(rl_ps1 *m, uint32_t slot, uint32_t offset, const uint8_t *src, uint32_t size);
