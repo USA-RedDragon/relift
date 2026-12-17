@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_astc_bc.c
  * @brief ASTC kept as BC3 on a host without ASTC (the gpu.compress_textures setting): a level of blocks is decoded by

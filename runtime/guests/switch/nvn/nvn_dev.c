@@ -1,3 +1,5 @@
+#define NVN_COMMIT_TRACK
+#include "nvn_memory.h"
 /**
  * @file nvn_dev.c
  * @brief NVN2 devices, queues, memory pools, buffers and syncs.
@@ -572,7 +574,7 @@ static void kept_put(uint64_t memory, uint64_t size, const nvn_import *im, bool 
         g_kept_cap = cap;
     }
     g_kept[g_kept_n++] = (struct kept_import){ memory, size, *im, mirror, ++g_kept_seq };
-    __atomic_store_n(&hos.vm.release_hook, kept_discard, __ATOMIC_RELEASE);
+    __atomic_store_n(&NVN_VM_RELEASE_HOOK, kept_discard, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&g_kept_lock);
     kept_bound(kept_max());
 }
@@ -1389,7 +1391,7 @@ static void trace(const char *fmt, ...)
 }
 
 /** @brief nvnDeviceInitialize(NVNdevice *, const NVNdeviceBuilder *): NVNboolean. */
-uint64_t nvnh_nvnDeviceInitialize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnDeviceInitialize(rl_ctx *c, const uint8_t *mem)
 {
     uint64_t dev = c->x[0], builder = c->x[1], flags = 0;
     int rc = nvn_driver_call(c, mem, "nvnDeviceBuilderGetFlags", &builder, 1, &flags);
@@ -1415,7 +1417,7 @@ void rl_nvn_set_layout(const struct rl_nvn_layout *l) { g_layout = l; }
  * driver reads them through the hook its settings word holds, so this asks
  * the same hook for each one (once per process).
  */
-static int check_settings(rl_ctx *c, uint8_t *mem)
+static int check_settings(rl_ctx *c, const uint8_t *mem)
 {
     static bool done;
     if (done || !g_layout->settings_hook)
@@ -1429,8 +1431,7 @@ static int check_settings(rl_ctx *c, uint8_t *mem)
         size_t len = strlen(key) + 1;
         uint64_t sp = c->sp, found = 0;
         c->sp = (sp - len) & ~15ull;
-        memcpy(mem + c->sp, key, len);
-        nvn_wrote(mem, c->sp, len);
+        nvn_copy(nvn_guest(mem), c->sp, key, len);
         uint64_t arg = c->sp;
         int rc = nvn_guest_call(c, mem, hook, &arg, 1, &found);
         c->sp = sp;
@@ -1444,7 +1445,7 @@ static int check_settings(rl_ctx *c, uint8_t *mem)
     return RL_OK;
 }
 
-int nvn_device_fields(rl_ctx *c, uint8_t *mem, uint64_t dev)
+int nvn_device_fields(rl_ctx *c, const uint8_t *mem, uint64_t dev)
 {
     if (!g_layout)
         return rl_guest_fatal(c, "nvn", "the build read no NVN2 driver layout");
@@ -1460,33 +1461,32 @@ int nvn_device_fields(rl_ctx *c, uint8_t *mem, uint64_t dev)
     if (!gpu)
         return rl_guest_fatal(c, "nvn", "the GPU is not open");
     if (g_layout->flags != RL_NVN_NONE)
-        nvn_st32(mem, dev + g_layout->flags, d->flags);
+        nvn_st32(nvn_guest(mem), dev + g_layout->flags, d->flags);
     if (g_layout->gpu_device != RL_NVN_NONE)
-        nvn_st64(mem, dev + g_layout->gpu_device, gpu);
+        nvn_st64(nvn_guest(mem), dev + g_layout->gpu_device, gpu);
     for (uint32_t i = 0; i < g_layout->nfields; i++) {
         const struct rl_nvn_field *f = &g_layout->fields[i];
         if (f->info < 0) {
-            memcpy(mem + dev + f->off, f->bytes, f->len);
-            nvn_wrote(mem, dev + f->off, f->len);
+            nvn_copy(nvn_guest(mem), dev + f->off, f->bytes, f->len);
             continue;
         }
         uint32_t v = 0;
         if ((rc = nvn_gpu_info_u32(c, mem, f->info, &v)) != RL_OK)
             return rc;
-        nvn_st32(mem, dev + f->off, v);
+        nvn_st32(nvn_guest(mem), dev + f->off, v);
     }
     d->fields = true;
     return RL_OK;
 }
 
-int nvn_builder_device_fields(rl_ctx *c, uint8_t *mem, uint64_t builder)
+int nvn_builder_device_fields(rl_ctx *c, const uint8_t *mem, uint64_t builder)
 {
     if (!g_layout)
         return rl_guest_fatal(c, "nvn", "the build read no NVN2 driver layout");
     return nvn_device_fields(c, mem, rl_ld64(mem, builder + g_layout->builder_device));
 }
 
-int nvn_builder_storage_class(rl_ctx *c, uint8_t *mem, uint64_t builder, uint64_t *cls)
+int nvn_builder_storage_class(rl_ctx *c, const uint8_t *mem, uint64_t builder, uint64_t *cls)
 {
     *cls = 0;
     if (!g_layout)
@@ -1498,7 +1498,7 @@ int nvn_builder_storage_class(rl_ctx *c, uint8_t *mem, uint64_t builder, uint64_
 }
 
 /** @brief nvnTextureBuilderGetStorageClass(const NVNtextureBuilder *): the driver's own function, on the fields it reads. */
-uint64_t nvnh_nvnTextureBuilderGetStorageClass(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnTextureBuilderGetStorageClass(rl_ctx *c, const uint8_t *mem)
 {
     if (!g_layout)
         return (uint64_t)rl_guest_fatal(c, "nvn", "nvnTextureBuilderGetStorageClass: the build read no %s driver layout%s%s",
@@ -1536,7 +1536,7 @@ void nvn_debug_forget(uint64_t device)
     pthread_mutex_unlock(&debug_lock);
 }
 
-uint64_t nvnh_nvnDeviceInstallDebugCallback(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnDeviceInstallDebugCallback(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     uint64_t device = c->x[0], fn = c->x[1], user = c->x[2];
@@ -1558,7 +1558,7 @@ uint64_t nvnh_nvnDeviceInstallDebugCallback(rl_ctx *c, uint8_t *mem)
     return nvn_ret(c);
 }
 
-int nvn_debug_error(rl_ctx *c, uint8_t *mem, uint64_t device, unsigned id, const char *message)
+int nvn_debug_error(rl_ctx *c, const uint8_t *mem, uint64_t device, unsigned id, const char *message)
 {
     /* Never enter guest code on a Vulkan/worker thread or while holding the registration lock. */
     static _Thread_local bool reporting;
@@ -1580,8 +1580,7 @@ int nvn_debug_error(rl_ctx *c, uint8_t *mem, uint64_t device, unsigned id, const
     memcpy(saved, c->x, sizeof saved);
     size_t len = strlen(message) + 1;
     c->sp = (sp - len) & ~15ull;
-    memcpy(mem + c->sp, message, len);
-    nvn_wrote(mem, c->sp, len);
+    nvn_copy(nvn_guest(mem), c->sp, message, len);
     reporting = true;
     int rc = RL_OK;
     for (size_t i = 0; i < n && rc == RL_OK; i++) {
@@ -1598,7 +1597,7 @@ int nvn_debug_error(rl_ctx *c, uint8_t *mem, uint64_t device, unsigned id, const
 }
 
 /** @brief nvnDeviceFinalize(NVNdevice *). */
-uint64_t nvnh_nvnDeviceFinalize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnDeviceFinalize(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_debug_forget(c->x[0]);
@@ -1612,7 +1611,7 @@ uint64_t nvnh_nvnDeviceFinalize(rl_ctx *c, uint8_t *mem)
  * build's layout (or the runtime's own table without one). Returns RL_OK or
  * a pending stop.
  */
-static int device_integer(rl_ctx *c, uint8_t *mem, uint32_t info, int32_t *out)
+static int device_integer(rl_ctx *c, const uint8_t *mem, uint32_t info, int32_t *out)
 {
     uint32_t own = sizeof device_info / sizeof device_info[0];
     const struct rl_nvn_layout *l = g_layout;
@@ -1644,14 +1643,14 @@ static int device_integer(rl_ctx *c, uint8_t *mem, uint32_t info, int32_t *out)
 }
 
 /** @brief nvnDeviceGetInteger(const NVNdevice *, NVNdeviceInfo, int *). */
-uint64_t nvnh_nvnDeviceGetInteger(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnDeviceGetInteger(rl_ctx *c, const uint8_t *mem)
 {
     int32_t v = 0;
     uint64_t dst = c->x[2];
     int rc = device_integer(c, mem, (uint32_t)c->x[1], &v);
     if (rc != RL_OK)
         return (uint64_t)rc;
-    nvn_st32(mem, dst, (uint32_t)v);
+    nvn_st32(nvn_guest(mem), dst, (uint32_t)v);
     return nvn_ret(c);
 }
 
@@ -1700,7 +1699,7 @@ void nvn_trace(char kind, uint64_t a, uint64_t b, uint64_t c) { rl_trace(kind, a
 bool nvn_trace_on(void) { return rl_trace_on(); }
 
 /** @brief nvnDeviceSetWindowOriginMode(NVNdevice *, NVNwindowOriginMode). */
-uint64_t nvnh_nvnDeviceSetWindowOriginMode(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnDeviceSetWindowOriginMode(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_device *d = (nvn_device *)nvn_obj_get(c->x[0], NVN_DEVICE);
@@ -1713,7 +1712,7 @@ uint64_t nvnh_nvnDeviceSetWindowOriginMode(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnDeviceSetDepthMode(NVNdevice *, NVNdepthMode). */
-uint64_t nvnh_nvnDeviceSetDepthMode(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnDeviceSetDepthMode(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_device *d = (nvn_device *)nvn_obj_get(c->x[0], NVN_DEVICE);
@@ -1731,7 +1730,7 @@ uint64_t nvnh_nvnDeviceSetDepthMode(rl_ctx *c, uint8_t *mem)
  * the layer keeps that mode in its own record of the device, and the driver's initial 0 is the default the layer
  * starts from. A device the layer does not know gives the last mode set on any device.
  */
-uint64_t nvnh_nvnDeviceGetWindowOriginMode(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnDeviceGetWindowOriginMode(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_device *d = (nvn_device *)nvn_obj_get(c->x[0], NVN_DEVICE);
@@ -1740,7 +1739,7 @@ uint64_t nvnh_nvnDeviceGetWindowOriginMode(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnDeviceGetDepthMode(const NVNdevice *): NVNdepthMode, as nvnDeviceGetWindowOriginMode answers for the origin. */
-uint64_t nvnh_nvnDeviceGetDepthMode(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnDeviceGetDepthMode(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_device *d = (nvn_device *)nvn_obj_get(c->x[0], NVN_DEVICE);
@@ -1752,7 +1751,7 @@ uint64_t nvnh_nvnDeviceGetDepthMode(rl_ctx *c, uint8_t *mem)
  * @brief nvnDeviceGenerateDebugDomainId(const NVNdevice *): the next id of a counter the driver keeps in its own
  * data (a fetch-and-add of 1 that returns the old value, from the 0 of its zeroed data), shared by every device.
  */
-uint64_t nvnh_nvnDeviceGenerateDebugDomainId(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnDeviceGenerateDebugDomainId(rl_ctx *c, const uint8_t *mem)
 {
     static uint32_t next;
     (void)mem;
@@ -1761,7 +1760,7 @@ uint64_t nvnh_nvnDeviceGenerateDebugDomainId(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnDeviceGetImageHandle(const NVNdevice *, int id): the id, as the driver encodes it (sdk 0x5d6830). */
-uint64_t nvnh_nvnDeviceGetImageHandle(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnDeviceGetImageHandle(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     c->x[0] = (uint64_t)(int64_t)(int32_t)c->x[1];
@@ -1774,7 +1773,7 @@ uint64_t nvnh_nvnDeviceGetImageHandle(rl_ctx *c, uint8_t *mem)
  * two as 32-bit words, sign-extends and adds its mark (16.2.0 0x44d970,
  * nvn_sampled_handle_mark).
  */
-uint64_t nvnh_nvnDeviceGetTextureHandle(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnDeviceGetTextureHandle(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     if (nvn_generation() == 1)
@@ -1785,7 +1784,7 @@ uint64_t nvnh_nvnDeviceGetTextureHandle(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnQueueInitialize(NVNqueue *, const NVNqueueBuilder *): NVNboolean. */
-uint64_t nvnh_nvnQueueInitialize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnQueueInitialize(rl_ctx *c, const uint8_t *mem)
 {
     uint64_t queue = c->x[0], builder = c->x[1], device = 0;
     int rc = nvn_driver_call(c, mem, "nvnQueueBuilderGetDevice", &builder, 1, &device);
@@ -1801,7 +1800,7 @@ uint64_t nvnh_nvnQueueInitialize(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnQueueFinalize(NVNqueue *). */
-uint64_t nvnh_nvnQueueFinalize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnQueueFinalize(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_obj_free(nvn_obj_get(c->x[0], NVN_QUEUE));
@@ -1809,7 +1808,7 @@ uint64_t nvnh_nvnQueueFinalize(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnQueueFlush(NVNqueue *): relift runs each submit when it is made. */
-uint64_t nvnh_nvnQueueFlush(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnQueueFlush(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     return nvn_ret(c);
@@ -1834,7 +1833,7 @@ static void settle_run(void *arg)
 }
 
 /** @brief nvnQueueFinish(NVNqueue *): returns once the host device finished every submit. */
-uint64_t nvnh_nvnQueueFinish(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnQueueFinish(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     if (nvn_render_thread_on() && nvn_async_post_at("nvnQueueFinish", settle_run, NULL))
@@ -1848,7 +1847,7 @@ uint64_t nvnh_nvnQueueFinish(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnQueueSubmitCommands(NVNqueue *, int count, const NVNcommandHandle *handles). */
-uint64_t nvnh_nvnQueueSubmitCommands(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnQueueSubmitCommands(rl_ctx *c, const uint8_t *mem)
 {
     nvn_queue *q = (nvn_queue *)nvn_obj_get(c->x[0], NVN_QUEUE);
     int32_t n = (int32_t)c->x[1];
@@ -1876,7 +1875,7 @@ uint64_t nvnh_nvnQueueSubmitCommands(rl_ctx *c, uint8_t *mem)
 /** @brief A queue's fence or wait sync queued for the replay worker, behind the sets submitted before it. */
 typedef struct async_sync {
     rl_ctx *c;
-    uint8_t *mem;
+    const uint8_t *mem;
     uint64_t queue, sync;
     bool wait;
 } async_sync;
@@ -1893,7 +1892,7 @@ static void async_sync_run(void *arg)
     free(a);
 }
 
-static bool queue_sync_posted(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t sync, bool wait)
+static bool queue_sync_posted(rl_ctx *c, const uint8_t *mem, uint64_t queue, uint64_t sync, bool wait)
 {
     async_sync *a = malloc(sizeof *a);
     if (!a)
@@ -1915,7 +1914,7 @@ static bool queue_sync_posted(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t 
 }
 
 /** @brief nvnQueueFenceSync(NVNqueue *, NVNsync *, NVNsyncCondition, int flags): signaled once the work submitted so far finished. */
-uint64_t nvnh_nvnQueueFenceSync(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnQueueFenceSync(rl_ctx *c, const uint8_t *mem)
 {
     nvn_evlog("QueueFenceSync", c->x[1]);
     nvn_sync *s = (nvn_sync *)nvn_obj_get(c->x[1], NVN_SYNC);
@@ -1936,7 +1935,7 @@ uint64_t nvnh_nvnQueueFenceSync(rl_ctx *c, uint8_t *mem)
  * @brief nvnQueueWaitSync(NVNqueue *, const NVNsync *): NVNboolean. The queue's later work waits until the sync is
  * signaled (by another queue's fence): the replay holds the queue's later submits behind it.
  */
-uint64_t nvnh_nvnQueueWaitSync(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnQueueWaitSync(rl_ctx *c, const uint8_t *mem)
 {
     nvn_evlog("QueueWaitSync", c->x[1]);
     nvn_trace_order("queue", "nvnQueueWaitSync", c->x[0], 0, 0, &c->x[1], 1, 0, true);
@@ -2363,7 +2362,7 @@ void nvn_pool_use_report(double frames)
 static bool placeable(uint64_t memory, uint64_t size)
 {
     for (uint64_t at = memory; at < memory + size;) {
-        rl_vm_block b = rl_vm_query(&hos.vm, at);
+        rl_vm_block b = nvn_vm_query(at);
         uint32_t state = (uint32_t)b.tag;
         if (!b.size || b.addr + b.size <= at || b.perm != RL_VM_RW || (b.tag >> 32) ||
             (state != MS_HEAP && state != MS_NORMAL && state != MS_CODE_MUTABLE))
@@ -2575,11 +2574,11 @@ static bool pool_make_locked(uint64_t pool, uint64_t memory, uint64_t size, uint
  * the guest's pool object at pool: the layer maps a pool once, so each kind of
  * mapping the console makes of it is that one range.
  */
-static void pool_ranges(uint8_t *mem, uint64_t pool, uint64_t gpu)
+static void pool_ranges(const uint8_t *mem, uint64_t pool, uint64_t gpu)
 {
-    nvn_st64(mem, pool + g_layout->pool_gpu, gpu);
+    nvn_st64(nvn_guest(mem), pool + g_layout->pool_gpu, gpu);
     for (uint32_t i = 0; i < g_layout->npool_ranges; i++)
-        nvn_st64(mem, pool + g_layout->pool_ranges[i], gpu);
+        nvn_st64(nvn_guest(mem), pool + g_layout->pool_ranges[i], gpu);
 }
 
 /**
@@ -2590,7 +2589,7 @@ static void pool_ranges(uint8_t *mem, uint64_t pool, uint64_t gpu)
  * nvnh_NvRmGpuMappingModify), storage and size (nothing when the build read
  * no pool layout).
  */
-static int pool_fields(rl_ctx *c, uint8_t *mem, uint64_t pool, uint64_t builder)
+static int pool_fields(rl_ctx *c, const uint8_t *mem, uint64_t pool, uint64_t builder)
 {
     const struct rl_nvn_layout *l = g_layout;
     nvn_pool *p = (nvn_pool *)nvn_obj_get(pool, NVN_POOL);
@@ -2606,16 +2605,15 @@ static int pool_fields(rl_ctx *c, uint8_t *mem, uint64_t pool, uint64_t builder)
     for (uint32_t i = 0; i < n; i++) {
         if (f[i].info >= 0)
             return rl_guest_fatal(c, "nvn", "the driver's pool field 0x%x comes from the GPU information", f[i].off);
-        memcpy(mem + pool + f[i].off, f[i].bytes, f[i].len);
-        nvn_wrote(mem, pool + f[i].off, f[i].len);
+        nvn_copy(nvn_guest(mem), pool + f[i].off, f[i].bytes, f[i].len);
     }
-    nvn_st64(mem, pool + l->pool_device, dev);
-    nvn_st32(mem, pool + l->pool_flags, p->flags);
+    nvn_st64(nvn_guest(mem), pool + l->pool_device, dev);
+    nvn_st32(nvn_guest(mem), pool + l->pool_flags, p->flags);
     pool_ranges(mem, pool, pool_gpu(p));
     for (uint32_t i = 0; i < l->npool_mappings; i++)
-        nvn_st64(mem, pool + l->pool_mappings[i], pool);
-    nvn_st64(mem, pool + l->pool_memory, p->memory);
-    nvn_st64(mem, pool + l->pool_size, p->size);
+        nvn_st64(nvn_guest(mem), pool + l->pool_mappings[i], pool);
+    nvn_st64(nvn_guest(mem), pool + l->pool_memory, p->memory);
+    nvn_st64(nvn_guest(mem), pool + l->pool_size, p->size);
     return RL_OK;
 }
 
@@ -2634,7 +2632,7 @@ static struct {
  * The SDK's own makes an NvRm object that remembers the native image in guest memory the layer cannot read back by
  * its handle, so the layer hands out its own handles and remembers which native image each names.
  */
-uint64_t nvnh_NvRmMemHandleAllocNativeImage(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_NvRmMemHandleAllocNativeImage(rl_ctx *c, const uint8_t *mem)
 {
     uint32_t image = (uint32_t)c->x[1];
     uint64_t out = c->x[3];
@@ -2647,7 +2645,7 @@ uint64_t nvnh_NvRmMemHandleAllocNativeImage(rl_ctx *c, uint8_t *mem)
                                         out ? "more than 64 native images are open" : "no place for the handle");
     g_native_image[slot].used = true;
     g_native_image[slot].image = image;
-    nvn_st32(mem, out, NATIVE_HANDLE_BASE + slot);
+    nvn_st32(nvn_guest(mem), out, NATIVE_HANDLE_BASE + slot);
     trace("NvRmMemHandleAllocNativeImage(native image %u) = handle 0x%x", image, NATIVE_HANDLE_BASE + slot);
     c->x[0] = 0;
     return nvn_ret(c);
@@ -2665,7 +2663,7 @@ static struct {
  * native image (nn::gs), whose memory the pool is then made of by nvnMemoryPoolInitialize. Kept beside the builder
  * rather than in it, as no getter of the driver reads it back.
  */
-uint64_t nvnh_nvnMemoryPoolBuilderSetNativeHandleNVX(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnMemoryPoolBuilderSetNativeHandleNVX(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     uint64_t builder = c->x[0];
@@ -2712,14 +2710,16 @@ void nvn_prompts_write(void *user, const rl_prompts_seg *segs, size_t n)
         for (; k < 256 && i < n; k++, i++)
             w[k] = (nvn_rw_seg){ segs[i].addr, segs[i].len, segs[i].bytes };
         nvn_rw_count cnt = { 0 };
-        nvn_track_write(rl_mem_base(), w, k, &cnt);
         for (uint32_t j = 0; j < k; j++)
-            nvn_wrote(rl_mem_base(), w[j].addr, w[j].n);
+            nvn_notify_write(w[j].addr, w[j].n, NVN_WRITE_TRACKED, NULL);
+        nvn_track_write(w, k, &cnt);
+        for (uint32_t j = 0; j < k; j++)
+            nvn_mark_dirty(nvn_guest(rl_mem_base()), w[j].addr, w[j].n);
     }
 }
 
 /** @brief nvnMemoryPoolInitialize(NVNmemoryPool *, const NVNmemoryPoolBuilder *): NVNboolean. */
-uint64_t nvnh_nvnMemoryPoolInitialize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnMemoryPoolInitialize(rl_ctx *c, const uint8_t *mem)
 {
     uint64_t pool = c->x[0], builder = c->x[1], memory = 0, size = 0, flags = 0;
     int rc = nvn_driver_call(c, mem, "nvnMemoryPoolBuilderGetMemory", &builder, 1, &memory);
@@ -2814,7 +2814,7 @@ static void pool_finalize(void *arg)
     pthread_mutex_unlock(&g_migrate);
 }
 
-uint64_t nvnh_nvnMemoryPoolFinalize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnMemoryPoolFinalize(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     /* Not queued: the release waits for the device to be idle (kept_put, nvn_mirror_free, unimports) so the game may
@@ -2842,7 +2842,7 @@ uint64_t nvnh_nvnMemoryPoolFinalize(rl_ctx *c, uint8_t *mem)
 static nvn_pool *pool_of(rl_ctx *c, uint64_t a) { return (nvn_pool *)nvn_obj_get(a ? a : c->x[0], NVN_POOL); }
 
 /** @brief nvnMemoryPoolMap(const NVNmemoryPool *): the storage, which the game's CPU writes in place. */
-uint64_t nvnh_nvnMemoryPoolMap(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnMemoryPoolMap(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_pool *p = pool_of(c, 0);
@@ -2851,8 +2851,11 @@ uint64_t nvnh_nvnMemoryPoolMap(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnMemoryPoolFlushMappedRange(const NVNmemoryPool *, ptrdiff_t, size_t). */
-uint64_t nvnh_nvnMemoryPoolFlushMappedRange(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnMemoryPoolFlushMappedRange(rl_ctx *c, const uint8_t *mem)
 {
+    nvn_pool *p = pool_of(c, 0);
+    if (p)
+        nvn_notify_write(p->memory + c->x[1], c->x[2], NVN_WRITE_CPU, NULL);
     nvn_capture_take_flush(mem);
     return nvn_ret(c);
 }
@@ -2873,7 +2876,7 @@ static void invalidate_wait(void)
 }
 
 /** @brief nvnMemoryPoolInvalidateMappedRange(const NVNmemoryPool *, ptrdiff_t, size_t). */
-uint64_t nvnh_nvnMemoryPoolInvalidateMappedRange(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnMemoryPoolInvalidateMappedRange(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     invalidate_wait();
@@ -2881,7 +2884,7 @@ uint64_t nvnh_nvnMemoryPoolInvalidateMappedRange(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnMemoryPoolGetBufferAddress(const NVNmemoryPool *): its GPU address. */
-uint64_t nvnh_nvnMemoryPoolGetBufferAddress(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnMemoryPoolGetBufferAddress(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_pool *p = pool_of(c, 0);
@@ -2890,7 +2893,7 @@ uint64_t nvnh_nvnMemoryPoolGetBufferAddress(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnMemoryPoolGetFlags(const NVNmemoryPool *). */
-uint64_t nvnh_nvnMemoryPoolGetFlags(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnMemoryPoolGetFlags(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_pool *p = pool_of(c, 0);
@@ -2899,7 +2902,7 @@ uint64_t nvnh_nvnMemoryPoolGetFlags(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnMemoryPoolGetSize(const NVNmemoryPool *). */
-uint64_t nvnh_nvnMemoryPoolGetSize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnMemoryPoolGetSize(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_pool *p = pool_of(c, 0);
@@ -2924,10 +2927,10 @@ uint64_t nvnh_nvnMemoryPoolGetSize(rl_ctx *c, uint8_t *mem)
  * and anything else stops. The storage class (the page kind) only chooses
  * how the console's GPU compresses the pages, which the host does not model.
  */
-static uint64_t map_virtual_locked(rl_ctx *c, uint8_t *mem);
+static uint64_t map_virtual_locked(rl_ctx *c, const uint8_t *mem);
 
 /** @brief nvnMemoryPoolMapVirtual: no move to a mirror runs on the physical pools meanwhile. */
-uint64_t nvnh_nvnMemoryPoolMapVirtual(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnMemoryPoolMapVirtual(rl_ctx *c, const uint8_t *mem)
 {
     pthread_mutex_lock(&g_migrate);
     uint64_t r = map_virtual_locked(c, mem);
@@ -2935,7 +2938,7 @@ uint64_t nvnh_nvnMemoryPoolMapVirtual(rl_ctx *c, uint8_t *mem)
     return r;
 }
 
-static uint64_t map_virtual_locked(rl_ctx *c, uint8_t *mem)
+static uint64_t map_virtual_locked(rl_ctx *c, const uint8_t *mem)
 {
     uint64_t pool = c->x[0], req = c->x[2];
     int32_t n = (int32_t)c->x[1];
@@ -3029,7 +3032,7 @@ static uint64_t map_virtual_locked(rl_ctx *c, uint8_t *mem)
  * KiB big page the driver aligns to) and succeeds. A NULL params is the SDK's
  * own NvError 4 (bad parameter); a handle that is no pool stops.
  */
-uint64_t nvnh_NvRmGpuMappingModify(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_NvRmGpuMappingModify(rl_ctx *c, const uint8_t *mem)
 {
     uint64_t h = c->x[0], off = c->x[1], size = c->x[2], params = c->x[3];
     nvn_pool *p = (nvn_pool *)nvn_obj_get(h, NVN_POOL);
@@ -3085,7 +3088,7 @@ uint64_t nvn_pool_memory(uint64_t pool, uint64_t *size)
 }
 
 /** @brief nvnBufferInitialize(NVNbuffer *, const NVNbufferBuilder *): NVNboolean. */
-uint64_t nvnh_nvnBufferInitialize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnBufferInitialize(rl_ctx *c, const uint8_t *mem)
 {
     uint64_t buf = c->x[0], builder = c->x[1], pool = 0, offset = 0, size = 0;
     int rc = nvn_driver_call(c, mem, "nvnBufferBuilderGetMemoryPool", &builder, 1, &pool);
@@ -3112,7 +3115,7 @@ uint64_t nvnh_nvnBufferInitialize(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnBufferFinalize(NVNbuffer *). */
-uint64_t nvnh_nvnBufferFinalize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnBufferFinalize(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_obj_free(nvn_obj_get(c->x[0], NVN_BUFFER));
@@ -3138,7 +3141,7 @@ void nvn_label_backing(uint64_t addr, unsigned kind, void **buf, void **memory)
 static nvn_buffer *buffer_of(rl_ctx *c) { return (nvn_buffer *)nvn_obj_get(c->x[0], NVN_BUFFER); }
 
 /** @brief nvnBufferMap(const NVNbuffer *). */
-uint64_t nvnh_nvnBufferMap(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnBufferMap(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_buffer *b = buffer_of(c);
@@ -3147,7 +3150,7 @@ uint64_t nvnh_nvnBufferMap(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnBufferGetAddress(const NVNbuffer *). */
-uint64_t nvnh_nvnBufferGetAddress(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnBufferGetAddress(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_buffer *b = buffer_of(c);
@@ -3156,7 +3159,7 @@ uint64_t nvnh_nvnBufferGetAddress(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnBufferGetSize(const NVNbuffer *). */
-uint64_t nvnh_nvnBufferGetSize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnBufferGetSize(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_buffer *b = buffer_of(c);
@@ -3165,7 +3168,7 @@ uint64_t nvnh_nvnBufferGetSize(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnBufferGetMemoryPool(const NVNbuffer *). */
-uint64_t nvnh_nvnBufferGetMemoryPool(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnBufferGetMemoryPool(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_buffer *b = buffer_of(c);
@@ -3174,7 +3177,7 @@ uint64_t nvnh_nvnBufferGetMemoryPool(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnBufferGetMemoryOffset(const NVNbuffer *). */
-uint64_t nvnh_nvnBufferGetMemoryOffset(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnBufferGetMemoryOffset(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_buffer *b = buffer_of(c);
@@ -3183,14 +3186,17 @@ uint64_t nvnh_nvnBufferGetMemoryOffset(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnBufferFlushMappedRange(const NVNbuffer *, ptrdiff_t, size_t). */
-uint64_t nvnh_nvnBufferFlushMappedRange(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnBufferFlushMappedRange(rl_ctx *c, const uint8_t *mem)
 {
+    nvn_buffer *b = buffer_of(c);
+    if (b)
+        nvn_notify_write(b->memory + c->x[1], c->x[2], NVN_WRITE_CPU, NULL);
     nvn_capture_take_flush(mem);
     return nvn_ret(c);
 }
 
 /** @brief nvnBufferInvalidateMappedRange(const NVNbuffer *, ptrdiff_t, size_t). */
-uint64_t nvnh_nvnBufferInvalidateMappedRange(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnBufferInvalidateMappedRange(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     invalidate_wait();
@@ -3198,7 +3204,7 @@ uint64_t nvnh_nvnBufferInvalidateMappedRange(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnSyncInitialize(NVNsync *, NVNdevice *): NVNboolean. */
-uint64_t nvnh_nvnSyncInitialize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnSyncInitialize(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     c->x[0] = nvn_obj_publish(nvn_obj_new(c->x[0], NVN_SYNC, sizeof(nvn_sync))) != NULL;
@@ -3206,7 +3212,7 @@ uint64_t nvnh_nvnSyncInitialize(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnSyncFinalize(NVNsync *). */
-uint64_t nvnh_nvnSyncFinalize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnSyncFinalize(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_obj_free(nvn_obj_get(c->x[0], NVN_SYNC));
@@ -3303,14 +3309,14 @@ void nvn_sync_wait_report(double frames)
            (double)a[1][2] / frames);
 }
 
-static uint64_t sync_wait_body(rl_ctx *c, uint8_t *mem);
+static uint64_t sync_wait_body(rl_ctx *c, const uint8_t *mem);
 
 bool nvn_sync_wait_direct(uint64_t seq, uint64_t submitted)
 {
     return seq && seq <= submitted;
 }
 
-uint64_t nvnh_nvnSyncWait(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnSyncWait(rl_ctx *c, const uint8_t *mem)
 {
     bool poll = c->x[1] == 0;
     uint64_t rc = sync_wait_body(c, mem);
@@ -3319,7 +3325,7 @@ uint64_t nvnh_nvnSyncWait(rl_ctx *c, uint8_t *mem)
     return rc;
 }
 
-static uint64_t sync_wait_body(rl_ctx *c, uint8_t *mem)
+static uint64_t sync_wait_body(rl_ctx *c, const uint8_t *mem)
 {
     nvn_evlog("SyncWait", c->x[0]);
     /* An acquire can wait a full vsync. Do not turn a short CPU wait into a drain of the whole replay queue. */

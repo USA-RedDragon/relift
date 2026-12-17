@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_memrep.c
  * @brief The NVN layer's side of the GPU memory report (core/gpumem.h, setting gpu.profile_memory): names the memory

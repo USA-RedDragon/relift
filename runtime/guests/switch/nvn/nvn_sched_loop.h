@@ -35,7 +35,7 @@ NVN_SCHED_INLINE int nvn_sched_advance(nvn_sched_run *r, const nvn_sched_ops *op
     while (r->pos < r->n) {
         const nvn_cmd *e = r->items[r->pos].e;
         if (e->op == NVN_CMD_WAIT_EVENT || e->op == NVN_CMD_SIGNAL_EVENT) {
-            uint32_t *w = e->x[1] ? ops->word(r->user, e->x[1]) : NULL;
+            const uint32_t *w = e->x[1] ? ops->word(r->user, e->x[1]) : NULL;
             if (!w)
                 return ops->exec(r->user, e, r->items[r->pos].s);
             nvn_sched_ev_count[e->op == NVN_CMD_WAIT_EVENT ? 0 : (uint32_t)e->x[2] == NVN_EVENT_SIGNAL_ADD ? 2 : 1]++;
@@ -54,13 +54,17 @@ NVN_SCHED_INLINE int nvn_sched_advance(nvn_sched_run *r, const nvn_sched_ops *op
                 /* The guest can publish this word while a replay is already running. Observe prior CPU stores
                  * after the acquire, without relying on the signaler to have posted another pump yet. */
                 nvn_watch_guest_sync();
-            } else if (ops->defer && ops->defer(r->user, w, (uint32_t)e->x[5], (uint32_t)e->x[2] == NVN_EVENT_SIGNAL_ADD)) {
-                if (ops->note)
-                    ops->note(r->user, e, r->pos, (uint32_t)e->x[5], true);
             } else {
-                uint32_t now = (uint32_t)e->x[2] == NVN_EVENT_SIGNAL_ADD
-                                   ? __atomic_add_fetch(w, (uint32_t)e->x[5], __ATOMIC_RELEASE)
-                                   : (__atomic_store_n(w, (uint32_t)e->x[5], __ATOMIC_RELEASE), (uint32_t)e->x[5]);
+                nvn_guest_view word = nvn_guest((const uint8_t *)w);
+                bool add = (uint32_t)e->x[2] == NVN_EVENT_SIGNAL_ADD;
+                uint32_t now = (uint32_t)e->x[5];
+                /* Reserve before either path. Physical releases must never
+                 * supersede a newer reservation made while a signal waited. */
+                if (word.offset != UINT64_MAX && !nvn_vk_event_reserve(word.offset, &now, &add))
+                    return ops->exec(r->user, e, r->items[r->pos].s);
+                if (!ops->defer || !ops->defer(r->user, w, now, add)) {
+                    now = nvn_signal_word(word, 0, now, add, NVN_WRITE_LANDING);
+                }
                 if (ops->note)
                     ops->note(r->user, e, r->pos, now, true);
             }

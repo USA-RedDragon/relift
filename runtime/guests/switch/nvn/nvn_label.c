@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_label.c
  * docgen:region overview
@@ -214,7 +215,7 @@ void nvn_label_apply(uint64_t addr, unsigned kind, VkObjectType type, uint64_t h
     nvn_obj_release(o);
 }
 
-static uint64_t set_label(rl_ctx *c, uint8_t *mem, unsigned kind)
+static uint64_t set_label(rl_ctx *c, const uint8_t *mem, unsigned kind)
 {
     if (!L.on)
         return nvn_ret(c);
@@ -260,7 +261,7 @@ static uint64_t set_label(rl_ctx *c, uint8_t *mem, unsigned kind)
 }
 
 #define LABEL_PROC(name, kind) \
-    uint64_t nvnh_nvn##name##SetDebugLabel(rl_ctx *c, uint8_t *mem) { return set_label(c, mem, kind); }
+    uint64_t nvnh_nvn##name##SetDebugLabel(rl_ctx *c, const uint8_t *mem) { return set_label(c, mem, kind); }
 LABEL_PROC(Device, NVN_DEVICE)
 LABEL_PROC(Queue, NVN_QUEUE)
 LABEL_PROC(MemoryPool, NVN_POOL)

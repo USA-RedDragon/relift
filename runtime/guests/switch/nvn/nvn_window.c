@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_window.c
  * @brief NVN2 windows: the game's set of textures it renders into and
@@ -28,7 +29,7 @@ typedef struct nvn_window {
  * @brief nvnWindowInitialize(NVNwindow *, const NVNwindowBuilder *): NVNboolean. A driver without
  * nvnWindowBuilderGetNumActiveTextures (older NVN1 SDKs) has every texture active.
  */
-uint64_t nvnh_nvnWindowInitialize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnWindowInitialize(rl_ctx *c, const uint8_t *mem)
 {
     uint64_t win = c->x[0], builder = c->x[1], n = 0, active = 0, interval = 0, native = 0;
     int rc = nvn_driver_call(c, mem, "nvnWindowBuilderGetNumTextures", &builder, 1, &n);
@@ -71,7 +72,7 @@ uint64_t nvnh_nvnWindowInitialize(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnWindowFinalize(NVNwindow *). */
-uint64_t nvnh_nvnWindowFinalize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnWindowFinalize(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_obj_free(nvn_obj_get(c->x[0], NVN_WINDOW));
@@ -141,7 +142,7 @@ static nvn_window *win_of(rl_ctx *c, uint64_t a, const char *proc)
 enum { ACQUIRE_SUCCESS = 0, ACQUIRE_NATIVE_ERROR = 1 };
 
 /** @brief nvnWindowAcquireTexture(NVNwindow *, NVNsync *, int *index): NVNwindowAcquireTextureResult. */
-uint64_t nvnh_nvnWindowAcquireTexture(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnWindowAcquireTexture(rl_ctx *c, const uint8_t *mem)
 {
     nvn_window *w = win_of(c, c->x[0], "nvnWindowAcquireTexture");
     if (!w)
@@ -149,7 +150,7 @@ uint64_t nvnh_nvnWindowAcquireTexture(rl_ctx *c, uint8_t *mem)
     nvn_evlog("AcquireTexture", c->x[1]);
     nvn_window_acquire_sync(w->active, c->x[1], w->textures[w->next]);
     nvn_evlog("AcquireTexture returned", c->x[1]);
-    nvn_st32(mem, c->x[2], w->next);
+    nvn_st32(nvn_guest(mem), c->x[2], w->next);
     w->acquired = (int32_t)w->next;
     w->next = (w->next + 1) % w->active;
     c->x[0] = ACQUIRE_SUCCESS;
@@ -162,13 +163,13 @@ uint64_t nvnh_nvnWindowAcquireTexture(rl_ctx *c, uint8_t *mem)
  * whose wait for the texture goes into the queue; the texture is free at
  * once here, as for nvnWindowAcquireTexture.
  */
-uint64_t nvnh_nvnQueueAcquireTexture(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnQueueAcquireTexture(rl_ctx *c, const uint8_t *mem)
 {
     nvn_window *w = win_of(c, c->x[1], "nvnQueueAcquireTexture");
     if (!w)
         return RL_PENDING;
     acquire_wait(w->active);
-    nvn_st32(mem, c->x[2], w->next);
+    nvn_st32(nvn_guest(mem), c->x[2], w->next);
     w->acquired = (int32_t)w->next;
     w->next = (w->next + 1) % w->active;
     c->x[0] = ACQUIRE_SUCCESS;
@@ -176,7 +177,7 @@ uint64_t nvnh_nvnQueueAcquireTexture(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnWindowSetPresentInterval(NVNwindow *, int). */
-uint64_t nvnh_nvnWindowSetPresentInterval(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnWindowSetPresentInterval(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_window *w = win_of(c, c->x[0], "nvnWindowSetPresentInterval");
@@ -190,7 +191,7 @@ uint64_t nvnh_nvnWindowSetPresentInterval(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnWindowGetPresentInterval(const NVNwindow *): int. */
-uint64_t nvnh_nvnWindowGetPresentInterval(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnWindowGetPresentInterval(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_window *w = win_of(c, c->x[0], "nvnWindowGetPresentInterval");
@@ -206,7 +207,7 @@ uint64_t nvnh_nvnWindowGetPresentInterval(rl_ctx *c, uint8_t *mem)
  * NVN1 and NVN2 driver read); the layer's initialization does not write the driver's window object, so it keeps the
  * value in its record of the window.
  */
-uint64_t nvnh_nvnWindowGetNativeWindow(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnWindowGetNativeWindow(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_window *w = win_of(c, c->x[0], "nvnWindowGetNativeWindow");
@@ -217,7 +218,7 @@ uint64_t nvnh_nvnWindowGetNativeWindow(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnWindowGetNumTextures(const NVNwindow *): int. */
-uint64_t nvnh_nvnWindowGetNumTextures(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnWindowGetNumTextures(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_window *w = win_of(c, c->x[0], "nvnWindowGetNumTextures");
@@ -228,7 +229,7 @@ uint64_t nvnh_nvnWindowGetNumTextures(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnWindowGetNumActiveTextures(const NVNwindow *): int. */
-uint64_t nvnh_nvnWindowGetNumActiveTextures(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnWindowGetNumActiveTextures(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_window *w = win_of(c, c->x[0], "nvnWindowGetNumActiveTextures");
@@ -239,7 +240,7 @@ uint64_t nvnh_nvnWindowGetNumActiveTextures(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnWindowSetNumActiveTextures(NVNwindow *, int). */
-uint64_t nvnh_nvnWindowSetNumActiveTextures(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnWindowSetNumActiveTextures(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_window *w = win_of(c, c->x[0], "nvnWindowSetNumActiveTextures");
@@ -252,7 +253,7 @@ uint64_t nvnh_nvnWindowSetNumActiveTextures(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnWindowSetCrop(NVNwindow *, int x, int y, int w, int h). */
-uint64_t nvnh_nvnWindowSetCrop(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnWindowSetCrop(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_window *w = win_of(c, c->x[0], "nvnWindowSetCrop");
@@ -264,13 +265,12 @@ uint64_t nvnh_nvnWindowSetCrop(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnWindowGetCrop(const NVNwindow *, NVNrectangle *). */
-uint64_t nvnh_nvnWindowGetCrop(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnWindowGetCrop(rl_ctx *c, const uint8_t *mem)
 {
     nvn_window *w = win_of(c, c->x[0], "nvnWindowGetCrop");
     if (!w)
         return RL_PENDING;
-    memcpy(mem + c->x[1], w->crop, sizeof w->crop);
-    nvn_wrote(mem, c->x[1], sizeof w->crop);
+    nvn_copy(nvn_guest(mem), c->x[1], w->crop, sizeof w->crop);
     return nvn_ret(c);
 }
 
@@ -303,7 +303,7 @@ bool nvn_crop_rect(const int32_t crop[4], uint32_t width, uint32_t height, uint3
 /** @brief A present queued for the replay worker, behind the sets submitted before it. */
 typedef struct async_present {
     rl_ctx *c;
-    uint8_t *mem;
+    const uint8_t *mem;
     uint64_t queue, texture;
     int32_t crop[4];
     uint32_t interval;
@@ -327,7 +327,7 @@ bool nvn_window_present_item(nvn_async_fn run, void *arg, uint64_t *texture)
     return true;
 }
 
-static bool present_posted(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const nvn_window *w)
+static bool present_posted(rl_ctx *c, const uint8_t *mem, uint64_t queue, uint64_t texture, const nvn_window *w)
 {
     if (!nvn_async_enabled())
         return false;
@@ -347,7 +347,7 @@ static bool present_posted(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t tex
     return false;
 }
 
-uint64_t nvnh_nvnQueuePresentTexture(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnQueuePresentTexture(rl_ctx *c, const uint8_t *mem)
 {
     nvn_window *w = win_of(c, c->x[1], "nvnQueuePresentTexture");
     if (!w)

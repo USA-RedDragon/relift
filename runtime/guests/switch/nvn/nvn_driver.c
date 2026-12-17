@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_driver.c
  * @brief The NVN2 procs that stay the SDK driver's own code.

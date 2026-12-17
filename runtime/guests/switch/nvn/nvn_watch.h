@@ -290,7 +290,7 @@ enum {
  * are counted as dropped. Runs in the fault hook (a signal handler) under the page's claim: signal safe, allocates
  * nothing, takes no lock.
  */
-typedef void nvn_track_land_fn(nvn_track_shadow *s, uint64_t unit, uint8_t *dst, int cause);
+typedef void nvn_track_land_fn(nvn_track_shadow *s, uint64_t unit, const uint8_t *dst, int cause);
 /**
  * @brief Sets the landing for pending pages (and reserves the scratch pages a landing moves a page to; on hosts
  * without mremap a page lands opened in place, counted by nvn_track_pend_inplace), and installs the guest space's
@@ -339,7 +339,7 @@ void nvn_track_pend_land(uint64_t addr, uint64_t size, int cause);
  * written in place and stays dirty. False, with nothing written, when the page is pending, read only to the guest or
  * cannot be moved aside (no mremap): the caller writes it in place and the write's fault dirties it.
  */
-bool nvn_track_write_quiet(uint64_t addr, void (*fn)(uint8_t *at, void *user), void *user);
+bool nvn_track_write_quiet(uint64_t addr, void (*fn)(const uint8_t *at, void *user), void *user);
 /** @brief Pages or runs moved aside so far for the layer's writes and landings (each two remaps). */
 uint64_t nvn_track_moves(void);
 /**
@@ -350,7 +350,7 @@ uint64_t nvn_track_moves(void);
  * (the runs before it written): the caller writes the rest a page at a time.
  */
 bool nvn_track_write_quiet_range(uint64_t addr, uint64_t size,
-                                 void (*fn)(uint8_t *dst, uint64_t guest, uint64_t n, void *user), void *user);
+                                 void (*fn)(const uint8_t *dst, uint64_t guest, uint64_t n, void *user), void *user);
 /** @brief Whether a page that [addr, addr + size) touches is pending. */
 bool nvn_track_pend_any(uint64_t addr, uint64_t size);
 /**
@@ -415,10 +415,12 @@ typedef struct nvn_rw_count {
  * that differs from its source, is a guest write that ran in the window without faulting, so the page is dirtied
  * (the next collect copies it with that write). It is not dirtied otherwise: the write is the layer's, not the
  * guest's. Its stamps move, so texture watches over it see the change. Every other page (open, untracked, not
- * writable to the guest, or any page when mem is not the space's base) is written as is. segs in ascending address
+ * writable to the guest) is written as is. segs in ascending address
  * order without overlap are written a page at a time; any other order a segment at a time. Counts go to *out.
  */
-void nvn_track_write(uint8_t *mem, const nvn_rw_seg *segs, uint32_t nsegs, nvn_rw_count *out);
+#ifdef NVN_COMMIT_TRACK
+void nvn_track_write(const nvn_rw_seg *segs, uint32_t nsegs, nvn_rw_count *out);
+#endif
 /** @brief A function nvn_track_write calls with each armed page while it is writable (NULL: none), for tests. */
 void nvn_track_write_window_hook(void (*fn)(uint64_t page));
 /** @brief Where nvn_track_fault_window_hook's function is called, all inside a protection group's hold but WAIT. */

@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_gpucount.c
  * @brief Hardware counters per render pass (RELIFT_GPU_COUNTERS, with gpu.profile on): VK_KHR_performance_query.

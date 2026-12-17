@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_obj.c
  * @brief relift's NVN2 objects: the state behind each device, queue, memory

@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_flash.c
  * @brief The flash trigger: catches a single wrong frame between correct ones and saves what made it.
@@ -504,7 +505,7 @@ void nvn_flash_presented(replay *r, uint64_t frame)
         if (nat < 0) {
             nat = 0;
             const char *e = getenv("RELIFT_NVN_FLASH_AT");
-            for (char *p = (char *)e; p && *p && nat < 16;) {
+            for (const char *p = e; p && *p && nat < 16;) {
                 char *end;
                 unsigned long long v = strtoull(p, &end, 10);
                 if (end == p)

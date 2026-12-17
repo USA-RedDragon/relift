@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_xlate.c
  * @brief Shader tables made on the player's device: the NVIDIA program translator (gpus/xlate, rlx.h) linked into

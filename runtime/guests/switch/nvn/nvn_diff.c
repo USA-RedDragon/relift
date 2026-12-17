@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_diff.c
  * @brief The differential capture: keeps every compute dispatch of the last frames with its exact inputs and outputs

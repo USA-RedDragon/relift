@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_prog.c
  * @brief NVN programs: which compiled shader (GPU code address and control
@@ -52,7 +53,7 @@ typedef struct nvn_program {
 } nvn_program;
 
 /** @brief nvnProgramInitialize(NVNprogram *, NVNdevice *): NVNboolean. */
-uint64_t nvnh_nvnProgramInitialize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnProgramInitialize(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     /* Queued replay looks a program up by address (BindProgram): only a program still at this address (made again
@@ -70,7 +71,7 @@ uint64_t nvnh_nvnProgramInitialize(rl_ctx *c, uint8_t *mem)
 /** @brief nvnProgramFinalize(NVNprogram *). */
 static void program_free(void *arg) { nvn_obj_free(nvn_obj_get((uint64_t)(uintptr_t)arg, NVN_PROGRAM)); }
 
-uint64_t nvnh_nvnProgramFinalize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnProgramFinalize(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     /* queued binds of it still find it: the free runs after them */
@@ -82,7 +83,7 @@ uint64_t nvnh_nvnProgramFinalize(rl_ctx *c, uint8_t *mem)
     return nvn_ret(c);
 }
 
-static uint64_t set_stages(rl_ctx *c, uint8_t *mem, nvn_program *p, uint64_t prog, int32_t n);
+static uint64_t set_stages(rl_ctx *c, const uint8_t *mem, nvn_program *p, uint64_t prog, int32_t n);
 
 /** @brief Tells the program constant patches (relift/progconst.h) the stage hash of the program with key. */
 static void learn_stage(const uint8_t *mem, uint64_t code, uint64_t ctl, const char *key)
@@ -115,7 +116,7 @@ static void stages_wait(nvn_program *p, const char *proc)
 }
 
 /** @brief Gives program prog the n stages at guest address shaders (NVNshaderData each); sets x0 to true. */
-static uint64_t set_shaders(rl_ctx *c, uint8_t *mem, uint64_t prog, int32_t n, uint64_t shaders)
+static uint64_t set_shaders(rl_ctx *c, const uint8_t *mem, uint64_t prog, int32_t n, uint64_t shaders)
 {
     nvn_program *p = (nvn_program *)nvn_obj_get(prog, NVN_PROGRAM);
     if (!p || n < 0 || (uint32_t)n > NVN_PROGRAM_STAGES)
@@ -185,7 +186,7 @@ void nvn_set_key_note(const uint8_t *mem, uint64_t code)
     uint64_t len;
     if (!code || !nvn_shader_key(mem, code, key, &len) || !len)
         return;
-    uint64_t hp = hos.vm.host_page ? hos.vm.host_page : 0x1000;
+    uint64_t hp = NVN_VM_HOST_PAGE ? NVN_VM_HOST_PAGE : 0x1000;
     uint64_t lo = code / hp * hp, hi = (code + len + hp - 1) / hp * hp;
     /* replay reads program code through the program, not an address a command names (pool span waits) */
     nvn_span_indirect(NVN_IND_CODE, lo, hi);
@@ -276,7 +277,7 @@ void nvn_set_key_reset(void)
 }
 
 /** @brief Notes the n stages already in p->stages; sets x0 to true. */
-static uint64_t set_stages(rl_ctx *c, uint8_t *mem, nvn_program *p, uint64_t prog, int32_t n)
+static uint64_t set_stages(rl_ctx *c, const uint8_t *mem, nvn_program *p, uint64_t prog, int32_t n)
 {
     c->x[0] = prog;
     p->n = (uint32_t)n;
@@ -315,7 +316,7 @@ static uint64_t set_stages(rl_ctx *c, uint8_t *mem, nvn_program *p, uint64_t pro
 }
 
 /** @brief nvnProgramSetShaders(NVNprogram *, int count, const NVNshaderData *): NVNboolean. */
-uint64_t nvnh_nvnProgramSetShaders(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnProgramSetShaders(rl_ctx *c, const uint8_t *mem)
 {
     return set_shaders(c, mem, c->x[0], (int32_t)c->x[1], c->x[2]);
 }
@@ -326,7 +327,7 @@ uint64_t nvnh_nvnProgramSetShaders(rl_ctx *c, uint8_t *mem)
  * the driver copies into its per-stage state; entries without them are
  * plain stages, and stages with them are not implemented and stop.
  */
-uint64_t nvnh_nvnProgramSetShadersExt(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnProgramSetShadersExt(rl_ctx *c, const uint8_t *mem)
 {
     uint64_t prog = c->x[0], ext = c->x[2];
     int32_t n = (int32_t)c->x[1];
@@ -361,7 +362,7 @@ uint64_t nvnh_nvnProgramSetShadersExt(rl_ctx *c, uint8_t *mem)
  * getter; older ones have none) and subroutine linkage are not implemented
  * and stop.
  */
-uint64_t nvnh_nvnProgramInitializeFromBuilder(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnProgramInitializeFromBuilder(rl_ctx *c, const uint8_t *mem)
 {
     uint64_t prog = c->x[0], builder = c->x[1], count = 0, shaders = 0, modules = 0, links = 0, shading = 0;
     int rc = nvn_driver_call(c, mem, "nvnProgramBuilderGetShaderCount", &builder, 1, &count);
@@ -623,7 +624,7 @@ bool nvn_v1_program(const uint8_t *mem, uint64_t code, uint64_t *start, uint64_t
  * program's word 0x80 at sdk 0x661d30; SetShaders reads it for the fragment stage at 0x661094 and sets the program's
  * per-sample flag for mode 1 and clears it for mode 2, keeping the program's own for any other).
  */
-uint64_t nvnh_nvnProgramSetSampleShading(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnProgramSetSampleShading(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_program *p = (nvn_program *)nvn_obj_get(c->x[0], NVN_PROGRAM);

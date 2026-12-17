@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_vkcalls.c
  * @brief Counts and times the host Vulkan calls that can enter the kernel driver (RELIFT_NVN_VK_CALLS=1).

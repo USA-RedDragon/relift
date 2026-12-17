@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_cmd.c
  * @brief NVN2 command buffers: recording into relift's own command lists and
@@ -178,12 +179,12 @@ static size_t set_bytes(const nvn_cmdset *s)
 void nvn_cmdset_hold(const nvn_cmdset *s)
 {
     if (s)
-        atomic_fetch_add(&((nvn_cmdset *)s)->refs, 1);
+        atomic_fetch_add(&((nvn_cmdset *)(uintptr_t)s)->refs, 1);
 }
 
 void nvn_cmdset_release(const nvn_cmdset *cs)
 {
-    nvn_cmdset *s = (nvn_cmdset *)cs;
+    nvn_cmdset *s = (nvn_cmdset *)(uintptr_t)cs;
     if (!s || atomic_fetch_sub(&s->refs, 1) != 1)
         return;
     if (s->capacity) {
@@ -484,7 +485,7 @@ static uint64_t not_cb(rl_ctx *c, const char *proc)
 }
 
 /** @brief nvnCommandBufferInitialize(NVNcommandBuffer *, NVNdevice *): NVNboolean. */
-uint64_t nvnh_nvnCommandBufferInitialize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnCommandBufferInitialize(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_cmdbuf *b = (nvn_cmdbuf *)nvn_obj_new(c->x[0], NVN_CMDBUF, sizeof *b);
@@ -498,7 +499,7 @@ uint64_t nvnh_nvnCommandBufferInitialize(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnCommandBufferFinalize(NVNcommandBuffer *). */
-uint64_t nvnh_nvnCommandBufferFinalize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnCommandBufferFinalize(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_obj_free(nvn_obj_get(c->x[0], NVN_CMDBUF));
@@ -512,7 +513,7 @@ uint64_t nvnh_nvnCommandBufferFinalize(rl_ctx *c, uint8_t *mem)
  * No set-table or object lock may span a guest call. AddCommandMemory can itself need control
  * memory, so save the interrupted proc's arguments on this stack, not in the command buffer.
  */
-static int reserve_memory(rl_ctx *c, uint8_t *mem, nvn_cmdbuf *b, bool control, uint64_t need)
+static int reserve_memory(rl_ctx *c, const uint8_t *mem, nvn_cmdbuf *b, bool control, uint64_t need)
 {
     uint64_t room = control ? b->ctl_size - b->ctl_used : b->cmd_size - b->cmd_used;
     if (control)
@@ -539,7 +540,7 @@ static int reserve_memory(rl_ctx *c, uint8_t *mem, nvn_cmdbuf *b, bool control, 
 }
 
 /** A missing or disabled callback leaves the host recording usable, but cannot grow the guest arena. */
-static int control_record(rl_ctx *c, uint8_t *mem, nvn_cmdbuf *b, uint64_t bytes)
+static int control_record(rl_ctx *c, const uint8_t *mem, nvn_cmdbuf *b, uint64_t bytes)
 {
     int rc = reserve_memory(c, mem, b, true, bytes);
     if (rc != RL_OK)
@@ -550,7 +551,7 @@ static int control_record(rl_ctx *c, uint8_t *mem, nvn_cmdbuf *b, uint64_t bytes
 }
 
 /** A run of command words closes into an eight-byte header followed by 24-byte segment descriptors. */
-static int close_segment(rl_ctx *c, uint8_t *mem, nvn_cmdbuf *b)
+static int close_segment(rl_ctx *c, const uint8_t *mem, nvn_cmdbuf *b)
 {
     if (!b->segment)
         return RL_OK;
@@ -565,7 +566,7 @@ static int close_segment(rl_ctx *c, uint8_t *mem, nvn_cmdbuf *b)
 }
 
 /** @brief nvnCommandBufferSetCommandMemoryCallbackEnabled(NVNcommandBuffer *, NVNboolean). */
-uint64_t nvnh_nvnCommandBufferSetCommandMemoryCallbackEnabled(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnCommandBufferSetCommandMemoryCallbackEnabled(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_cmdbuf *b = cb_of(c);
@@ -576,7 +577,7 @@ uint64_t nvnh_nvnCommandBufferSetCommandMemoryCallbackEnabled(rl_ctx *c, uint8_t
 }
 
 /** @brief nvnCommandBufferSetControlMemoryCallbackEnabled(NVNcommandBuffer *, NVNboolean). */
-uint64_t nvnh_nvnCommandBufferSetControlMemoryCallbackEnabled(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnCommandBufferSetControlMemoryCallbackEnabled(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_cmdbuf *b = cb_of(c);
@@ -587,7 +588,7 @@ uint64_t nvnh_nvnCommandBufferSetControlMemoryCallbackEnabled(rl_ctx *c, uint8_t
 }
 
 /** @brief nvnCommandBufferAddCommandMemory(NVNcommandBuffer *, const NVNmemoryPool *, ptrdiff_t offset, size_t size). */
-uint64_t nvnh_nvnCommandBufferAddCommandMemory(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnCommandBufferAddCommandMemory(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_cmdbuf *b = cb_of(c);
@@ -605,7 +606,7 @@ uint64_t nvnh_nvnCommandBufferAddCommandMemory(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnCommandBufferAddControlMemory(NVNcommandBuffer *, void *memory, size_t size). */
-uint64_t nvnh_nvnCommandBufferAddControlMemory(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnCommandBufferAddControlMemory(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_cmdbuf *b = cb_of(c);
@@ -619,7 +620,7 @@ uint64_t nvnh_nvnCommandBufferAddControlMemory(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnCommandBufferGetCommandMemorySize(const NVNcommandBuffer *). */
-uint64_t nvnh_nvnCommandBufferGetCommandMemorySize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnCommandBufferGetCommandMemorySize(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_cmdbuf *b = cb_of(c);
@@ -628,7 +629,7 @@ uint64_t nvnh_nvnCommandBufferGetCommandMemorySize(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnCommandBufferGetCommandMemoryUsed(const NVNcommandBuffer *). */
-uint64_t nvnh_nvnCommandBufferGetCommandMemoryUsed(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnCommandBufferGetCommandMemoryUsed(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_cmdbuf *b = cb_of(c);
@@ -637,7 +638,7 @@ uint64_t nvnh_nvnCommandBufferGetCommandMemoryUsed(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnCommandBufferGetCommandMemoryFree(const NVNcommandBuffer *): the memory added, less what the commands use. */
-uint64_t nvnh_nvnCommandBufferGetCommandMemoryFree(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnCommandBufferGetCommandMemoryFree(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_cmdbuf *b = cb_of(c);
@@ -646,7 +647,7 @@ uint64_t nvnh_nvnCommandBufferGetCommandMemoryFree(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnCommandBufferGetControlMemorySize(const NVNcommandBuffer *). */
-uint64_t nvnh_nvnCommandBufferGetControlMemorySize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnCommandBufferGetControlMemorySize(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_cmdbuf *b = cb_of(c);
@@ -655,7 +656,7 @@ uint64_t nvnh_nvnCommandBufferGetControlMemorySize(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnCommandBufferGetControlMemoryUsed(const NVNcommandBuffer *). */
-uint64_t nvnh_nvnCommandBufferGetControlMemoryUsed(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnCommandBufferGetControlMemoryUsed(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_cmdbuf *b = cb_of(c);
@@ -664,7 +665,7 @@ uint64_t nvnh_nvnCommandBufferGetControlMemoryUsed(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnCommandBufferGetControlMemoryFree(const NVNcommandBuffer *). */
-uint64_t nvnh_nvnCommandBufferGetControlMemoryFree(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnCommandBufferGetControlMemoryFree(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_cmdbuf *b = cb_of(c);
@@ -673,7 +674,7 @@ uint64_t nvnh_nvnCommandBufferGetControlMemoryFree(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnCommandBufferSetMemoryCallback(NVNcommandBuffer *, PFNNVNCOMMANDBUFFERMEMORYCALLBACKPROC). */
-uint64_t nvnh_nvnCommandBufferSetMemoryCallback(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnCommandBufferSetMemoryCallback(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_cmdbuf *b = cb_of(c);
@@ -684,7 +685,7 @@ uint64_t nvnh_nvnCommandBufferSetMemoryCallback(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnCommandBufferSetMemoryCallbackData(NVNcommandBuffer *, void *). */
-uint64_t nvnh_nvnCommandBufferSetMemoryCallbackData(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnCommandBufferSetMemoryCallbackData(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_cmdbuf *b = cb_of(c);
@@ -700,7 +701,7 @@ uint64_t nvnh_nvnCommandBufferSetMemoryCallbackData(rl_ctx *c, uint8_t *mem)
  * read) that its own setter fills; the layer keeps the callback in its record of the command buffer instead, so the
  * driver's word is never written. 0 before any is set, as in a driver-initialized command buffer.
  */
-uint64_t nvnh_nvnCommandBufferGetMemoryCallback(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnCommandBufferGetMemoryCallback(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_cmdbuf *b = cb_of(c);
@@ -711,7 +712,7 @@ uint64_t nvnh_nvnCommandBufferGetMemoryCallback(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnCommandBufferGetMemoryCallbackData(const NVNcommandBuffer *): the pointer nvnCommandBufferSetMemoryCallbackData gave. */
-uint64_t nvnh_nvnCommandBufferGetMemoryCallbackData(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnCommandBufferGetMemoryCallbackData(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_cmdbuf *b = cb_of(c);
@@ -726,7 +727,7 @@ uint64_t nvnh_nvnCommandBufferGetMemoryCallbackData(rl_ctx *c, uint8_t *mem)
  * nvnCommandBufferBeginRecording sets and nvnCommandBufferEndRecording clears; both are the layer's, which keeps
  * the state in its record of the command buffer.
  */
-uint64_t nvnh_nvnCommandBufferIsRecording(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnCommandBufferIsRecording(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_cmdbuf *b = cb_of(c);
@@ -744,7 +745,7 @@ uint64_t nvnh_nvnCommandBufferIsRecording(rl_ctx *c, uint8_t *mem)
  * state of the command buffer, not a command: each copy takes the value
  * current when it is recorded.
  */
-uint64_t nvnh_nvnCommandBufferSetCopyRowStride(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnCommandBufferSetCopyRowStride(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_cmdbuf *b = cb_of(c);
@@ -755,7 +756,7 @@ uint64_t nvnh_nvnCommandBufferSetCopyRowStride(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnCommandBufferSetCopyImageStride(NVNcommandBuffer *, ptrdiff_t): as SetCopyRowStride, between layers. */
-uint64_t nvnh_nvnCommandBufferSetCopyImageStride(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnCommandBufferSetCopyImageStride(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_cmdbuf *b = cb_of(c);
@@ -766,7 +767,7 @@ uint64_t nvnh_nvnCommandBufferSetCopyImageStride(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnCommandBufferGetCopyRowStride(const NVNcommandBuffer *). */
-uint64_t nvnh_nvnCommandBufferGetCopyRowStride(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnCommandBufferGetCopyRowStride(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_cmdbuf *b = cb_of(c);
@@ -777,7 +778,7 @@ uint64_t nvnh_nvnCommandBufferGetCopyRowStride(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnCommandBufferGetCopyImageStride(const NVNcommandBuffer *). */
-uint64_t nvnh_nvnCommandBufferGetCopyImageStride(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnCommandBufferGetCopyImageStride(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_cmdbuf *b = cb_of(c);
@@ -788,7 +789,7 @@ uint64_t nvnh_nvnCommandBufferGetCopyImageStride(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnCommandBufferSetRecordingMode(NVNcommandBuffer *, mode). */
-uint64_t nvnh_nvnCommandBufferSetRecordingMode(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnCommandBufferSetRecordingMode(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_cmdbuf *b = cb_of(c);
@@ -799,7 +800,7 @@ uint64_t nvnh_nvnCommandBufferSetRecordingMode(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnCommandBufferBeginRecording(NVNcommandBuffer *). */
-uint64_t nvnh_nvnCommandBufferBeginRecording(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnCommandBufferBeginRecording(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_cmdbuf *b = cb_of(c);
@@ -830,7 +831,7 @@ bool nvn_set_log_on(void)
 }
 
 /** @brief nvnCommandBufferEndRecording(NVNcommandBuffer *): NVNcommandHandle. */
-uint64_t nvnh_nvnCommandBufferEndRecording(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnCommandBufferEndRecording(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_cmdbuf *b = cb_of(c);
@@ -960,7 +961,7 @@ uint64_t nvnh_nvnCommandBufferEndRecording(rl_ctx *c, uint8_t *mem)
 }
 
 /** Reserve the driver's worst-case packet, then advance only by the words it actually emits. */
-static int command_words(rl_ctx *c, uint8_t *mem, nvn_cmdbuf *b, uint64_t reserve, uint64_t bytes)
+static int command_words(rl_ctx *c, const uint8_t *mem, nvn_cmdbuf *b, uint64_t reserve, uint64_t bytes)
 {
     int rc = reserve_memory(c, mem, b, false, reserve);
     if (rc != RL_OK)
@@ -976,7 +977,7 @@ static int command_words(rl_ctx *c, uint8_t *mem, nvn_cmdbuf *b, uint64_t reserv
  * For example a stencil setter checks space for both faces but emits one word per selected face.
  * NVN2 brackets a clear with recording-mode words; NVN1 checks 14 words and writes 12.
  */
-static int account_command(rl_ctx *c, uint8_t *mem, nvn_cmdbuf *b, uint32_t op)
+static int account_command(rl_ctx *c, const uint8_t *mem, nvn_cmdbuf *b, uint32_t op)
 {
     uint64_t bytes;
     switch (op) {
@@ -1042,7 +1043,7 @@ static int account_command(rl_ctx *c, uint8_t *mem, nvn_cmdbuf *b, uint32_t op)
     return command_words(c, mem, b, bytes, bytes);
 }
 
-uint64_t nvn_cmd_record(rl_ctx *c, uint8_t *mem, uint32_t op)
+uint64_t nvn_cmd_record(rl_ctx *c, const uint8_t *mem, uint32_t op)
 {
     if (op == NVN_CMD_EVALUATE_DLSS && nvn_dlss_game())
         return nvn_dlss_evaluate(c, mem);
@@ -1176,7 +1177,7 @@ const char *nvn_cmd_name(uint32_t op)
 }
 
 /** @brief Keep guest strings in the same immutable byte store as other command arguments. */
-static uint64_t debug_record(rl_ctx *c, uint8_t *mem, unsigned engine, unsigned action, bool legacy)
+static uint64_t debug_record(rl_ctx *c, const uint8_t *mem, unsigned engine, unsigned action, bool legacy)
 {
     if (!nvn_label_on())
         return nvn_ret(c);
@@ -1199,7 +1200,7 @@ static uint64_t debug_record(rl_ctx *c, uint8_t *mem, unsigned engine, unsigned 
 }
 
 #define DEBUG_PROC(name, engine, action, legacy) \
-    uint64_t nvnh_nvnCommandBuffer##name(rl_ctx *c, uint8_t *mem) \
+    uint64_t nvnh_nvnCommandBuffer##name(rl_ctx *c, const uint8_t *mem) \
     { \
         return debug_record(c, mem, engine, action, legacy); \
     }
@@ -1220,14 +1221,14 @@ DEBUG_PROC(InsertDebugMarkerGraphics, NVN_GRAPHICS, NVN_MARK, false)
 #undef DEBUG_PROC
 
 #define NVN_RECORDER(op, proc)                                                                                         \
-    uint64_t nvnh_##proc(rl_ctx *c, uint8_t *mem) { return nvn_cmd_record(c, mem, op); }
+    uint64_t nvnh_##proc(rl_ctx *c, const uint8_t *mem) { return nvn_cmd_record(c, mem, op); }
 NVN_RECORDED(NVN_RECORDER)
 #undef NVN_RECORDER
 
 /** @brief A submit queued for the replay worker: the guest context as the game's thread had it, and what to replay. */
 typedef struct async_submit {
     rl_ctx *c;
-    uint8_t *mem;
+    const uint8_t *mem;
     uint64_t queue;
     const nvn_cmdset *s;
     nvn_deferred_snap snap;
@@ -1246,7 +1247,7 @@ static bool deferred_op(uint32_t op)
  * returns, so a replay on the render thread that read them later bound the next frame's handles (missing geometry).
  * The reference recompiler takes them at submit the same way (design only).
  */
-static void deferred_take(nvn_deferred_snap *snap, uint8_t *mem, const nvn_cmdset *s)
+static void deferred_take(nvn_deferred_snap *snap, const uint8_t *mem, const nvn_cmdset *s)
 {
     nvn_sched_item *items = NULL;
     uint32_t n = 0;
@@ -1304,7 +1305,7 @@ static void async_submit_run(void *arg)
     free(a);
 }
 
-int nvn_cmd_submit(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t handle)
+int nvn_cmd_submit(rl_ctx *c, const uint8_t *mem, uint64_t queue, uint64_t handle)
 {
     const nvn_cmdset *s = nvn_cmdset_acquire(handle);
     if (!s)

@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_fit.c
  * @brief Whether the shader tables fit the device a run makes: what the device the tables were made for offered (their

@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_clear.c
  * @brief Partial clears. Vulkan's attachment clear has no write masks; a triangle lets the attachment unit merge

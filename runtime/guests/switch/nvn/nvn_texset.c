@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_texset.c
  * @brief The texture set (descriptor set 2) the translated programs sample

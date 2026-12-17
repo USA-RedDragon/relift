@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_astc.c
  * @brief ASTC LDR decoding for hosts whose Vulkan device cannot sample ASTC textures.
