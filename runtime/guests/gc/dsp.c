@@ -190,8 +190,13 @@ static void aesnd(rl_gc *m, uint32_t mail)
 void rl_gc_dsp_next(rl_gc *m)
 {
     rl_wii_ax *ax = &m->wii_ax;
-    if (!ax->pending_yield)
+    if (!ax->pending_yield) {
+        if (ax->pending_resume) {
+            ax->pending_resume = false;
+            reply(m, 0xdcd10001, true);
+        }
         return;
+    }
     if (ax->syncs && --ax->syncs) {
         reply(m, 0xdcd10004, true);
         return;
@@ -199,7 +204,8 @@ void rl_gc_dsp_next(rl_gc *m)
     ax->pending_yield = false;
     bool due = m->now >= ax->yield_at;
     reply(m, 0xdcd10002, due);
-    m->dsp_mail_at = ax->yield_at;
+    /* Visibility is immediate; only an initially empty queue delays IRQ. */
+    m->dsp_mail_at = m->now;
     m->ax_irq = due ? 0 : ax->yield_at;
 }
 
@@ -214,8 +220,12 @@ void rl_gc_dsp_mail(rl_gc *m, uint32_t value)
     else if (m->dsp_hash == AESND_2023 || m->dsp_hash == AESND_2022_PAD)
         aesnd(m, value);
     else if (m->ax_yield) {
-        if (value == 0xcdd10000)
-            reply(m, 0xdcd10001, true);
+        if (value == 0xcdd10000) {
+            if (rl_wii_ax_known(m->dsp_hash) && (m->wii_ax.pending_yield || m->dsp_mail))
+                m->wii_ax.pending_resume = true;
+            else
+                reply(m, 0xdcd10001, true);
+        }
         m->ax_yield = false;
     } else if (m->ax_words) {
         if (rl_wii_ax_known(m->dsp_hash)) {
@@ -223,7 +233,7 @@ void rl_gc_dsp_mail(rl_gc *m, uint32_t value)
             ax->syncs = 0;
             if (rl_wii_ax_list(m, ax, value, m->ax_words)) {
                 ax->pending_yield = true;
-                ax->yield_at = m->now + 209;
+                ax->yield_at = m->now + (ax->syncs ? 0 : 209);
                 m->ax_yield = true;
                 if (ax->syncs)
                     reply(m, 0xdcd10004, true);

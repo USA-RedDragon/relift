@@ -14,7 +14,7 @@ typedef struct rl_wii_ax {
     uint16_t main_volume, aux_volume[3], release;
     unsigned syncs;
     bool initialized;
-    bool pending_yield;
+    bool pending_yield, pending_resume;
     uint64_t yield_at;
 } rl_wii_ax;
 

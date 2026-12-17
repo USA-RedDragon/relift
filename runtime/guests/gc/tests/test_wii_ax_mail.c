@@ -39,7 +39,7 @@ static unsigned ax_mail_list(rl_gc *m, uint32_t hash)
     return n;
 }
 
-TEST(wii_ax_mail_queues_each_output_sync_before_the_delayed_yield)
+TEST(wii_ax_mail_queues_each_output_sync_before_yield_and_resume)
 {
     static const uint32_t hashes[] = {0xfa450138, 0x7699af32, 0xd9c4bf34, 0xadbc06bd, 0x347112ba, 0x4cc52064};
     for (unsigned variant = 0; variant < sizeof hashes / sizeof *hashes; variant++) {
@@ -51,17 +51,16 @@ TEST(wii_ax_mail_queues_each_output_sync_before_the_delayed_yield)
         rl_gc_write(m, AX_DSP, 4, 0x10000000);
         const uint8_t expect[] = {0x7f, 0xff, 0x4e, 0x20};
         CHECK_EQ(memcmp(rl_gc_ram(m, 0x10002000, 4), expect, 4), 0);
+        if (variant & 1)
+            rl_gc_write(m, AX_DSP, 4, 0xcdd10000); /* an early resume must queue, not overwrite SYNC */
         for (unsigned sync = 0; sync < 2; sync++) {
             CHECK_EQ(rl_gc_read(m, AX_DSP + 4, 2), 0xdcd1);
             CHECK_EQ(rl_gc_read(m, AX_DSP + 6, 2), 4);
         }
-        CHECK_EQ(rl_gc_read(m, AX_DSP + 4, 2), 0);
-        rl_gc_set_now(m, 208);
-        CHECK_EQ(rl_gc_read(m, AX_DSP + 4, 2), 0);
-        rl_gc_set_now(m, 209);
         CHECK_EQ(rl_gc_read(m, AX_DSP + 4, 2), 0xdcd1);
         CHECK_EQ(rl_gc_read(m, AX_DSP + 6, 2), 2);
-        rl_gc_write(m, AX_DSP, 4, 0xcdd10000);
+        if (!(variant & 1))
+            rl_gc_write(m, AX_DSP, 4, 0xcdd10000);
         CHECK_EQ(rl_gc_read(m, AX_DSP + 4, 2), 0xdcd1);
         CHECK_EQ(rl_gc_read(m, AX_DSP + 6, 2), 1);
         CHECK(m->wii_ax.initialized);
@@ -71,4 +70,22 @@ TEST(wii_ax_mail_queues_each_output_sync_before_the_delayed_yield)
         CHECK_EQ(m->wii_ax.bus[0][0], 0);
         rl_gc_destroy(m);
     }
+}
+TEST(wii_ax_mail_empty_task_yield_is_visible_before_its_irq)
+{
+    rl_gc *m = rl_gc_create_model(RL_GC_WII);
+    CHECK(m != NULL);
+    m->dsp_hash = 0x4cc52064;
+    ax_word(m, 0x10000000, 14);
+    rl_gc_write(m, AX_DSP + 10, 2, 0x80);
+    rl_gc_write(m, AX_DSP, 4, 0xbabe0001);
+    rl_gc_write(m, AX_DSP, 4, 0x10000000);
+    CHECK_EQ(rl_gc_read(m, AX_DSP + 4, 2), 0xdcd1);
+    CHECK_EQ(m->dsp_control & 0x80, 0);
+    rl_gc_set_now(m, 208);
+    CHECK_EQ(m->dsp_control & 0x80, 0);
+    rl_gc_set_now(m, 209);
+    CHECK_EQ(m->dsp_control & 0x80, 0x80);
+    CHECK_EQ(rl_gc_read(m, AX_DSP + 6, 2), 2);
+    rl_gc_destroy(m);
 }
