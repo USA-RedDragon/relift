@@ -247,15 +247,15 @@ static int run_fixture(bool pause, bool bios)
 
 #ifdef RL_PS1_TEST_WRAP_SAVE
 static unsigned interrupted_saves;
-bool __real_rl_file_save_end(FILE *fp, const char *tmp, const char *dest, bool ok);
-bool __wrap_rl_file_save_end(FILE *fp, const char *tmp, const char *dest, bool ok);
-bool __wrap_rl_file_save_end(FILE *fp, const char *tmp, const char *dest, bool ok)
+rl_file_save_result __real_rl_file_save_end(rl_file_save *save, bool ok);
+rl_file_save_result __wrap_rl_file_save_end(rl_file_save *save, bool ok);
+rl_file_save_result __wrap_rl_file_save_end(rl_file_save *save, bool ok)
 {
     if (f.saving && interrupted_saves++ == 0) {
-        fprintf(stderr, "quit request before atomic replace: %s\n", dest);
+        fprintf(stderr, "quit request before atomic replace: %s\n", save->path);
         rl_quit_request(143);
     }
-    return __real_rl_file_save_end(fp, tmp, dest, ok);
+    return __real_rl_file_save_end(save, ok);
 }
 
 TEST(ps1_main_quit_during_close_commits_both_cards)
