@@ -7,7 +7,7 @@
  * next interrupt the counter will raise is a scheduler event at its tick.
  *
  * Timer 0's dot clock and timer 1's hblank source count the video clock
- * (video.c arithmetic: 53.693175 MHz NTSC, 53.203425 MHz PAL, 3413 or 3406
+ * (vblank.c arithmetic: 53.693175 MHz NTSC, 53.203425 MHz PAL, 3412.5 or 3405
  * cycles a line, dot divider by horizontal resolution) from CPU cycle 0.
  *
  * Facts: psx-spx "Timers" and the hardware log of ps1-tests timers (MIT):
@@ -44,13 +44,13 @@ static uint64_t dots_per_line(const rl_ps1 *m)
     uint32_t div = ps1_video_dot_div(m);
     if ((m->gpu.stat & (1u << 20)) && div == 8u)
         return 426u;
-    return ps1_video_line_cycles(m) / div;
+    return ps1_video_line_cycles(m) / (2u * div);
 }
 
 static uint64_t dots_at(const rl_ps1 *m, uint64_t cycle)
 {
     uint64_t line = ps1_video_line_cycles(m), video = ps1_video_cycles(m, cycle);
-    uint64_t dots = dots_per_line(m), partial = (video % line) / ps1_video_dot_div(m);
+    uint64_t dots = dots_per_line(m), partial = (video % line) / (2u * ps1_video_dot_div(m));
     return (video / line) * dots + (partial < dots ? partial : dots);
 }
 
@@ -58,7 +58,7 @@ static uint64_t dots_at(const rl_ps1 *m, uint64_t cycle)
 static uint64_t dot_cycle(const rl_ps1 *m, uint64_t dot)
 {
     uint64_t dots = dots_per_line(m), line = ps1_video_line_cycles(m);
-    uint64_t within = ((dot - 1) % dots + 1) * ps1_video_dot_div(m);
+    uint64_t within = ((dot - 1) % dots + 1) * 2u * ps1_video_dot_div(m);
     return ps1_video_to_cpu(m, ((dot - 1) / dots) * line + (within < line ? within : line));
 }
 
@@ -168,7 +168,7 @@ static uint64_t to_next_irq(const ps1_timer *t)
 /**
  * @brief The blank period of timer n's sync signal (hblank for timer 0, vblank for timer 1) at or after CPU cycle c:
  * returns whether c is inside it, and its [*s, *e) in CPU cycles (the next one when c is outside).
- * Hblank: each line (3413 or 3406 video clocks from video cycle 0) is displayed from GP1(06h) x1 to x2 and blank from
+ * Hblank: each line (3412.5 or 3405 video clocks from video cycle 0) is displayed from GP1(06h) x1 to x2 and blank from
  * x2 to the next line's x1; an empty range is blank forever. Vblank: the lines of the frame outside the y2 - y1
  * displayed lines, from the frame edge (psx-spx "GPU Display Control Commands" GP1(06h), GP1(07h)).
  */
@@ -178,7 +178,7 @@ static bool blank_at(const rl_ps1 *m, uint32_t n, uint64_t c, uint64_t *s, uint6
     if (n == 0) {
         /* Reset display range for timing when no range is programmed. */
         uint32_t h = m->gpu.hrange_written ? m->gpu.hrange : (0xC00u << 12 | 0x200u);
-        uint32_t x1 = h & 0xFFFu, x2 = h >> 12 & 0xFFFu;
+        uint32_t x1 = 2u * (h & 0xFFFu), x2 = 2u * (h >> 12 & 0xFFFu); /* half clocks */
         if (x2 <= x1 || x2 >= lc + x1) {
             *s = 0;
             *e = UINT64_MAX;
@@ -196,15 +196,15 @@ static bool blank_at(const rl_ps1 *m, uint32_t n, uint64_t c, uint64_t *s, uint6
     }
     uint32_t v = m->gpu.vrange_written ? m->gpu.vrange : (0x100u << 10 | 0x10u);
     uint32_t y1 = v & 0x3FFu, y2 = v >> 10 & 0x3FFu;
-    uint32_t shown = y2 > y1 ? y2 - y1 : 0, lines = ps1_video_lines(m);
+    uint32_t shown2 = y2 > y1 ? 2u * (y2 - y1) : 0, lines2 = ps1_video_frame_half_lines(m);
     uint64_t st, nx;
     ps1_vblank_edges(m, c, &st, &nx);
-    if (shown >= lines) {
+    if (shown2 >= lines2) {
         *s = nx;
         *e = nx;
         return false;
     }
-    uint64_t len = ps1_video_to_cpu(m, (uint64_t)(lines - shown) * lc);
+    uint64_t len = ps1_video_half_lines_to_cpu(m, lines2 - shown2);
     if (c < st + len) {
         *s = st;
         *e = st + len;
