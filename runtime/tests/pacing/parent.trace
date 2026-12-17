@@ -68,5 +68,13 @@ exact-boundary: clock=1016666666 nanosleep=16666666 clock=1016666666 last-vsync-
 clock-jumps-forward: clock=17666666001 nanosleep=16666665 clock=17666666001 last-vsync-ticks=1098093708
 clock-jumps-before-epoch: clock=999999999 nanosleep=3989255 clock=999999999 last-vsync-ticks=61368269
 interval-two: clock=1016666666 nanosleep=16666666 clock=1016666666 last-vsync-ticks=63192187
-interval-zero: clock=1016666666 nanosleep=16666666 clock=1016666666 last-vsync-ticks=63192187
+interval-zero: clock=1016666666 last-vsync-ticks=63192187
 free: clock=1016666666 last-vsync-ticks=63192187
+vsync interval 0: 120/120 waits match
+vsync interval 1: 120/120 waits match
+vsync interval 2: 60/60 waits match
+swap interval 0: 120/120 waits match
+swap interval 1: 120/120 waits match
+swap interval 2: 60/60 waits match
+switch interval on next swap: 4/4 waits match
+swap with explicit vsync: 3/3 waits match
