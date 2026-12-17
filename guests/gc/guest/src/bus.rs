@@ -428,7 +428,7 @@ impl GuestMemory for Bus {
             }
             return Ok(());
         }
-        if self.neutral && matches!(a >> 16, 0xCC00 | 0xCD00) {
+        if self.neutral && matches!(a >> 16, 0xCC00 | 0xCD00 | 0xCD80) {
             self.touched.entry(a).or_insert(false);
             buf.fill(0);
             return Ok(());
@@ -493,7 +493,7 @@ impl GuestMemory for Bus {
             }
             return Ok(());
         }
-        if self.neutral && matches!(a >> 16, 0xCC00 | 0xCD00) {
+        if self.neutral && matches!(a >> 16, 0xCC00 | 0xCD00 | 0xCD80) {
             self.touched.insert(a, true);
             return Ok(());
         }
@@ -521,6 +521,12 @@ mod tests {
         b.read(0xCD00_6C00, &mut v).expect("a Hollywood read");
         assert_eq!(v, [0; 4]);
         assert_eq!(b.touched.get(&0xCD00_6C00), Some(&true));
+        // The Hollywood block proper (a Wii SDK's OS init reads 0xCD800180).
+        b.read(0xCD80_0180, &mut v).expect("a Hollywood block read");
+        assert_eq!(v, [0; 4]);
+        b.write(0xCD80_0180, &[0, 0, 0, 1])
+            .expect("a Hollywood block write");
+        assert_eq!(b.touched.get(&0xCD80_0180), Some(&true));
         let mut strict = Bus::new(vec![0; 0x100]);
         assert!(
             strict.read(0xCD00_6C00, &mut v).is_err(),
