@@ -2329,6 +2329,8 @@ static void *tlog_worker(void *arg)
     nvn_texset_log_use(j->log);
     uint32_t k[2], d[2];
     j->rc_bind = nvn_texset_bind_set(&j->r, j->owner, 3, j->n, j->hs, k, d, j->slot);
+    if (j->rc_bind == RL_OK)
+        nvn_texset_uses_recorded();
     nvn_texset_log_use(NULL);
     nvn_vk_rctx_use(NULL);
     return NULL;
@@ -2445,6 +2447,21 @@ TEST(nvn_texset_binds_of_ranges_on_other_threads_are_logged_and_joined_in_order)
     CHECK_EQ(c3 - c2, c1 - c0);
     CHECK_EQ(h3 - h2, h1 - h0);
     nvn_texset_uses_recorded();
+    /* Now join each log immediately before adopting its draw. Only that
+     * range's slot may be busy, and adoption must consume it: 1,0,1,0. */
+    tlog_job *jobs[] = { &j1, &j2 };
+    for (unsigned i = 0; i < 2; i++) {
+        tlog_job *j = jobs[i];
+        nvn_texset_group_begin();
+        CHECK_EQ(tlog_run(j), RL_OK);
+        nvn_texset_group_end();
+        CHECK(!nvn_vk_rctx_failed(j->rc, NULL));
+        CHECK(nvn_texset_log_join(&r, j->log));
+        CHECK_EQ(nvn_texset_test_bound(par, 8, &c3, &h3), 1u);
+        CHECK_EQ(par[0], ser[i]);
+        nvn_vk_rctx_adopt(j->rc);
+        CHECK_EQ(nvn_texset_test_bound(par, 8, &c3, &h3), 0u);
+    }
     /* a set the memo does not hold fails its range */
     static const uint32_t set3[1] = { 53u };
     tlog_job j3 = { r, nvn_texset_log_new(), nvn_vk_rctx_new(), &owner, set3, 1, 0, { 0 } };
