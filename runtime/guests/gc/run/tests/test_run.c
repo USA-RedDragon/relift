@@ -1062,8 +1062,17 @@ static uint64_t level_vec(rl_ctx *c, uint8_t *mem)
     if (here > level_high) level_high = here;
     if (++level_returns == 2048)
         rl_gc_write(rl_gc_run_machine(), RL_GC_PE_CTRL, 2, 10);
-    c->msr = c->spr[spr_slot_of(27)];
-    return srr0_of(c);
+    uint64_t target = srr0_of(c);
+    uint32_t msr = c->spr[spr_slot_of(27)];
+    /* Match an emitted RFI at a spent budget: intrinsic, MSR store, Tick,
+     * then the ordinary exit Sync before the lifted return. */
+    budget_from_now(c, 0);
+    int64_t budget = rl_gc_rfi_written(c, 0, msr);
+    c->msr = msr;
+    c->time.budget = budget - 1;
+    if (rl_sync(c, mem, target) != RL_OK)
+        return RL_PENDING;
+    return target;
 }
 
 TEST(gc_run_a_level_irq_reentered_after_rfi_does_not_grow_the_host_stack)
