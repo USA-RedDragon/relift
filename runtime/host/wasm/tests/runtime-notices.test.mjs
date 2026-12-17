@@ -54,3 +54,30 @@ test('complete CRLF framing is stripped and the body is normalized', () => {
 test('cut-off CRLF framing is rejected even after a complete line', () => {
     assert.throws(() => parser()(crlfFramed), /could not be read/);
 });
+
+const pageEnd = '<!-- /docgen:output -->';
+const markdown = [
+    '# Third-party licenses', '', 'Introductory text.', '',
+    '<!-- docgen:output exec="scripts/licenses/render.sh" code=false -->',
+    '## screen-shaders', '', 'Name: Filter Collection', 'Version: 1.2', 'SPDX: MIT',
+    'Source: https://example.org/filters', 'Artifacts: cli, runtime', '',
+    '````text', 'Permission.', '## Not a heading', '```', pageEnd, '````', '',
+    '## launcher-ui', '', 'Name: Launcher only', 'Version: 3', 'SPDX: MIT',
+    'Source: https://example.org/launcher', 'Artifacts: launcher', '', '```text', 'Some text.', '```', '',
+    '## Relift CLI Rust dependencies', '', 'Inventory: cargo', '',
+    '| Name | Version | License expression |', '| --- | --- | --- |',
+    '', '### cli text 001', '', 'Sources: LICENSE-MIT', '',
+    '````text', '## not-a-component', pageEnd, '```', '````', '',
+].join('\r\n');
+
+test('reads generated Markdown, preserving fence contents and ignoring launcher-only components', () => {
+    const rows = parser()(markdown + pageEnd + '\r\n');
+    assert.deepEqual(JSON.parse(JSON.stringify(rows)), [{
+        title: 'Filter Collection', group: 'Screen shaders', license: 'MIT', links: [['Source', 'https://example.org/filters']],
+        body: 'Permission.\n## Not a heading\n```\n' + pageEnd,
+    }]);
+});
+
+test('rejects canonical Markdown cut off after a complete component', () => {
+    assert.throws(() => parser()(markdown), /could not be read/);
+});

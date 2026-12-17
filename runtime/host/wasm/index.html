@@ -63,11 +63,78 @@ output { color:#8ae7bf } pre { white-space:pre-wrap; overflow-wrap:anywhere }
 <pre></pre>
 <script id="notice-parser">
 const noticeGroups = ['Screen shaders', 'Game fonts', 'Game components', 'Other game notices'];
+const noticePageTitle = '# Third-party licenses\n';
+const safeSourceURL = /^https:\/\/[^/\s\\][^\s\\]*$/;
+function noticeSort(rows) {
+    return rows.sort((a, b) => noticeGroups.indexOf(a.group) - noticeGroups.indexOf(b.group));
+}
+
+function parseNoticeMarkdown(text, invalid) {
+    const page = text.startsWith(noticePageTitle), rows = [];
+    let entered = !page, closed = false, inventory = false, row, fields, fence, body;
+    for (const line of text.split('\n')) {
+        if (!entered) {
+            entered = line === '<!-- docgen:output exec="scripts/licenses/render.sh" code=false -->';
+        } else if (fence) {
+            if (line !== fence) {
+                if (!inventory) body.push(line);
+                continue;
+            }
+            if (!inventory) {
+                row.body = body.join('\n');
+                if (!row.body.trim()) invalid();
+                if (fields.Artifacts?.split(',').some(a => a.trim() === 'runtime')) {
+                    row.title = fields.Name;
+                    row.license = fields.SPDX;
+                    row.links = safeSourceURL.test(fields.Source) ? [['Source', fields.Source]] : [];
+                    rows.push(row);
+                }
+            }
+            fence = row = null;
+        } else if (!line) {
+            continue;
+        } else if (closed) {
+            invalid();
+        } else if (!row && page && line === '<!-- /docgen:output -->') {
+            closed = true;
+        } else if (!row && line.startsWith('## ') && line.length > 3) {
+            const id = line.slice(3);
+            // Rust inventory headings are prose; C component headings are slug IDs.
+            inventory = !/^[a-z0-9][a-z0-9.-]*$/.test(id);
+            if (inventory) continue;
+            const group = id === 'screen-shaders' ? noticeGroups[0]
+                : (id === 'noto-cjk' || id.startsWith('noto-cjk-')) ? noticeGroups[1] : noticeGroups[2];
+            row = { group };
+            fields = Object.create(null);
+        } else if (inventory) {
+            fence = /^(`{3,})text$/.exec(line)?.[1];
+        } else if (row && !fields.Name && ['Inventory: cargo', 'Inventory: rust-toolchain'].includes(line)) {
+            inventory = true;
+            row = null;
+        } else if (row) {
+            const field = /^(Name|Version|SPDX|Source|Artifacts): (.+)$/.exec(line);
+            if (field && !fields[field[1]]) {
+                fields[field[1]] = field[2];
+            } else {
+                const start = /^(`{3,})text$/.exec(line);
+                if (!start || !fields.Name || !fields.Version || !fields.SPDX || !fields.Source) invalid();
+                fence = start[1];
+                body = [];
+            }
+        } else {
+            invalid();
+        }
+    }
+    if (!rows.length || row || fence || (page && !closed)) invalid();
+    return noticeSort(rows);
+}
+
 function parseRuntimeNotices(bytes) {
     if (bytes === null) return null;
     const invalid = () => { throw Error('The bundled license notices could not be read.'); };
     if (!bytes || bytes.length > 16 * 1024 * 1024 || !bytes.endsWith('\n') || bytes.includes('\0')) invalid();
     bytes = bytes.replace(/\r\n/g, '\n');
+    if (bytes.startsWith(noticePageTitle) || bytes.startsWith('## ')) return parseNoticeMarkdown(bytes, invalid);
     if (bytes.startsWith('Relift runtime source-component notices\nRuntime notice format: 1\n')) {
         const end = '---- End of relift runtime notices ----\n';
         if (!bytes.endsWith(end)) invalid();
