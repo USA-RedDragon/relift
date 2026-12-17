@@ -92,7 +92,7 @@ uint32_t nvn_prim_expand_marker(uint32_t mode, const void *idx, uint32_t itype, 
         return 0;
     uint32_t n = 0, all = marker & nvn_index_mask(itype);
     uint32_t w[4] = { 0 }, j = 0, first = 0;
-    for (uint32_t i = 0; i <= count; i++) {
+    for (uint32_t i = 0;; i++) {
         bool end = i == count;
         uint32_t x = end ? 0 : index_at(idx, itype, i);
         if (end || (restart && idx && x == all)) {
@@ -100,6 +100,8 @@ uint32_t nvn_prim_expand_marker(uint32_t mode, const void *idx, uint32_t itype, 
                 out[n++] = w[(j - 1) & 3];
                 out[n++] = first;
             }
+            if (end) /* The final cut can be at UINT32_MAX. */
+                break;
             j = 0;
             continue;
         }

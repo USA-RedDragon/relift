@@ -203,6 +203,18 @@ TEST(nvn_prim_restart_compares_in_the_width_of_the_indices)
     CHECK(same(out, wtris, 3));
 }
 
+TEST(nvn_prim_restart_closes_the_final_loop_once_with_or_without_a_trailing_cut)
+{
+    const uint32_t idx[] = { 42, 42, 3, 4, 42 };
+    const uint32_t expected[] = { 3, 4, 4, 3 };
+    for (uint32_t count = 4; count < 6; count++) {
+        uint32_t out[15] = { 0 };
+        CHECK_EQ(nvn_prim_expand_marker(NVN_DRAW_LINE_LOOP, idx, 2, count, true, 42, false, false, out), 4);
+        CHECK(same(out, expected, 4));
+        CHECK_EQ(out[4], 0);
+    }
+}
+
 TEST(nvn_restart_rewrite_makes_the_marker_the_host_sentinel)
 {
     uint32_t out[8];
