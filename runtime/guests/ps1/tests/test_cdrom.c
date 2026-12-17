@@ -748,6 +748,31 @@ TEST(cdrom_seek_reference_is_16_sectors_from_the_reset_head)
     cd_close(&c);
 }
 
+TEST(cdrom_first_seek_after_lid_cycle_matches_cold_reset)
+{
+    cd c;
+    CHECK(cd_open(&c, 60));
+    const uint32_t target = 166; /* 00:02:16 */
+    uint64_t cold = seek_to(&c, target);
+    CHECK_EQ(cold, FIRST_1X - SECTOR_1X);
+    advance(&c, cold - 1);
+    CHECK_EQ(int_type(&c), 0u);
+    advance(&c, 1);
+    CHECK_EQ(int_type(&c), 2u);
+    ack(&c);
+
+    rl_ps1_cd_open_shell(c.m);
+    rl_ps1_cd_close_shell(c.m, c.d);
+    advance(&c, SPIN_UP);
+    uint64_t after_lid = seek_to(&c, target);
+    CHECK_EQ(after_lid, cold);
+    advance(&c, after_lid - 1);
+    CHECK_EQ(int_type(&c), 0u);
+    advance(&c, 1);
+    CHECK_EQ(int_type(&c), 2u);
+    cd_close(&c);
+}
+
 TEST(cdrom_seek_deadline_depends_on_distance_from_completed_head)
 {
     uint64_t forward = seek_duration_and_check_header(200, 400);
