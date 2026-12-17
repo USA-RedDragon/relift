@@ -170,6 +170,27 @@ TEST(machine_vdp_counts_and_cpu_cycles_round_trip)
     CHECK(second >= 10738634 && second <= 10738638);
 }
 
+static void check_frame_cycle_hash(sms_region region, uint64_t expected)
+{
+    sms_config cfg = {.system = SMS_SYSTEM_MS, .region = region, .mapper = SMS_MAPPER_SEGA};
+    CHECK_EQ(sms_init(&m, &cfg, rom, sizeof rom), 0);
+    uint64_t hash = 0xcbf29ce484222325ull;
+    for (unsigned frame = 0; frame < 3600; frame++) {
+        uint64_t edge = sms_cycle_of(&m, m.frame_pos);
+        sms_catch_up(&m, edge);
+        CHECK_EQ(m.frames, frame + 1u);
+        /* FNV-1a of the exact T-state of each edge, little-endian. */
+        for (unsigned byte = 0; byte < 8; byte++)
+            hash = (hash ^ (uint8_t)(edge >> (8u * byte))) * 0x100000001b3ull;
+    }
+    sms_free(&m);
+    CHECK_EQ(hash, expected);
+}
+
+/* These hashes are from the guest scheduler before changing wall/audio rates. */
+TEST(machine_ntsc_frame_cycle_hash_is_stable) { check_frame_cycle_hash(SMS_REGION_NTSC_U, 0x2a6ab311077e5b44ull); }
+TEST(machine_pal_frame_cycle_hash_is_stable) { check_frame_cycle_hash(SMS_REGION_PAL, 0x42a3e6aac0d7b637ull); }
+
 TEST(machine_fm_unit_is_on_japanese_master_systems_only)
 {
     boot(SMS_SYSTEM_MS, SMS_MAPPER_SEGA, 0x8000);

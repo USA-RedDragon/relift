@@ -4,6 +4,8 @@
  */
 #include "audio.h"
 
+#include <relift/abi_core.h>
+
 #include <string.h>
 
 #define PSG_SCALE 16384.0
@@ -13,13 +15,17 @@ void sms_audio_init(sms_audio *a, const sms *m, uint32_t rate)
 {
     memset(a, 0, sizeof *a);
     a->rate = rate ? rate : SMS_AUDIO_RATE;
-    a->clock_hz = m->region == SMS_REGION_PAL ? 3546895u : 3579545u;
+    a->clock_hz_numerator = sms_cpu_hz_numerator(m->region);
+    a->clock_hz_denominator = sms_hz_denominator(m->region);
     a->psg_n = m->psg.s.samples - m->psg.count;
     a->fm_n = m->fm_chip.s.samples - m->fm_chip.count;
 }
 
 /** @brief The CPU clock at which output frame k ends. */
-static uint64_t frame_end(const sms_audio *a, uint64_t k) { return (k + 1) * a->clock_hz / a->rate; }
+static uint64_t frame_end(const sms_audio *a, uint64_t k)
+{
+    return (uint64_t)(((rl_u128)k + 1) * a->clock_hz_numerator / ((uint64_t)a->rate * a->clock_hz_denominator));
+}
 
 static int32_t mean(int64_t sum, uint32_t n, int32_t last) { return n ? (int32_t)(sum / (int64_t)n) : last; }
 

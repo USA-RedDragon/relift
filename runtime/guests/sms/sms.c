@@ -56,8 +56,10 @@ static uint32_t mirror(uint32_t addr, uint32_t size)
 
 static void clock_init(sms_clock *k, bool pal)
 {
+    /* Retain the integer ares clock steps for guest event ordering. The
+     * exact physical ratios are only for wall time and audio resampling. */
     uint64_t cpu = pal ? 3546895u : 3579545u;
-    uint64_t vdp = pal ? SMS_VDP_PAL_HZ : SMS_VDP_NTSC_HZ;
+    uint64_t vdp = pal ? 10640685u : 10738636u;
     *k = (sms_clock){.cpu_step = SECOND / cpu, .vdp_step = SECOND / vdp};
 }
 

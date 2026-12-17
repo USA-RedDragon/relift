@@ -48,6 +48,18 @@ typedef enum sms_region {
     SMS_REGION_PAL = 2,
 } sms_region;
 
+/** @brief CPU clock numerator for wall time/audio (one third of the VDP rate). */
+static inline uint32_t sms_cpu_hz_numerator(sms_region region)
+{
+    return (region == SMS_REGION_PAL ? SMS_VDP_PAL_HZ : SMS_VDP_NTSC_HZ_NUMERATOR) / 3u;
+}
+
+/** @brief Common CPU and VDP clock denominator for wall time/audio. */
+static inline uint32_t sms_hz_denominator(sms_region region)
+{
+    return region == SMS_REGION_PAL ? 1u : SMS_NTSC_HZ_DENOMINATOR;
+}
+
 /** @brief The cartridge's bank hardware. */
 typedef enum sms_mapper {
     /** @brief The Sega mapper (registers at 0xFFFC-0xFFFF), which also runs a cartridge of 48 KiB or less as it is. */

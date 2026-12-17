@@ -27,8 +27,7 @@
 
 /** @brief The resampler's state. */
 typedef struct sms_audio {
-    uint32_t rate;
-    uint64_t clock_hz;
+    uint32_t rate, clock_hz_numerator, clock_hz_denominator;
     /** @brief Output frames made. */
     uint64_t frames;
     /** @brief Chip samples taken so far. */
