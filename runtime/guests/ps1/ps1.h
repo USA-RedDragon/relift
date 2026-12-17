@@ -339,9 +339,8 @@ RL_RUNTIME_API void rl_ps1_gp1(rl_ps1 *m, uint32_t word);
  * 4. Sets w and h; with rgb NULL only that. Returns false, with black, when
  * the display is off (GP1(03h)).
  *
- * inferred: the picture is the display area's pixels with the
- * horizontal and vertical display ranges (GP1(06h), GP1(07h)) not applied:
- * no borders and no cropping of the TV picture.
+ * GP1(06h) and GP1(07h) place and crop the picture within the nominal
+ * output dimensions, leaving the surrounding border black.
  */
 RL_RUNTIME_API bool rl_ps1_display(const rl_ps1 *m, uint8_t *rgb, uint32_t *w, uint32_t *h);
 struct rl_window;
