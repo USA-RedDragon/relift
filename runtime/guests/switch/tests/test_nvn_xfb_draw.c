@@ -364,6 +364,41 @@ TEST(nvn_xfb_compute_restart_skips_empty_runs_and_emits_the_final_run_once)
     CHECK_EQ(memcmp(t_mem() + f.at, words, sizeof words), 0);
 }
 
+static void indirect_instance_range(bool compute, bool indexed)
+{
+    capture f = { 0 };
+    setup(&f);
+    if (!f.r.st)
+        return;
+    if (compute)
+        rl_st32(t_mem(), f.st.code[2] + 12, 3);
+    const uint16_t indices[] = { 0, 1, 2 };
+    memcpy(t_mem() + f.at + 512, indices, sizeof indices);
+    nvn_cmd begin = { .op = NVN_CMD_BEGIN_TRANSFORM_FEEDBACK };
+    CHECK_EQ(nvn_draw_cmd(&f.r, &begin), RL_OK);
+    nvn_cmd draw = indexed ? (nvn_cmd){ .op = NVN_CMD_DRAW_ELEMENTS_INDIRECT, .x = { 0, 4, 1, f.gpu + 512, f.gpu + 544 } }
+                           : (nvn_cmd){ .op = NVN_CMD_DRAW_ARRAYS_INDIRECT, .x = { 0, 4, f.gpu + 544 } };
+    /* baseInstance follows first in arrays and baseVertex in elements. Use separate records: the first
+     * may still be in flight when replay reads the second. */
+    uint32_t record[] = { 3, 2, 0, 0, 0 };
+    record[indexed ? 4 : 3] = UINT32_MAX - 1;
+    memcpy(t_mem() + f.at + 544, record, indexed ? 20 : 16);
+    record[indexed ? 4 : 3] = UINT32_MAX;
+    memcpy(t_mem() + f.at + 576, record, indexed ? 20 : 16);
+    CHECK_EQ(nvn_draw_cmd(&f.r, &draw), RL_OK);
+    CHECK_EQ(f.st.inst_base, UINT32_MAX - 1);
+    CHECK_EQ(f.st.inst_count, 2u);
+    draw.x[indexed ? 4 : 2] += 32;
+    CHECK_EQ(nvn_draw_cmd(&f.r, &draw), RL_PENDING);
+    CHECK_EQ(f.r.c->pend.kind, RL_PEND_EXIT_PROCESS);
+    finish(&f);
+}
+
+TEST(nvn_xfb_indirect_arrays_instance_wrap_in_memory_capture) { indirect_instance_range(false, false); }
+TEST(nvn_xfb_indirect_elements_instance_wrap_in_memory_capture) { indirect_instance_range(false, true); }
+TEST(nvn_xfb_indirect_arrays_instance_wrap_in_compute_geometry) { indirect_instance_range(true, false); }
+TEST(nvn_xfb_indirect_elements_instance_wrap_in_compute_geometry) { indirect_instance_range(true, true); }
+
 static void restart_stop(bool conflict)
 {
     capture f = { 0 };
