@@ -232,3 +232,53 @@ TEST(timer0_sync_modes_gate_across_both_hblank_edges)
         rl_ps1_destroy(m);
     }
 }
+
+/* Display ranges applied at present: psx-spx "GP1(06h) - Horizontal Display range" (x1 260h is the first visible pixel,
+ * pixels per line = (((x2 - x1) / cycles_per_pix) + 2) AND NOT 3, in video clock units) and "GP1(07h) - Vertical Display
+ * range" (lines = y2 - y1; 88h - 120 = 16 is the first line of a centered NTSC picture). The picture is placed at
+ * ((x1 - 260h) / cycles_per_pix, y1 - 16) of the nominal frame and the rest of the frame is black. */
+TEST(display_ranges_place_and_clip_the_picture_at_present)
+{
+    static uint8_t rgb[640 * 480 * 3];
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    rl_ps1_gp1(m, 0x03000000u); /* display on */
+    rl_ps1_gp1(m, 0x08000001u); /* 320 x 240 */
+    rl_ps1_gp0(m, 0x02FFFFFFu);
+    rl_ps1_gp0(m, 0x00000000u);
+    rl_ps1_gp0(m, (240u << 16) | 320u);
+    rl_ps1_gp1(m, 0x06000000u | (0x260u + 8u * 16u) | ((0x260u + 8u * 16u + 8u * 288u) << 12));
+    rl_ps1_gp1(m, 0x07000000u | 24u | ((24u + 200u) << 10));
+    uint32_t w = 0, h = 0;
+    CHECK(rl_ps1_display(m, rgb, &w, &h));
+    CHECK_EQ(w, 320u);
+    CHECK_EQ(h, 240u);
+#define PX(x, y) rgb[((size_t)(y) * w + (x)) * 3u]
+    CHECK_EQ(PX(15, 100), 0u);
+    CHECK_EQ(PX(16, 100), 0xFFu);
+    CHECK_EQ(PX(16 + 287, 100), 0xFFu);
+    CHECK_EQ(PX(16 + 288, 100), 0u);
+    CHECK_EQ(PX(100, 7), 0u);
+    CHECK_EQ(PX(100, 8), 0xFFu);
+    CHECK_EQ(PX(100, 8 + 199), 0xFFu);
+    CHECK_EQ(PX(100, 8 + 200), 0u);
+
+    /* Move the picture partly outside the top-left: the first visible pixel
+     * is source (16,8), not source (0,0). */
+    rl_ps1_gp0(m, 0x020000FFu); /* red */
+    rl_ps1_gp0(m, (8u << 16) | 16u);
+    rl_ps1_gp0(m, (1u << 16) | 16u);
+    rl_ps1_gp1(m, 0x06000000u | (0x260u - 8u * 16u) | ((0x260u - 8u * 16u + 8u * 288u) << 12));
+    rl_ps1_gp1(m, 0x07000000u | 8u | ((8u + 200u) << 10));
+    CHECK(rl_ps1_display(m, rgb, &w, &h));
+    CHECK_EQ(PX(0, 0), 0xFFu);
+    CHECK_EQ(rgb[1], 0u); /* red, not white */
+    CHECK_EQ(PX(271, 191), 0xFFu);
+    CHECK_EQ(PX(272, 191), 0u);
+    CHECK_EQ(PX(271, 192), 0u);
+    rl_ps1_gp1(m, 0x06000000u); /* explicit empty range, not the unwritten default */
+    CHECK(rl_ps1_display(m, rgb, &w, &h));
+    CHECK_EQ(PX(0, 0), 0u);
+#undef PX
+    rl_ps1_destroy(m);
+}

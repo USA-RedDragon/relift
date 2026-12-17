@@ -630,12 +630,43 @@ bool rl_ps1_display(const rl_ps1 *m, uint8_t *rgb, uint32_t *w, uint32_t *h)
     }
     /* coverage: ps1/modes disp.depth15 disp.depth24 */
     bool depth24 = (g->stat >> 21) & 1u;
+    /* GP1(06h)/GP1(07h) at present (psx-spx "GP1(06h) - Horizontal Display range", "GP1(07h) - Vertical Display range"):
+     * the picture is (x2 - x1) / cycles_per_pix pixels (rounded to a multiple of 4) by y2 - y1 lines (twice that in 480i),
+     * placed at (x1 - 260h) / cycles_per_pix, y1 - 16 of the nominal frame, which is black elsewhere. A range never
+     * written leaves the corresponding full extent visible. */
+    uint32_t x0 = 0, x_end = width, y0 = 0, y_end = height;
+    int32_t offx = 0, offy = 0;
+    if (g->hrange_written) {
+        uint32_t div = ps1_video_dot_div(m), x1 = g->hrange & 0xFFFu, x2 = g->hrange >> 12 & 0xFFFu;
+        int32_t off = ((int32_t)x1 - 0x260) / (int32_t)div;
+        offx = off;
+        uint32_t pw = x2 > x1 ? (((x2 - x1) / div) + 2u) & ~3u : 0u;
+        x0 = off > 0 ? (uint32_t)off : 0;
+        x_end = (off + (int32_t)pw) > 0 ? (uint32_t)(off + (int32_t)pw) : 0;
+        if (x_end > width)
+            x_end = width;
+    }
+    if (g->vrange_written) {
+        uint32_t y1 = g->vrange & 0x3FFu, y2 = g->vrange >> 10 & 0x3FFu, mul = height == 480u ? 2u : 1u;
+        int32_t off = ((int32_t)y1 - 16) * (int32_t)mul;
+        offy = off;
+        int32_t end = off + (int32_t)((y2 > y1 ? y2 - y1 : 0u) * mul);
+        y0 = off > 0 ? (uint32_t)off : 0;
+        y_end = end > 0 ? (uint32_t)end : 0;
+        if (y_end > height)
+            y_end = height;
+    }
     for (uint32_t y = 0; y < height; y++) {
-        uint32_t vy = g->disp_y + y;
+        uint32_t vy = g->disp_y + (uint32_t)((int32_t)y - offy);
         for (uint32_t x = 0; x < width; x++) {
             uint8_t *o = rgb + ((size_t)y * width + x) * 3u;
+            if (y < y0 || y >= y_end || x < x0 || x >= x_end) {
+                o[0] = o[1] = o[2] = 0;
+                continue;
+            }
+            uint32_t sx = (uint32_t)((int32_t)x - offx);
             if (depth24) {
-                uint32_t bx = (g->disp_x * 2u + x * 3u);
+                uint32_t bx = (g->disp_x * 2u + sx * 3u);
                 for (uint32_t k = 0; k < 3; k++) {
                     uint32_t b = bx + k;
                     uint16_t hw = *at((uint16_t *)m->vram, b / 2u, vy);
@@ -645,7 +676,7 @@ bool rl_ps1_display(const rl_ps1 *m, uint8_t *rgb, uint32_t *w, uint32_t *h)
             }
             /* coverage: ps1/modes disp.hres256 disp.hres320 disp.hres512 disp.hres640 disp.hres368 */
             /* coverage: ps1/modes disp.vres240 disp.vres480 */
-            uint16_t c = *at((uint16_t *)m->vram, g->disp_x + x, vy);
+            uint16_t c = *at((uint16_t *)m->vram, g->disp_x + sx, vy);
             uint32_t r = c & 31u, gg = (c >> 5) & 31u, b = (c >> 10) & 31u;
             o[0] = (uint8_t)(r << 3 | r >> 2);
             o[1] = (uint8_t)(gg << 3 | gg >> 2);
