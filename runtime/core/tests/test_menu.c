@@ -255,6 +255,36 @@ TEST(menu_licenses_portrait_reader_does_not_draw_partial_lines_at_the_bottom)
     CHECK(last_line_visible);
 }
 
+TEST(menu_licenses_reader_does_not_draw_partial_edge_lines_while_scrolling)
+{
+    char body[1201];
+    for (int i = 0; i < 100; i++)
+        memcpy(body + i * 12, "gggggggggg\n\n", 12);
+    body[1200] = 0;
+    rl_notice doc = { .title = "Fixture", .license = "MIT", .body = body, .body_len = strlen(body) };
+    const uint32_t sizes[][2] = {{ 390, 844 }, {1280, 800}};
+    for (size_t k = 0; k < 2; k++) {
+        rl_menu_model m = { .w = sizes[k][0], .h = sizes[k][1], .dark = true, .notices.items = &doc,
+                            .notice_reader = true, .notice_link = -1 };
+        m.cv = (rl_tp_canvas){ .w = m.w, .h = m.h, .px = calloc((size_t)m.w * m.h, 4) };
+        CHECK(m.cv.px);
+        bool line_on_border = false;
+        for (int offset = 1; offset < 41; offset++) {
+            m.notice_y = (float)offset;
+            rl_menu_draw_notices(&m);
+            for (int y = (int)m.notice_top + 2; y < (int)m.notice_bottom - 2; y++)
+                for (int x = k ? 300 : 30; x < (k ? 520 : 343); x++) {
+                    if (y >= (int)m.notice_top + (k ? 19 : 14) && y < (int)m.notice_bottom - (k ? 26 : 22))
+                        continue;
+                    const uint8_t *px = m.cv.px + ((size_t)y * m.w + (size_t)x) * 4;
+                    line_on_border |= px[0] > 150 && px[1] > 150 && px[2] > 150;
+                }
+        }
+        free(m.cv.px);
+        CHECK(!line_on_border);
+    }
+}
+
 TEST(menu_licenses_explains_a_missing_notice_file)
 {
     fresh(false, "licenses_missing");
@@ -365,11 +395,15 @@ TEST(menu_licenses_rejects_crlf_cut_off_at_a_complete_line)
 static const char markdown_notices[] =
     "# Third-party licenses\n\nText outside the generated section.\n\n"
     "<!-- docgen:output exec=\"scripts/licenses/render.sh\" code=false -->\n"
+    "<!-- relift:component screen-shaders 57 4568c3c8d423df9d84cbc4e22b6a64b3d971932df2bae58bcf9f5adf6141f7ff -->\n"
     "## screen-shaders\n\nName: Filter Collection\nVersion: 1.2\nSPDX: MIT\n"
     "Source: https://example.org/filters\nArtifacts: cli, runtime\n\n"
-    "````text\nPermission.\n## Not a heading\n```\n<!-- /docgen:output -->\n````\n\n"
+    "````text\nPermission.\n## Not a heading\n```\n<!-- /docgen:output -->\n````\n"
+    "<!-- relift:end-component screen-shaders -->\n\n"
+    "<!-- relift:component launcher-ui 11 b7fc5efed2858abda16234d0640a733c8185c6262b32d7704c7ecfe33bb8a0a0 -->\n"
     "## launcher-ui\n\nName: Launcher only\nVersion: 3\nSPDX: MIT\n"
-    "Source: https://example.org/launcher\nArtifacts: launcher\n\n```text\nSome text.\n```\n\n"
+    "Source: https://example.org/launcher\nArtifacts: launcher\n\n```text\nSome text.\n```\n"
+    "<!-- relift:end-component launcher-ui -->\n\n"
     "## Relift CLI Rust dependencies\n\nInventory: cargo\n\n"
     "| Name | Version | License expression |\n| --- | --- | --- |\n"
     "\n### cli text 001\n\nSources: LICENSE-MIT\n\n"
@@ -398,6 +432,15 @@ TEST(menu_licenses_rejects_markdown_cut_off_after_a_complete_component)
     size_t length = sizeof markdown_notices - sizeof "<!-- /docgen:output -->\n";
     rl_notices notices = { 0 };
     bool valid = rl_notices_parse(&notices, markdown_notices, length);
+    rl_notices_parse(&notices, NULL, 0);
+    CHECK(!valid);
+}
+
+TEST(menu_licenses_rejects_a_body_of_only_unicode_whitespace)
+{
+    static const char text[] = "===== Fixture =====\n\n\xc2\xa0\xc2\xa0\n";
+    rl_notices notices = { 0 };
+    bool valid = rl_notices_parse(&notices, text, sizeof text - 1);
     rl_notices_parse(&notices, NULL, 0);
     CHECK(!valid);
 }

@@ -1603,7 +1603,7 @@ bool rl_menu_load_notices(const char *path)
     char *buf = NULL;
     long size = -1;
     size_t len = 0;
-    if (!fseek(f, 0, SEEK_END) && (size = ftell(f)) > 0 && (unsigned long)size <= RL_NOTICES_LIMIT &&
+    if (!fseek(f, 0, SEEK_END) && (size = ftell(f)) > 0 && (unsigned long)size < RL_NOTICES_LIMIT &&
         !fseek(f, 0, SEEK_SET)) {
         buf = malloc((size_t)size);
         if (buf && fread(buf, 1, (size_t)size, f) == (size_t)size)
