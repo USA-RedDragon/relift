@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_draw.c
  * @brief NVN2 draws on the host device: the state commands a queue keeps,
@@ -222,12 +223,15 @@ static void mirror_program(const nvn_module *m, uint32_t stage)
         nvn_mirror_written_all(m->key, stage, m->unmarked_stores);
 }
 
-/**
- * @brief The write set of a dispatch of m whose built-address stores store_deferred kept from the batch: the ranges
- * its NVN_IFACE_STORE_RANGE and NVN_IFACE_STORE_AFFINE records give from c0, the dispatch's c[1] k and its workgroup
- * counts and size dims (NULL for an indirect dispatch), or memory anywhere when one cannot be computed or is not in
- * mapped guest memory. True when the ranges were noted.
- */
+/** @brief A directly bound c[1] is read at execution. Neither recorded nor submitted writers may be ignored
+ * when using its CPU bytes to bound a shader's stores. Records depending only on c0 still work without c[1]. */
+static const uint8_t *store_c1(replay *r, const nvn_consts *k)
+{
+    return k->addr && k->size && !nvn_vk_unsettled(k->addr, k->size)
+               ? nvn_rd("c1 for store ranges", r->mem, k->addr, k->size)
+               : NULL;
+}
+
 /**
  * @brief store_ranges for a dispatch whose c[1] words a batch before it may still write: the ranges the words give
  * now, kept to verify (nvn_vk_mark_write_verified) instead of making the batch write anywhere. False when they cannot
@@ -255,15 +259,18 @@ static bool store_chained(const nvn_module *m, const uint8_t *c0, const nvn_cons
     return true;
 }
 
+/** @brief Record the dispatch's store ranges, falling back to write-anywhere if any range is unknown or unmapped. */
 static bool store_ranges(replay *r, const nvn_module *m, const uint8_t *c0, const nvn_consts *k, const uint32_t *dims)
 {
     uint64_t lo[16], hi[16];
-    const uint8_t *c1 = k->addr && k->size && !nvn_vk_pending_write(k->addr, k->size)
-                            ? nvn_rd("c1 for store ranges", r->mem, k->addr, k->size)
-                            : NULL;
-    if (!c1 && k->addr && k->size && k->size <= 16 && store_chained(m, c0, k, dims))
-        return true;
+    const uint8_t *c1 = store_c1(r, k);
     uint32_t n = nvn_store_ranges(m, c0, NVN_BANK2_BYTES, c1, c1 ? k->size : 0, dims, lo, hi, 16);
+    /* A c0-only range needs no speculation. Otherwise predict only from a mirror; the binding
+     * requests marks on a hit, and submit checks for a possible redirect on a miss. */
+    if (n == UINT32_MAX && !c1 && k->addr && k->size && k->size <= 16 && store_marked(m) &&
+        nvn_mirror_guest(k->addr, k->size) && !nvn_vk_recording_writes(k->addr, k->size) &&
+        store_chained(m, c0, k, dims))
+        return true;
     bool unmapped = false;
     for (uint32_t i = 0; n != UINT32_MAX && i < n; i++)
         if (!nvn_gpu_mapped(lo[i], hi[i] - lo[i]))
@@ -312,9 +319,7 @@ static void store_ranges_proof(replay *r, const nvn_module *m, const uint8_t *c0
                                const uint32_t *dims)
 {
     uint64_t lo[16], hi[16];
-    const uint8_t *c1 = k->addr && k->size && !nvn_vk_pending_write(k->addr, k->size)
-                            ? nvn_rd("c1 for store ranges proof", r->mem, k->addr, k->size)
-                            : NULL;
+    const uint8_t *c1 = store_c1(r, k);
     uint32_t n = nvn_store_ranges(m, c0, NVN_BANK2_BYTES, c1, c1 ? k->size : 0, dims, lo, hi, 16);
     if (n == UINT32_MAX) {
         rl_log(RL_LOG_INFO, "nvn", "write proof: program %.8s: no ranges computed at this dispatch", m->key);
@@ -333,9 +338,7 @@ static void store_ranges_proof(replay *r, const nvn_module *m, const uint8_t *c0
 static void store_ranges_note(replay *r, const nvn_module *m, const uint8_t *c0, const nvn_consts *k)
 {
     uint64_t lo[16], hi[16];
-    const uint8_t *c1 = k->addr && k->size && !nvn_vk_pending_write(k->addr, k->size)
-                            ? nvn_rd("c1 for store ranges", r->mem, k->addr, k->size)
-                            : NULL;
+    const uint8_t *c1 = store_c1(r, k);
     uint32_t n = nvn_store_ranges(m, c0, NVN_BANK2_BYTES, c1, c1 ? k->size : 0, NULL, lo, hi, 16);
     for (uint32_t i = 0; n != UINT32_MAX && i < n; i++) {
         if (!nvn_gpu_mapped(lo[i], hi[i] - lo[i])) {
@@ -551,7 +554,9 @@ static bool store_deferred(const module *m, int stage)
 {
     if (stage == (int)NVN_STAGE_TASK || stage == (int)NVN_STAGE_MESH)
         return mesh_store_deferred(m);
-    return stage == (int)NVN_STAGE_COMPUTE && m->store_ranged;
+    /* Binding (including an XFB stride lookup) is not a store. Mark the
+     * draw only after checking its c[1] against the preceding writes. */
+    return stage == (int)NVN_STAGE_COMPUTE ? m->store_ranged : stage >= 0 && stage < 5;
 }
 
 /** @brief The module of the program with key key at code for stage (module_of, after its key is known). */
@@ -3983,8 +3988,6 @@ static module *geometry_of(replay *r, uint64_t code, uint32_t mode)
     module *v = nvn_module_get(key, 2, why, sizeof why);
     if (!v)
         nvn_vk_stop(r, "geometry program %s for %s input: %s", m->key, name, why);
-    else if (v->global_store)
-        nvn_vk_mark_store(store_marked(v));
     return v;
 }
 
@@ -4152,9 +4155,7 @@ static void mesh_store_ranges(replay *r, const nvn_gfx *st, const module *m, uin
     uint8_t c0[NVN_GFX_C0_BYTES];
     nvn_graphics_table(st, s, c0);
     const nvn_consts *k = &st->consts[s];
-    const uint8_t *c1 = k->addr && k->size && !nvn_vk_pending_write(k->addr, k->size)
-                            ? nvn_rd("c1 for mesh store ranges", r->mem, k->addr, k->size)
-                            : NULL;
+    const uint8_t *c1 = store_c1(r, k);
     uint64_t lo[16], hi[16];
     uint32_t n = nvn_store_ranges(m, c0, NVN_GFX_C0_BYTES, c1, c1 ? k->size : 0, NULL, lo, hi, 16);
     for (uint32_t i = 0; n != UINT32_MAX && i < n; i++)
@@ -4176,6 +4177,52 @@ void nvn_draw_mesh_store_ranges_at(replay *r, const nvn_gfx *st, const nvn_modul
     mesh_store_ranges(r, st, m, s);
 }
 
+/** Order shader stores before staging any descriptors. A draw can be culled,
+ * so even a single-word range is only a bound. The compute mesh helpers do
+ * not use the native stage's banks; their address bounds cannot be reused. */
+static bool graphics_reports(replay *r, module *const *mods, bool native)
+{
+    const nvn_gfx *st = r->st;
+    if (!nvn_counters_have_reports())
+        return true;
+    for (uint32_t s = 0; s < NVN_STAGES; s++) {
+        const module *m = mods[s];
+        if (!m)
+            continue;
+        if (m->global_store) {
+            uint64_t lo[16], hi[16];
+            uint32_t n = UINT32_MAX;
+            const nvn_consts *k = &st->consts[s];
+            if (native && (m->store_ranged || m->store_c1_word)) {
+                const uint8_t *c1 = store_c1(r, k);
+                if (m->store_c1_word && c1 && k->size >= 8) {
+                    lo[0] = rl_ld64(c1, 0);
+                    hi[0] = lo[0] + 4;
+                    n = 1;
+                } else if (m->store_ranged) {
+                    uint8_t c0[NVN_GFX_C0_BYTES];
+                    nvn_graphics_table(st, s, c0);
+                    n = nvn_store_ranges(m, c0, sizeof c0, c1, c1 ? k->size : 0, NULL, lo, hi, 16);
+                }
+            }
+            if (n == UINT32_MAX)
+                return nvn_counters_store_range(r, 0, UINT64_MAX);
+            for (uint32_t i = 0; i < n; i++) {
+                if (!nvn_gpu_mapped(lo[i], hi[i] - lo[i]))
+                    return nvn_counters_store_range(r, 0, UINT64_MAX);
+                if (!nvn_counters_store_range(r, nvn_gpu_guest(lo[i]), hi[i] - lo[i]))
+                    return false;
+            }
+        }
+        for (uint32_t j = 0; m->stores_guest && j < NVN_STORAGE_SLOTS; j++) {
+            uint64_t size = st->gstorage[s][j].size;
+            if (size && !nvn_counters_store_range(r, nvn_gpu_guest(st->gstorage[s][j].addr), size))
+                return false;
+        }
+    }
+    return true;
+}
+
 static void mark_stage_writes(replay *r, const nvn_gfx *st, module *const *mods, uint32_t first, uint32_t last,
                               bool native)
 {
@@ -4186,6 +4233,10 @@ static void mark_stage_writes(replay *r, const nvn_gfx *st, module *const *mods,
         if (rl_gpumem_on())
             memrep_anywhere(mods[s]);
         mirror_program(mods[s], s);
+        if (s < 5 && mods[s]->global_store) {
+            nvn_vk_mark_program(mods[s]->key, (int)s);
+            nvn_vk_mark_store(store_marked(mods[s]));
+        }
         if ((s == NVN_STAGE_TASK || s == NVN_STAGE_MESH) && mods[s]->global_store && store_deferred(mods[s], (int)s)) {
             /* the compute back end draws it through helpers whose banks are not the stage's: the bind's rule */
             if (native) {
@@ -4358,9 +4409,9 @@ static int draw_gs_compute(replay *r, pipe_key *k, module **mods, uint32_t mode,
     if (slots * 4ull * gs->gs_row_words > GS_MAX_BYTES)
         return nvn_vk_stop(r, "geometry program %s output of %llu vertices is past the %llu MiB of rows", gs->key,
                            (unsigned long long)slots, (unsigned long long)(GS_MAX_BYTES >> 20));
-    const module *lm[5] = { pass, mods[1], NULL, NULL, NULL };
+    module *lm[5] = { pass, mods[1], NULL, NULL, NULL };
     nvn_shader_id link[5] = { 0 };
-    if (!nvn_module_link((module *const *)lm, link))
+    if (!nvn_module_link(lm, link))
         return nvn_vk_stop(r, "cannot make the fragment program %s for the varyings geometry program %s writes",
                            mods[1] ? mods[1]->key : "none", gs->key);
     pipe_key kp = *k, kv = *k;
@@ -4570,6 +4621,27 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
         return rc;
     const module *last = nvn_module_last_stage(mods);
     bool gsc = mods[2] && mods[2]->gs_row_words;
+    if (!graphics_reports(r, mods, !gsc))
+        return nvn_vk_stop(r, "cannot order graphics stores after counter reports");
+    /* Before the draw's stage allocates descriptors: a native capture writes
+     * only some records of the bound buffers, including on resumed draws. */
+    if (st->xfb.on && last && last->xfb_mask && !last->xfb_record && nvn_counters_have_reports()) {
+        for (uint32_t i = 0; i < NVN_XFB_BUFFERS; i++) {
+            uint64_t bytes = st->xfb.size[i];
+            if (!(last->xfb_mask & (1u << i)) || !bytes)
+                continue;
+            /* A direct list from Begin has a known maximum number of records.
+             * Strips, expansion, indirect counts, geometry and Resume do not. */
+            uint32_t stride = st->xfb.at_start ? last->xfb_stride[i] : 0;
+            uint64_t vertices = (uint64_t)count * st->inst_count;
+            bool list = k.topology == VK_PRIMITIVE_TOPOLOGY_POINT_LIST || k.topology == VK_PRIMITIVE_TOPOLOGY_LINE_LIST ||
+                        k.topology == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+            if (stride && list && !args && !st->xfb.bc.on && !mods[2] && !xp && vertices && vertices <= bytes / stride)
+                bytes = vertices * stride;
+            if (!nvn_counters_store_span(r, nvn_gpu_guest(st->xfb.addr[i]), bytes, stride, last->xfb_end[i]))
+                return nvn_vk_stop(r, "the host device failed to order transform feedback after a counter report");
+        }
+    }
     /* A DrawTransformFeedback the device counts (vkCmdDrawIndirectByteCountEXT) is for the plain host path; every
      * other path needs the count now and waits for the words, as before. */
     bool bytecount = st->xfb.bc.on;
@@ -4579,12 +4651,8 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
                                 : NVN_XFB_AUTO_DEVICE;
     if (bytecount && demote != NVN_XFB_AUTO_DEVICE) {
         nvn_xfb_auto_demoted(demote);
-        if (!nvn_draw_indirect_settle(r, st->xfb.bc.w0, 8) || !nvn_draw_indirect_settle(r, st->xfb.bc.w1, 4))
-            return nvn_vk_stop(r, "the host device failed a submit");
-        uint32_t stride = rl_ld32(nvn_rd("xfb stride", r->mem, st->xfb.bc.w0, 4), 0);
-        if (!stride)
-            return nvn_vk_stop(r, "nvnCommandBufferDrawTransformFeedback with a stride of 0 in its control buffer");
-        count = rl_ld32(nvn_rd("xfb byte count", r->mem, st->xfb.bc.w1, 4), 0) / stride;
+        if ((rc = nvn_xfb_read_count(r, st->xfb.bc.w0, st->xfb.bc.w1, &count)) != RL_OK)
+            return rc;
         bytecount = false;
     }
     if (!gsc && !nvn_module_link(mods, k.mods))
@@ -5478,6 +5546,8 @@ static int draw_mesh(replay *r, uint32_t first, uint32_t count, mesh_ind *ind)
             return RL_OK;
     }
 #undef MESH_IND_STOP
+    if (!graphics_reports(r, mods, mi.native))
+        return nvn_vk_stop(r, "cannot order mesh stores after counter reports");
     note_last("mesh draw", mods, NVN_STAGES);
     check_slots(st, mods, NVN_STAGE_TASK, NVN_STAGE_MESH);
     d.note.mesh = true;
@@ -6547,8 +6617,80 @@ static uint64_t crumb_dispatch(replay *r, const module *m, void *pipe, uint32_t 
     return nvn_crumb_before(r, 'c', &c);
 }
 
+/** Resolve only the report dependencies of a storing dispatch. Store records
+ * can be wider than the actual stores. A stale c[1] cannot exclude any report. */
+static bool dispatch_reports(replay *r, const module *m, const uint8_t *c0, const uint32_t *dims,
+                             uint32_t nssbo, uint32_t storage_at, nvn_store_probe *probe)
+{
+    if (!(m->global_store || m->stores_guest) || !nvn_counters_have_reports())
+        return true;
+    const nvn_gfx *st = r->st;
+    if (m->global_store) {
+        const nvn_consts *k = &st->consts[NVN_STAGE_COMPUTE];
+        const uint8_t *c1 = store_c1(r, k);
+        uint64_t lo[16], hi[16];
+        uint32_t n = nvn_store_ranges(m, c0, NVN_BANK2_BYTES, c1, c1 ? k->size : 0, dims, lo, hi, 16);
+        bool exact = m->store_word && m->store_ranged && !m->bound_store && !nssbo && !m->ncbase &&
+                     dims && dims[0] && dims[1] && dims[2];
+        if (exact && n == 1 && !(lo[0] % 4) && hi[0] - lo[0] == 4 && nvn_gpu_mapped(lo[0], 4)) {
+            probe->definite = nvn_gpu_guest(lo[0]);
+            if (probe->definite)
+                return true;
+        }
+        if (n == UINT32_MAX) {
+            /* A nonempty direct dispatch with one unconditional word store
+             * can be reconciled after execution even if c[1] is still pending.
+             * Other ranges are bounds only; don't assume all their bytes changed. */
+            if (exact && !c1 && k->addr && c1_direct_on()) {
+                const nvn_iface_rec *word = NULL;
+                for (uint32_t j = 0; j < m->nrecs; j++) {
+                    const nvn_iface_rec *a = &m->recs[j];
+                    if (a->kind == NVN_IFACE_STORE_AFFINE || (word && a->kind == NVN_IFACE_STORE_RANGE)) {
+                        word = NULL;
+                        break;
+                    }
+                    if (a->kind == NVN_IFACE_STORE_RANGE)
+                        word = a;
+                }
+                if (word && (word->bank >> 16 & 255u) == 1 && (word->bank & 65535u) + 8 <= NVN_BANK2_BYTES &&
+                    (uint64_t)word->offset + 8 <= k->size && (uint64_t)word->offset + 8 <= UBO_BYTES &&
+                    (int16_t)(word->spec >> 16) - (int16_t)word->spec == 6) {
+                    /* First includes the three preceding bytes (nvn_store_ranges). */
+                    uint64_t delta = rl_ld64(c0, word->bank & 65535u) + (int16_t)word->spec + 3;
+                    if (nvn_counters_probe_prepare(probe, k->addr + word->offset, delta))
+                        return true;
+                }
+            }
+            return nvn_counters_store_range(r, 0, UINT64_MAX);
+        }
+        for (uint32_t i = 0; i < n; i++) {
+            if (!nvn_gpu_mapped(lo[i], hi[i] - lo[i]))
+                return nvn_counters_store_range(r, 0, UINT64_MAX);
+            if (!nvn_counters_store_range(r, nvn_gpu_guest(lo[i]), hi[i] - lo[i]))
+                return false;
+        }
+    }
+    for (uint32_t i = 0; m->stores_guest && i < nssbo; i++)
+        if (st->storage[i].size && !nvn_counters_store_range(r, nvn_gpu_guest(st->storage[i].addr), st->storage[i].size))
+            return false;
+    for (uint32_t j = 0; m->stores_guest && j < m->ncbase; j++) {
+        uint32_t off = m->cbase[j];
+        uint64_t gpu, bytes;
+        if (off >= storage_at && off < storage_at + 16 * nssbo && (off - storage_at) % 16 == 0)
+            continue;
+        if (base_bytes(m, c0, NVN_BANK2_BYTES, off, &gpu, &bytes) &&
+            !nvn_counters_store_range(r, nvn_gpu_guest(gpu), bytes))
+            return false;
+    }
+    return true;
+}
+
 static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer ibuf, VkDeviceSize ioff)
 {
+    /* A direct dispatch with no invocations neither reads nor writes guest memory.
+     * Indirect counts are not known here and must retain the normal ordering. */
+    if (!ibuf && (!x || !y || !z))
+        return RL_OK;
     nvn_lookups[6]++;
     cph_start();
     nvn_gfx *st = r->st;
@@ -6729,9 +6871,15 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
         }
     }
     dispatch_data dd = { .m = m, .c0 = c0, .bank2 = bank2, .c0_at = { 0 } };
+    fixed_push fp = { .written_pages = nvn_mirror_written_pages_address() };
     cph_mark(CPH_PIPELINE);
+    nvn_store_probe probe = { 0 };
+    if (!dispatch_reports(r, m, c0, dims, nssbo, storage_at, &probe))
+        return nvn_vk_stop(r, "the host device failed to order a dispatch after a counter report");
     if ((rc = nvn_vk_stage(r, stage_dispatch, &dd, "a dispatch")) != RL_OK)
         return rc;
+    if (!nvn_counters_probe_record(r, &probe))
+        return nvn_vk_stop(r, "the host device failed to capture a dispatch store address");
     cph_mark(CPH_STAGE);
     for (uint32_t i = 0; i < nssbo; i++) {
         if (nvn_mirror_check_null("a dispatch's storage buffer", m->key, NVN_STAGE_COMPUTE, i, st->storage[i].addr,
@@ -6787,7 +6935,6 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
     bind_pools(VK_PIPELINE_BIND_POINT_COMPUTE, d.clayout, d.cset_layout[4]);
     if (m->trace_words)
         nvn_cmd_bind_sets(VK_PIPELINE_BIND_POINT_COMPUTE, d.clayout, NVN_TRACE_SET, 1, &d.tset);
-    fixed_push fp = { .written_pages = nvn_mirror_written_pages_address() };
     nvn_cmd_push(d.clayout, VK_SHADER_STAGE_COMPUTE_BIT, sizeof fp, &fp);
     if (nvn_label_on()) {
         const char *keys[6] = { NULL, NULL, NULL, NULL, NULL, m->key };
@@ -6799,6 +6946,8 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
     } else {
         VK(vkCmdDispatch)(g.cb, x, y, z);
     }
+    if (probe.definite)
+        nvn_notify_write(probe.definite, 4, NVN_WRITE_DEVICE, NULL);
     nvn_crumb_after(crumb);
     nvn_vk_dispatched();
     nvn_texset_uses_recorded();

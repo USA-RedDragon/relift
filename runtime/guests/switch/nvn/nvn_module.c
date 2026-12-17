@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_module.c
  * @brief Shader modules of translated programs (see nvn_module.h).
@@ -19,7 +20,7 @@ static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 /** @brief What patch_spirv learns of one id: its decorations and, plus one, its storage class. */
 typedef struct spv_var {
     uint32_t set, binding, location, storage, builtin;
-    bool has_set, has_binding, has_location, has_builtin, flat;
+    bool has_set, has_binding, has_location, has_builtin, flat, word, word_ptr;
 } spv_var;
 
 uint32_t nvn_spirv_writes(const uint32_t *w, size_t n)
@@ -75,6 +76,129 @@ uint32_t nvn_spirv_writes(const uint32_t *w, size_t n)
 
 bool nvn_spirv_stores(const uint32_t *w, size_t n) { return nvn_spirv_writes(w, n) != 0; }
 
+/** The interface gives each native XFB stride, not the trailing padding.
+ * Prove an upper bound for ordinary scalar/vector outputs. Unsupported layouts
+ * (including interface blocks with member offsets) keep the full stride. */
+static void xfb_extent(nvn_module *m, const uint32_t *w, size_t n)
+{
+    uint32_t bound = w[3], end[4] = { 0 };
+    struct field { uint32_t width, buffer, stride, offset; bool placed; } *v = calloc(bound, sizeof *v);
+    if (!v)
+        return;
+    for (size_t i = 5; i < n;) {
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
+        if (!len || i + len > n || op == 73 || (op == 72 && len >= 4 && w[i + 3] == 35))
+            goto out;
+        if (len >= 3 && w[i + 1] < bound) {
+            struct field *x = &v[w[i + 1]];
+            if (op == 71 && len == 4) { /* OpDecorate Offset, XfbBuffer, XfbStride */
+                if (w[i + 2] == 35)
+                    x->offset = w[i + 3], x->placed = true;
+                if (w[i + 2] == 36)
+                    x->buffer = w[i + 3];
+                if (w[i + 2] == 37)
+                    x->stride = w[i + 3];
+            } else if ((op == 21 || op == 22) && w[i + 2] == 32) {
+                x->width = 4;
+            } else if (op == 23 && len == 4 && w[i + 2] < bound && w[i + 3] <= 4) {
+                x->width = v[w[i + 2]].width * w[i + 3];
+            } else if (op == 32 && len == 4 && w[i + 3] < bound) {
+                x->width = v[w[i + 3]].width;
+            } else if (op == 59 && len >= 4 && w[i + 3] == 3 && w[i + 2] < bound) {
+                struct field *o = &v[w[i + 2]];
+                if (o->placed) {
+                    uint32_t b = o->buffer;
+                    if (b >= 4 || !x->width || o->stride != m->xfb_stride[b] || o->offset >= o->stride ||
+                        x->width > o->stride - o->offset)
+                        goto out;
+                    if (end[b] < o->offset + x->width)
+                        end[b] = o->offset + x->width;
+                }
+            }
+        }
+        i += len;
+    }
+    memcpy(m->xfb_end, end, sizeof end);
+out:
+    free(v);
+}
+
+/** Graphics ranges may be absent or padded to 16 bytes. Prove a tighter bound for a
+ * uniform address loaded from the first two words of c[1], with no arithmetic
+ * and zero-offset structure members. Never infer execution from the bound.
+ * Unrecognized stores, copies and atomics retain the write-anywhere path. */
+static bool c1_word_stores(const uint32_t *w, size_t n, const spv_var *vars)
+{
+    struct info {
+        uint32_t pointee, storage;
+        bool first, word, zero, uniform, loaded, address, physical, output;
+    } *v = calloc(w[3], sizeof *v);
+    if (!v)
+        return false;
+    bool found = false;
+    for (size_t i = 5; i < n;) {
+        const uint32_t *p = w + i;
+        uint32_t op = p[0] & 65535, len = p[0] >> 16;
+        if (!len || len > n - i || op == 63 || op == 64 || (op >= 227 && op <= 242) || op == 318 || op == 319 ||
+            op == 5614 || op == 5615 || op == 6035)
+            goto unknown;
+        i += len;
+        if (len < 3 || p[1] >= w[3]) {
+            if (op == 62)
+                goto unknown;
+            continue;
+        }
+        struct info *type = &v[p[1]];
+        if (op == 72 && len == 5 && !p[2] && p[3] == 35 && !p[4]) /* Offset 0 on member zero */
+            type->first = true;
+        if ((op == 21 || op == 22) && p[2] == 32)
+            type->word = true;
+        if (op == 32 && len == 4 && p[3] < w[3]) {
+            type->pointee = p[3];
+            type->storage = p[2];
+        }
+        if (op == 62) { /* OpStore */
+            if (type->output)
+                continue;
+            if (!type->physical || !v[type->pointee].word)
+                goto unknown;
+            found = true;
+        }
+        if (len < 4 || p[2] >= w[3] || p[3] >= w[3])
+            continue;
+        struct info *dst = &v[p[2]], *src = &v[p[3]];
+        if (op == 43 && len == 4 && type->word && !p[3])
+            dst->zero = true;
+        if (op == 59) { /* OpVariable */
+            const spv_var *x = &vars[p[2]];
+            dst->uniform = p[3] == 2 && x->has_set && x->set == 1 && x->has_binding && x->binding == 1;
+            dst->output = p[3] == 3;
+            dst->pointee = type->pointee;
+        }
+        if (op == 65 || op == 66) { /* OpAccessChain */
+            dst->output = src->output;
+            if (len == 5 && p[4] < w[3] && v[p[4]].zero && v[src->pointee].first) {
+                dst->uniform = src->uniform;
+                dst->physical = src->physical;
+                dst->pointee = type->pointee;
+            }
+        }
+        if (op == 61 && src->uniform)
+            dst->loaded = true;
+        if (op == 79 && len == 7 && src->loaded && p[3] == p[4] && !p[5] && p[6] == 1)
+            dst->address = true;
+        if (op == 124 && src->address && type->storage == 5349) {
+            dst->physical = true;
+            dst->pointee = type->pointee;
+        }
+    }
+    free(v);
+    return found;
+unknown:
+    free(v);
+    return false;
+}
+
 /** @brief Reads which banks, inputs and sets words (n of them) uses, and moves its bindings for stage. */
 static bool patch_spirv(uint32_t *w, size_t n, int stage, nvn_module *m)
 {
@@ -84,10 +208,28 @@ static bool patch_spirv(uint32_t *w, size_t n, int stage, nvn_module *m)
     spv_var *v = calloc(bound, sizeof *v);
     if (!v)
         return false;
+    uint32_t blocks = 0, stores = 0;
     for (size_t i = 5; i < n;) {
         uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
         if (!len || i + len > n)
             break;
+        /* Range records are normally only bounds. A single basic block and
+         * one physical scalar store let a one-word record prove coverage. */
+        if (m->store_ranged) {
+            if (op == 248) /* OpLabel */
+                blocks++;
+            if (len >= 3 && w[i + 1] < bound) {
+                spv_var *x = &v[w[i + 1]];
+                if ((op == 21 || op == 22) && w[i + 2] == 32)
+                    x->word = true;
+                if (op == 32 && len == 4 && w[i + 2] == 5349 && w[i + 3] < bound)
+                    x->word_ptr = v[w[i + 3]].word;
+                if ((op == 65 || op == 66 || op == 67 || op == 124) && w[i + 2] < bound)
+                    v[w[i + 2]].word_ptr = x->word_ptr;
+                if (op == 62 && x->word_ptr)
+                    stores++;
+            }
+        }
         /* OpExecutionMode Invocations: pipeline statistics count every instance of a native GS. */
         if (stage == 2 && op == 16 && len == 4 && w[i + 2] == 0)
             m->gs_invocations = w[i + 3];
@@ -165,6 +307,8 @@ static bool patch_spirv(uint32_t *w, size_t n, int stage, nvn_module *m)
         }
         i += len;
     }
+    m->store_word = blocks == 1 && stores == 1;
+    m->store_c1_word = stage != (int)NVN_STAGE_COMPUTE && m->global_store && c1_word_stores(w, n, v);
     uint32_t writes = nvn_spirv_writes(w, n);
     m->stores_guest = writes != 0;
     m->atomics_guest = writes & NVN_WRITE_ATOMIC;
@@ -851,6 +995,8 @@ nvn_module *nvn_module_get(const char key[65], int stage, char *why, size_t why_
         why_set(why, why_n, "translation %s is not SPIR-V", key);
         return NULL;
     }
+    if (m->xfb_mask && !m->xfb_record)
+        xfb_extent(m, w, n);
     m->handle = make_handle(w, n, key);
     free(w);
     if (!m->handle) {

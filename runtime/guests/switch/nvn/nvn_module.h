@@ -99,6 +99,10 @@ typedef struct nvn_module {
      * dispatch (the NVN_IFACE_GLOBAL_STORE record's spec is 1).
      */
     bool store_ranged;
+    /** One straight-line entry point with an unconditional physical 32-bit store. */
+    bool store_word;
+    /** Every physical store targets the first word addressed by c[1].xy. Not proof that it executes. */
+    bool store_c1_word;
     /** @brief The replay told the pool span waits whether it reaches memory without an address (nvn_span_learn). */
     bool span_learned;
     /** @brief The replay told them whether its stores are affine from its storage slots (span_learn_affine). */
@@ -134,6 +138,8 @@ typedef struct nvn_module {
      */
     uint32_t xfb_mask;
     uint32_t xfb_stride[4];
+    /** Upper end (exclusive) of native outputs in each record. Zero if not proven. */
+    uint32_t xfb_end[4];
     /**
      * @brief The memory path (NVN_IFACE_XFB_MEMORY; 0 bytes when it does not take it): the bytes of a record, the
      * records of an input primitive, and each buffer's layout select bytes (0xff: a word left as it is).
