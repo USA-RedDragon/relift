@@ -6,8 +6,9 @@ use std::path::{Path, PathBuf};
 /// The canonical form of `path` that the C compiler can search from. On
 /// Windows `std::fs::canonicalize` returns a `\\?\` verbatim path, and
 /// clang looks up a quoted `#include` beside the including file by
-/// textual path, which fails for that form; a verbatim drive path is
-/// turned back into the plain one. Elsewhere this is `canonicalize`.
+/// textual path, which fails for that form. A verbatim drive path is
+/// turned back into the plain one only if it fits within Win32's legacy
+/// `MAX_PATH` limit. Elsewhere this is `canonicalize`.
 ///
 /// # Errors
 ///
@@ -18,9 +19,11 @@ pub fn canonical(path: impl AsRef<Path>) -> io::Result<PathBuf> {
 }
 
 fn plain(p: PathBuf) -> PathBuf {
-    let s = p.to_string_lossy();
-    match s.strip_prefix(r"\\?\") {
-        Some(rest) if is_drive_path(rest) => PathBuf::from(rest),
+    match p.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+        // MAX_PATH counts UTF-16 units, including the terminating NUL.
+        Some(rest) if is_drive_path(rest) && rest.encode_utf16().count() < 260 => {
+            PathBuf::from(rest)
+        }
         _ => p,
     }
 }
@@ -85,6 +88,28 @@ mod tests {
             plain(PathBuf::from(r"\\?\C:\a\b")),
             PathBuf::from(r"C:\a\b")
         );
+    }
+
+    #[test]
+    fn verbatim_drive_paths_at_the_win32_limit_become_plain() {
+        // Each non-BMP character counts as two UTF-16 units. With the
+        // terminator, the plain path takes exactly MAX_PATH units.
+        let short = format!(r"C:\dir\{}", "\u{1f600}".repeat(126));
+        assert_eq!(short.encode_utf16().count() + 1, 260);
+        assert_eq!(
+            plain(PathBuf::from(format!(r"\\?\{short}"))),
+            PathBuf::from(short)
+        );
+    }
+
+    #[test]
+    fn verbatim_drive_paths_past_the_win32_limit_keep_the_prefix() {
+        // This path needs 261 UTF-16 units including the terminator, even
+        // though it has fewer than 260 Unicode scalar values.
+        let long = format!(r"C:\dir\{}a", "\u{1f600}".repeat(126));
+        assert_eq!(long.encode_utf16().count() + 1, 261);
+        let verbatim = PathBuf::from(format!(r"\\?\{long}"));
+        assert_eq!(plain(verbatim.clone()), verbatim);
     }
 
     #[test]
