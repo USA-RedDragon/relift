@@ -20,7 +20,12 @@
  * "uninitialized random" at power-up, starts at 6. The decoder history
  * (old, older) and the ring buffers are kept from sector to sector and
  * cleared when a read or play starts (psx-spx: "maybe" reset on seeks).
- * 8-bit XA-ADPCM is not decoded (its sectors play as silence).
+ * 8-bit XA-ADPCM (psx-spx: four blocks of 28 signed bytes per sound group,
+ * header bytes 4 to 7 one per block, blocks alternate left and right in
+ * stereo) shifts a sample by 8 less its range, a range above 8 taken as 8;
+ * inferred: psx-spx gives no range clamp for 8 bits. XA emphasis (coding
+ * info bit 6) is not applied: psx-spx and Mednafen leave the sectors
+ * unfiltered.
  */
 #include "ps1_int.h"
 
@@ -109,6 +114,24 @@ static void decode28(ps1_cdaudio *a, const uint8_t *src, uint32_t blk, uint32_t 
     }
 }
 
+/** @brief 8-bit decode of block blk of the sound group at src into dst (28 samples). */
+static void decode28_8(ps1_cdaudio *a, const uint8_t *src, uint32_t blk, uint32_t c, int32_t *dst)
+{
+    uint8_t h = src[4 + blk];
+    uint32_t range = h & 0xFu;
+    if (range > 8)
+        range = 8;
+    uint32_t f = (h >> 4) & 3u;
+    for (uint32_t j = 0; j < 28; j++) {
+        int32_t t = (int8_t)src[16 + blk + j * 4];
+        int32_t s = t * (1 << (8 - range)) + ((a->old[c] * POS[f] + a->older[c] * NEG[f] + 32) >> 6);
+        s = clamp16(s);
+        a->older[c] = a->old[c];
+        a->old[c] = s;
+        dst[j] = s;
+    }
+}
+
 /* coverage: ps1/modes cd.xa */
 void ps1_cdaudio_xa(ps1_cdaudio *a, const uint8_t *sector)
 {
@@ -118,15 +141,21 @@ void ps1_cdaudio_xa(ps1_cdaudio *a, const uint8_t *sector)
     bool bits8 = ((ci >> 4) & 3u) == 1;
     static int32_t outs[2][4032 * 2 * 7 / 6 + 16];
     uint32_t nout[2] = {0, 0};
-    if (bits8) {
-        uint32_t frames = (stereo ? 2016u : 4032u) * (half ? 2u : 1u) * 7u / 6u;
-        for (uint32_t i = 0; i < frames; i++)
-            push(a, 0, 0, true);
-        return;
-    }
     const uint8_t *src = sector + 24;
     int32_t buf[28];
     for (uint32_t i = 0; i < 18; i++, src += 128) {
+        if (bits8) {
+            for (uint32_t blk = 0; blk < 4; blk++) {
+                uint32_t c = stereo ? (blk & 1u) : 0;
+                decode28_8(a, src, blk, c, buf);
+                for (uint32_t j = 0; j < 28; j++) {
+                    zig(a, c, buf[j], outs[c], &nout[c]);
+                    if (half)
+                        zig(a, c, buf[j], outs[c], &nout[c]);
+                }
+            }
+            continue;
+        }
         for (uint32_t blk = 0; blk < 4; blk++) {
             for (uint32_t nib = 0; nib < 2; nib++) {
                 uint32_t c = stereo ? nib : 0;

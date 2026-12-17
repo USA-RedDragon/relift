@@ -84,6 +84,90 @@ TEST(xa_mono_sector_feeds_both_sides)
     rl_ps1_destroy(m);
 }
 
+/** @brief An 8-bit XA sector: every sound group's four blocks with header filter 0, range 8 (shift 0) and sample j of block blk = (j * 5 + blk * 16) as a signed byte. */
+static void xa8_sector(uint8_t *s, bool stereo)
+{
+    xa_sector(s, stereo, 150);
+    s[19] = (uint8_t)((stereo ? 1 : 0) | 1u << 4);
+    for (uint32_t i = 0; i < 18; i++) {
+        uint8_t *base = s + 24 + 128 * i;
+        for (uint32_t blk = 0; blk < 4; blk++)
+            base[4 + blk] = 8;
+        for (uint32_t j = 0; j < 28; j++)
+            for (uint32_t blk = 0; blk < 4; blk++)
+                base[16 + blk + j * 4] = (uint8_t)(j * 5 + blk * 16);
+    }
+}
+
+TEST(xa_8bit_stereo_sector_decodes_blocks_to_alternate_channels)
+{
+    rl_ps1 *m = fresh();
+    CHECK(m);
+    static uint8_t s[RL_PS1_SECTOR_SIZE];
+    xa8_sector(s, true);
+    ps1_cdaudio *a = &m->cd.audio;
+    ps1_cdaudio_xa(a, s);
+    /* 18 groups x 2 blocks x 28 samples per channel at 37800 Hz, seven values per six */
+    CHECK_EQ(a->n, 1176u);
+    bool nonzero = false;
+    for (uint32_t i = 0; i < a->n; i++)
+        nonzero |= a->frame[i].l != 0 || a->frame[i].r != 0;
+    CHECK(nonzero);
+    /* left carries blocks 0 and 2 (smaller values), right blocks 1 and 3 */
+    CHECK(a->frame[300].l != a->frame[300].r);
+    rl_ps1_destroy(m);
+}
+
+TEST(xa_8bit_mono_sector_feeds_both_sides)
+{
+    rl_ps1 *m = fresh();
+    CHECK(m);
+    static uint8_t s[RL_PS1_SECTOR_SIZE];
+    xa8_sector(s, false);
+    ps1_cdaudio *a = &m->cd.audio;
+    ps1_cdaudio_xa(a, s);
+    CHECK_EQ(a->n, 2352u);
+    CHECK_EQ(a->frame[1000].l, a->frame[1000].r);
+    CHECK(a->frame[1000].l != 0);
+    rl_ps1_destroy(m);
+}
+
+TEST(xa_8bit_pcm_preserves_the_predictor_across_sectors)
+{
+    rl_ps1 *m = fresh();
+    CHECK(m);
+    uint8_t s[RL_PS1_SECTOR_SIZE];
+    xa8_sector(s, true);
+    for (uint32_t i = 0; i < 18; i++) {
+        uint8_t *group = s + 24 + 128 * i;
+        for (uint32_t j = 0; j < 112; j++)
+            group[16 + j] = j & 1u ? 224 : 32; /* -32 right, +32 left; filter 0. */
+    }
+    ps1_cdaudio *a = &m->cd.audio;
+    ps1_cdaudio_xa(a, s);
+    CHECK_EQ(a->n, 1176u);
+    for (uint32_t i = 0; i < 18; i++) {
+        uint8_t *group = s + 24 + 128 * i;
+        memset(group + 4, 0x28, 4); /* filter 2, zero shift */
+        memset(group + 16, 0, 112);
+    }
+    ps1_cdaudio_xa(a, s);
+    CHECK_EQ(a->n, 2352u);
+    /* Reference: begin with +32/-32 in both history taps, apply filter 2's
+     * (115*old - 52*older + 32) >> 6 recurrence and the psx-spx zigzag tables
+     * to the first twelve samples of each channel. Clearing either PCM history
+     * or the interpolation ring at the boundary changes this window. */
+    static const int16_t expected[14][2] = {
+        {17, -40}, {17, -41}, {16, -41}, {17, -41}, {17, -41}, {18, -41}, {18, -41},
+        {17, -40}, {17, -41}, {16, -41}, {17, -41}, {17, -41}, {18, -41}, {18, -39},
+    };
+    for (uint32_t i = 0; i < 14; i++) {
+        CHECK_EQ(a->frame[1176 + i].l, expected[i][0]);
+        CHECK_EQ(a->frame[1176 + i].r, expected[i][1]);
+    }
+    rl_ps1_destroy(m);
+}
+
 static void cdreg(rl_ps1 *m, uint32_t bank, uint32_t r, uint32_t v)
 {
     rl_ps1_write(m, RL_PS1_CDROM, 1, bank);
