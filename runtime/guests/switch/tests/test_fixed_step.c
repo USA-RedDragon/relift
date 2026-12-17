@@ -13,6 +13,8 @@
 #include "nvn/nvn_async.h"
 #include "nvn/nvn_priv.h"
 
+#include <relift/frame.h>
+#include <relift/ports.h>
 #include <relift/settings.h>
 
 #include <stdlib.h>
@@ -268,4 +270,20 @@ TEST(nvn_present_pacing_honors_fixed_step_vsync_interval)
     uint64_t first = (uint64_t)vi_vsync_after((int64_t)hos_clock_ns());
     nvn_pace_test_frames(3, 2, true);
     CHECK_EQ(hos_clock_ns(), first + 4 * (uint64_t)VI_VSYNC_NS);
+}
+
+TEST(nvn_fixed_step_pacing_moves_the_input_script)
+{
+    uint64_t heap;
+    rl_ports_script_reset();
+    boot_fixed(&heap);
+    CHECK(rl_ports_set_script("2+1:p1.a,4+1:p1.b"));
+    vi_guest_frame();
+    nvn_pace_test_frames(4, 1, false);
+    float a = 0, b = 0;
+    CHECK_EQ(rl_script_frame(), 4);
+    CHECK(!rl_ports_script_value("p1", "a", &a) || a < 0.5f);
+    CHECK(rl_ports_script_value("p1", "b", &b) && b > 0.5f);
+    rl_vi_stop();
+    rl_ports_script_reset();
 }
