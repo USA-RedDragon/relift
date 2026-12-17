@@ -1315,5 +1315,10 @@ RL_RUNTIME_API FILE *rl_file_save_begin(const char *path, char *tmp, size_t n);
 RL_RUNTIME_API bool rl_file_save_end(FILE *f, const char *tmp, const char *path, bool ok);
 /** @brief Like rl_file_save_end, but discards an identical temporary without syncing or replacing the old file. */
 RL_RUNTIME_API bool rl_file_save_end_if_changed(FILE *f, const char *tmp, const char *path, bool ok);
+/** @brief Atomically write a whole image, creating parent directories as needed. */
+RL_RUNTIME_API bool rl_file_save_write(const char *path, const void *data, size_t len);
+/** @brief Resolve a battery-save stem using save.dir, the app directory, or the ROM directory.
+ * Pass an empty suffix when the caller appends a media-specific extension. */
+RL_RUNTIME_API bool rl_file_save_path(char *out, size_t size, const char *rom_path, const char *suffix);
 
 #endif

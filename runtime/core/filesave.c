@@ -8,16 +8,22 @@
  */
 #include "core.h"
 
+#include <relift/settings.h>
+
 #include <errno.h>
+#include <limits.h>
 #include <stdatomic.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #if defined(_WIN32)
+#include <direct.h>
 #include <io.h>
 #include <process.h>
 #include <windows.h>
 #else
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -96,4 +102,75 @@ bool rl_file_save_end(FILE *f, const char *tmp, const char *path, bool ok)
 bool rl_file_save_end_if_changed(FILE *f, const char *tmp, const char *path, bool ok)
 {
     return save_end(f, tmp, path, ok, true);
+}
+
+static bool path_sep(char c) { return c == '/' || c == '\\'; }
+
+bool rl_file_save_write(const char *path, const void *data, size_t len)
+{
+    if (!path || !*path)
+        return false;
+    size_t cap = strlen(path) + 64; /* pid, process-local counter, suffix */
+    char *tmp = malloc(cap);
+    if (!tmp)
+        return false;
+    strcpy(tmp, path);
+    for (char *p = tmp + 1; *p; p++) {
+#if defined(_WIN32)
+        if (!path_sep(*p) || p[-1] == ':')
+#else
+        if (*p != '/')
+#endif
+            continue;
+        char sep = *p;
+        *p = 0;
+#if defined(_WIN32)
+        _mkdir(tmp);
+#else
+        mkdir(tmp, 0777);
+#endif
+        *p = sep;
+    }
+    FILE *f = rl_file_save_begin(path, tmp, cap);
+    bool ok = f && rl_file_save_end(f, tmp, path, len == 0 || fwrite(data, 1, len, f) == len);
+    free(tmp);
+    return ok;
+}
+
+bool rl_file_save_path(char *out, size_t size, const char *rom_path, const char *suffix)
+{
+    if (!rom_path || !*rom_path)
+        return false;
+    const char *base = rom_path;
+    for (const char *c = rom_path; *c; c++)
+        if (path_sep(*c))
+            base = c + 1;
+    const char *dot = strrchr(base, '.');
+    size_t stem = dot && dot != base ? (size_t)(dot - base) : strlen(base);
+    if (!stem || stem > INT_MAX)
+        return false;
+
+    char app_dir[4096];
+    const char *dir = rl_setting_str("save.dir");
+    size_t dl = strlen(dir);
+    if (!dl) {
+        const char *app = rl_settings_app();
+        if (app && rl_settings_user_dir(app_dir, sizeof app_dir - sizeof "/save", app)) {
+            strcat(app_dir, "/save");
+            dir = app_dir;
+            dl = strlen(dir);
+        } else if (base != rom_path) {
+            dir = rom_path;
+            dl = (size_t)(base - rom_path);
+        } else {
+            dir = ".";
+            dl = 1;
+        }
+    }
+    while (dl > 1 && path_sep(dir[dl - 1]))
+        dl--;
+    if (dl > INT_MAX)
+        return false;
+    int n = snprintf(out, size, "%.*s%s%.*s%s", (int)dl, dir, path_sep(dir[dl - 1]) ? "" : "/", (int)stem, base, suffix);
+    return n > 0 && (size_t)n < size;
 }
