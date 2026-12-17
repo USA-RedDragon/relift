@@ -61,22 +61,22 @@ typedef struct {
 /** @brief Updates the two already allocated sets, expanding the writes only where Vulkan consumes them. */
 void nvn_rec_buffers(VkDevice dev, const VkDescriptorSet sets[2], uint32_t n, const nvn_buffer_write *writes);
 
-/** @brief What nvn_rec_sets did: made the sets on the recorder, not taken (the caller makes them), the batch has no
- * room for more virtual sets (the caller ends the batch and stages again), or the recorder failed (the caller stops). */
-enum { NVN_REC_SETS_OK, NVN_REC_SETS_NO, NVN_REC_SETS_FULL, NVN_REC_SETS_FAILED };
+/** @brief What nvn_rec_sets did: made the sets, the batch has no room for more sets (the caller ends the batch and
+ * stages again), or the recorder failed (the caller stops). */
+enum { NVN_REC_SETS_OK, NVN_REC_SETS_FULL, NVN_REC_SETS_FAILED };
 /**
- * @brief On 64-bit hosts: hands the recorder a draw's two descriptor sets of layouts (allocated from its pools for
- * batch slot slot) and their n buffer writes (writes[i].set selects the set), and gives the two virtual sets the
- * batch binds them as (nvn_rec.c, V).
+ * @brief Makes a draw's two descriptor sets of layouts (from the recorder's pools for batch slot slot) with their n
+ * buffer writes (writes[i].set selects the set): while the recorder records the batch it makes them and the batch
+ * binds the two virtual sets given in out (nvn_rec.c, V); otherwise they are made at once and out holds them.
  */
 int nvn_rec_sets(uint32_t slot, const VkDescriptorSetLayout layouts[2], uint32_t n, const nvn_buffer_write *writes,
                  VkDescriptorSet out[2]);
 /** @brief Resets batch slot slot's recorder pools when the slot is used again (its batch finished and drained). */
 void nvn_rec_sets_reset(uint32_t slot);
+/** @brief Test hook: forgets the pools (a test's stand-in ones), so a later batch makes its own. */
+void nvn_rec_sets_test_forget(void);
 /** @brief Records of sets handed to the recorder since the start. */
 uint64_t nvn_rec_sets_made(void);
-/** @brief Test hook: the recorder's sets forced on (1), off (0, the 32-bit hosts' path) or back to the host's (-1). */
-void nvn_rec_split_test_mode(int on);
 /** @brief Makes a descriptor pool of a batch slot's size for the draws' sets (nvn_draw.c); false when refused. */
 bool nvn_draw_set_pool_new(VkDescriptorPool *out);
 
@@ -112,7 +112,7 @@ nvn_rec_seg *nvn_rec_seg_new(void);
 void nvn_rec_seg_free(nvn_rec_seg *s);
 /**
  * @brief On the thread that records the batch: whether segments can be joined into the batch now (it is recorded with
- * the recorder); when false, ranges are replayed in place, serially. On 64-bit hosts a segment's descriptor sets
+ * the recorder); when false, ranges are replayed in place, serially. A segment's descriptor sets
  * take ids in the segment's own map; the recorder allocates the real sets when it makes the segment's calls, in the
  * order a serial replay would.
  */
