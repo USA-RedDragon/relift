@@ -12,7 +12,7 @@ extern void nvn_diff_stream(uint32_t index);
  *   layout(set=1,binding=130) buffer Counter { uint value; } outbuf;
  *   void main() { atomicAdd(outbuf.value, 1u); }
  * One increment per group gives the dispatches an observable, deterministic result. */
-static void random_table(const char *dir, uint64_t code)
+static void random_table(const char *dir, uint64_t code, bool capture)
 {
     static const uint32_t cs[] = {
         0x07230203, 0x00010000, 0, 14, 0,
@@ -47,6 +47,14 @@ static void random_table(const char *dir, uint64_t code)
         CHECK_EQ(sscanf(key + 2 * j, "%2x", &byte), 1);
         digest[j] = (uint8_t)byte;
     }
+    char vertex[65];
+    CHECK(nvn_shader_key(t_mem(), code, vertex, &len));
+    uint8_t vs_key[32];
+    for (unsigned j = 0; j < sizeof vs_key; j++) {
+        unsigned byte;
+        CHECK_EQ(sscanf(vertex + 2 * j, "%2x", &byte), 1);
+        vs_key[j] = (uint8_t)byte;
+    }
     for (unsigned iface = 0; iface < 2; iface++) {
         char path[560];
         snprintf(path, sizeof path, "%s/table.%s", dir, iface ? "rlspi" : "rlspv");
@@ -80,6 +88,44 @@ static void random_table(const char *dir, uint64_t code)
             for (unsigned e = insert + 40; e < 132; e += 40)
                 rl_st32(data, e + 32, rl_ld32(data, e + 32) + sizeof cs);
             n += sizeof cs;
+        }
+        if (capture) {
+            unsigned e = 12;
+            while (e < 132 && memcmp(data + e, vs_key, 32))
+                e += 40;
+            CHECK(e < 132);
+            if (iface) {
+                CHECK_EQ(n, 132);
+                rl_st32(data, e + 36, 1);
+                for (unsigned next = e + 40; next < 132; next += 40)
+                    rl_st32(data, next + 32, 1);
+                memcpy(data + n, (uint32_t[]){ NVN_IFACE_XFB, 0, 16, 0 }, 16);
+                n += 16;
+            } else {
+                /* glslc -O delta for indirect_table's vertex shader with
+                 * out gl_PerVertex { layout(xfb_offset=0) vec4 gl_Position;
+                 *     float gl_PointSize; float gl_ClipDistance[]; float gl_CullDistance[]; };
+                 * Insert backwards so the original word positions stay valid. */
+                static const struct {
+                    unsigned word, count;
+                    uint32_t words[8];
+                } edits[] = {
+                    { 46, 8, { 0x40047, 13, 36, 0, 0x40047, 13, 37, 16 } }, /* XfbBuffer, XfbStride */
+                    { 31, 5, { 0x50048, 11, 0, 35, 0 } },                   /* Offset */
+                    { 23, 3, { 0x30010, 4, 11 } },                          /* Xfb */
+                    { 7, 2, { 0x20011, 53 } },                              /* TransformFeedback */
+                };
+                for (unsigned j = 0; j < sizeof edits / sizeof edits[0]; j++) {
+                    unsigned at = rl_ld32(data, e + 32) + 4 * edits[j].word, size = 4 * edits[j].count;
+                    CHECK(at < n && n + size <= sizeof data);
+                    memmove(data + at + size, data + at, n - at);
+                    memcpy(data + at, edits[j].words, size);
+                    rl_st32(data, e + 36, rl_ld32(data, e + 36) + edits[j].count);
+                    for (unsigned next = e + 40; next < 132; next += 40)
+                        rl_st32(data, next + 32, rl_ld32(data, next + 32) + size);
+                    n += size;
+                }
+            }
         }
         file = fopen(path, "wb");
         CHECK(file != NULL);
@@ -135,7 +181,7 @@ TEST(nvn_random_streams)
     CHECK_EQ(setenv("RELIFT_NVN_SHADERS", dir, 1), 0);
     CHECK_EQ(setenv("RELIFT_NVN_TABLES", dir, 1), 0);
     uint64_t mem = heap + 0x100000, pool = heap + 0x100;
-    random_table(dir, mem + 0x6000);
+    random_table(dir, mem + 0x6000, scenario == FEEDBACK);
     CHECK(nvn_pool_make(pool, mem, 0x10000, 0x18c));
     uint64_t gpu = nvn_pool_gpu(pool);
     CHECK(gpu && gpu != mem);
@@ -249,7 +295,7 @@ TEST(nvn_random_streams)
                 CHECK_EQ(call(c, nvnh_nvnCommandBufferDrawArrays, cb, 4, 6, 6), RET);
                 break;
             case FEEDBACK:
-                /* Noncapturing shader: begin/end must still publish the control words. */
+                /* Capture the six right-hand vertices into the compared guest span. */
                 memset(t_mem() + mem + 64, 0xcd, 20);
                 CHECK_EQ(call(c, nvnh_nvnCommandBufferBindTransformFeedbackBuffer, cb, 0, gpu + 128, 96), RET);
                 CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginTransformFeedback, cb, gpu + 64, 0, 0), RET);
