@@ -1621,9 +1621,13 @@ TEST(nvn_a_chunk_due_inside_a_replay_range_is_split_at_the_ranges_end)
     memset(t_mem() + mem, 0, 0x1000);
     uint64_t sp0, d0, m0, sp1, d1, m1;
     nvn_vk_chunk_split_counts(&sp0, &d0, &m0);
+    nvn_vk_par_force(1, 0);
+    nvn_rec_test_mode(2, true);
     nvn_vk_chunk_force_due(1);
     int rc = nvn_vk_run(c, t_mem(), heap + 0x800, s);
     nvn_vk_chunk_force_due(0);
+    nvn_rec_test_mode(-1, true);
+    nvn_vk_par_force(-1, 4);
     CHECK_EQ(rc, RL_OK);
     CHECK(nvn_vk_settle());
     nvn_vk_chunk_split_counts(&sp1, &d1, &m1);
@@ -1657,6 +1661,17 @@ TEST(nvn_range_copies_of_a_queues_state_own_their_host_bank_buffers)
     memset(owner.ubo_host[0][0], 0x11, NVN_UBO_HOST_BYTES);
     owner.ubo_patched[1] = 1u << 2;
     owner.line_width = 3.0f;
+    /* Fail both before the first allocation and after one successful allocation.
+     * A retry must not reuse any pointer borrowed from the source. */
+    extern int nvn_test_bank_budget;
+    owner.ubo_patched[0] = 1;
+    for (int budget = 0; budget < 2; budget++) {
+        nvn_test_bank_budget = budget;
+        CHECK(!nvn_gfx_range_copy(&w1, &owner));
+        CHECK(!memcmp(&w1, &w2, sizeof w1));
+    }
+    nvn_test_bank_budget = -1;
+    owner.ubo_patched[0] = 0;
     CHECK(nvn_gfx_range_copy(&w1, &owner));
     CHECK(nvn_gfx_range_copy(&w2, &owner));
     /* the copies have the owner's state and bytes, in buffers of their own */
@@ -1785,8 +1800,8 @@ TEST(nvn_replay_ranges_prepared_on_a_worker_thread_make_the_calls_of_the_ranges_
     for (int it = 0; it < 5; it++) {
         CHECK_EQ(par_replay(c, heap, s, mem, true, &h_par, &j_par, &b_par, &m_par), RL_OK);
         /* every range went to the worker and was joined, in the same batches, each run as encoded */
-        CHECK_EQ(j_par, NVN_TEST_JOINS(3u));
         CHECK_EQ(h_par, h_ser);
+        CHECK_EQ(j_par, getenv("RELIFT_NVN_SYNC") ? 0u : NVN_TEST_JOINS(3u));
         CHECK_EQ(b_par, b_ser);
         CHECK_EQ(m_par, 0u);
         CHECK(memcmp(t_mem() + mem, ser, sizeof ser) == 0);
@@ -2132,6 +2147,10 @@ static void replay_pixels(rl_ctx *c, uint64_t heap, const nvn_cmdset *s, unsigne
 static void array_pixels(rl_ctx *c, uint64_t heap, uint64_t cb, uint64_t gpu, uint64_t tex, uint64_t region, bool fault)
 {
     uint64_t mem = heap + 0x100000;
+    /* Ordinary float data that looks exactly like the worker upload handle. */
+    memset(t_mem() + heap + 0x760, 0, 16);
+    rl_st32(t_mem(), heap + 0x764, 0xfff60000u);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferSetBlendColor, cb, heap + 0x760, 0, 0), RET);
     memset(t_mem() + heap + 0x740, 0, 16);
     CHECK_EQ(call(c, nvnh_nvnCommandBufferClearColor, cb, 0, heap + 0x740, 15), RET);
     c->x[4] = 2;

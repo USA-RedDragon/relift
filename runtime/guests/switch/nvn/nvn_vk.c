@@ -14332,6 +14332,10 @@ static nvn_gfx *state_of(uint64_t queue)
     return st;
 }
 
+#ifdef RL_CHECKS
+int nvn_test_bank_budget = -1;
+#endif
+
 /** @brief Copies from's patched host bank copies into to's own buffers (made as needed); false out of memory. */
 static bool gfx_copy_banks(nvn_gfx *to, uint8_t *const own[NVN_STAGES][NVN_UBO_SLOTS], const nvn_gfx *from)
 {
@@ -14340,6 +14344,11 @@ static bool gfx_copy_banks(nvn_gfx *to, uint8_t *const own[NVN_STAGES][NVN_UBO_S
             to->ubo_host[s][b] = own[s][b];
             if (!(from->ubo_patched[s] & 1u << b))
                 continue;
+#ifdef RL_CHECKS
+            extern int nvn_test_bank_budget;
+            if (!to->ubo_host[s][b] && nvn_test_bank_budget >= 0 && !nvn_test_bank_budget--)
+                return false;
+#endif
             if (!to->ubo_host[s][b] && !(to->ubo_host[s][b] = malloc(NVN_UBO_HOST_BYTES)))
                 return false;
             memcpy(to->ubo_host[s][b], from->ubo_host[s][b], NVN_UBO_HOST_BYTES);
