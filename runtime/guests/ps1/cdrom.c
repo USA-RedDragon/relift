@@ -64,9 +64,8 @@ enum {
     TOC_CYCLES = 33868800,
     /** @brief A sector at single speed: psx-spx gives the exact rate, SystemClock * 930h / 4 / 44100. */
     SECTOR_CYCLES = 451584,
-    /** @brief Sectors between Report INT1s while playing (psx-spx \"Setmode\" bit 2) and sectors skipped per tick by Forward/Backward. inferred: psx-spx gives no scan speed; 4 sectors a tick. */
-    REPORT_SECTORS = 10,
-    SCAN_SECTORS = 4,
+    /** @brief Sectors skipped per sector period by Forward/Backward: Mednafen psx/cdc.cpp:1107-1118 (CurSector += 12, with a FIXME that the real speed is unknown); psx-spx gives none. */
+    SCAN_SECTORS = 12,
     /** @brief Pause's second response at single speed, double speed and when paused (psx-spx averages). inferred: averages. */
     PAUSE_CYCLES_1X = 0x21181C,
     PAUSE_CYCLES_2X = 0x10BD93,
@@ -85,8 +84,9 @@ enum {
      */
     FIRST_SECTOR_1X = 784104,
     FIRST_SECTOR_2X = 865245,
-    /* Anchor the averages at the fixture's Setloc 00:02:05. */
-    FIRST_SECTOR_DISTANCE = 155,
+    /* ps1-tests cdrom/timing/main.cpp seeks from 00:02:00 to 00:02:16. */
+    HEAD_START = 150,
+    FIRST_SECTOR_DISTANCE = 16,
     SEEK_MIN_CYCLES = 20000,
 };
 
@@ -213,18 +213,30 @@ static void subq(rl_ps1 *m, uint32_t pos, uint8_t *b)
     b[7] = bcd(pos % 75u);
 }
 
-/** @brief Setmode bit 2: INT1 with stat, track, index, then (alternating by second) the relative or the absolute time, and the peak since the last report (psx-spx \"Setmode\", Report). */
-static void report(rl_ps1 *m, uint32_t pos)
+/**
+ * @brief Setmode bit 2: INT1 with stat, track, index, then the absolute time
+ * when the frame's tens digit is even and the time within the track (seconds
+ * with bit 7) when it is odd, and the peak level of the sector (psx-spx
+ * "Play", Report: asect 00h,20h,40h,60h absolute, 10h,30h,50h,70h relative;
+ * Mednafen psx/cdc.cpp:940-970 builds the same bytes, the peak from one
+ * channel chosen by the low bit of the absolute second's BCD, that bit in
+ * bit 15 of the peak).
+ */
+static void report(rl_ps1 *m, uint32_t pos, const uint8_t *sec)
 {
-    ps1_cdrom *c = &m->cd;
     uint8_t q[8];
     subq(m, pos, q);
-    uint8_t b[8] = {stat(m), q[0], q[1], 0, 0, 0, (uint8_t)c->peak, (uint8_t)(c->peak >> 8)};
-    bool absolute = (pos / 75u) & 1u;
-    b[3] = absolute ? q[5] : q[2];
-    b[4] = (uint8_t)((absolute ? q[6] : q[3]) | (absolute ? 0u : 0x80u));
-    b[5] = absolute ? q[7] : q[4];
-    c->peak = 0;
+    bool relative = (q[7] & 0x10u) != 0;
+    uint32_t chan = q[6] & 1u;
+    uint32_t peak = 0;
+    for (uint32_t i = 0; i < RL_PS1_SECTOR_SIZE; i += 4) {
+        int32_t v = (int16_t)(uint16_t)(sec[i + chan * 2] | sec[i + chan * 2 + 1] << 8);
+        uint32_t a = (uint32_t)(v < 0 ? -v : v);
+        if (a > peak)
+            peak = a > 0x7FFFu ? 0x7FFFu : a;
+    }
+    peak |= chan << 15;
+    uint8_t b[8] = {stat(m), q[0], q[1], relative ? q[2] : q[5], relative ? (uint8_t)(q[3] | 0x80u) : q[6], relative ? q[4] : q[7], (uint8_t)peak, (uint8_t)(peak >> 8)};
     respond(m, 1, b, 8);
 }
 
@@ -259,7 +271,7 @@ static void read_sector(rl_ps1 *m, uint64_t when)
     uint32_t cur = c->pos;
     c->head = cur;
     if (c->stat & STAT_PLAY)
-        c->pos = c->scan < 0 ? (cur > 150u + SCAN_SECTORS ? cur - SCAN_SECTORS : 150u) : cur + (c->scan ? (uint32_t)SCAN_SECTORS : 1u);
+        c->pos = c->scan < 0 ? (cur > HEAD_START + SCAN_SECTORS ? cur - SCAN_SECTORS : HEAD_START) : cur + (c->scan ? (uint32_t)SCAN_SECTORS : 1u);
     else
         c->pos++;
     const uint8_t *sec = c->sector[slot];
@@ -269,15 +281,11 @@ static void read_sector(rl_ps1 *m, uint64_t when)
             ps1_spu_catch_up(m, when);
             ps1_cdaudio_cdda(&c->audio, sec);
         }
-        for (uint32_t i = 0; i < RL_PS1_SECTOR_SIZE; i += 2) {
-            int32_t sample = (int16_t)(uint16_t)(sec[i] | sec[i + 1] << 8);
-            uint32_t magnitude = (uint32_t)(sample < 0 ? -sample : sample);
-            if (magnitude > c->peak)
-                c->peak = (uint16_t)(magnitude > 0x7FFFu ? 0x7FFFu : magnitude);
-        }
+        uint8_t tens = (uint8_t)(cur % 75u / 10u);
         /* coverage: ps1/modes cd.mode.bit2 */
-        if ((c->mode & MODE_REPORT) && c->play_count++ % REPORT_SECTORS == 0)
-            report(m, cur);
+        if ((c->mode & MODE_REPORT) && (tens != c->report_tens || c->scan))
+            report(m, cur, sec);
+        c->report_tens = tens;
         /* coverage: ps1/modes cd.mode.bit1 */
         if ((c->mode & MODE_AUTOPAUSE) && rl_ps1_disc_track_at(c->disc, c->pos) != c->play_track) {
             stop_reading(m);
@@ -381,8 +389,7 @@ static void command(rl_ps1 *m)
             }
         }
         c->scan = 0;
-        c->play_count = 0;
-        c->peak = 0;
+        c->report_tens = 0;
         if (c->target_set) {
             c->pos = c->target;
             c->target_set = false;
@@ -831,6 +838,7 @@ void ps1_cdrom_reset(rl_ps1 *m)
     for (uint32_t k = 0; k < RL_PS1_CD_ACTIONS; k++)
         c->due[k] = UINT64_MAX;
     c->stat = d ? STAT_MOTOR : STAT_SHELL;
+    c->head = HEAD_START;
     static const uint8_t atv0[4] = {0x80, 0, 0x80, 0};
     memcpy(c->atv, atv0, sizeof c->atv);
     memcpy(c->atv_pending, atv0, sizeof c->atv_pending);

@@ -256,7 +256,10 @@ TEST(xa_audio_uses_the_sector_deadline_when_the_cpu_is_late)
     cmd(m, k, 0x0E, &mode, 1);
     cmd(m, k, 0x02, loc, 3);
     cmd(m, k, 0x06, NULL, 0);
-    rl_sched_stall(k, 784104);
+    /* Anchor the late callback to this read's actual first-sector deadline. */
+    uint64_t first = m->cd.due[CD_SEEKED] + 451584u;
+    CHECK(first > ps1_now(m));
+    rl_sched_stall(k, first - ps1_now(m));
     rl_sched_run(k);
     rl_ps1_spu_samples(m, NULL, 0);
     CHECK_EQ(m->cd.audio.n, 2352u);

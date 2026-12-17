@@ -336,7 +336,8 @@ TEST(cdrom_readn_delivers_sectors_into_the_data_fifo)
     cd c;
     CHECK(cd_open(&c, 30));
     uint8_t r[16];
-    uint8_t loc[3] = {0x00, 0x02, 0x05};
+    /* ps1-tests cdrom/timing/main.cpp:290,305 reads from 00:02:16 right after Init; FIRST_1X is its average */
+    uint8_t loc[3] = {0x00, 0x02, 0x16};
     command(&c, 0x02, loc, 3);
     advance(&c, ACK);
     CHECK_EQ(int_type(&c), 3u);
@@ -363,11 +364,11 @@ TEST(cdrom_readn_delivers_sectors_into_the_data_fifo)
     ack(&c);
     uint32_t w = 0;
     rl_ps1_read(c.m, RL_PS1_CDROM + 2, 4, &w);
-    CHECK_EQ(w, 155u | 156u << 8 | 157u << 16 | 158u << 24);
+    CHECK_EQ(w, 166u | 167u << 8 | 168u << 16 | 169u << 24);
     for (uint32_t i = 4; i < 0x800; i++)
-        CHECK_EQ(rd8(&c, RL_PS1_CDROM + 2), (uint8_t)(155u + i));
+        CHECK_EQ(rd8(&c, RL_PS1_CDROM + 2), (uint8_t)(166u + i));
     CHECK_EQ(rd8(&c, RL_PS1_CDROM) & 0x40u, 0u);
-    CHECK_EQ(rd8(&c, RL_PS1_CDROM + 2), (uint8_t)(155u + 0x7F8u));
+    CHECK_EQ(rd8(&c, RL_PS1_CDROM + 2), (uint8_t)(166u + 0x7F8u));
     advance(&c, SECTOR_1X);
     CHECK_EQ(int_type(&c), 1u);
     ack(&c);
@@ -377,7 +378,7 @@ TEST(cdrom_readn_delivers_sectors_into_the_data_fifo)
     CHECK_EQ(results(&c, r), 8u);
     CHECK_EQ(r[0], 0x00u);
     CHECK_EQ(r[1], 0x02u);
-    CHECK_EQ(r[2], 0x06u);
+    CHECK_EQ(r[2], 0x17u);
     CHECK_EQ(r[3], 0x02u);
     CHECK_EQ(r[6], 0x08u);
     ack(&c);
@@ -463,6 +464,18 @@ static uint64_t seek_duration_and_check_header(uint32_t from, uint32_t to)
     }
     cd_close(&c);
     return 0;
+}
+
+TEST(cdrom_seek_reference_is_16_sectors_from_the_reset_head)
+{
+    cd c;
+    CHECK(cd_open(&c, 60));
+    uint64_t duration = seek_to(&c, 166); /* reset head at 00:02:00, target 00:02:16 */
+    CHECK_EQ(duration, FIRST_1X - SECTOR_1X);
+    advance(&c, duration);
+    CHECK_EQ(int_type(&c), 2u);
+    CHECK_EQ(c.m->cd.head, 166u);
+    cd_close(&c);
 }
 
 TEST(cdrom_seek_deadline_depends_on_distance_from_completed_head)
@@ -576,7 +589,7 @@ TEST(play_audio_only_with_the_cdda_bit)
     cd_close(&c);
 }
 
-TEST(report_mode_answers_int1_with_the_position_every_ten_sectors)
+TEST(report_mode_follows_the_frame_tens_digit)
 {
     cd c;
     CHECK(cd_audio(&c));
@@ -590,14 +603,75 @@ TEST(report_mode_answers_int1_with_the_position_every_ten_sectors)
     CHECK_EQ(r[0], 0x82u);
     CHECK_EQ(r[1], 0x02u);
     CHECK_EQ(r[2], 0x01u);
+    CHECK_EQ(r[3], 0x00u);
+    CHECK_EQ(r[4], 0x02u); /* absolute 00:02:20: even frame tens digit */
+    CHECK_EQ(r[5], 0x20u);
     ack(&c);
-    /* the next report is ten sectors on */
     advance(&c, 9 * SECTOR_1X);
     CHECK_EQ(int_type(&c), 0u);
     advance(&c, SECTOR_1X);
     CHECK_EQ(int_type(&c), 1u);
     CHECK_EQ(results(&c, r), 8u);
     CHECK_EQ(r[1], 0x02u);
+    CHECK_EQ(r[3], 0x00u);
+    CHECK_EQ(r[4], 0x80u); /* relative 00:00:10: odd frame tens digit */
+    CHECK_EQ(r[5], 0x10u);
+    cd_close(&c);
+}
+
+TEST(report_follows_the_frame_tens_digit_across_a_second)
+{
+    cd c;
+    CHECK(make_disc_image(150, "  TRACK 02 AUDIO\r\n    INDEX 01 00:00:20\r\n", true));
+    /* At the second rollover the device selects the right channel. Give it
+     * a distinct peak, larger than any other sample in that sector. */
+    FILE *bin = fopen(g_bin, "r+b");
+    CHECK(bin);
+    const uint8_t right_peak[] = {0x00, 0x70};
+    CHECK_EQ(fseek(bin, 75 * RL_PS1_SECTOR_SIZE + 2, SEEK_SET), 0);
+    CHECK_EQ(fwrite(right_peak, 1, sizeof right_peak, bin), sizeof right_peak);
+    CHECK_EQ(fclose(bin), 0);
+    CHECK(cd_open_image(&c));
+    uint8_t mode = 0x05, tr = 0x02;
+    run_cmd(&c, 0x0E, &mode, 1);
+    run_cmd(&c, 0x03, &tr, 1);
+    advance(&c, first_audio_delay(&c));
+    uint8_t r[16];
+    static const uint8_t seconds[] = {0x02, 0x80, 0x02, 0x80, 0x02, 0x80, 0x03};
+    static const uint8_t frames[] = {0x20, 0x10, 0x40, 0x30, 0x60, 0x50, 0x00};
+    for (uint32_t i = 0; i < sizeof frames; i++) {
+        CHECK_EQ(int_type(&c), 1u);
+        CHECK_EQ(results(&c, r), 8u);
+        CHECK_EQ(r[1], 0x02u);
+        CHECK_EQ(r[4], seconds[i]);
+        CHECK_EQ(r[5], frames[i]);
+        CHECK_EQ(r[7] >> 7, i == 6); /* selected channel follows the absolute second */
+        if (i == 6)
+            CHECK_EQ((uint32_t)r[6] | (uint32_t)r[7] << 8, 0xF000u);
+        ack(&c);
+        if (i + 1 < sizeof frames) {
+            advance(&c, (i == 5 ? 4u : 9u) * SECTOR_1X);
+            CHECK_EQ(int_type(&c), 0u);
+            advance(&c, SECTOR_1X);
+        }
+    }
+    cd_close(&c);
+}
+
+TEST(report_cadence_wraps_from_frame_70_to_00_after_five_sectors)
+{
+    cd c;
+    CHECK(cd_open_extra(&c, 100, "  TRACK 02 AUDIO\r\n    INDEX 01 00:00:70\r\n"));
+    uint8_t mode = 0x05, tr = 0x02;
+    run_cmd(&c, 0x0E, &mode, 1);
+    run_cmd(&c, 0x03, &tr, 1);
+    advance(&c, first_audio_delay(&c));
+    CHECK_EQ(int_type(&c), 1u);
+    ack(&c);
+    advance(&c, 4 * SECTOR_1X);
+    CHECK_EQ(int_type(&c), 0u);
+    advance(&c, SECTOR_1X);
+    CHECK_EQ(int_type(&c), 1u);
     cd_close(&c);
 }
 
@@ -649,19 +723,23 @@ TEST(without_autopause_play_runs_on_to_the_lead_out)
 TEST(forward_and_backward_scan_while_playing)
 {
     cd c;
-    CHECK(cd_audio(&c));
-    uint8_t mode = 0x01, tr = 0x02;
+    CHECK(make_disc_image(60, "  TRACK 02 AUDIO\r\n    INDEX 01 00:00:20\r\n", true));
+    CHECK(cd_open_image(&c));
+    uint8_t mode = 0x01, tr = 0x01;
     run_cmd(&c, 0x0E, &mode, 1);
     run_cmd(&c, 0x03, &tr, 1);
     advance(&c, first_audio_delay(&c));
     uint32_t p0 = c.m->cd.pos;
+    CHECK_EQ(rl_ps1_disc_track_at(c.d, p0), 1u);
     run_cmd(&c, 0x04, NULL, 0);
     advance(&c, 3 * SECTOR_1X);
-    CHECK(c.m->cd.pos >= p0 + 3u * 4u);
+    CHECK_EQ(c.m->cd.pos, p0 + 3u * 12u);
+    CHECK_EQ(rl_ps1_disc_track_at(c.d, c.m->cd.pos), 2u);
     uint32_t p1 = c.m->cd.pos;
     run_cmd(&c, 0x05, NULL, 0);
     advance(&c, 2 * SECTOR_1X);
-    CHECK(c.m->cd.pos < p1);
+    CHECK_EQ(c.m->cd.pos, p1 - 2u * 12u);
+    CHECK_EQ(rl_ps1_disc_track_at(c.d, c.m->cd.pos), 1u);
     run_cmd(&c, 0x03, NULL, 0);
     uint32_t p2 = c.m->cd.pos;
     advance(&c, 3 * SECTOR_1X);

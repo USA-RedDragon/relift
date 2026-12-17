@@ -196,11 +196,9 @@ typedef struct ps1_cdrom {
     uint8_t atv[4];
     uint8_t atv_pending[4];
     uint8_t adpctl;
-    /** @brief Track being played (AutoPause stops at its end), sectors played since Play (Report every tenth), scan direction (+1 Forward, -1 Backward, 0 normal) and the peak of the report period. */
-    uint32_t play_track;
-    uint32_t play_count;
-    int32_t scan;
-    uint16_t peak;
+    uint32_t play_track; /* AutoPause stops at the end of this track. */
+    uint8_t report_tens; /* Frame tens digit of the last played sector. */
+    int32_t scan; /* +1 Forward, -1 Backward, 0 normal */
     ps1_cdaudio audio;
 } ps1_cdrom;
 
