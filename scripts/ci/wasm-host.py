@@ -29,7 +29,10 @@ for args in [['import', str(rom)], ['build', '--target', 'wasm32-wasip1']]:
     subprocess.run([relift, '--cache-dir', str(work / 'cache'), *args], cwd=work, check=True)
 module = work / 'program.wasm'
 viewer = (work / 'index.html').read_bytes()
-assert viewer == (root / 'runtime/host/wasm/index.html').read_bytes()
+template = (root / 'runtime/host/wasm/index.html').read_bytes()
+identity = b'<p id="game-title">relift</p>'
+assert template.count(identity) == 1
+assert viewer == template.replace(identity, b'<p id="game-title">RELIFTCB</p>')
 assert (work / 'licenses/runtime-NOTICES').is_file()
 with subprocess.Popen([relift, 'serve-web', '--port', '0'], cwd=work, text=True, stdout=subprocess.PIPE) as server:
     try:

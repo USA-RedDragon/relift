@@ -1,6 +1,6 @@
 // Headless Firefox BiDi, no page shims. Usage (Node 22+):
 // node local-workflow.mjs RELIFT PACKAGE_DIR [SCREENSHOT_DIR]
-// PACKAGE_DIR contains a streaming program.wasm and its bundled runtime notices.
+// PACKAGE_DIR is the authored GB pad fixture from scripts/ci/wasm-host.py.
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
@@ -145,7 +145,7 @@ try {
     assert.match(status, /needs to be served over HTTP from the packaged folder.*relift serve-web/);
     await click('#notice-list button');
     assert.match(await value('document.querySelector("#notice-text").textContent'), /Mozilla Public License Version 2\.0/);
-    assert.equal(await value('document.querySelector("#resume-game").hidden'), true);
+    assert.equal(await value('document.querySelector("#resume-controls").hidden'), true);
     console.log('Firefox file picker: streaming game shows the HTTP requirement; Settings, Licenses and the reader work');
 
     const server = spawn(resolve(relift), ['serve-web', '--port', '0'], {cwd: folder, stdio: ['ignore', 'pipe', 'inherit']});
@@ -190,6 +190,21 @@ try {
             `${w}x${h}: Settings scrollWidth ${box.scrollWidth} exceeds clientWidth ${box.clientWidth}`));
         check(() => assert.ok(box.width > 0 && box.height > 0 && box.left >= 0 && box.right <= w && box.top >= 0 && box.bottom <= h,
             `${w}x${h}: visible Licenses button is outside the viewport: ${JSON.stringify(box)}`));
+        const identity = JSON.parse(await value(`(() => {
+            const title = document.querySelector('#game-title'), subtitle = document.querySelector('#game-identity-subtitle');
+            const header = document.querySelector('#game-identity'), key = document.querySelector('#resume-controls kbd');
+            return JSON.stringify({title: title?.textContent, subtitle: subtitle?.textContent,
+                visible: !!header?.getClientRects().length, icon: !!header?.querySelector('svg'),
+                key: key?.textContent, keyVisible: !!key?.getClientRects().length,
+                keyLeftOfButton: !!key?.getClientRects().length &&
+                    key.getBoundingClientRect().right < resumeGame.getBoundingClientRect().left,
+                bordered: !!key && parseFloat(getComputedStyle(key).borderTopWidth) > 0});
+        })()`));
+        check(() => assert.deepEqual(identity, {title: 'RELIFTCB', subtitle: 'Settings', visible: w !== 390,
+            icon: true, key: 'F1', keyVisible: w !== 390, keyLeftOfButton: w !== 390, bordered: true},
+            `${w}x${h}: desktop game identity and F1 keycap`));
+        const licenseButtonSubtitle = await value('licenseButton.querySelector("small")?.textContent');
+        check(() => assert.equal(licenseButtonSubtitle, 'Third-party notices', `${w}x${h}: Settings Licenses row subtitle`));
         await click('#notice-back');
         await openNotices();
         const listStyle = JSON.parse(await value(`JSON.stringify({
@@ -203,8 +218,25 @@ try {
             hasRightChevron: true, subtitleIndent: w === 390 ? 40 : 0,
             keycaps: w === 390 ? 3 : 6, visibleGroups: w === 390 ? 1 : 3,
         }, `${w}x${h}: the list shows chevrons, subtitle alignment and responsive footer keycaps`));
+        const listBack = await value('!!noticeBack.getClientRects().length');
+        check(() => assert.equal(listBack, w === 390, `${w}x${h}: only portrait list has the back chevron`));
+        if (w === 390) {
+            const listEdges = JSON.parse(await value(`(() => {
+                const {left, right} = noticeList.querySelector('button').getBoundingClientRect();
+                return JSON.stringify([left, right]);
+            })()`));
+            check(() => assert.deepEqual(listEdges, [box.left, box.right],
+                'portrait Settings and Licenses rows align on both sides'));
+        }
         await shot(`list-${w}x${h}`);
         await click('#notice-list button');
+        const sourceLinks = await value(`(() => {
+            const links = [...noticeLinks.querySelectorAll('a')];
+            return links.length > 0 && links.every(a =>
+                a.querySelector('svg[aria-hidden="true"] path')?.getAttribute('d') ===
+                    'M10 4H4v12h12v-6M10 4h6v6M16 4 9 11' && !a.textContent.includes('↗'));
+        })()`);
+        check(() => assert.equal(sourceLinks, true, `${w}x${h}: source links use the approved boxed icon`));
         const titleLayout = JSON.parse(await value(`(() => {
             const range = document.createRange();
             range.selectNodeContents(noticeHeading);
@@ -235,7 +267,11 @@ try {
             for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
             return before === relift.frames;
         })()`), true);
-        await click('#notice-back');
+        if (w === 390) await click('#notice-back');
+        else await send('input.performActions', {context, actions: [{type: 'key', id: 'keyboard', actions: [
+            {type: 'keyDown', value: '\uE00C'}, {type: 'keyUp', value: '\uE00C'}, // Escape
+        ]}]});
+        assert.equal(await value('noticeHeading.textContent'), 'Settings');
         await click('#notice-back');
         await waitFrames();
         console.log(`Firefox HTTP picker ${w}x${h}: frames run, pause in the menu, and resume; hidden controls have no boxes`);
