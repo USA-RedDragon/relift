@@ -17,12 +17,22 @@ title, kept apart from the file name.
 |---|---|
 | Linux | the program and `<project>.AppImage` beside it |
 | macOS | `<project>.app`, signed, optionally notarized |
+| Windows | the release executable and any runtime DLLs |
 | WebAssembly (`--target wasm32-wasip1`) | a local `.wasm` module for a browser or standalone runtime; [supported inputs](#webassembly-output) |
 | Android (`--target android-arm64` or `android-x64`) | a signed APK |
 | iOS (`--target ios-arm64` or `ios-sim-arm64`) | an app signed for a device, or ad hoc for the simulator |
 | [PlayStation 4](#playstation-4-gamecube-host) | No `relift build` target. The separate cross-build produces a GameCube host library. |
 
 `relift run` and the dev build are not packaged.
+
+Every release carries the same common runtime, font and shader notices. Find
+these in `usr/share/licenses/<project>/` inside an AppImage, `assets/licenses/`
+inside an APK, `Contents/Resources/licenses/` inside a macOS app, or
+`Relift.Licenses/` inside an iOS app. Keep `licenses/` alongside standalone
+Windows and WASM outputs and the PS4 host build's output. AppImage and APK also include notices
+specific to the components their packagers add. `runtime-NOTICES` includes the
+screen-shader dependencies' MPL terms and source links; keep the source archive
+for the exact build available with its distribution or release.
 
 ## PlayStation 4: GameCube host
 
@@ -63,8 +73,9 @@ The script prints the paths to `librelift-ps4.a`, `libopengnm.a` and
 `librelift_gpu_flipperc.a`. To link your own program, replace the synthetic
 unit and DOL in `runtime/hosts/ps4/tests/link.c` with your lifted units and
 DOL. Build the units with `RL_CODE_WINDOWS` and `RL_CODE_WIN_BITS=32` and
-pass the program to `rl_gc_main`. There is no PS4 launcher, packager or
-deployment step.
+pass the program to `rl_gc_main`. The build stages its common notices in
+`$BUILD/licenses/`. There is no PS4 launcher, installable package or deployment
+step at this stage.
 
 The external tools are [OpenOrbis](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain)
 (GPL-3.0 toolchain), [opengnm](https://github.com/PS4-OpenGNM/opengnm) and

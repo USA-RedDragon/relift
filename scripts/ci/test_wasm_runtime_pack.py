@@ -6,6 +6,7 @@ it checks the manifest, not the build.
 import json
 import os
 import stat
+import hashlib
 import subprocess
 import sys
 import tempfile
@@ -50,6 +51,16 @@ class PackVersion(unittest.TestCase):
             self.assertEqual(m['version'], version)
             self.assertEqual(m['guest'], 'gb')
             self.assertEqual(m['target'], 'wasm32-wasip1')
+
+    def test_browser_runtime_pack_manifest_covers_common_notices(self):
+        manifest = self.pack('0.0.0')
+        paths = {f['path']: f for f in manifest['files']}
+        source = PACK.parents[2] / 'relift/licenses/runtime-NOTICES'
+        notice = paths.get('licenses/runtime-NOTICES')
+        self.assertIsNotNone(notice, 'browser runtime pack is missing runtime-NOTICES')
+        self.assertEqual(notice['sha256'], hashlib.sha256(source.read_bytes()).hexdigest())
+        self.assertIn('licenses/FONT-NOTICES', paths)
+        self.assertIn('licenses/NotoCJK-LICENSE', paths)
 
 
 if __name__ == '__main__':

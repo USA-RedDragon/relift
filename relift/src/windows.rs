@@ -607,6 +607,9 @@ pub fn build(settings: &Settings, release: bool, ui: &mut Ui) -> Result<Built, B
         relift_cache::write_if_changed(&bin.join(&img.name), &part.merged)?;
     }
     relift_cache::write_if_changed(&bin.join(RUNTIME_DLL), &std::fs::read(&dll)?)?;
+    if release {
+        crate::runtime_notices::stage_dir(&bin.join("licenses"))?;
+    }
     let exe = bin.join(&images[0].name);
     ui.summary(&Line::new().paint(Paint::Green, "built").text(format!(
         " {} functions, {} instructions lifted, {unlifted} not lifted, {}, {} in all",

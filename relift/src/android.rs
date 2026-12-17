@@ -30,22 +30,8 @@ pub const MIN_API: u32 = 30;
 /// environment variables from the intent, the haptic tick of the on-screen
 /// controller, the game's settings pages, the game data import when the
 /// start-up check fails, and the manifest's orientation kept (SDL asks for any
-/// orientation the user allows when its window is resizable, which put the
-/// game in portrait on a device held upright), narrowed to the sensor
-/// landscape while another display shows a screen of the game.
-/// The license of the Zstandard decoder the Switch runtime compiles in.
-const LICENSE_ZSTD: &str = include_str!("../../runtime/third_party/zstd/LICENSE");
-/// The licenses of the picture options' FXAA, SMAA, FSR 1, FSR 2 and FSR 3 passes, in every runtime.
-const LICENSE_FXAA: &str = include_str!("../../runtime/third_party/fxaa/LICENSE");
-const LICENSE_CMAA2: &str = include_str!("../../runtime/third_party/cmaa2/LICENSE");
-const LICENSE_SMAA: &str = include_str!("../../runtime/third_party/smaa/LICENSE");
-const LICENSE_FSR1: &str = include_str!("../../runtime/third_party/fsr1/LICENSE");
-const LICENSE_NIS: &str = include_str!("../../runtime/third_party/nis/LICENSE");
-const LICENSE_SGSR: &str = include_str!("../../runtime/third_party/sgsr/LICENSE");
-/// The license of the RenderDoc in-application API header, in every runtime.
-const LICENSE_RENDERDOC: &str = include_str!("../../runtime/third_party/renderdoc/LICENSE");
-const LICENSE_FSR2: &str = include_str!("../../runtime/third_party/fsr2/LICENSE");
-const LICENSE_FSR3: &str = include_str!("../../runtime/third_party/fsr3/LICENSE");
+/// orientation the user allows as soon as its window is resizable), narrowed
+/// to the sensor landscape while another display shows a screen of the game.
 const ACTIVITY: &str = "dev.relift.app.MainActivity";
 
 /// The Java sources of the app, compiled into `classes.dex` with SDL3's
@@ -1075,34 +1061,10 @@ pub fn build_apk(a: &Apk<'_>, sdk: &Sdk, ndk: &Ndk, signing: &Signing) -> Result
     for (name, text) in a.deps.adrenotools.iter().flat_map(|t| &t.licenses) {
         z.add(&format!("assets/licenses/{name}.txt"), std::fs::read(text)?);
     }
-    z.add(
-        "assets/licenses/runtime-NOTICES.txt",
-        include_bytes!("../licenses/runtime-NOTICES").to_vec(),
-    );
-    z.add("assets/licenses/fxaa.txt", LICENSE_FXAA.as_bytes().to_vec());
-    z.add(
-        "assets/licenses/cmaa2.txt",
-        LICENSE_CMAA2.as_bytes().to_vec(),
-    );
-    z.add("assets/licenses/smaa.txt", LICENSE_SMAA.as_bytes().to_vec());
-    z.add("assets/licenses/fsr1.txt", LICENSE_FSR1.as_bytes().to_vec());
-    z.add("assets/licenses/nis.txt", LICENSE_NIS.as_bytes().to_vec());
-    z.add("assets/licenses/sgsr.txt", LICENSE_SGSR.as_bytes().to_vec());
-    z.add(
-        "assets/licenses/renderdoc.txt",
-        LICENSE_RENDERDOC.as_bytes().to_vec(),
-    );
-    z.add("assets/licenses/fsr2.txt", LICENSE_FSR2.as_bytes().to_vec());
-    z.add("assets/licenses/fsr3.txt", LICENSE_FSR3.as_bytes().to_vec());
-    if a.deps.dav1d.is_some() {
-        z.add(
-            "assets/licenses/dav1d.txt",
-            include_bytes!("../../runtime/host/dav1d/NOTICE").to_vec(),
-        );
-    }
-    if a.about.forwarding {
-        z.add("assets/licenses/zstd.txt", LICENSE_ZSTD.as_bytes().to_vec());
-    }
+    crate::runtime_notices::stage(|name, bytes| {
+        z.add(&format!("assets/licenses/{name}"), bytes.to_vec());
+        Ok(())
+    })?;
     let unaligned = w.join("unaligned.apk");
     relift_cache::write_if_changed(&unaligned, &z.finish()?)?;
     let aligned = w.join("aligned.apk");

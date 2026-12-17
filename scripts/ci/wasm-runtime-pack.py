@@ -49,6 +49,8 @@ with tempfile.TemporaryDirectory() as tmp:
         objects.append(str(obj))
     subprocess.run([zig, 'ar', 'rcs', str(root / 'lib/librelift_runtime.a'), *objects], check=True)
 shutil.copyfile(devices, root / 'lib' / devices.name)
+stager = Path(__file__).resolve().parents[1] / 'stage-runtime-notices.sh'
+subprocess.run(['bash', str(stager), str(root / 'licenses')], check=True)
 
 files = []
 for p in sorted(root.rglob('*')):

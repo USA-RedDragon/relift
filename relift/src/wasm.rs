@@ -361,6 +361,9 @@ pub(crate) fn build_command(
         host.command
             .map_or_else(crate::progname::program, |c| c.program),
     );
+    if release && os == "windows" {
+        crate::runtime_notices::beside(&exe)?;
+    }
     ui.summary(&Line::new().text(format!("  output: {}", exe.display())));
     Ok(Built {
         exe,

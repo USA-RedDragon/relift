@@ -3066,28 +3066,23 @@ pub fn run_build(
         if dev || !mods.is_empty() {
             return Err("wasm32-wasip1 supports release builds without mods".into());
         }
-        if guest.is_none()
-            && !Path::new("relift.toml").exists()
-            && Path::new("input.wasm").is_file()
-        {
-            return crate::wasm_command::build(settings, ui);
+        match guest.map(|g| g.key) {
+            None if !Path::new("relift.toml").exists() && Path::new("input.wasm").is_file() => {
+                crate::wasm_command::build(settings, ui)?;
+            }
+            Some("gb") => crate::gb::build_wasi(settings, ui)?,
+            Some("gba") => crate::gba::build_wasi(settings, ui)?,
+            Some("n64") => crate::n64::build_wasi(settings, ui)?,
+            Some("linux") => crate::wasm_linux::build(settings, ui)?,
+            _ => return Err(
+                "wasm32-wasip1 needs a Game Boy, Game Boy Advance or Nintendo 64 project, a static x86_64 Linux project or input.wasm"
+                    .into(),
+            ),
         }
-        if guest.is_some_and(|g| g.key == "gb") {
-            return crate::gb::build_wasi(settings, ui);
-        }
-        if guest.is_some_and(|g| g.key == "gba") {
-            return crate::gba::build_wasi(settings, ui);
-        }
-        if guest.is_some_and(|g| g.key == "n64") {
-            return crate::n64::build_wasi(settings, ui);
-        }
-        if guest.is_some_and(|g| g.key == "linux") {
-            return crate::wasm_linux::build(settings, ui);
-        }
-        return Err(
-            "wasm32-wasip1 needs a Game Boy, Game Boy Advance or Nintendo 64 project, a static x86_64 Linux project or input.wasm"
-                .into(),
-        );
+        // The native CLI leaves a linked module here. The WASI CLI emits C
+        // for a separate linker; keep the same notices available to it.
+        crate::runtime_notices::stage_dir(Path::new("licenses"))?;
+        return Ok(());
     }
     check_fp_mxcsr(settings, guest)?;
     check_toolchain(settings)?;
@@ -3130,6 +3125,9 @@ pub fn run_build(
             built.exe.parent().ok_or("the program has no folder")?,
         )?;
         if !packaged {
+            if cfg!(windows) && !dev && built.cross.is_none() && guest.key != "windows" {
+                crate::runtime_notices::beside(&built.exe)?;
+            }
             return Ok(());
         }
         let name = crate::progname::project_name();
@@ -3300,6 +3298,10 @@ fn package(settings: &Settings, req: &PackageRequest<'_>, ui: &mut Ui) -> Result
             ui,
         )?;
         ui.summary(&Line::new().text(format!("  apk: {}", apk.display())));
+        return Ok(());
+    }
+    if cfg!(windows) && mac.is_none() {
+        crate::runtime_notices::beside(req.exe)?;
         return Ok(());
     }
     let request = crate::appimage::Request {

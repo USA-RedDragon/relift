@@ -63,5 +63,6 @@ ld.lld -pie --gc-sections -z max-page-size=0x4000 -T "$sdk/link.x" -L"$sdk/lib" 
   "$sdk/lib/crt1.o" "$BUILD/link.o" "$BUILD/librelift-ps4.a" "$OPENGNM/libopengnm.a" \
   "$flipper" -lunwind -lc -lkernel -lSceGnmDriver -lSceVideoOut -lScePad -lSceUserService \
   -o "$BUILD/gamecube.elf"
+bash scripts/stage-runtime-notices.sh "$BUILD/licenses"
 echo "Built $BUILD/librelift-ps4.a, $OPENGNM/libopengnm.a and $flipper"
 echo "Linked synthetic GameCube program: $BUILD/gamecube.elf"

@@ -517,6 +517,7 @@ fn assemble(job: &Job, out: &Path, scratch: &Path, ui: &mut Ui) -> Result<Packag
         &resources.join(ICON_FILE),
         &crate::icon::icns(info.identity.icon.as_ref(), name),
     )?;
+    crate::runtime_notices::stage_dir(&resources.join("licenses"))?;
     if let Some(build) = portable {
         crate::apple::portable::launcher(build, &script, scratch)?;
         crate::apple::sign(&real)?;

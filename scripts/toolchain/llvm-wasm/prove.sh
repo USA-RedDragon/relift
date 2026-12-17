@@ -45,5 +45,6 @@ run bin/wasm-ld.wasm -o "/w/linked.wasm" /tc/sysroot/lib/wasm32-wasip1/crt1-comm
   --gc-sections -z stack-size=1048576
 t1=$(date +%s.%N)
 printf 'link %.2fs\n' "$(echo "$t1 - $t0" | bc)"
+bash "$here/../../stage-runtime-notices.sh" "$(dirname -- "$out")/licenses"
 cp linked.wasm "$out"
 ls -l "$out"

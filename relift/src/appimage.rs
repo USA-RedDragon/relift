@@ -27,24 +27,6 @@ use crate::ui::Ui;
 /// Where the self-description sits inside the AppImage.
 pub const INFO_PATH: &str = "usr/share/relift/info.json";
 
-const LICENSE_RELIFT: &str = include_str!("../../LICENSE");
-const LICENSE_RUNTIME_NOTICES: &str = include_str!("../licenses/runtime-NOTICES");
-/// The license of the Zstandard decoder compiled into Switch programs.
-const LICENSE_ZSTD: &str = include_str!("../../runtime/third_party/zstd/LICENSE");
-/// The notice of the dav1d AV1 decoder the runtime compiles in.
-const LICENSE_DAV1D: &str = include_str!("../../runtime/host/dav1d/NOTICE");
-/// The licenses of the picture options' FXAA, SMAA, FSR 1, FSR 2 and FSR 3 passes, in every runtime.
-const LICENSE_FXAA: &str = include_str!("../../runtime/third_party/fxaa/LICENSE");
-const LICENSE_CMAA2: &str = include_str!("../../runtime/third_party/cmaa2/LICENSE");
-const LICENSE_SMAA: &str = include_str!("../../runtime/third_party/smaa/LICENSE");
-const LICENSE_FSR1: &str = include_str!("../../runtime/third_party/fsr1/LICENSE");
-const LICENSE_NIS: &str = include_str!("../../runtime/third_party/nis/LICENSE");
-const LICENSE_SGSR: &str = include_str!("../../runtime/third_party/sgsr/LICENSE");
-/// The license of the RenderDoc in-application API header the runtime compiles in.
-const LICENSE_RENDERDOC: &str = include_str!("../../runtime/third_party/renderdoc/LICENSE");
-const LICENSE_FSR2: &str = include_str!("../../runtime/third_party/fsr2/LICENSE");
-const LICENSE_FSR3: &str = include_str!("../../runtime/third_party/fsr3/LICENSE");
-
 /// Libraries that always come from the system: the C library family, the
 /// compiler runtimes, the graphics stack and the display servers' clients.
 const SYSTEM: &[&str] = &[
@@ -382,24 +364,7 @@ fn write_licenses(
         &dir.join("BUNDLED.txt"),
         licenses_file(name, bundled, switch).as_bytes(),
     )?;
-    relift_cache::write_if_changed(&dir.join("fxaa-LICENSE"), LICENSE_FXAA.as_bytes())?;
-    relift_cache::write_if_changed(&dir.join("cmaa2-LICENSE"), LICENSE_CMAA2.as_bytes())?;
-    relift_cache::write_if_changed(&dir.join("smaa-LICENSE"), LICENSE_SMAA.as_bytes())?;
-    relift_cache::write_if_changed(&dir.join("fsr1-LICENSE"), LICENSE_FSR1.as_bytes())?;
-    relift_cache::write_if_changed(&dir.join("nis-LICENSE"), LICENSE_NIS.as_bytes())?;
-    relift_cache::write_if_changed(&dir.join("sgsr-LICENSE"), LICENSE_SGSR.as_bytes())?;
-    relift_cache::write_if_changed(&dir.join("renderdoc-LICENSE"), LICENSE_RENDERDOC.as_bytes())?;
-    relift_cache::write_if_changed(&dir.join("fsr2-LICENSE"), LICENSE_FSR2.as_bytes())?;
-    relift_cache::write_if_changed(&dir.join("fsr3-LICENSE"), LICENSE_FSR3.as_bytes())?;
-    if switch {
-        relift_cache::write_if_changed(&dir.join("zstd-LICENSE"), LICENSE_ZSTD.as_bytes())?;
-        relift_cache::write_if_changed(&dir.join("dav1d-LICENSE"), LICENSE_DAV1D.as_bytes())?;
-    }
-    relift_cache::write_if_changed(&dir.join("relift-LICENSE"), LICENSE_RELIFT.as_bytes())?;
-    relift_cache::write_if_changed(
-        &dir.join("runtime-NOTICES"),
-        LICENSE_RUNTIME_NOTICES.as_bytes(),
-    )?;
+    crate::runtime_notices::stage_dir(&dir)?;
     relift_cache::write_if_changed(
         &dir.join("type2-runtime-LICENSE"),
         crate::appimage_runtime::LICENSE.as_bytes(),
