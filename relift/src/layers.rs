@@ -46,6 +46,8 @@ pub(crate) struct Layers {
     /// The optimization of lifted code in a release build, when it is not
     /// [`crate::build::RELEASE_LIFTED_OPT`].
     pub(crate) release_lifted_opt: Option<&'static str>,
+    /// Compiler flags specific to this guest's lifted code.
+    pub(crate) lifted_extra_flags: &'static [&'static str],
     pub(crate) cache: &'static str,
     /// Whether the layers include the A64 header, which needs 16-byte
     /// compare-and-swap on an x86-64 host.
@@ -135,6 +137,7 @@ impl Layers {
         rt_inc: &[],
         lifted_opt: "-O1",
         release_lifted_opt: None,
+        lifted_extra_flags: &[],
         cache: "",
         cx16: false,
         share_lifted: false,
@@ -149,6 +152,37 @@ impl Layers {
         runtime_extra: None,
         skip: &[],
     };
+
+    fn lifted_opt(&self, release: bool) -> &'static str {
+        match self.release_lifted_opt {
+            Some(o) if release => o,
+            _ => crate::build::lifted_opt(release, self.lifted_opt),
+        }
+    }
+
+    pub(crate) fn lifted_flags(
+        &self,
+        base: &[String],
+        release: bool,
+        cross: bool,
+        line_tables: bool,
+    ) -> Vec<String> {
+        let opt = self.lifted_opt(release);
+        base.iter()
+            .map(|f| if f == "-O2" { opt.into() } else { f.clone() })
+            .chain(self.lifted_extra_flags.iter().copied().map(String::from))
+            .chain(
+                ["-fno-omit-frame-pointer"]
+                    .into_iter()
+                    .chain((!cross).then_some(if line_tables {
+                        "-gline-tables-only"
+                    } else {
+                        "-g0"
+                    }))
+                    .map(String::from),
+            )
+            .collect()
+    }
 }
 
 /// The runtime sources of `layers` below the runtime root `rt`: the C and
@@ -220,23 +254,10 @@ pub(crate) fn compile_layers(
         .chain(pic.clone())
         .collect();
     let static_rt = (cross.is_none() && cfg!(windows)).then_some("-DRL_STATIC_RUNTIME".to_string());
-    let opt = match layers.release_lifted_opt {
-        Some(o) if release => o,
-        _ => crate::build::lifted_opt(release, layers.lifted_opt),
-    };
-    let lifted_flags: Vec<String> = base
-        .iter()
-        .map(|f| if f == "-O2" { opt.into() } else { f.clone() })
-        .chain(
-            ["-fno-omit-frame-pointer"]
-                .into_iter()
-                .chain(cross.is_none().then_some(if settings.emit.line_tables {
-                    "-gline-tables-only"
-                } else {
-                    "-g0"
-                }))
-                .map(String::from),
-        )
+    let opt = layers.lifted_opt(release);
+    let lifted_flags: Vec<String> = layers
+        .lifted_flags(&base, release, cross.is_some(), settings.emit.line_tables)
+        .into_iter()
         .chain(layers.lifted_inc.iter().map(|p| inc(p)))
         .chain(static_rt.clone())
         .chain((layers.lifted_defines)(release))
