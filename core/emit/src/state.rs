@@ -109,6 +109,8 @@ pub(crate) struct Plan {
     /// Whether the sync points [`shares_sync`] picks share slow paths, and
     /// what each stores and reloads.
     shared_sync: Option<(Regs, Regs)>,
+    /// Registers stored at their only write outside the piece's cycles.
+    flush: Regs,
 }
 
 /// Whether the sync point that ends `b` can go to a slow path shared with
@@ -133,8 +135,19 @@ impl Plan {
     /// The registers that may be dirty where the instruction at `pc` ends,
     /// after its writes: what its exit stores.
     pub(crate) fn dirty_out(&self, pc: u64) -> Regs {
+        self.at
+            .get(&pc)
+            .map_or_else(|| self.empty.clone(), |&k| self.dirty_after(k))
+    }
+
+    fn dirty_after(&self, k: usize) -> Regs {
+        self.dirty_in[k].with(&self.shapes[k].sets.without(&self.flush))
+    }
+
+    /// The writes of this instruction whose new values go straight to the context.
+    pub(crate) fn flushed_at(&self, pc: u64) -> Regs {
         self.at.get(&pc).map_or(self.empty.clone(), |&k| {
-            self.dirty_in[k].with(&self.shapes[k].sets)
+            self.shapes[k].sets.and(&self.flush)
         })
     }
 
@@ -243,6 +256,7 @@ pub(crate) fn plan(env: &Env<'_>, pcs: &[u64], clock: bool, lp_reg: Option<Reg>)
             .map(|pc| kept(env, env.blocks.get(pc)?))
             .collect(),
         lp_reg,
+        flush: empty.clone(),
         empty,
         shared: None,
         class: vec![0; pcs.len()],
@@ -273,11 +287,14 @@ pub(crate) fn plan(env: &Env<'_>, pcs: &[u64], clock: bool, lp_reg: Option<Reg>)
                 .collect()
         })
         .collect();
+    if env.f.pads.is_empty() {
+        p.flush = single_writes(env, &p, pcs, &blocks, &jumps, &pre);
+    }
     let mut work: Vec<usize> = (0..pcs.len()).rev().collect();
     let mut queued = vec![true; pcs.len()];
     while let Some(k) = work.pop() {
         queued[k] = false;
-        let out = p.dirty_in[k].with(&p.shapes[k].sets);
+        let out = p.dirty_after(k);
         let here = p.dirty_in[k].clone();
         for (j, from) in jumps[k]
             .iter()
@@ -329,7 +346,7 @@ pub(crate) fn plan(env: &Env<'_>, pcs: &[u64], clock: bool, lp_reg: Option<Reg>)
         let mut u = p.empty.clone();
         for (k, s) in p.shapes.iter().enumerate() {
             if s.shared_sync {
-                u.union(&p.dirty_in[k].with(&s.sets));
+                u.union(&p.dirty_after(k));
             }
         }
         u
@@ -356,7 +373,7 @@ pub(crate) fn plan(env: &Env<'_>, pcs: &[u64], clock: bool, lp_reg: Option<Reg>)
         let (live, exit) = if s.failed {
             (p.dirty_in[k].clone(), p.empty.clone())
         } else {
-            let out = p.dirty_in[k].with(&s.sets);
+            let out = p.dirty_after(k);
             let exit = exit_live(env, &p, k, blocks[k].expect("block"), &out);
             let end = if s.sync {
                 exit.with(&out)
@@ -413,6 +430,91 @@ pub(crate) fn plan(env: &Env<'_>, pcs: &[u64], clock: bool, lp_reg: Option<Reg>)
         out
     });
     p
+}
+
+/// Track continuations even when they reload locals: a slow path can still
+/// return to the same guest write, which must not become a per-iteration store.
+fn single_writes(
+    env: &Env<'_>,
+    p: &Plan,
+    pcs: &[u64],
+    blocks: &[Option<&Block>],
+    jumps: &[Vec<usize>],
+    pre: &[Vec<usize>],
+) -> Regs {
+    let n = pcs.len();
+    let mut succ = jumps.to_vec();
+    let mut pred = vec![Vec::new(); n];
+    for (k, edges) in succ.iter_mut().enumerate() {
+        edges.extend(&pre[k]);
+        if let Some(b) = blocks[k] {
+            let continuation = match (b.exit.flow, b.exit.next) {
+                (Flow::Call { ret }, _) => Some(ret),
+                (Flow::Trap(_), Next::Const(t)) => Some(t),
+                _ => None,
+            };
+            edges.extend(continuation.and_then(|t| p.local(t)));
+            if p.shapes[k].guard {
+                let t = crate::func::cont(env.alts, pcs[k], b.pc + u64::from(b.len));
+                edges.extend(p.local(t));
+            }
+        }
+        for &j in edges.iter() {
+            pred[j].push(k);
+        }
+    }
+    // Iterative Kosaraju; guest functions can be much deeper than the host stack.
+    let mut done = vec![false; n];
+    let mut order = Vec::with_capacity(n);
+    let mut stack = Vec::new();
+    for k in 0..n {
+        stack.push((k, false));
+        while let Some((v, finish)) = stack.pop() {
+            if finish {
+                order.push(v);
+            } else if !std::mem::replace(&mut done[v], true) {
+                stack.push((v, true));
+                stack.extend(succ[v].iter().map(|&j| (j, false)));
+            }
+        }
+    }
+    done.fill(false);
+    let mut once = p.empty.clone();
+    let mut excluded = p.empty.clone();
+    let mut work = Vec::new();
+    let mut component = Vec::new();
+    for k in order.into_iter().rev() {
+        if std::mem::replace(&mut done[k], true) {
+            continue;
+        }
+        work.push(k);
+        component.clear();
+        while let Some(v) = work.pop() {
+            component.push(v);
+            work.extend(
+                pred[v]
+                    .iter()
+                    .copied()
+                    .filter(|&j| !std::mem::replace(&mut done[j], true)),
+            );
+        }
+        if component.len() > 1 || succ[k].contains(&k) {
+            for &v in &component {
+                excluded.union(&p.shapes[v].sets);
+            }
+        } else {
+            let sets = &p.shapes[k].sets;
+            excluded.union(&once.and(sets));
+            once.union(sets);
+        }
+    }
+    for i in 0..env.fe.regs().len() {
+        let r = Reg(i as u16);
+        if !env.fe.live_after_return(env.f.entry, r) {
+            excluded.insert(r);
+        }
+    }
+    once.without(&excluded)
 }
 
 /// The constant targets the exit of `b` jumps to without a call between,

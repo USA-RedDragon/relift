@@ -16,6 +16,31 @@ fn lift_all(code: &[[u8; 4]], base: u64) -> Vec<(u64, Block)> {
         .collect()
 }
 
+#[test]
+fn a_register_one_instruction_outside_loops_writes_is_stored_there() {
+    // Branch around the sole write. The untaken path must not load r2 just to store it unchanged.
+    let code = [branch(0x07, 1, 2), word(0x04, 2, 7), word(0x03, 0, 0)];
+    let blocks = lift_all(&code, 0x100);
+    let out = emit(&Toy, &[function(0x100, &blocks)], &[], &Options::default());
+    let s = shard(&out);
+    assert!(
+        s.contains("    r2 = UINT64_C(0x7);\n    c->x[2] = r2;"),
+        "{s}"
+    );
+    assert!(!s.contains("r2 = c->x[2]"), "{s}");
+    assert_eq!(s.matches("c->x[2] = r2;").count(), 1, "{s}");
+}
+
+#[test]
+fn a_register_written_in_a_loop_is_stored_where_the_loop_leaves() {
+    let code = [word(0x05, 2, 0), branch(0x07, 1, -1), word(0x03, 0, 0)];
+    let blocks = lift_all(&code, 0x100);
+    let out = emit(&Toy, &[function(0x100, &blocks)], &[], &Options::default());
+    let s = shard(&out);
+    assert_eq!(s.matches("c->x[2] = r2;").count(), 1, "{s}");
+    assert!(s.contains("    c->x[2] = r2;\n    return RL_OK;"), "{s}");
+}
+
 fn function(entry: u64, blocks: &[(u64, Block)]) -> Function<'_> {
     Function {
         entry,
@@ -604,7 +629,7 @@ fn guards_share_slow_paths_by_what_they_find_dirty() {
         b.set(relift_ir::Reg(w), one);
         b.jump(4, pc + 4)
     };
-    let (g0, g1) = (guarded(0x200, 1, 2), guarded(0x204, 1, 3));
+    let (g0, g1) = (guarded(0x200, 1, 2), guarded(0x204, 1, 2));
     let ret = Toy.lift(&word(0x03, 0, 0), 0x208).expect("lifts");
     let f = Function {
         entry: 0x200,
@@ -800,6 +825,8 @@ fn guards_that_leave_tail_call_the_function_the_frontend_gives() {
     let z = b.konst(relift_ir::Width::W64, 0);
     let ne = b.cmp(relift_ir::CmpOp::Ne, x, z);
     b.guard(ne, 9);
+    let two = b.konst(relift_ir::Width::W64, 2);
+    b.set(relift_ir::Reg(2), two);
     let blk = b.jump(4, 0x204);
     let ret = Toy.lift(&word(0x03, 0, 0), 0x204).expect("lifts");
     let f = Function {
@@ -848,6 +875,8 @@ fn guards_that_leave_store_the_dirty_registers_first() {
     let z = b.konst(relift_ir::Width::W64, 0);
     let ne = b.cmp(relift_ir::CmpOp::Ne, x, z);
     b.guard(ne, 9);
+    let two = b.konst(relift_ir::Width::W64, 2);
+    b.set(relift_ir::Reg(2), two);
     let blk = b.jump(4, 0x204);
     let ret = Toy.lift(&word(0x03, 0, 0), 0x204).expect("lifts");
     let f = Function {
@@ -1109,7 +1138,7 @@ fn a_large_function_is_split_into_pieces_in_shards_of_their_own() {
     );
     assert!(
         all.contains(
-            "c->x[0] = r0; c->pc = UINT64_C(0x104); RL_MUSTTAIL return F_100_part2(c, mem);"
+            "c->x[0] = r0;\n    c->pc = UINT64_C(0x104); RL_MUSTTAIL return F_100_part2(c, mem);"
         ),
         "{all}"
     );
@@ -2159,10 +2188,9 @@ fn a_return_gives_its_target_to_the_host_caller() {
         &Options::default(),
     );
     let s = shard(&out);
-    assert!(
-        s.contains("    c->x[0] = r0; c->x[3] = r3;\n    return (uint64_t)r3;\n"),
-        "{s}"
-    );
+    assert!(s.contains("    c->x[0] = r0;\n"), "{s}");
+    assert!(s.contains("    c->x[3] = r3;\n"), "{s}");
+    assert!(s.contains("    return (uint64_t)r3;\n"), "{s}");
     assert!(!s.contains("RL_OK"), "{s}");
     let plain = emit(&Toy, &[function(0x100, &blocks)], &[], &Options::default());
     assert!(
@@ -2213,7 +2241,7 @@ fn a_tail_call_passes_its_callee_return_up_unchecked() {
     let out = emit(&LINKED, &fns, &[], &Options::default());
     let s = shard(&out);
     assert!(
-        s.contains("c->x[3] = r3; RL_MUSTTAIL return F_10c(c, mem);"),
+        s.contains("c->x[3] = r3;\n}\nL_104: {\n    RL_MUSTTAIL return F_10c(c, mem);"),
         "{s}"
     );
     assert!(!s.contains("RL_UNLIKELY(c->x[3]"), "{s}");
@@ -2240,7 +2268,7 @@ fn split_pieces_need_no_expected_return_address() {
     );
     assert!(
         all.contains(
-            "c->x[0] = r0; c->pc = UINT64_C(0x104); RL_MUSTTAIL return F_100_part2(c, mem);"
+            "c->x[0] = r0;\n    c->pc = UINT64_C(0x104); RL_MUSTTAIL return F_100_part2(c, mem);"
         ),
         "{all}"
     );

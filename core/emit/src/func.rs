@@ -201,6 +201,12 @@ impl Ctx<'_> {
         if let Some(clk) = self.clock {
             let _ = write!(t, "{clk}.budget = {}; ", time::BUDGET);
         }
+        t.push_str(&self.store_only(set));
+        t.trim_end().to_string()
+    }
+
+    fn store_only(&self, set: &Regs) -> String {
+        let mut t = String::new();
         let mut words: BTreeMap<String, Vec<(u32, Reg)>> = BTreeMap::new();
         for &r in self
             .written
@@ -1899,6 +1905,7 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
             time::BUDGET
         );
     }
+    s.push_str(&Ctx::line(&cx.store_only(&cx.plan.flushed_at(key)), "    "));
     let check = match &cx.lp_sp {
         Some(sp) => format!(
             "    if (RL_UNLIKELY(rc)) {{\n        if (c->pend.sp == {sp})\n            goto lp_dispatch;\n        return RL_PENDING;\n    }}"
