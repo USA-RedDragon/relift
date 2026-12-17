@@ -427,6 +427,7 @@ fn emitted_c_matches_the_thor_on_every_known_answer() {
     for c in ["fp.c", "fp_slow.c", "fp16.c", "crypto.c", "pac.c"] {
         jobs.push((rt.join("cpus/arm64").join(c), &runtime[..]));
     }
+    jobs.push((rt.join("core/finish.c"), &runtime[..]));
     let objs: Vec<PathBuf> = (0..jobs.len())
         .map(|i| work.join(format!("o{i}.o")))
         .collect();

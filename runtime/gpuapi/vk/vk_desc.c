@@ -15,6 +15,7 @@
  * samplers, and reads past the samplers of a binding given out of order.
  */
 #include "vkf.h"
+#include <relift/finish.h>
 
 #include <stdlib.h>
 #include <string.h>
@@ -65,7 +66,7 @@ uint64_t vkh_vkCreateDescriptorPool(rl_ctx *restrict c, uint8_t *mem)
         vkf_dpool *p = calloc(1, sizeof *p);
         VkDescriptorPoolSize *sizes = malloc((ci->poolSizeCount + 1) * sizeof *sizes);
         if (!p || !sizes)
-            abort();
+            rl_finish_exit(RL_EXIT_SOFTWARE);
         memcpy(sizes, ci->pPoolSizes, ci->poolSizeCount * sizeof *sizes);
         p->ci = *ci;
         p->ci.pPoolSizes = sizes;
@@ -110,7 +111,7 @@ uint64_t vkh_vkAllocateDescriptorSets(rl_ctx *restrict c, uint8_t *mem)
                 p->cap_extra = p->cap_extra ? p->cap_extra * 2 : 4;
                 p->extra = realloc(p->extra, p->cap_extra * sizeof *p->extra);
                 if (!p->extra)
-                    abort();
+                    rl_finish_exit(RL_EXIT_SOFTWARE);
             }
             VkDescriptorPool np = NULL;
             VkResult cr = VKF_FN(k.fns, vkCreateDescriptorPool)(dev, &ci, NULL, &np);

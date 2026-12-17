@@ -9,6 +9,7 @@
 #include <errno.h>
 
 #include "hostlib.h"
+#include <relift/finish.h>
 
 #include <pthread.h>
 #include <stdio.h>
@@ -93,7 +94,7 @@ void *tg64_alloc(tg64_call *k, size_t n)
 void tg64_fail(const char *fn, const char *what)
 {
     fprintf(stderr, "relift: %s: %s\n", fn, what);
-    exit(70);
+    rl_finish_exit(RL_EXIT_SOFTWARE);
 }
 
 /** @brief A guest copy of host data: the host address, the copy and its capacity. */

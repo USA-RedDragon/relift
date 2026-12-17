@@ -6,15 +6,20 @@
  * the backend when it has them.
  */
 #include "runner.h"
+#include "quit.h"
 
+#include <relift/finish.h>
 #include <relift/hud.h>
 #include <relift/settings.h>
 #include <relift/window.h>
 
+#include <errno.h>
 #include <pthread.h>
 #include <sched.h>
 #include <signal.h>
+#include <sys/time.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 #include <stdlib.h>
 
@@ -160,56 +165,329 @@ TEST(window_headless_sigterm_and_sigint_close)
 #endif
 
 #if !defined(_WIN32)
-static void ignore_close(void *user, rl_window *w, int event)
+static int g_quit_probe;
+
+enum quit_case {
+    RETURN_FROM_CLOSE,
+    BLOCK_IN_CLOSE,
+    BLOCK_IN_EXIT,
+    WATCHDOG_FIRST_EXIT,
+    BLOCK_IN_EXIT_WITHOUT_LISTENER,
+    OVERLAP_CLOSE,
+    OVERLAP_CLEANUP,
+    COMPETING_EXIT,
+    RETURNING_MAIN,
+    EXIT_ALREADY_BLOCKED,
+    INTERRUPT_SLEEP,
+};
+
+static int64_t monotonic_ms(void)
 {
-    (void)user;
+    struct timespec t;
+    if (clock_gettime(CLOCK_MONOTONIC, &t) != 0)
+        _exit(93);
+    return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
+static void reached_quit_stage(void)
+{
+    if (write(g_quit_probe, "q", 1) != 1)
+        _exit(96);
+}
+
+/* Windows delivers console events on independent threads. Hold the first
+ * callback until the competing request has returned, without timing guesses. */
+static pthread_mutex_t quit_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t quit_changed = PTHREAD_COND_INITIALIZER;
+static bool entered, released;
+
+static void hold_first(void)
+{
+    pthread_mutex_lock(&quit_lock);
+    if (entered)
+        _exit(91); /* concurrent dispatch */
+    entered = true;
+    pthread_cond_signal(&quit_changed);
+    while (!released)
+        pthread_cond_wait(&quit_changed, &quit_lock);
+    pthread_mutex_unlock(&quit_lock);
+}
+
+static void finish_cleanup(void)
+{
+    hold_first();
+    reached_quit_stage();
+}
+
+static void *exit_first(void *unused)
+{
+    (void)unused;
+    rl_process_exit(90);
+    return NULL;
+}
+
+static void *request_first(void *unused)
+{
+    (void)unused;
+    rl_quit_request(128 + SIGTERM);
+    return NULL;
+}
+
+static void slow_cleanup(void)
+{
+    pthread_mutex_lock(&quit_lock);
+    entered = true;
+    pthread_cond_signal(&quit_changed);
+    pthread_mutex_unlock(&quit_lock);
+    rl_sleep_ns(100000000);
+    reached_quit_stage();
+}
+
+static int competing_main(void)
+{
+    rl_process_exit(90);
+    return 90;
+}
+
+static void overlap(enum quit_case mode)
+{
+    pthread_t first;
+    if (mode != OVERLAP_CLOSE &&
+        !rl_at_process_exit(mode == RETURNING_MAIN ? slow_cleanup : finish_cleanup))
+        _exit(98);
+    if (pthread_create(&first, NULL, mode == EXIT_ALREADY_BLOCKED ? exit_first : request_first, NULL) != 0)
+        _exit(92);
+    pthread_mutex_lock(&quit_lock);
+    while (!entered)
+        pthread_cond_wait(&quit_changed, &quit_lock);
+    pthread_mutex_unlock(&quit_lock);
+    if (mode == RETURNING_MAIN)
+        exit(rl_finish_main(competing_main()));
+    if (mode == EXIT_ALREADY_BLOCKED) {
+        reached_quit_stage();
+        rl_quit_request(128 + SIGTERM);
+        for (;;)
+            pause();
+    }
+    if (mode == COMPETING_EXIT)
+        rl_process_exit(90);
+    else
+        rl_quit_request(128 + SIGINT);
+    pthread_mutex_lock(&quit_lock);
+    released = true;
+    pthread_cond_signal(&quit_changed);
+    pthread_mutex_unlock(&quit_lock);
+    pthread_join(first, NULL);
+    /* A later, intentional request must dispatch once the first has returned. */
+    rl_quit_request(128 + SIGINT);
+    _exit(89);
+}
+
+/* Only the watchdog can receive these signals. Spend part of every interval
+ * in the handler: reusing nanosleep's remainder would omit all that time. */
+static void interrupt_sleep(int sig)
+{
+    (void)sig;
+    static volatile sig_atomic_t hits;
+    if (++hits == 5)
+        reached_quit_stage();
+    int64_t end = monotonic_ms() + 16;
+    while (monotonic_ms() < end)
+        ;
+}
+
+static void interrupt_watchdog(void)
+{
+    sigset_t set;
+    sigemptyset(&set);
+    sigaddset(&set, SIGALRM);
+    struct sigaction action = { .sa_handler = interrupt_sleep };
+    sigemptyset(&action.sa_mask);
+    struct itimerval timer = { { 0, 25000 }, { 0, 25000 } };
+    if (pthread_sigmask(SIG_BLOCK, &set, NULL) || sigaction(SIGALRM, &action, NULL) ||
+        setitimer(ITIMER_REAL, &timer, NULL))
+        _exit(88);
+    for (;;)
+        pause();
+}
+
+static void block_at_exit(void)
+{
+    reached_quit_stage();
+    for (;;)
+        pause();
+}
+
+static void quit_listener(void *user, rl_window *w, int event)
+{
     (void)w;
-    (void)event;
+    if (event != RL_WINDOW_CLOSE)
+        return;
+    enum quit_case mode = *(const enum quit_case *)user;
+    if (mode == INTERRUPT_SLEEP)
+        interrupt_watchdog();
+    if (mode == OVERLAP_CLOSE) {
+        if (__atomic_add_fetch(&g_closes, 1, __ATOMIC_RELAXED) == 1) {
+            hold_first();
+            return;
+        }
+        pthread_mutex_lock(&quit_lock);
+        if (!released)
+            _exit(91);
+        pthread_mutex_unlock(&quit_lock);
+        reached_quit_stage();
+        rl_process_exit(128 + SIGINT);
+    }
+    if (mode == BLOCK_IN_EXIT) {
+        rl_process_exit(0);
+        _exit(95);
+    }
+    reached_quit_stage();
+    if (mode == BLOCK_IN_CLOSE || mode == WATCHDOG_FIRST_EXIT) {
+        for (;;)
+            pause();
+    }
 }
 
 static int stuck_body(void *arg)
 {
-    (void)arg;
+    /* The headless body runs only after the runtime configures signal handling. */
+    if (kill(getpid(), *(const int *)arg) != 0)
+        _exit(97);
     for (;;)
         pause();
     return 0;
 }
 
-/** @brief Runs a program whose listener ignores a close and whose body never returns, sends it sig, and returns its wait status after at most 10 s (-1: it was still running and was killed). */
-static int signal_a_stuck_program(int sig)
+static void check_quit(int sig, enum quit_case mode, uint32_t grace_ms)
 {
+    int probe[2];
+    CHECK_EQ(pipe(probe), 0);
+    int64_t start = monotonic_ms();
     pid_t pid = fork();
     if (pid == 0) {
+        close(probe[0]);
+        g_quit_probe = probe[1];
         reset();
-        setenv(RL_WINDOW_ENV, "headless", 1);
-        rl_window_set_events(ignore_close, NULL);
-        rl_window_set_quit_grace(300);
-        rl_window_main(stuck_body, NULL);
+        if (setenv(RL_WINDOW_ENV, "headless", 1) != 0)
+            _exit(98);
+        if ((mode == BLOCK_IN_EXIT || mode == WATCHDOG_FIRST_EXIT || mode == BLOCK_IN_EXIT_WITHOUT_LISTENER) &&
+            !rl_at_process_exit(block_at_exit))
+            _exit(98);
+        if (mode != BLOCK_IN_EXIT_WITHOUT_LISTENER && mode != OVERLAP_CLEANUP && mode != COMPETING_EXIT &&
+            mode != EXIT_ALREADY_BLOCKED && mode != RETURNING_MAIN)
+            rl_window_set_events(quit_listener, &mode);
+        rl_window_set_quit_grace(grace_ms);
+        if (mode == OVERLAP_CLOSE || mode == OVERLAP_CLEANUP || mode == COMPETING_EXIT ||
+            mode == EXIT_ALREADY_BLOCKED || mode == RETURNING_MAIN)
+            overlap(mode);
+        if (mode == INTERRUPT_SLEEP) {
+            rl_quit_request(128 + SIGTERM);
+            _exit(87);
+        }
+        rl_window_main(stuck_body, &sig);
         _exit(99);
     }
-    usleep(300000);
-    kill(pid, sig);
-    int status = 0;
-    for (int i = 0; i < 1000; i++) {
-        if (waitpid(pid, &status, WNOHANG) == pid)
-            return status;
-        usleep(10000);
+    close(probe[1]);
+    if (pid < 0) {
+        close(probe[0]);
+        CHECK(pid > 0);
     }
-    kill(pid, SIGKILL);
-    waitpid(pid, &status, 0);
-    return -1;
+
+    int status;
+    pid_t reaped = 0;
+    for (int i = 0; i < 500 && reaped == 0; i++) {
+        do {
+            reaped = waitpid(pid, &status, WNOHANG);
+        } while (reaped < 0 && errno == EINTR);
+        if (reaped == 0)
+            usleep(10000);
+    }
+    bool timed_out = reaped == 0;
+    if (timed_out) {
+        kill(pid, SIGKILL);
+        do {
+            reaped = waitpid(pid, &status, 0);
+        } while (reaped < 0 && errno == EINTR);
+    }
+    char marks[2];
+    ssize_t n = reaped == pid ? read(probe[0], marks, sizeof marks) : -1;
+    close(probe[0]);
+    CHECK_EQ(reaped, pid);
+    CHECK(!timed_out);
+    CHECK(WIFEXITED(status));
+    CHECK_EQ(WEXITSTATUS(status), 128 + sig);
+    CHECK_EQ(n, 1);
+    CHECK_EQ(marks[0], 'q');
+    int64_t elapsed = monotonic_ms() - start;
+    if (mode == OVERLAP_CLOSE || mode == OVERLAP_CLEANUP || mode == COMPETING_EXIT || mode == RETURNING_MAIN)
+        CHECK(elapsed < grace_ms);
+    else {
+        int64_t expected = grace_ms == UINT32_MAX ? 3000 : grace_ms;
+        CHECK(elapsed >= expected - 5);
+        CHECK(elapsed < expected + (mode == INTERRUPT_SLEEP ? 200 : 1500));
+    }
+}
+
+TEST(window_overlapping_quits_dispatch_once_then_allow_another_request)
+{
+    check_quit(SIGINT, OVERLAP_CLOSE, 1500);
+}
+
+TEST(window_overlapping_quits_let_normal_cleanup_finish_before_grace)
+{
+    check_quit(SIGTERM, OVERLAP_CLEANUP, 1500);
+}
+
+TEST(window_competing_exit_cannot_skip_normal_cleanup)
+{
+    check_quit(SIGTERM, COMPETING_EXIT, 1500);
+}
+
+TEST(window_returning_main_waits_for_cleanup_owner)
+{
+    check_quit(SIGTERM, RETURNING_MAIN, 600);
+}
+
+TEST(window_quit_bounds_cleanup_already_in_progress)
+{
+    check_quit(SIGTERM, EXIT_ALREADY_BLOCKED, 300);
+}
+
+TEST(window_interrupted_sleep_keeps_the_original_quit_deadline)
+{
+    check_quit(SIGTERM, INTERRUPT_SLEEP, 400);
 }
 
 TEST(window_a_quit_signal_ends_a_guest_that_ignores_the_close)
 {
-    int status = signal_a_stuck_program(SIGTERM);
-    CHECK(status != -1);
-    CHECK(WIFEXITED(status));
-    CHECK_EQ(WEXITSTATUS(status), 128 + SIGTERM);
-    status = signal_a_stuck_program(SIGINT);
-    CHECK(status != -1);
-    CHECK(WIFEXITED(status));
-    CHECK_EQ(WEXITSTATUS(status), 128 + SIGINT);
+    check_quit(SIGTERM, RETURN_FROM_CLOSE, 300);
+    check_quit(SIGINT, RETURN_FROM_CLOSE, 300);
+}
+
+TEST(window_sigterm_ends_a_process_with_a_blocked_close_listener)
+{
+    check_quit(SIGTERM, BLOCK_IN_CLOSE, 300);
+}
+
+TEST(window_sigterm_ends_a_process_with_a_blocked_exit_handler)
+{
+    check_quit(SIGTERM, BLOCK_IN_EXIT, 300);
+}
+
+TEST(window_watchdog_does_not_enter_exit_cleanup)
+{
+    check_quit(SIGTERM, WATCHDOG_FIRST_EXIT, 300);
+}
+
+TEST(window_sigterm_ends_blocked_exit_cleanup_without_a_listener)
+{
+    check_quit(SIGTERM, BLOCK_IN_EXIT_WITHOUT_LISTENER, 300);
+}
+
+TEST(window_quit_grace_rejects_the_infinite_timeout)
+{
+    check_quit(SIGTERM, BLOCK_IN_CLOSE, UINT32_MAX);
 }
 #endif
 

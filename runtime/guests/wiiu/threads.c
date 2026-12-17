@@ -21,6 +21,7 @@
  * scheduler's own state is on the host.
  */
 #include "wiiu.h"
+#include <relift/finish.h>
 
 #include <pthread.h>
 #include <stdio.h>
@@ -373,7 +374,7 @@ static uint64_t os_resume_thread(rl_ctx *c, uint8_t *mem)
                 t->st = ST_READY;
                 t->seq = ++g_seq;
                 if (rl_thread_spawn(t->rt, thread_body) != 0)
-                    abort();
+                    rl_finish_exit(RL_EXIT_SOFTWARE);
                 rl_thread_detach(t->rt);
             }
             pthread_cond_broadcast(&g_cv);

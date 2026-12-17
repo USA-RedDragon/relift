@@ -16,6 +16,7 @@
  * without one, and enabling one the host lacks fails vkCreateDevice.
  */
 #include "vkf.h"
+#include <relift/finish.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -1013,7 +1014,7 @@ void vkf_note_set_layout(vkf_call *k)
         return;
     set_counts *t = malloc(sizeof *t);
     if (!t)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     count_set(k, k->c->x[1], t);
     pthread_mutex_lock(&g_sets_lock);
     if (!g_sets)

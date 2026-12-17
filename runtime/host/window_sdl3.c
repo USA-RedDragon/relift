@@ -16,6 +16,7 @@
  * picture while the game waits, the corner card as an overlay on the running game's frames.
  */
 #include <relift/appinfo.h>
+#include <relift/finish.h>
 #include <relift/input.h>
 #include <relift/mouse.h>
 #include <relift/input_names.h>
@@ -677,7 +678,7 @@ static int sdl_init(void)
     const char *const *e = SDL_Vulkan_GetInstanceExtensions(&n);
     g_exts = calloc(n + 1, sizeof *g_exts);
     if (!g_exts)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     for (Uint32 i = 0; e && i < n; i++)
         g_exts[i] = e[i];
     rl_log(RL_LOG_INFO, "window", "SDL %s video driver", SDL_GetCurrentVideoDriver());
@@ -2048,7 +2049,7 @@ static void do_open(void *p)
     set_icon(sw, title);
     sdl_win *w = calloc(1, sizeof *w);
     if (!w)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     w->fit = RL_PRESENT_DEFAULT_FIT;
     w->head.b = &g_sdl;
     w->w = sw;

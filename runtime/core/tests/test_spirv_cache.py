@@ -31,8 +31,8 @@ class SpirvCache(unittest.TestCase):
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
         subprocess.run([cc, "-D_GNU_SOURCE", "-DRL_CHECKS", "-Wl,--gc-sections,--wrap=popen",
                         "-ffunction-sections", "-I", str(CORE / "include"), "-I", str(CORE),
-                        *(str(CORE / f) for f in ("spirvval.c", "datacheck.c", "filesave.c")),
-                        "-x", "c", "-", "-o", self.checker], check=True, input=r'''
+                        *(str(CORE / f) for f in ("spirvval.c", "datacheck.c", "filesave.c", "finish.c")),
+                        "-pthread", "-x", "c", "-", "-o", self.checker], check=True, input=r'''
 #include "spirvval.h"
 #include <stdio.h>
 #include <stdlib.h>

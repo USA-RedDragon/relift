@@ -1,3 +1,4 @@
+#include <relift/finish.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -55,7 +56,7 @@ int main(int argc, char **argv)
 #ifdef RL_WASM_WASI
     if (configure(argc, argv)) {
         fprintf(stderr, "WASI: cannot initialize; expected --wasi-dir=/guest=host or --wasi-env=NAME=value\n");
-        return 1;
+        return rl_finish_main(1);
     }
 #else
     (void)argc;
@@ -64,13 +65,13 @@ int main(int argc, char **argv)
     int64_t entry = rl_wasm_export_index(&m_module, "_start", RL_WASM_FUNC);
     if (entry < 0 || m_module.func_arity[entry][0] || m_module.func_arity[entry][1] > 1) {
         fprintf(stderr, "WebAssembly: expected _start with no parameters and at most one result\n");
-        return 1;
+        return rl_finish_main(1);
     }
     uint8_t *mem;
     rl_ctx *c = rl_wasm_new(&m_module, &mem);
     if (!c) {
         fprintf(stderr, "WebAssembly: cannot allocate instance\n");
-        return 1;
+        return rl_finish_main(1);
     }
     uint64_t result = 0;
     int trap = rl_wasm_instantiate(c, mem);
@@ -87,5 +88,5 @@ int main(int argc, char **argv)
     rl_wasm_gpu_close();
 #endif
     rl_wasm_free(c, mem);
-    return trap ? 1 : (int)result;
+    return rl_finish_main(trap ? 1 : (int)result);
 }

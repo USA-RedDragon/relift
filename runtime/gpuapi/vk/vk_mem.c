@@ -23,6 +23,7 @@
  * copy does: as of its first access after the synchronization.
  */
 #include "vkf.h"
+#include <relift/finish.h>
 
 #include <relift/settings.h>
 #include <stdlib.h>
@@ -92,7 +93,7 @@ uint64_t vkf_va_alloc(uint64_t size, uint64_t align)
             g_used_cap = g_used_cap ? g_used_cap * 2 : 64;
             g_used = realloc(g_used, g_used_cap * sizeof *g_used);
             if (!g_used)
-                abort();
+                rl_finish_exit(RL_EXIT_SOFTWARE);
         }
         uint32_t i = 0;
         while (i < g_used_n && g_used[i].addr < out)
@@ -340,7 +341,7 @@ uint64_t vkh_vkAllocateMemory(rl_ctx *restrict c, uint8_t *mem)
     ai->memoryTypeIndex = d->host_type[ai->memoryTypeIndex];
     vkf_mem *r = calloc(1, sizeof *r);
     if (!r)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     r->size = ai->allocationSize;
     r->flags = d->type_flags[ai->memoryTypeIndex];
     r->mode = d->map_mode;
@@ -519,7 +520,7 @@ static void track_add(vkf_mem *r)
         g_tracked_cap = g_tracked_cap ? g_tracked_cap * 2 : 64;
         g_tracked = realloc(g_tracked, g_tracked_cap * sizeof *g_tracked);
         if (!g_tracked)
-            abort();
+            rl_finish_exit(RL_EXIT_SOFTWARE);
     }
     uint32_t i = 0;
     while (i < g_tracked_n && g_tracked[i]->va < r->va)

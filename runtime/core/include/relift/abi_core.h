@@ -761,9 +761,9 @@ enum rl_dev_status {
 };
 
 /**
- * @brief Process exit status (EX_SOFTWARE) when the runtime stops on a missed-code
- * report: a shipped build missed, or the dev path failed (no socket, path too
- * long, refused hello, failed compile, a unit that fails the registration checks).
+ * @brief Process exit status (EX_SOFTWARE) for an unrecoverable runtime failure.
+ * Also used when a shipped build misses code or the dev path fails (no socket,
+ * path too long, refused hello, failed compile, or a failed registration check).
  */
 #define RL_EXIT_SOFTWARE 70
 

@@ -11,6 +11,7 @@
 #include "hid.h"
 #include "services.h"
 #include "vi.h"
+#include <relift/window.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -639,6 +640,7 @@ void rl_hos_shutdown(void)
 {
     if (!hos.up)
         return;
+    rl_window_set_events(NULL, NULL); /* installed by rl_srv_install_am */
     rl_hid_stop();
     rl_vi_stop();
     hos_kobj *drop[HOS_HANDLES];

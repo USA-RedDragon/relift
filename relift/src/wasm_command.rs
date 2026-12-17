@@ -65,7 +65,8 @@ pub(crate) fn build(settings: &Settings, ui: &mut Ui) -> Result<(), BoxError> {
             .arg("-mexec-model=reactor");
         "library.wasm"
     } else {
-        cc.arg(runtime.join("guests/wasm/command.c"));
+        cc.arg(runtime.join("core/finish.c"))
+            .arg(runtime.join("guests/wasm/command.c"));
         "command.wasm"
     };
     cc.args(["-o", output]);

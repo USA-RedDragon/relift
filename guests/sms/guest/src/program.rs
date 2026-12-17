@@ -467,7 +467,7 @@ fn c_string(s: &str) -> String {
 #[must_use]
 pub fn program_c(p: &Program<'_>, l: &Lifted) -> String {
     let mut s = String::from(
-        "#include <stddef.h>\n#include <stdint.h>\n#include <string.h>\n#include \"smsmain.h\"\n",
+        "#include <stddef.h>\n#include <stdint.h>\n#include <string.h>\n#include <relift/finish.h>\n#include \"smsmain.h\"\n",
     );
     for u in std::iter::once(&l.entries).chain(&l.units) {
         let _ = writeln!(s, "extern const rl_unit {};", u.symbol);
@@ -534,7 +534,7 @@ pub fn program_c(p: &Program<'_>, l: &Lifted) -> String {
     let mobile = |s: &mut String, header: &str, sig: &str, init: &str| {
         let _ = write!(
             s,
-            "#include <relift/{header}>\n#include <relift/settings.h>\n{sig}\n{{\n    {init}();\n    rl_settings_set_app(\"relift\");\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return relift_info_main();\n"
+            "#include <relift/{header}>\n#include <relift/settings.h>\n{sig}\n{{\n    {init}();\n    rl_settings_set_app(\"relift\");\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n"
         );
     };
     match p.entry {
@@ -551,7 +551,7 @@ pub fn program_c(p: &Program<'_>, l: &Lifted) -> String {
             "rl_ios_init",
         ),
         Entry::Main => s.push_str(
-            "int main(int argc, char **argv)\n{\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return relift_info_main();\n",
+            "int main(int argc, char **argv)\n{\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n",
         ),
     }
     let open = if l.units.iter().any(|u| u.tag == UnitTag::OpenBus) {
@@ -561,7 +561,7 @@ pub fn program_c(p: &Program<'_>, l: &Lifted) -> String {
     };
     let _ = write!(
         s,
-        "    rl_sms_program prog = {{ rl_sms_rom, rl_sms_rom_len, {}, {console}, {region}, {mapper}, &{ENTRIES_SYMBOL}, roms, {roms}u, rams, {}u, {open} }};\n    return rl_sms_main(&prog, argc, argv);\n}}\n",
+        "    rl_sms_program prog = {{ rl_sms_rom, rl_sms_rom_len, {}, {console}, {region}, {mapper}, &{ENTRIES_SYMBOL}, roms, {roms}u, rams, {}u, {open} }};\n    return rl_finish_main(rl_sms_main(&prog, argc, argv));\n}}\n",
         c_string(p.title),
         l.ram_groups.len(),
     );

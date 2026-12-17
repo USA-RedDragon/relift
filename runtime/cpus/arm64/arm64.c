@@ -6,6 +6,7 @@
  * for crash reports.
  */
 #include "arm64.h"
+#include <relift/finish.h>
 
 #include <stdatomic.h>
 #include <stddef.h>
@@ -66,7 +67,7 @@ void rl_arm64_set_fp_mxcsr(int version)
                "this program was built with an older RL_FP_MXCSR_ENTRY (stamp %d, this runtime needs %d): its lifted "
                "calls between modules would run on the host's FP mode; rebuild the game with this relift",
                version, RL_FP_MXCSR_ENTRY_VERSION);
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     }
 #if defined(__x86_64__)
     rl_arm64_fp_mxcsr_on = version != 0;

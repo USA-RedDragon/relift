@@ -20,6 +20,7 @@
  * its own allocator.
  */
 #include "vkf.h"
+#include <relift/finish.h>
 
 #include "arm64.h"
 
@@ -48,7 +49,7 @@ static vkf_cb *cb_new(uint64_t fn, uint64_t user)
 {
     vkf_cb *cb = calloc(1, sizeof *cb);
     if (!cb)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     cb->fn = fn;
     cb->user = user;
     pthread_mutex_lock(&g_cb_lock);

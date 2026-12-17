@@ -7,6 +7,7 @@
  * context and side stack on its first entry, and rl_win_run is the
  * dispatch loop of one entry.
  */
+#include <relift/finish.h>
 #include "win.h"
 
 #include <stdio.h>
@@ -114,7 +115,7 @@ static _Noreturn void fail(const char *what)
 {
     fprintf(stderr, "relift: windows: %s\n", what);
     fflush(NULL);
-    ExitProcess(70);
+    rl_finish_exit(70);
 }
 
 static void start_runtime(const rl_win_desc *d)
@@ -133,7 +134,7 @@ static void start_runtime(const rl_win_desc *d)
     if (rl_win_calls_init() != 0)
         fail("cannot install the vectored handler");
     watch_loads();
-    atexit(stats);
+    (void)rl_at_runtime_finish(stats);
     __atomic_store_n(&rl_win_tls_index, (uint32_t)idx, __ATOMIC_RELEASE);
 }
 
@@ -286,12 +287,12 @@ static void finish(rl_ctx *c)
     /* coverage: windows/runtime thr.exit */
     if (k->pend.kind == RL_PEND_EXIT_PROCESS || k->pend.kind == RL_PEND_EXIT_THREAD) {
         fflush(NULL);
-        ExitProcess(k->pend.code ? (UINT)k->pend.code : 70u);
+        rl_finish_exit(k->pend.code ? (UINT)k->pend.code : 70u);
     }
     fprintf(stderr, "relift: windows: guest stopped (pending kind %u at 0x%llx)\n", (unsigned)k->pend.kind,
             (unsigned long long)k->pend.pc);
     fflush(NULL);
-    ExitProcess(70);
+    rl_finish_exit(70);
 }
 
 void rl_win_run(win_thread *w, uint64_t fn)

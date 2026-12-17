@@ -93,9 +93,9 @@ fn segments_c(t: &mut String, name: &str, m: &MachO, bias: u64) -> usize {
 /// blob (`program.bin` and its `.c`).
 pub fn program_files(m: &MachO, file: &[u8], d: &Description<'_>) -> Vec<ProgramFile> {
     let mut t = String::from(if d.x64 {
-        "#include <stdint.h>\n#include \"macos.h\"\n#include \"x64.h\"\n"
+        "#include <stdint.h>\n#include <relift/finish.h>\n#include \"macos.h\"\n#include \"x64.h\"\n"
     } else {
-        "#include <stdint.h>\n#include \"macos.h\"\n#include \"arm64.h\"\n"
+        "#include <stdint.h>\n#include <relift/finish.h>\n#include \"macos.h\"\n#include \"arm64.h\"\n"
     });
     for u in d.units {
         let _ = writeln!(t, "extern const rl_unit {u};");
@@ -130,7 +130,7 @@ pub fn program_files(m: &MachO, file: &[u8], d: &Description<'_>) -> Vec<Program
          \x20   .unit_count = {}u,\n    .image_id = image_id,\n    .dyld = rl_macos_dyld,\n\
          \x20   .dyld_size = UINT64_C({:#x}),\n    .dyld_segments = dyld_segments,\n    .dyld_segment_count = {}u,\n\
          \x20   .dyld_entry = UINT64_C({:#x}),\n{}}};\nRL_TEXT_BOUNDS_DEFINE()\n\
-         int main(int argc, char **argv)\n{{\n{}    return rl_macos_main(&rl_program, argc, argv);\n}}\n",
+         int main(int argc, char **argv)\n{{\n{}    return rl_finish_main(rl_macos_main(&rl_program, argc, argv));\n}}\n",
         bytes_c(&d.cache_uuid),
         bytes_c(&d.image_id),
         c_string(d.name),

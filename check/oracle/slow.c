@@ -12,14 +12,16 @@
 
 #include <relift/arm64/abi.h>
 #include <relift/arm64/fp_slow.h>
+#include <relift/finish.h>
 
 int rl_arm64_fp_flags(void);
 
 static int g_fatal;
 
 /* The runtime's fatal report, for the one caller fp_slow.c has. */
-int rl_guest_fatal(rl_ctx *c, const char *tag, const char *fmt, ...)
+int rl_guest_stop_at(rl_ctx *c, const char *tag, uint64_t pc, const char *fmt, ...)
 {
+    (void)pc;
     (void)c;
     (void)tag;
     (void)fmt;
@@ -71,5 +73,5 @@ int main(void)
         memcpy(out.v, c.v, sizeof out.v);
         proto_write(status, 0, 0, &out, g_mem, g_window);
     }
-    return 0;
+    return rl_finish_main(0);
 }

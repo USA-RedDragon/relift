@@ -79,6 +79,7 @@ pub(crate) fn build(settings: &Settings, ui: &mut Ui) -> Result<(), BoxError> {
         }
     }
     let status = cc
+        .arg(runtime.join("core/finish.c"))
         .arg(runtime.join("host/wasm/linux.c"))
         .args(["-o", "command.wasm"])
         .status()?;

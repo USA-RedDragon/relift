@@ -7,6 +7,7 @@
  * sync.c.
  */
 #include "sched_int.h"
+#include <relift/finish.h>
 
 #include <stddef.h>
 #include <stdio.h>
@@ -161,7 +162,7 @@ void rl_sched_post(rl_sched *s, rl_event *e, uint64_t when)
         rl_event **h = realloc(s->heap, cap * sizeof *h);
         if (!h) {
             fputs("[relift sched] out of memory queueing an event\n", stderr);
-            abort();
+            rl_finish_exit(RL_EXIT_SOFTWARE);
         }
         s->heap = h;
         s->qcap = cap;

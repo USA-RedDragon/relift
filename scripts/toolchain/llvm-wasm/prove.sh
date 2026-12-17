@@ -14,7 +14,7 @@ cd "$pd"
 rm -rf obj && mkdir -p obj
 rt=runtime
 srcs=()
-for s in core/desc.c core/dispatch.c core/crash.c core/thread.c cpus/sm83/sm83.c guests/gb/exact/exact.c \
+for s in core/desc.c core/dispatch.c core/crash.c core/finish.c core/thread.c cpus/sm83/sm83.c guests/gb/exact/exact.c \
   host/wasm/channel.c host/wasm/gb.c host/wasm/support.c; do srcs+=("/w/$rt/$s"); done
 while IFS= read -r f; do srcs+=("/w/$f"); done < <(cd "$pd" && find c -name '*.c' | sort)
 flags=(--target=wasm32-wasip1 -mtail-call -std=gnu11 -O2 -ffp-contract=off -DRL_GB_LIFTED_ONLY

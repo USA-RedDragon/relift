@@ -11,6 +11,7 @@
  * written, never answering with a made-up value.
  */
 #include "wiiu.h"
+#include <relift/finish.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -89,7 +90,7 @@ static uint32_t heap_alloc_locked(heap *h, uint32_t size, uint32_t align)
         h->cap = h->cap ? 2 * h->cap : 64;
         h->blk = realloc(h->blk, h->cap * sizeof *h->blk);
         if (!h->blk)
-            abort();
+            rl_finish_exit(RL_EXIT_SOFTWARE);
     }
     h->blk[h->nblk++] = (struct blk){(uint32_t)at, size, 1};
     h->bump = (uint32_t)at + size;
@@ -184,7 +185,7 @@ static void put(out *o, const char *s, size_t n)
         o->cap = (o->n + n + 1) * 2;
         o->p = realloc(o->p, o->cap);
         if (!o->p)
-            abort();
+            rl_finish_exit(RL_EXIT_SOFTWARE);
     }
     memcpy(o->p + o->n, s, n);
     o->n += n;

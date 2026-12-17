@@ -244,7 +244,7 @@ VK_HDRS := $(SWITCH_HDRS) $(wildcard gpuapi/vk/*.h gpuapi/vk/gen/*.h guests/swit
 
 FIBER_SRCS := core/fiber.c
 FIBER_ASM := $(CORE_ASM)
-SCHED_SRCS := core/sched.c
+SCHED_SRCS := core/sched.c core/finish.c
 
 RUNNER_SRCS := core/tests/runner.c
 RUNNER_HDRS := core/tests/runner.h

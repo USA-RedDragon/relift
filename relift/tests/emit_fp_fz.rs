@@ -466,6 +466,11 @@ fn fz_tolerant_forms_match_the_exact_layer_under_fz() {
             dir.join(format!("rt_{c}.o")),
         ));
     }
+    jobs.push((
+        rt.join("core/finish.c"),
+        runtime.clone(),
+        dir.join("rt_finish.c.o"),
+    ));
     for (name, flags, harness_flags) in &configs {
         for (i, s) in lifted.iter().enumerate() {
             jobs.push((s.clone(), flags.clone(), dir.join(format!("{name}_{i}.o"))));
@@ -509,6 +514,7 @@ fn fz_tolerant_forms_match_the_exact_layer_under_fz() {
             .iter()
             .map(|c| dir.join(format!("rt_{c}.o")).display().to_string())
             .collect();
+        a.push(dir.join("rt_finish.c.o").display().to_string());
         for i in 0..lifted.len() {
             a.push(dir.join(format!("{name}_{i}.o")).display().to_string());
         }

@@ -128,23 +128,28 @@ struct rl_window_backend {
 RL_RUNTIME_API void rl_window_set_backend(const rl_window_backend *b);
 /** @brief The backend that is up, or NULL when the run is headless. */
 RL_RUNTIME_API const rl_window_backend *rl_window_backend_current(void);
-/** @brief Sets the function that receives window events (NULL removes it). */
+/** @brief Sets the function that receives window events (NULL removes it).
+ * Unregistering prevents future snapshots, but does not revoke a snapshot
+ * already taken. Keep its user data alive until in-flight delivery finishes. */
 RL_RUNTIME_API void rl_window_set_events(rl_window_event_fn *fn, void *user);
 /** @brief Delivers an event to the listener; backends call it. */
 RL_RUNTIME_API void rl_window_emit(rl_window *w, int event);
 /**
- * @brief Makes SIGTERM and SIGINT reach the listener as RL_WINDOW_CLOSE (a second
- * one asks it again), or end the process when no listener is set; a listener that
- * has not ended the process within rl_window_set_quit_grace is overruled. Blocks
- * both signals in the calling thread and the threads it starts afterwards, so call
- * it before them; rl_window_main does. Once per process. On Windows it handles the
- * console's Ctrl+C, Ctrl+Break and close instead.
+ * @brief Deliver SIGTERM and SIGINT as RL_WINDOW_CLOSE, or start exit cleanup
+ * without a listener. Overlapping requests coalesce; a later request asks
+ * again without restarting the first deadline. The watchdog bounds both
+ * paths by the grace set with rl_window_set_quit_grace.
+ * Blocks both signals in the calling thread and the threads it starts afterwards,
+ * so call it before them; rl_window_main does. Once per process. On Windows it
+ * handles the console's Ctrl+C, Ctrl+Break and close instead.
  */
 RL_RUNTIME_API void rl_window_quit_on_signals(void);
 /**
- * @brief How long, in milliseconds (default 3000), a guest has to end the process after a quit signal asked its
- * listener to close: past it the process ends with the signal's usual code (128 plus the signal), so a guest that
- * ignores the request cannot outlive its signal. On Windows the console's Ctrl+C, Ctrl+Break and close do the same.
+ * @brief Milliseconds allowed for the process to exit after a quit signal (default 3000).
+ * On expiry the watchdog skips guest cleanup, giving remaining runtime outputs at most
+ * 100 ms to drain. It preserves a committed status; otherwise the first signal wins
+ * (128 plus the signal). UINT32_MAX selects the default instead of an infinite wait.
+ * On Windows the console's Ctrl+C, Ctrl+Break and close use the same watchdog.
  */
 RL_RUNTIME_API void rl_window_set_quit_grace(uint32_t ms);
 /**

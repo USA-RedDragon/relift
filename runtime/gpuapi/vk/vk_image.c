@@ -22,6 +22,7 @@
  * are dropped, with a log line. Linear images keep their format.
  */
 #include "vkf.h"
+#include <relift/finish.h>
 
 #include <stdlib.h>
 #include <string.h>
@@ -80,7 +81,7 @@ static void grow(void **p, uint32_t *cap, uint32_t n, size_t size)
     *cap = *cap ? *cap * 2 : 8;
     *p = realloc(*p, *cap * size);
     if (!*p)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
 }
 
 static vkf_image *image_of(vkf_dev *d, uint64_t image)
@@ -153,7 +154,7 @@ uint64_t vkh_vkCreateImage(rl_ctx *restrict c, uint8_t *mem)
     if (f) {
         im = calloc(1, sizeof *im);
         if (!im)
-            abort();
+            rl_finish_exit(RL_EXIT_SOFTWARE);
         *im = (vkf_image){ .f = f, .extent = ci->extent, .mips = ci->mipLevels, .layers = ci->arrayLayers };
         im->guest_bytes = guest_bytes(im);
         substitute_formats(&k, ci, f);
@@ -354,7 +355,7 @@ static cb_uploads *uploads_of(vkf_dev *d, VkCommandBuffer cb, uint64_t pool)
     if (!u) {
         u = calloc(1, sizeof *u);
         if (!u)
-            abort();
+            rl_finish_exit(RL_EXIT_SOFTWARE);
         u->pool = pool;
         vkf_map_put(d->uploads, (uint64_t)(uintptr_t)cb, u);
     }
@@ -935,7 +936,7 @@ static void put_binding(vkf_dev *d, uint64_t buffer, uint64_t memory, uint64_t o
 {
     binding *b = malloc(sizeof *b);
     if (!b)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     *b = (binding){ memory, offset };
     pthread_mutex_lock(&d->decode_lock);
     free(vkf_map_get(d->buffers, buffer));

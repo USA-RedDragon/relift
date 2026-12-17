@@ -1,6 +1,7 @@
 /** WASI preview 1 legacy thread-spawn. Each pthread owns one instance.
  * The guest joins through its own atomic waits. Only a trap or proc_exit
  * terminates the whole command from a child. */
+#include <relift/finish.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,10 +25,10 @@ static void *run(void *opaque)
     if (!trap)
         trap = rl_wasm_call(t->ctx, t->mem, t->entry, args, NULL);
     if (trap == RL_WASM_TRAP_EXIT)
-        _Exit((int)t->ctx->exit_code);
+        rl_finish_exit(t->ctx->exit_code);
     if (trap) {
         fprintf(stderr, "WASI thread %u: %s\n", t->tid, rl_wasm_trap_message((uint32_t)trap));
-        _Exit(1);
+        rl_finish_exit(1);
     }
     rl_wasm_free(t->ctx, t->mem);
     pthread_mutex_lock(&lock);

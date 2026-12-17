@@ -4,6 +4,7 @@
  * its cached window, the boot of the DOL, the units, and one guest thread
  * from the DOL's entry to its halt. No interrupts, video or audio yet.
  */
+#include <relift/finish.h>
 #include "gcmain.h"
 #include "gxstamp.h"
 #include "ios.h"
@@ -71,7 +72,7 @@ static void gx_copy(void *user, const rlfl_copy *c)
     if (!c->to_texture && g_stop_frame && c->frame >= g_stop_frame) {
         if (g_log)
             fflush(g_log);
-        exit(0);
+        rl_finish_exit(0);
     }
 }
 
@@ -81,7 +82,7 @@ static void gx_scanout(void *user, uint64_t field, uint32_t addr, uint32_t odd, 
     if (g_stop_frame && field >= g_stop_frame) {
         if (g_log)
             fflush(g_log);
-        exit(0);
+        rl_finish_exit(0);
     }
 }
 

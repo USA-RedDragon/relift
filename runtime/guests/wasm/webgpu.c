@@ -1,4 +1,5 @@
 #include "webgpu.h"
+#include <relift/finish.h>
 #include <webgpu-headers/webgpu.h>
 #include <wgpu.h>
 #include <math.h>
@@ -38,7 +39,7 @@ static lost_device *register_device(void)
 {
     lost_device *loss = calloc(1, sizeof *loss);
     if (!loss)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     pthread_mutex_lock(&loss_lock);
     loss->id = ++next_device;
     loss->next = loss_list;
@@ -71,7 +72,7 @@ static void device_lost(WGPUDevice const *device, WGPUDeviceLostReason reason, W
         size_t n = !message.data || message.length == WGPU_STRLEN ? strlen(s) : message.length;
         p->message = malloc(n + 1);
         if (!p->message)
-            abort();
+            rl_finish_exit(RL_EXIT_SOFTWARE);
         memcpy(p->message, s, n);
         p->message[n] = 0;
         p->reason = reason;
@@ -186,14 +187,14 @@ static void bind(rlw_realm *r, rlw_val obj, const char *symbol, rlw_fn *fn)
             return;
         }
     }
-    abort();
+    abort(); /* A static API-table entry must match this binding. */
 }
 
 static rlw_val wrap(rlw_realm *r, const char *name, resource obj)
 {
     resource *p = malloc(sizeof *p);
     if (!p)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     *p = obj;
     rlw_val o = rlw_instance(r,name);
     rlw_set(r,o,"\001native",rlw_host(r,0x57475055,p,release));
@@ -854,7 +855,7 @@ static rlw_val create_texture(rlw_realm *r, void *data, rlw_val self, const rlw_
     desc.viewFormatCount = rlw_length(r, formats);
     WGPUTextureFormat *views = calloc(desc.viewFormatCount, sizeof *views);
     if (desc.viewFormatCount && !views)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     desc.viewFormats = views;
     for (uint32_t i = 0; i < desc.viewFormatCount; i++) {
         rlw_val v = rlw_index(r, formats, i);
@@ -1364,7 +1365,7 @@ static rlw_val submitted(rlw_realm *r, void *data, rlw_val self, const rlw_val *
         return RLW_UNDEFINED;
     completion *c = malloc(sizeof *c);
     if (!c)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     atomic_init(&c->refs,2);
     atomic_init(&c->status,0);
     rlw_val resolve, reject, promise = rlw_promise(r,&resolve,&reject);
@@ -1392,7 +1393,7 @@ static rlw_val submit(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, 
     unsigned count = rlw_length(r,a[0]);
     WGPUCommandBuffer *cmd = calloc(count,sizeof *cmd);
     if (count && !cmd)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     for (unsigned i=0;i<count;i++) {
         rlw_val v = rlw_index(r,a[0],i);
         resource *c = get(r,v,COMMANDS);

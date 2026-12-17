@@ -391,6 +391,7 @@ fn host_flags_match_the_exact_layer_on_every_fp_form() {
     for c in ["fp.c", "fp_slow.c", "fp16.c", "crypto.c"] {
         jobs.push((rt.join("cpus/arm64").join(c), &runtime[..]));
     }
+    jobs.push((rt.join("core/finish.c"), &runtime[..]));
     let objs: Vec<PathBuf> = (0..jobs.len())
         .map(|i| dir.join(format!("o{i}.o")))
         .collect();

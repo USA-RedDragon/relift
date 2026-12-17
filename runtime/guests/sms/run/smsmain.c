@@ -4,6 +4,7 @@
  * or headless run, the scripted input, frame hashes, PNG and raw frame
  * dumps.
  */
+#include <relift/finish.h>
 #include "sms.h"
 #include "smsmain.h"
 
@@ -372,7 +373,7 @@ static const char *arg_value(int argc, char **argv, int *i)
 {
     if (*i + 1 >= argc) {
         fprintf(stderr, "relift-sms: %s needs a value\n", argv[*i]);
-        exit(2);
+        rl_finish_exit(2);
     }
     return argv[++*i];
 }

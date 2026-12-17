@@ -541,7 +541,7 @@ pub fn program_c(p: &Program<'_>) -> String {
         .chain((1..=p.variant_units).map(variant_symbol))
         .collect();
     let mut s = String::from(
-        "#include <stddef.h>\n#include <stdint.h>\n#include <string.h>\n#include \"gbamain.h\"\n",
+        "#include <stddef.h>\n#include <stdint.h>\n#include <string.h>\n#include <relift/finish.h>\n#include \"gbamain.h\"\n",
     );
     for u in &symbols {
         let _ = writeln!(s, "extern const rl_unit {u};");
@@ -566,7 +566,7 @@ pub fn program_c(p: &Program<'_>) -> String {
     let mobile = |s: &mut String, header: &str, sig: &str, init: &str, dir: &str| {
         let _ = write!(
             s,
-            "#include <stdio.h>\n#include <relift/{header}>\n#include <relift/settings.h>\n{sig}\n{{\n    {init}();\n    rl_settings_set_app(\"relift\");\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return relift_info_main();\n    const char *dir = {dir}();\n    char save[4096];\n    snprintf(save, sizeof save, \"%s/%s\", dir ? dir : \".\", {});\n",
+            "#include <stdio.h>\n#include <relift/{header}>\n#include <relift/settings.h>\n{sig}\n{{\n    {init}();\n    rl_settings_set_app(\"relift\");\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n    const char *dir = {dir}();\n    char save[4096];\n    snprintf(save, sizeof save, \"%s/%s\", dir ? dir : \".\", {});\n",
             c_string(p.save)
         );
     };
@@ -586,12 +586,12 @@ pub fn program_c(p: &Program<'_>) -> String {
             "rl_ios_documents_dir",
         ),
         Entry::Main => s.push_str(
-            "int main(int argc, char **argv)\n{\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return relift_info_main();\n",
+            "int main(int argc, char **argv)\n{\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n",
         ),
     }
     let _ = write!(
         s,
-        "    rl_gba_program prog = {{ rl_gba_rom, rl_gba_rom_len, units, {}u, {}, {}, {}, ram, {}u }};\n    int status = rl_gba_main(&prog, argc, argv);\n{}    return status;\n}}\n",
+        "    rl_gba_program prog = {{ rl_gba_rom, rl_gba_rom_len, units, {}u, {}, {}, {}, ram, {}u }};\n    int status = rl_gba_main(&prog, argc, argv);\n{}    return rl_finish_main(status);\n}}\n",
         symbols.len(),
         c_string(p.title),
         c_string(p.rom_path),
@@ -602,9 +602,8 @@ pub fn program_c(p: &Program<'_>) -> String {
         },
         p.ram.len(),
         match p.entry {
-            Entry::Android => "    rl_android_flush();\n",
             Entry::Ios => "    rl_ios_flush();\n",
-            Entry::Main => "",
+            Entry::Android | Entry::Main => "",
         }
     );
     s
@@ -756,7 +755,11 @@ mod tests {
             "{android}"
         );
         assert!(android.contains("\"T\", \"\", save, ram, 0u"), "{android}");
-        assert!(android.contains("rl_android_flush();"), "{android}");
+        assert!(!android.contains("rl_android_flush"), "{android}");
+        assert!(
+            android.contains("return rl_finish_main(status);"),
+            "{android}"
+        );
         assert!(!android.contains("int main("), "{android}");
         let ios = program_c(&Program {
             title: "T",

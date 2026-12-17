@@ -5,6 +5,7 @@
  * file.
  */
 #define _POSIX_C_SOURCE 200809L
+#include <relift/finish.h>
 #include "gba.h"
 #include "gbamain.h"
 #include "cpu.h"
@@ -369,7 +370,7 @@ static const char *arg_value(int argc, char **argv, int *i)
 {
     if (*i + 1 >= argc) {
         fprintf(stderr, "relift-gba: %s needs a value\n", argv[*i]);
-        exit(2);
+        rl_finish_exit(2);
     }
     return argv[++*i];
 }

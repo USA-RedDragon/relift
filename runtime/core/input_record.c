@@ -11,6 +11,7 @@
  */
 #include "core.h"
 
+#include <relift/finish.h>
 #include <relift/mods.h>
 #include <relift/ports.h>
 #include <relift/settings.h>
@@ -64,6 +65,9 @@ static bool open_locked(void)
         return true;
     if (g.tried)
         return false;
+    /* Even disabled or rejected attempts belong to this run only. */
+    if (!rl_at_runtime_finish(rl_input_record_stop))
+        return false;
     g.tried = true;
     const char *p = rl_setting_str("debug.input_record");
     if (!p || !*p)
@@ -79,7 +83,6 @@ static bool open_locked(void)
         return false;
     }
     snprintf(g.path, sizeof g.path, "%s", p);
-    atexit(rl_input_record_stop);
     fprintf(g.f, "# relift input recording\n");
     rl_log(RL_LOG_INFO, "input", "input recording: writing %s", p);
     return true;

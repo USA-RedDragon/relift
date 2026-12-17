@@ -3,6 +3,7 @@
  * frame on the host channel (channel.h) and blocks for the key mask of the next frame (bit 0 first: a, b,
  * select, start, right, left, up, down). The end of the host's input stops the program.
  */
+#include <relift/finish.h>
 #include "channel.h"
 #include "exact_int.h"
 #include "gbmain.h"
@@ -89,11 +90,11 @@ int main(void)
 {
     uint32_t pad;
     if (!rl_channel_open() || rl_wasi_boot())
-        return 1;
+        return rl_finish_main(1);
     while (rl_channel_keys(&pad)) {
         const uint8_t *rgb = step(pad);
         if (!rgb || !rl_channel_video(160, 144, rgb))
-            return RL_EXIT_SOFTWARE;
+            return rl_finish_main(RL_EXIT_SOFTWARE);
     }
-    return 0;
+    return rl_finish_main(0);
 }

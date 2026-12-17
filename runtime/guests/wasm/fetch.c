@@ -1,4 +1,5 @@
 #include "fetch.h"
+#include <relift/finish.h>
 #include <curl/curl.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -87,11 +88,11 @@ static rlw_val append_header(rlw_realm *r, void *data, rlw_val self, const rlw_v
     size_t size = strlen(key)+strlen(value)+3;
     char *line = malloc(size);
     if (!line)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     snprintf(line,size,"%s: %s",key,value);
     struct curl_slist *next = curl_slist_append(h->items,line);
     if (!next)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     h->items = next;
     free(line);
     return RLW_UNDEFINED;
@@ -103,7 +104,7 @@ static rlw_val make_headers(rlw_realm *r, void *data, rlw_val self, const rlw_va
     rlw_val obj = rlw_instance(r,"Headers");
     headers *h = calloc(1,sizeof *h);
     if (!h)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     rlw_set(r,obj,"\001headers",rlw_host(r,HEADERS,h,free_headers));
     rlw_set(r,obj,"append",rlw_function(r,append_header,NULL));
     return obj;
@@ -247,7 +248,7 @@ static rlw_val response_headers(rlw_realm *r, CURL *easy)
             continue;
         char *key = strdup(h->name);
         if (!key)
-            abort();
+            rl_finish_exit(RL_EXIT_SOFTWARE);
         for (char *p = key; *p; ++p)
             if (*p >= 'A' && *p <= 'Z')
                 *p += 'a' - 'A';
@@ -341,7 +342,7 @@ static rlw_val fetch(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, u
     fetch_config *config = data;
     transfer *t = calloc(1,sizeof *t);
     if (!t)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     atomic_init(&t->stop,0);
     rlw_val p = rlw_promise(r,&t->resolve,&t->reject);
     rlw_val req = n ? a[0] : RLW_UNDEFINED;
@@ -359,7 +360,7 @@ static rlw_val fetch(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, u
     for (struct curl_slist *i=h ? h->items : NULL;i;i=i->next) {
         t->headers = curl_slist_append(t->headers,i->data);
         if (!t->headers)
-            abort();
+            rl_finish_exit(RL_EXIT_SOFTWARE);
     }
     rlw_release(r,url); rlw_release(r,method); rlw_release(r,list);
     rlw_val fn = rlw_function_owning(r,complete,t,release_transfer);
@@ -397,7 +398,7 @@ static rlw_val controller(rlw_realm *r, void *data, rlw_val self, const rlw_val 
     (void)data; (void)self; (void)a; (void)n;
     atomic_int *aborted = malloc(sizeof *aborted);
     if (!aborted)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     atomic_init(aborted,0);
     rlw_val obj = rlw_instance(r,"AbortController"), signal = rlw_instance(r,"AbortSignal");
     rlw_set(r,signal,"\001aborted",rlw_host(r,SIGNAL,aborted,free));
@@ -492,7 +493,7 @@ static rlw_val socket_send(rlw_realm *r, void *data, rlw_val self, const rlw_val
     }
     outgoing *msg = calloc(1,sizeof *msg+len);
     if (!msg)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     memcpy(msg->buf,ptr,len);
     msg->flags = flags;
     msg->len = len;
@@ -597,7 +598,7 @@ static rlw_val websocket(rlw_realm *r, void *data, rlw_val self, const rlw_val *
     const char *url = n ? clean(r,a[0]) : NULL;
     socket_state *s = calloc(1,sizeof *s);
     if (!s)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     s->failed = !url || !cfg->bundle || init_status || !(s->multi=curl_multi_init()) ||
         !(s->easy=curl_easy_init()) || curl_easy_setopt(s->easy,CURLOPT_URL,url) ||
         curl_easy_setopt(s->easy,CURLOPT_PROTOCOLS_STR,"wss") ||
@@ -633,7 +634,7 @@ void rlw_fetch_attach(rlw_loop *loop, rlw_val global, const char *ca_bundle)
     rlw_realm *r = rlw_loop_realm(loop);
     fetch_config *config = malloc(sizeof *config);
     if (!config)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     rlw_val nav = rlw_get(r,global,"navigator"), ua = rlw_get(r,nav,"userAgent");
     const char *agent = clean(r,ua);
     *config = (fetch_config){loop,host_bundle(ca_bundle),agent ? strdup(agent) : NULL};
@@ -641,7 +642,7 @@ void rlw_fetch_attach(rlw_loop *loop, rlw_val global, const char *ca_bundle)
     rlw_release(r,nav);
     fetch_config *socket_config = malloc(sizeof *socket_config);
     if (!socket_config)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     *socket_config = (fetch_config){loop,host_bundle(ca_bundle),config->agent ? strdup(config->agent) : NULL};
     rlw_set(r,global,"WebSocket",rlw_function_owning(r,websocket,socket_config,drop_config));
     rlw_set(r,global,"fetch",rlw_function_owning(r,fetch,config,drop_config));

@@ -12,6 +12,7 @@
 #include "fp.h"
 
 #include <relift/arm64/fp_slow.h>
+#include <relift/finish.h>
 
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -764,7 +765,7 @@ static void stat_count(uint32_t insn, uint32_t fpcr)
         on = getenv("RELIFT_FP_SLOW_STATS") != NULL;
         atomic_store(&g_stat_on, on);
         if (on)
-            atexit(stat_report);
+            (void)rl_at_runtime_finish(stat_report);
     }
     if (!on)
         return;

@@ -6,6 +6,7 @@
  * once per frame) or the headless run, its report, frame hashes and PNG dumps
  * of both screens (the top one above the bottom one, 256 x 384).
  */
+#include <relift/finish.h>
 #include "nds.h"
 #include "cpu.h"
 #include "play.h"
@@ -373,15 +374,14 @@ static void on_exit_code(uint32_t code)
 {
     save_now();
     report();
-    fflush(stderr);
-    _Exit((int)code);
+    rl_finish_exit(code);
 }
 
 static const char *arg_value(int argc, char **argv, int *i)
 {
     if (*i + 1 >= argc) {
         fprintf(stderr, "relift-nds: %s needs a value\n", argv[*i]);
-        exit(2);
+        rl_finish_exit(2);
     }
     return argv[++*i];
 }

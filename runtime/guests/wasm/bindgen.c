@@ -1,4 +1,5 @@
 #include "bindgen.h"
+#include <relift/finish.h>
 
 #include <pthread.h>
 #include <stdlib.h>
@@ -25,7 +26,7 @@ rlw_val rlw_span(rl_ctx *c, uint8_t *mem, uint32_t addr, uint32_t count, unsigne
         return rlw_string(r, (const char *)mem + addr, bytes);
     rlw_view *v = malloc(sizeof *v);
     if (!v)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     *v = (rlw_view){mem + addr, bytes, width, kind};
     return rlw_host(r, RLW_VIEW, v, free);
 }
@@ -294,7 +295,7 @@ rlw_val rlw_closure(rl_ctx *c, uint8_t *mem, const char *call, const char *drop,
     }
     callback *cb = calloc(1, sizeof *cb);
     if (!cb)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     *cb = (callback){c, mem, call, drop, {c->fp[0], c->fp[1]}, argc, 0, mut, 0, fallible, allocator};
     return rlw_function_owning(((rlw_bindgen *)c->host)->realm, callback_call, cb, callback_free);
 }
@@ -594,7 +595,7 @@ static void *clone_shared_view(void *data)
 {
     shared_view *copy = malloc(sizeof *copy);
     if (!copy)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     *copy = *(shared_view *)data;
     rl_wasm_shared_retain(copy->storage);
     return copy;
@@ -791,7 +792,7 @@ rlw_val rlw_memory(rl_ctx *c, uint8_t *mem)
     } else {
         rlw_view *plain = malloc(sizeof *plain);
         if (!plain)
-            abort();
+            rl_finish_exit(RL_EXIT_SOFTWARE);
         *plain = v.view;
         bytes = rlw_host(r, RLW_VIEW, plain, free);
     }
@@ -813,7 +814,7 @@ rlw_val rlw_buffer_view(rl_ctx *c, uint8_t *mem, rlw_val buffer, unsigned width,
     if (src && src->data == mem && src->bytes <= rl_wasm_size(c) && !(src->bytes % width)) {
         rlw_view *v = malloc(sizeof *v);
         if (!v)
-            abort();
+            rl_finish_exit(RL_EXIT_SOFTWARE);
         *v = (rlw_view){mem,src->bytes,width,kind};
         result = rlw_host(r,RLW_VIEW,v,free);
     } else {
@@ -946,7 +947,7 @@ rlw_val rlw_wait_async(rl_ctx *c, rlw_val view, uint32_t index, uint32_t expecte
     }
     async_wait *w = calloc(1,sizeof *w);
     if (!w)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     rlw_val result = rlw_object(r);
     rlw_val promise = rlw_promise(r,&w->resolve,NULL);
     rlw_val fn = rlw_function_owning(r,complete_wait,w,drop_wait);
@@ -1123,7 +1124,7 @@ rlw_val rlw_blob(rl_ctx *c, uint8_t *mem, rlw_val parts, rlw_val options)
     const char *mime = rlw_str(r,type,&length);
     char *lower = malloc(length+1);
     if (!lower)
-        abort();
+        rl_finish_exit(RL_EXIT_SOFTWARE);
     for (size_t i=0; i<length; i++) {
         if (mime[i] < 32 || mime[i] > 126) {
             length = 0;
