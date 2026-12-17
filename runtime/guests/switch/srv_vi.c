@@ -40,6 +40,8 @@ static pthread_t vsync_thread;
 static pthread_mutex_t clock_lock = PTHREAD_MUTEX_INITIALIZER;
 static vi_clock vsync_clock;
 static bool clock_ready;
+static pthread_mutex_t present_clock_lock = PTHREAD_MUTEX_INITIALIZER;
+static uint64_t present_clock;
 static bool vsync_running;
 static bool vsync_quit;
 static void *vsync_timer_h;
@@ -177,6 +179,23 @@ void vi_script_frame(uint64_t n)
     closed = close_held;
 }
 
+bool vi_unpaced(void)
+{
+    const char *e = getenv("RELIFT_UNPACED");
+    return e && *e == '1';
+}
+
+void vi_present_tick(uint32_t interval)
+{
+    if (!vi_unpaced())
+        return;
+    /* Follow the guest's display intervals, regardless of the host's refresh or render speed. */
+    pthread_mutex_lock(&present_clock_lock);
+    present_clock += interval ? interval : 1u;
+    vi_script_frame(present_clock);
+    pthread_mutex_unlock(&present_clock_lock);
+}
+
 uint64_t vi_vsync_tick(int64_t t)
 {
     pthread_mutex_lock(&clock_lock);
@@ -184,7 +203,8 @@ uint64_t vi_vsync_tick(int64_t t)
     int64_t k = vi_clock_index(&vsync_clock, t);
     pthread_mutex_unlock(&clock_lock);
     uint64_t n = k > 0 ? (uint64_t)k : 0;
-    vi_script_frame(n);
+    if (!vi_unpaced())
+        vi_script_frame(n);
     return n;
 }
 
@@ -310,6 +330,9 @@ void rl_vi_stop(void)
 static void vsync_reset(void)
 {
     rl_frame_reset();
+    pthread_mutex_lock(&present_clock_lock);
+    present_clock = 0;
+    pthread_mutex_unlock(&present_clock_lock);
     pthread_mutex_lock(&clock_lock);
     clock_ready = false;
     clock_start();

@@ -15621,8 +15621,8 @@ static int64_t reaped_at(uint64_t v)
 static int pace_mode(void)
 {
     if (!pace.mode) {
-        const char *e = getenv("RELIFT_UNPACED"), *m = getenv("RELIFT_NVN_PACE");
-        pace.mode = e && *e == '1' ? 3 : m && !strcmp(m, "present") ? 2 : 1;
+        const char *m = getenv("RELIFT_NVN_PACE");
+        pace.mode = nvn_unpaced() ? 3 : m && !strcmp(m, "present") ? 2 : 1;
     }
     return pace.mode;
 }
@@ -16765,7 +16765,7 @@ int nvn_present(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const
     if (rl_cfg()->trace_os)
         rl_log(RL_LOG_INFO, "nvn", "present %llu: texture 0x%llx, %ux%u", (unsigned long long)n, (unsigned long long)texture,
                rect[2], rect[3]);
-    nvn_frame_presented();
+    nvn_frame_presented(interval);
     nvn_ab_present(n + 1);
     nvn_pool_use_present();
     present_rate(n + 1);

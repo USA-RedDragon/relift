@@ -265,7 +265,7 @@ static void focus_ticks(bool late)
         CHECK_EQ(u8_out(&e, e.csg, 9), want_state[t]);
         if (late)
             host_events(ev);
-        vi_guest_frame();
+        vi_guest_frame(1);
         uint32_t n = drain_msgs(&e, msgs, 8);
         CHECK_EQ(n, want_count[t]);
         if (t == 2)

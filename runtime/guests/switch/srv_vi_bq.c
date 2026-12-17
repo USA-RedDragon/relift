@@ -444,7 +444,7 @@ static void frame_stats(uint64_t frame)
     }
 }
 
-void vi_guest_frame(void)
+void vi_guest_frame(uint32_t interval)
 {
     pthread_mutex_lock(&cb_lock);
     uint64_t frame = ++frames_queued;
@@ -455,6 +455,7 @@ void vi_guest_frame(void)
     if (rl_ports_script_wanted() && !__atomic_exchange_n(&script_clock_started, true, __ATOMIC_RELAXED))
         vi_vsync_event(true);
     rl_hos_mods_frame();
+    vi_present_tick(interval);
 }
 
 uint64_t vi_guest_frames(void)
@@ -465,13 +466,13 @@ uint64_t vi_guest_frames(void)
     return n;
 }
 
-void vi_frame_queued(vi_core *c)
+static void frame_queued(vi_core *c, uint32_t interval)
 {
     pthread_mutex_lock(&cb_lock);
     void (*fn)(uint64_t, void *) = frame_cb;
     void *user = frame_cb_user;
     pthread_mutex_unlock(&cb_lock);
-    vi_guest_frame();
+    vi_guest_frame(interval);
     if (fn)
         fn(c->layer_id, user);
 }
@@ -552,7 +553,7 @@ int vi_bq_queue(vi_core *c, int slot, const vi_queue_in *in, vi_queue_out *out)
         out->frame_number = sl->frame_number;
     }
     pthread_mutex_unlock(&c->lock);
-    vi_frame_queued(c);
+    frame_queued(c, in->swap_interval > 0 ? (uint32_t)in->swap_interval : 1u);
     return VI_S_OK;
 }
 

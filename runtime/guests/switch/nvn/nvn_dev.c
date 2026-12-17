@@ -1673,7 +1673,12 @@ int64_t nvn_window_top(uint32_t origin, uint32_t height, int64_t y, int64_t h)
     return origin == NVN_ORIGIN_UPPER_LEFT ? y : (int64_t)height - y - h;
 }
 
-void nvn_frame_presented(void) { vi_guest_frame(); }
+void nvn_frame_presented(uint32_t interval)
+{
+    vi_guest_frame(interval);
+}
+
+bool nvn_unpaced(void) { return vi_unpaced(); }
 
 int64_t nvn_vsync_after(int64_t t) { return vi_vsync_after(t); }
 

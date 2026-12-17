@@ -699,8 +699,11 @@ static void draw_card(const dc *d, const row *r)
     }
     uint32_t pw = (uint32_t)(picw * k + 0.5f), ph = (uint32_t)(pich * k + 0.5f);
     int32_t bx = (int32_t)(px * k + 0.5f), by = (int32_t)((py + d->dy) * k + 0.5f);
-    bool inside = pw && ph && bx >= 0 && by >= 0 && bx + (int32_t)pw <= (int32_t)M->cv.w && by + (int32_t)ph <= (int32_t)M->cv.h;
-    if (inside && pic_render(model, pw, ph, stage)) {
+    bool raster = M->cv.w && M->cv.h;
+    uint32_t cw = raster ? M->cv.w : M->w, ch = raster ? M->cv.h : M->h;
+    bool inside = pw && ph && bx >= 0 && by >= 0 && bx + (int32_t)pw <= (int32_t)cw && by + (int32_t)ph <= (int32_t)ch;
+    /* The glyph test clips the destination, but the picture still has its own text labels. */
+    if (inside && pic_render(model, pw, ph, stage) && raster) {
         for (uint32_t j = 0; j < ph; j++)
             memcpy(M->cv.px + ((size_t)((uint32_t)by + j) * M->cv.w + (size_t)bx) * 4, g_pic.px + (size_t)j * pw * 4, (size_t)pw * 4);
     }
@@ -762,7 +765,7 @@ static void draw_card(const dc *d, const row *r)
         if (!control_box(in, pc, vx0, vy0, su, &b))
             continue;
         g_info.highlighted++;
-        if (b.shaped && inside && g_pic.ok) {
+        if (b.shaped && inside && raster && g_pic.ok) {
             char sid[48];
             snprintf(sid, sizeof sid, "ctl-%s", tg[t].id);
             rl_svgr_opts o = { .px = M->cv.px + ((size_t)by * M->cv.w + (size_t)bx) * 4, .w = pw, .h = ph,

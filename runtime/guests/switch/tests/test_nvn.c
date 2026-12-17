@@ -2226,8 +2226,8 @@ TEST(nvn_shader_tables_follow_the_executable)
 TEST(nvn_presents_count_guest_frames)
 {
     uint64_t f0 = vi_guest_frames();
-    nvn_frame_presented();
-    nvn_frame_presented();
+    nvn_frame_presented(1);
+    nvn_frame_presented(2);
     CHECK_EQ(vi_guest_frames(), f0 + 2);
 }
 
