@@ -5,72 +5,79 @@
 
 enum { VMX_UNIT = 1u << 23, VMX_INFINITY = 255u * VMX_UNIT };
 
-/* n * 2^scale, rounded once at the destination spacing. */
-static uint32_t vmx_pack(uint32_t sign, uint32_t n, int scale, bool flush)
+/* Exact samples need no rounding except on gradual underflow. */
+static inline uint32_t vmx_pack(uint32_t sign, int exponent, uint32_t fraction, unsigned shift)
 {
-    if (!n) return sign;
-    int top = 31 - __builtin_clz(n) + scale;
-    if (top >= 128) return sign | VMX_INFINITY;
-    if (flush && top < -126) return sign;
-    int grid = top < -126 ? -149 : top - 23;
-    int shift = grid - scale;
-    uint32_t rounded;
-    if (shift <= 0) {
-        rounded = n << -shift;
-    } else {
-        uint64_t step = UINT64_C(1) << shift;
-        uint64_t q = n / step, twice = 2 * (n % step);
-        rounded = (uint32_t)(q + (twice > step || (twice == step && q % 2)));
+    if (!shift) return sign | ((uint32_t)exponent << 23) | fraction;
+    uint32_t sample = VMX_UNIT + fraction, spacing = 1u << shift;
+    uint32_t q = sample / spacing, twice = 2 * (sample % spacing);
+    return sign | (q + (twice > spacing || (twice == spacing && q % 2)));
+}
+
+static inline uint32_t vmx_power(uint32_t x)
+{
+    uint32_t mag = x & 0x7fffffffu;
+    if (mag >= 134u * VMX_UNIT) {
+        if (mag > VMX_INFINITY) return x | (VMX_UNIT / 2);
+        return x >> 31 ? 0 : VMX_INFINITY;
     }
-    return sign | ((uint32_t)(grid + 149) * VMX_UNIT + rounded);
+    unsigned distance = 127 + 23 - VMX_EXP_PHASE - (mag >> 23);
+    int ticks = (int)((VMX_UNIT | (mag % VMX_UNIT)) >> (distance < 31 ? distance : 31));
+    int phase = x >> 31 ? -ticks : ticks;
+    unsigned index = ((uint32_t)phase >> (VMX_EXP_PHASE - VMX_EXP_BITS)) % (1u << VMX_EXP_BITS);
+    int exponent = (127 * (1 << VMX_EXP_PHASE) + phase) >> VMX_EXP_PHASE;
+    uint32_t word = vmx_pack(0, exponent, (uint32_t)VMX_EXP[index] << VMX_EXP_ZEROS, 0);
+    return exponent < 1 ? 0 : word;
 }
 
-static uint32_t vmx_power(uint32_t sign, uint32_t m, int e)
+static inline uint32_t vmx_logarithm(int e, uint32_t f)
 {
-    if (e >= 7) return sign ? 0 : VMX_INFINITY;
-    int shift = 23 - VMX_EXP_BITS - e;
-    int ticks = shift >= 24 ? 0 : (int)(m >> shift);
-    int x = sign ? -ticks : ticks;
-    unsigned phase = (uint32_t)x % (1u << VMX_EXP_BITS);
-    int whole = (x - (int)phase) / (1 << VMX_EXP_BITS);
-    return vmx_pack(0, VMX_UNIT + VMX_EXP[phase], whole - 23, true);
+    unsigned index = f >> (23 - VMX_LOG_BITS);
+    int fixed = e * VMX_UNIT + (VMX_LOG[index] << VMX_LOG_ZEROS);
+    uint32_t mag = (uint32_t)(fixed < 0 ? -fixed : fixed);
+    int shift = __builtin_clz(mag | 1u);
+    uint32_t frac = ((mag << shift) >> 8) % VMX_UNIT;
+    uint32_t word = vmx_pack((uint32_t)fixed & 0x80000000u, 135 - shift, frac, 0);
+    return mag ? word : 0;
 }
 
-static uint32_t vmx_lane(uint64_t op, uint32_t x, bool nj)
+static inline uint32_t vmx_lane(uint64_t op, uint32_t x, bool nj)
 {
+    if (op >= 3) return vmx_power(x);
     uint32_t sign = x & 0x80000000u, mag = x ^ sign;
-    if (mag > VMX_INFINITY) return x | (VMX_UNIT / 2);
-    if (!mag || (nj && mag < VMX_UNIT)) {
-        if (op == 2) return 0xff800000u;
-        return op < 2 ? sign | VMX_INFINITY : 127 * VMX_UNIT;
-    }
-    if (sign && (op == 1 || op == 2)) return 0x7fc00000u;
-    if (mag == VMX_INFINITY) {
-        if (op < 2) return sign;
-        return sign ? 0 : VMX_INFINITY;
-    }
     int e = (int)(mag >> 23) - 127;
-    uint32_t m = VMX_UNIT | (mag % VMX_UNIT);
-    if (mag < VMX_UNIT) {
+    uint32_t f = mag % VMX_UNIT;
+    if (mag - VMX_UNIT >= VMX_INFINITY - VMX_UNIT) {
+        if (mag > VMX_INFINITY) return x | (VMX_UNIT / 2);
+        if (!mag || (nj && mag < VMX_UNIT)) return op == 2 ? 0xff800000u : sign | VMX_INFINITY;
+        if (mag == VMX_INFINITY) {
+            if (!op) return sign;
+            if (sign) return 0x7fc00000u;
+            return op == 1 ? 0 : VMX_INFINITY;
+        }
         int shift = __builtin_clz(mag) - 8;
-        m = mag << shift;
         e = -126 - shift;
+        f = (mag << shift) % VMX_UNIT;
     }
-    uint32_t f = m - VMX_UNIT;
-    switch (op) {
-    case 0:
-        return vmx_pack(sign, VMX_UNIT + VMX_INV[f >> (23 - VMX_INV_BITS)], -24 - e, nj);
-    case 1: {
-        unsigned octave = (unsigned)e % 2;
-        unsigned key = (octave << VMX_ROOT_BITS) + (f >> (23 - VMX_ROOT_BITS));
-        return vmx_pack(0, VMX_UNIT + VMX_ROOT[key], -24 - (e - (int)octave) / 2, nj);
+    if (op == 0) {
+        unsigned index = f >> (23 - VMX_INV_BITS);
+        uint32_t fraction = VMX_INV_MIN[index >> VMX_INV_BLOCK] + VMX_INV[index];
+        int exponent = 126 - e;
+        if ((unsigned)exponent - 1 >= 254) {
+            if (exponent >= 255) return sign | VMX_INFINITY;
+            if (nj) return sign;
+            return vmx_pack(sign, 0, fraction, (unsigned)(1 - exponent));
+        }
+        return vmx_pack(sign, exponent, fraction, 0);
     }
-    case 2: {
-        int q = e * VMX_UNIT + (int)VMX_LOG[f >> (23 - VMX_LOG_BITS)];
-        return vmx_pack((uint32_t)q & 0x80000000u, (uint32_t)(q < 0 ? -q : q), -23, nj);
+    uint32_t word;
+    if (op == 1) {
+        unsigned key = (((unsigned)e & 1) << VMX_ROOT_BITS) | (f >> (23 - VMX_ROOT_BITS));
+        uint32_t fraction = VMX_ROOT_MIN[key >> VMX_ROOT_BLOCK] + VMX_ROOT[key];
+        word = vmx_pack(0, (253 - e) / 2, fraction, 0);
+    } else {
+        word = vmx_logarithm(e, f);
     }
-    default:
-        return vmx_power(sign, m, e);
-    }
+    return sign ? 0x7fc00000u : word;
 }
 #endif
