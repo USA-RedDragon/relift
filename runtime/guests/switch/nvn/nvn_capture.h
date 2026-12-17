@@ -6,6 +6,7 @@
 #define RELIFT_NVN_CAPTURE_H
 
 #include "nvn_watch.h"
+#include "nvn_vm.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -128,14 +129,14 @@ typedef enum nvn_rw_site {
  * when a write's take is older than an earlier one's); a reader of P for whom no capture kept holds P reads live,
  * counted late by the reader as before. Bytes the guest also wrote since take k (counted by page) end as this write
  * left them, as with a console GPU writing them after the guest; inline replay wrote them before the guest.
- * Off (or captures off, or mirrors on, or mem not the guest space's base), segs are copied into mem as they are.
+ * Off (or captures off, or mirrors on), segs are copied directly into the checked guest view.
  */
-void nvn_replay_writev_at(nvn_rw_site site, uint64_t take, uint8_t *mem, const nvn_rw_seg *segs, uint32_t nsegs);
+void nvn_replay_writev_at(nvn_rw_site site, uint64_t take, nvn_guest_view view, const nvn_rw_seg *segs, uint32_t nsegs);
 /** @brief nvn_replay_writev_at of n bytes from src (which may be guest memory, even overlapping) at guest addr, by the
  * replay on this thread (nvn_capture_replay_take). */
-void nvn_replay_write(nvn_rw_site site, uint8_t *mem, uint64_t addr, const void *src, uint64_t n);
+void nvn_replay_write(nvn_rw_site site, nvn_guest_view view, uint64_t addr, const void *src, uint64_t n);
 /** @brief nvn_replay_write of n bytes at addr filled with the little-endian 32-bit value repeated from byte 0. */
-void nvn_replay_fill32(nvn_rw_site site, uint8_t *mem, uint64_t addr, uint32_t value, uint64_t n);
+void nvn_replay_fill32(nvn_rw_site site, nvn_guest_view view, uint64_t addr, uint32_t value, uint64_t n);
 /** @brief Replay writes since the start: writes, bytes, pages written armed, pages written as they were, pages raced
  * by a guest write in the window, capture pages patched, pages the guest also wrote since the take, out of order. */
 void nvn_replay_write_stats(uint64_t out[8]);

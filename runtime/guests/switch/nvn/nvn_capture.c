@@ -1,3 +1,5 @@
+#define NVN_COMMIT_TRACK
+#include "nvn_memory.h"
 /**
  * @file nvn_capture.c
  * @brief Captures at submit (RELIFT_NVN_CAPTURE): at each take (a queue submit, a CPU event signal) the guest pages
@@ -192,7 +194,7 @@ void nvn_capture_written_hook(bool (*fn)(uint64_t a)) { written_now = fn ? fn : 
 void nvn_capture_read(uint64_t take, const uint8_t *mem, uint64_t guest, void *dst, uint64_t n)
 {
     uint8_t *out = dst;
-    uint64_t page = hos.vm.host_page ? hos.vm.host_page : 4096;
+    uint64_t page = NVN_VM_HOST_PAGE ? NVN_VM_HOST_PAGE : 4096;
     pthread_mutex_lock(&C.mu);
     while (n) {
         uint64_t end = (guest / page + 1) * page, k = end - guest < n ? end - guest : n;
@@ -272,7 +274,7 @@ const uint8_t *nvn_capture_view(const uint8_t *mem, uint64_t guest, uint64_t n)
     uint64_t take = t_take;
     if (!take || !n)
         return mem + guest;
-    uint64_t page = hos.vm.host_page ? hos.vm.host_page : 4096;
+    uint64_t page = NVN_VM_HOST_PAGE ? NVN_VM_HOST_PAGE : 4096;
     bool newer = false;
     pthread_mutex_lock(&C.mu);
     for (uint64_t a = guest / page * page; a < guest + n && !newer; a += page) {
@@ -328,7 +330,7 @@ static uint32_t rd_slot(const char *site)
 /** @brief Whether every page of [guest, guest + n) written after take has its bytes at take in a kept capture. */
 static bool rd_kept(uint64_t take, uint64_t guest, uint64_t n)
 {
-    uint64_t page = hos.vm.host_page ? hos.vm.host_page : 4096;
+    uint64_t page = NVN_VM_HOST_PAGE ? NVN_VM_HOST_PAGE : 4096;
     bool kept = true;
     pthread_mutex_lock(&C.mu);
     for (uint64_t a = guest / page * page; a < guest + n && kept; a += page) {
@@ -363,7 +365,7 @@ void nvn_rd_note(const char *site, const uint8_t *mem, uint64_t guest, uint64_t 
     uint64_t behind = __atomic_load_n(&C.last, __ATOMIC_RELAXED) - take;
     if (behind > __atomic_load_n(&rd_behind, __ATOMIC_RELAXED))
         __atomic_store_n(&rd_behind, behind, __ATOMIC_RELAXED);
-    unsigned since = mem == hos.vm.base ? nvn_track_since(guest, n, take) : NVN_SINCE_UNTRACKED;
+    unsigned since = mem == NVN_VM_BASE ? nvn_track_since(guest, n, take) : NVN_SINCE_UNTRACKED;
     if (since & NVN_SINCE_UNTRACKED)
         __atomic_add_fetch(&c[5], 1, __ATOMIC_RELAXED);
     if (!(since & NVN_SINCE_WRITTEN))
@@ -460,7 +462,7 @@ static struct {
 
 static void diff_run(uint64_t take, const uint8_t *mem, uint64_t addr, uint64_t size)
 {
-    uint64_t page = hos.vm.host_page ? hos.vm.host_page : 4096;
+    uint64_t page = NVN_VM_HOST_PAGE ? NVN_VM_HOST_PAGE : 4096;
     for (uint64_t a = addr; a < addr + size; a += page) {
         cd.pages++;
         const cap_run *r = NULL;
@@ -552,31 +554,30 @@ static bool patch_captures(uint64_t k, uint64_t a, const uint8_t *src, uint64_t 
     return since;
 }
 
-void nvn_replay_writev_at(nvn_rw_site site, uint64_t take, uint8_t *mem, const nvn_rw_seg *segs, uint32_t nsegs)
+/** Segments reaching the tracker and capture ledger always use absolute VM offsets. */
+static void replay_segments(nvn_rw_site site, uint64_t take, const nvn_rw_seg *segs, uint32_t nsegs)
 {
-    if (!nvn_replay_writes_on() || mem != hos.vm.base) {
-        for (uint32_t i = 0; i < nsegs; i++) {
-            memmove(mem + segs[i].addr, segs[i].src, segs[i].n);
-            nvn_wrote(mem, segs[i].addr, segs[i].n);
-        }
-        return;
-    }
-    uint64_t page = hos.vm.host_page ? hos.vm.host_page : 4096;
-    /* Pages no capture tracks (the guest's stack under the driver getter: 12k writes a present) are in no capture and
-     * not armed: written as they are, without the capture lock. */
+    bool publication = site == NVN_RW_REPORT_GPU;
+    bool replay_on = nvn_replay_writes_on();
+    uint64_t page = NVN_VM_HOST_PAGE ? NVN_VM_HOST_PAGE : 4096;
     bool tracked = false;
-    for (uint32_t i = 0; i < nsegs && !tracked; i++)
+    for (uint32_t i = 0; replay_on && i < nsegs && !tracked; i++)
         tracked = nvn_track_any(segs[i].addr, segs[i].n);
     if (!tracked) {
         for (uint32_t i = 0; i < nsegs; i++) {
-            memmove(mem + segs[i].addr, segs[i].src, segs[i].n);
-            nvn_wrote(mem, segs[i].addr, segs[i].n);
-            __atomic_add_fetch(&RW.fast_bytes, segs[i].n, __ATOMIC_RELAXED);
+            nvn_notify_write(segs[i].addr, segs[i].n, publication ? NVN_WRITE_PUBLISH : NVN_WRITE_CPU, segs[i].src);
+            if (replay_on)
+                __atomic_add_fetch(&RW.fast_bytes, segs[i].n, __ATOMIC_RELAXED);
         }
-        __atomic_add_fetch(&RW.fast, 1, __ATOMIC_RELAXED);
-        __atomic_add_fetch(&RW.site_fast[site], 1, __ATOMIC_RELAXED);
+        if (replay_on) {
+            __atomic_add_fetch(&RW.fast, 1, __ATOMIC_RELAXED);
+            __atomic_add_fetch(&RW.site_fast[site], 1, __ATOMIC_RELAXED);
+        }
         return;
     }
+    /* An in-progress report may itself need C.mu. Order before taking the capture lock. */
+    for (uint32_t i = 0; i < nsegs; i++)
+        nvn_notify_write(segs[i].addr, segs[i].n, publication ? NVN_WRITE_PUBLISH_TRACKED : NVN_WRITE_TRACKED, NULL);
     pthread_mutex_lock(&C.mu);
     uint64_t k = take && take < C.last ? take : C.last;
     if (take && take < RW.hi)
@@ -584,7 +585,7 @@ void nvn_replay_writev_at(nvn_rw_site site, uint64_t take, uint8_t *mem, const n
     if (take > RW.hi)
         RW.hi = take;
     nvn_rw_count cnt = { 0 };
-    nvn_track_write(mem, segs, nsegs, &cnt);
+    nvn_track_write(segs, nsegs, &cnt);
     uint64_t last_page = UINT64_MAX;
     for (uint32_t i = 0; i < nsegs; i++) {
         for (uint64_t a = segs[i].addr, end = a + segs[i].n; a < end;) {
@@ -594,6 +595,7 @@ void nvn_replay_writev_at(nvn_rw_site site, uint64_t take, uint8_t *mem, const n
             last_page = a / page;
             a += m;
         }
+
         RW.n[1] += segs[i].n;
         RW.site[site][1] += segs[i].n;
     }
@@ -605,19 +607,40 @@ void nvn_replay_writev_at(nvn_rw_site site, uint64_t take, uint8_t *mem, const n
     pthread_mutex_unlock(&C.mu);
 }
 
-void nvn_replay_write(nvn_rw_site site, uint8_t *mem, uint64_t addr, const void *src, uint64_t n)
+void nvn_replay_writev_at(nvn_rw_site site, uint64_t take, nvn_guest_view view, const nvn_rw_seg *segs, uint32_t nsegs)
 {
-    if (!n)
+    for (uint32_t i = 0; i < nsegs; i++) {
+        uint64_t at;
+        if (segs[i].n && !nvn_guest_range(view, segs[i].addr, segs[i].n, &at))
+            return;
+    }
+    if (!view.offset) {
+        replay_segments(site, take, segs, nsegs);
         return;
-    if (!nvn_replay_writes_on() || mem != hos.vm.base) {
-        memmove(mem + addr, src, n);
-        nvn_wrote(mem, addr, n);
+    }
+    /* Subviews are rare. Preserve ordering without allocating a second segment array. */
+    for (uint32_t i = 0; i < nsegs; i++) {
+        if (!segs[i].n)
+            continue;
+        nvn_rw_seg one = segs[i];
+        one.addr += view.offset;
+        replay_segments(site, take, &one, 1);
+    }
+}
+
+void nvn_replay_write(nvn_rw_site site, nvn_guest_view view, uint64_t addr, const void *src, uint64_t n)
+{
+    if (!nvn_guest_range(view, addr, n, &addr))
+        return;
+    if (!nvn_replay_writes_on()) {
+        nvn_rw_seg one = { addr, n, src };
+        replay_segments(site, t_take, &one, 1);
         return;
     }
     /* A source in guest memory (a CPU copy) is read first, so a write over it reads what it was, as memmove does. */
     const uint8_t *s = src;
     uint8_t small[256], *tmp = NULL;
-    if (s < hos.vm.base + hos.vm.size && s + n > hos.vm.base) {
+    if (s < NVN_VM_BASE + NVN_VM_SIZE && s + n > NVN_VM_BASE) {
         tmp = n <= sizeof small ? small : malloc(n);
         if (!tmp) {
             rl_log(RL_LOG_ERROR, "nvn", "a replay copy of %llu bytes has no memory for its source; not written",
@@ -628,13 +651,15 @@ void nvn_replay_write(nvn_rw_site site, uint8_t *mem, uint64_t addr, const void 
         s = tmp;
     }
     nvn_rw_seg seg = { addr, n, s };
-    nvn_replay_writev_at(site, t_take, mem, &seg, 1);
+    replay_segments(site, t_take, &seg, 1);
     if (tmp != small)
         free(tmp);
 }
 
-void nvn_replay_fill32(nvn_rw_site site, uint8_t *mem, uint64_t addr, uint32_t value, uint64_t n)
+void nvn_replay_fill32(nvn_rw_site site, nvn_guest_view view, uint64_t addr, uint32_t value, uint64_t n)
 {
+    if (!nvn_guest_range(view, addr, n, &addr))
+        return;
     uint8_t small[256], *tmp = n <= sizeof small ? small : malloc(n);
     if (!tmp) {
         rl_log(RL_LOG_ERROR, "nvn", "a replay fill of %llu bytes has no memory; not written", (unsigned long long)n);
@@ -642,7 +667,7 @@ void nvn_replay_fill32(nvn_rw_site site, uint8_t *mem, uint64_t addr, uint32_t v
     }
     for (uint64_t i = 0; i < n; i++)
         tmp[i] = (uint8_t)(value >> (8 * (i % 4)));
-    nvn_replay_write(site, mem, addr, tmp, n);
+    nvn_replay_write(site, (nvn_guest_view){ 0 }, addr, tmp, n);
     if (tmp != small)
         free(tmp);
 }

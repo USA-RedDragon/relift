@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_tex.c
  * @brief NVN2 textures, samplers and their descriptor pools: storage layout
@@ -243,7 +244,7 @@ bool nvn_tex_layout_block(nvn_tex_desc *d, uint32_t block_h)
 }
 
 /** @brief Reads a texture builder into d through the driver's getters. */
-static int read_builder(rl_ctx *c, uint8_t *mem, uint64_t builder, nvn_tex_desc *d)
+static int read_builder(rl_ctx *c, const uint8_t *mem, uint64_t builder, nvn_tex_desc *d)
 {
     static const char *const getters[] = {
         "nvnTextureBuilderGetTarget", "nvnTextureBuilderGetFormat",  "nvnTextureBuilderGetWidth",
@@ -304,7 +305,7 @@ static int read_builder(rl_ctx *c, uint8_t *mem, uint64_t builder, nvn_tex_desc 
  * stride); when the usual choice does not give the driver's size and a
  * shorter block gives exactly that size, d takes the shorter block.
  */
-static int read_storage(rl_ctx *c, uint8_t *mem, uint64_t builder, nvn_tex_desc *d, uint64_t *size_out,
+static int read_storage(rl_ctx *c, const uint8_t *mem, uint64_t builder, nvn_tex_desc *d, uint64_t *size_out,
                         uint64_t *align_out)
 {
     static const char *const procs[2] = { "nvnTextureBuilderGetStorageSize", "nvnTextureBuilderGetStorageAlignment" };
@@ -365,7 +366,7 @@ static int read_storage(rl_ctx *c, uint8_t *mem, uint64_t builder, nvn_tex_desc 
 }
 
 /** @brief nvnTextureBuilderGetStorageSize(const NVNtextureBuilder *): size_t, the driver's (read_storage). */
-uint64_t nvnh_nvnTextureBuilderGetStorageSize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnTextureBuilderGetStorageSize(rl_ctx *c, const uint8_t *mem)
 {
     nvn_tex_desc d;
     uint64_t size = 0;
@@ -377,7 +378,7 @@ uint64_t nvnh_nvnTextureBuilderGetStorageSize(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnTextureBuilderGetStorageAlignment(const NVNtextureBuilder *): size_t, the driver's (read_storage). */
-uint64_t nvnh_nvnTextureBuilderGetStorageAlignment(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnTextureBuilderGetStorageAlignment(rl_ctx *c, const uint8_t *mem)
 {
     nvn_tex_desc d;
     uint64_t align = 0;
@@ -393,7 +394,7 @@ uint64_t nvnh_nvnTextureBuilderGetStorageAlignment(rl_ctx *c, uint8_t *mem)
  * device fields it reads. The host has no ZCull storage and keeps no layout of it, so a game that places the
  * storage gets the size the console's driver names.
  */
-uint64_t nvnh_nvnTextureBuilderGetZCullStorageSize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnTextureBuilderGetZCullStorageSize(rl_ctx *c, const uint8_t *mem)
 {
     uint64_t builder = c->x[0], fn = 0, size = 0;
     int rc = nvn_builder_device_fields(c, mem, builder);
@@ -418,7 +419,7 @@ uint64_t nvnh_nvnTextureBuilderGetZCullStorageSize(rl_ctx *c, uint8_t *mem)
  * initialization, and their driver getters that read the texture do not stay
  * driver code (nvn_driver_reads_texture).
  */
-static int driver_texture_init(rl_ctx *c, uint8_t *mem, uint64_t tex, uint64_t builder, bool *ok)
+static int driver_texture_init(rl_ctx *c, const uint8_t *mem, uint64_t tex, uint64_t builder, bool *ok)
 {
     uint64_t args[2] = { tex, builder }, init = 0, ret = 0;
     int rc = nvn_driver_lookup(c, mem, "nvnTextureInitialize", &init);
@@ -439,7 +440,7 @@ static int driver_texture_init(rl_ctx *c, uint8_t *mem, uint64_t tex, uint64_t b
  * NVNboolean. On NVN2 the driver's own initialization runs first and decides
  * the result (driver_texture_init); the layer then records the texture.
  */
-uint64_t nvnh_nvnTextureInitialize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnTextureInitialize(rl_ctx *c, const uint8_t *mem)
 {
     uint64_t tex = c->x[0], builder = c->x[1];
     static int stats_slot = -1;
@@ -486,7 +487,7 @@ uint64_t nvnh_nvnTextureInitialize(rl_ctx *c, uint8_t *mem)
  * and only the texture set's slots of it go (nvn_texset_texture_gone). Dropping it here stopped the game with
  * "is not a texture" at the first replay of such a command.
  */
-uint64_t nvnh_nvnTextureFinalize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnTextureFinalize(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     /* Queued replay reads texture ids as their registration snapshots hold them, which a finalize does not change
@@ -524,14 +525,13 @@ void nvn_view_settle_target(uint32_t generation, const uint8_t view[NVN_VIEW_BYT
         v->has_swizzle = false;
 }
 
-int nvn_view_read(rl_ctx *c, uint8_t *mem, const uint8_t view[NVN_VIEW_BYTES], nvn_view *out)
+int nvn_view_read(rl_ctx *c, const uint8_t *mem, const uint8_t view[NVN_VIEW_BYTES], nvn_view *out)
 {
     memset(out, 0, sizeof *out);
     nvn_vk_count_guest_call("nvn_view_read x6");
     uint64_t sp = c->sp, base = (sp - 64) & ~15ull;
     uint64_t v = base, o = base + NVN_VIEW_BYTES;
-    memcpy(mem + v, view, NVN_VIEW_BYTES);
-    nvn_wrote(mem, v, NVN_VIEW_BYTES);
+    nvn_copy(nvn_guest(mem), v, view, NVN_VIEW_BYTES);
     c->sp = base;
     static const char *const getters[] = { "nvnTextureViewGetLevels",  "nvnTextureViewGetLayers",
                                            "nvnTextureViewGetFormat",  "nvnTextureViewGetSwizzle",
@@ -540,8 +540,7 @@ int nvn_view_read(rl_ctx *c, uint8_t *mem, const uint8_t view[NVN_VIEW_BYTES], n
                     &out->has_swizzle, &out->has_ds_mode, &out->has_target };
     int rc = RL_OK;
     for (unsigned i = 0; i < 6 && rc == RL_OK; i++) {
-        memset(mem + o, 0, 16);
-        nvn_wrote(mem, o, 16);
+        nvn_fill(nvn_guest(mem), o, 0, 16);
         uint64_t args[5] = { v, o, o + 4, o + 8, o + 12 }, ret = 0;
         rc = nvn_driver_call(c, mem, getters[i], args, 5, &ret);
         if (rc != RL_OK)
@@ -703,15 +702,17 @@ static void sparse_layout(const nvn_tex_desc *d, uint32_t words[4])
 }
 
 /** @brief Answer from the recorded texture when the driver getter cannot be proved pure. Leave reserved bytes alone. */
-uint64_t nvnh_nvnTextureGetSparseTileLayout(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnTextureGetSparseTileLayout(rl_ctx *c, const uint8_t *mem)
 {
     nvn_tex_desc d;
     if (!tex_of(c, c->x[0], "nvnTextureGetSparseTileLayout", &d))
         return RL_PENDING;
     uint32_t words[4] = { 0 };
     sparse_layout(&d, words);
+    uint8_t layout[sizeof words];
     for (unsigned i = 0; i < 4; i++)
-        nvn_st32(mem, c->x[1] + 4 * i, words[i]);
+        rl_st32(layout, 4 * i, words[i]);
+    nvn_copy(nvn_guest(mem), c->x[1], layout, sizeof layout);
     return nvn_ret(c);
 }
 
@@ -721,19 +722,19 @@ uint64_t nvnh_nvnTextureGetSparseTileLayout(rl_ctx *c, uint8_t *mem)
  * the layer initializes itself, the driver's getter would read fields nothing wrote, so the layer answers with the
  * swizzle it read from the builder (the driver's NVN1 texture holds a copy of the builder's four words).
  */
-uint64_t nvnh_nvnTextureGetSwizzle(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnTextureGetSwizzle(rl_ctx *c, const uint8_t *mem)
 {
     nvn_tex_desc dd;
     const nvn_tex_desc *d = tex_of(c, c->x[0], "nvnTextureGetSwizzle", &dd) ? &dd : NULL;
     if (!d)
         return RL_PENDING;
     for (unsigned i = 0; i < 4; i++)
-        nvn_st32(mem, c->x[1 + i], d->swizzle[i]);
+        nvn_st32(nvn_guest(mem), c->x[1 + i], d->swizzle[i]);
     return nvn_ret(c);
 }
 
 /** @brief nvnTextureGetDepthStencilMode(const NVNtexture *): NVNdepthStencilMode, the builder's word as the driver's NVN1 texture holds it. */
-uint64_t nvnh_nvnTextureGetDepthStencilMode(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnTextureGetDepthStencilMode(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_tex_desc dd;
@@ -751,7 +752,7 @@ uint64_t nvnh_nvnTextureGetDepthStencilMode(rl_ctx *c, uint8_t *mem)
  * runs the driver's own builder function on a copy of them (inferred to be the same value, see
  * .work/s2-console-questions.md). Stops when the texture has no builder bytes or the build read no driver layout.
  */
-uint64_t nvnh_nvnTextureGetStorageClass(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnTextureGetStorageClass(rl_ctx *c, const uint8_t *mem)
 {
     nvn_texture *t = (nvn_texture *)nvn_obj_get(c->x[0], NVN_TEXTURE);
     if (!t)
@@ -759,8 +760,7 @@ uint64_t nvnh_nvnTextureGetStorageClass(rl_ctx *c, uint8_t *mem)
     if (!t->has_builder)
         return (uint64_t)rl_guest_fatal(c, "nvn", "nvnTextureGetStorageClass: the layer holds no builder for 0x%llx", (unsigned long long)c->x[0]);
     uint64_t sp = c->sp, copy = (sp - NVN_TEXTURE_BUILDER_BYTES) & ~15ull, cls = 0;
-    memcpy(mem + copy, t->builder, sizeof t->builder);
-    nvn_wrote(mem, copy, sizeof t->builder);
+    nvn_copy(nvn_guest(mem), copy, t->builder, sizeof t->builder);
     c->sp = copy;
     int rc = nvn_builder_storage_class(c, mem, copy, &cls);
     c->sp = sp;
@@ -782,7 +782,7 @@ uint64_t nvnh_nvnTextureGetStorageClass(rl_ctx *c, uint8_t *mem)
  * stride only reaches the driver's words of a linear texture, so it only counts there. (On NVN2 the driver's own
  * function stays, as its nvnTextureInitialize runs.)
  */
-uint64_t nvnh_nvnTextureCompare(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnTextureCompare(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_tex_desc ad, bd;
@@ -802,7 +802,7 @@ uint64_t nvnh_nvnTextureCompare(rl_ctx *c, uint8_t *mem)
  * NVN1 never ran the driver's texture initialization. Query its builder function on the saved bytes instead;
  * the game may already have reused the original builder. NVN2 normally gets the driver's getter directly.
  */
-uint64_t nvnh_nvnTextureGetZCullStorageSize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnTextureGetZCullStorageSize(rl_ctx *c, const uint8_t *mem)
 {
     uint64_t tex = c->x[0];
     nvn_texture *t = (nvn_texture *)nvn_obj_get(tex, NVN_TEXTURE);
@@ -822,8 +822,7 @@ uint64_t nvnh_nvnTextureGetZCullStorageSize(rl_ctx *c, uint8_t *mem)
         return (uint64_t)rl_guest_fatal(c, "nvn", "nvnTextureGetZCullStorageSize: no saved builder for 0x%llx",
                                         (unsigned long long)tex);
     uint64_t sp = c->sp, copy = (sp - sizeof t->builder) & ~15ull;
-    memcpy(mem + copy, t->builder, sizeof t->builder);
-    nvn_wrote(mem, copy, sizeof t->builder);
+    nvn_copy(nvn_guest(mem), copy, t->builder, sizeof t->builder);
     c->sp = copy;
     c->x[0] = copy;
     uint64_t result = nvnh_nvnTextureBuilderGetZCullStorageSize(c, mem);
@@ -843,25 +842,25 @@ static uint64_t tex_get(rl_ctx *c, int field)
     return nvn_ret(c);
 }
 
-uint64_t nvnh_nvnTextureGetWidth(rl_ctx *c, uint8_t *mem) { (void)mem; return tex_get(c, 0); }
-uint64_t nvnh_nvnTextureGetHeight(rl_ctx *c, uint8_t *mem) { (void)mem; return tex_get(c, 1); }
-uint64_t nvnh_nvnTextureGetDepth(rl_ctx *c, uint8_t *mem) { (void)mem; return tex_get(c, 2); }
-uint64_t nvnh_nvnTextureGetFormat(rl_ctx *c, uint8_t *mem) { (void)mem; return tex_get(c, 3); }
-uint64_t nvnh_nvnTextureGetTarget(rl_ctx *c, uint8_t *mem) { (void)mem; return tex_get(c, 4); }
-uint64_t nvnh_nvnTextureGetFlags(rl_ctx *c, uint8_t *mem) { (void)mem; return tex_get(c, 5); }
-uint64_t nvnh_nvnTextureGetStorageSize(rl_ctx *c, uint8_t *mem) { (void)mem; return tex_get(c, 6); }
-uint64_t nvnh_nvnTextureGetLevels(rl_ctx *c, uint8_t *mem) { (void)mem; return tex_get(c, 7); }
-uint64_t nvnh_nvnTextureGetMemoryPool(rl_ctx *c, uint8_t *mem) { (void)mem; return tex_get(c, 8); }
-uint64_t nvnh_nvnTextureGetMemoryOffset(rl_ctx *c, uint8_t *mem) { (void)mem; return tex_get(c, 9); }
-uint64_t nvnh_nvnTextureGetSamples(rl_ctx *c, uint8_t *mem) { (void)mem; return tex_get(c, 10); }
-uint64_t nvnh_nvnTextureGetStride(rl_ctx *c, uint8_t *mem) { (void)mem; return tex_get(c, 11); }
+uint64_t nvnh_nvnTextureGetWidth(rl_ctx *c, const uint8_t *mem) { (void)mem; return tex_get(c, 0); }
+uint64_t nvnh_nvnTextureGetHeight(rl_ctx *c, const uint8_t *mem) { (void)mem; return tex_get(c, 1); }
+uint64_t nvnh_nvnTextureGetDepth(rl_ctx *c, const uint8_t *mem) { (void)mem; return tex_get(c, 2); }
+uint64_t nvnh_nvnTextureGetFormat(rl_ctx *c, const uint8_t *mem) { (void)mem; return tex_get(c, 3); }
+uint64_t nvnh_nvnTextureGetTarget(rl_ctx *c, const uint8_t *mem) { (void)mem; return tex_get(c, 4); }
+uint64_t nvnh_nvnTextureGetFlags(rl_ctx *c, const uint8_t *mem) { (void)mem; return tex_get(c, 5); }
+uint64_t nvnh_nvnTextureGetStorageSize(rl_ctx *c, const uint8_t *mem) { (void)mem; return tex_get(c, 6); }
+uint64_t nvnh_nvnTextureGetLevels(rl_ctx *c, const uint8_t *mem) { (void)mem; return tex_get(c, 7); }
+uint64_t nvnh_nvnTextureGetMemoryPool(rl_ctx *c, const uint8_t *mem) { (void)mem; return tex_get(c, 8); }
+uint64_t nvnh_nvnTextureGetMemoryOffset(rl_ctx *c, const uint8_t *mem) { (void)mem; return tex_get(c, 9); }
+uint64_t nvnh_nvnTextureGetSamples(rl_ctx *c, const uint8_t *mem) { (void)mem; return tex_get(c, 10); }
+uint64_t nvnh_nvnTextureGetStride(rl_ctx *c, const uint8_t *mem) { (void)mem; return tex_get(c, 11); }
 
 /**
  * @brief nvnSamplerInitialize(NVNsampler *, const NVNsamplerBuilder *):
  * NVNboolean. The driver's own initialization fills the sampler object (its
  * getters read it back), and the layer keeps the builder's bytes.
  */
-uint64_t nvnh_nvnSamplerInitialize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnSamplerInitialize(rl_ctx *c, const uint8_t *mem)
 {
     uint64_t args[2] = { c->x[0], c->x[1] }, init = 0, ok = 0;
     /* replay reads a sampler through its registered id's address: only a sampler still there can change under it */
@@ -888,7 +887,7 @@ uint64_t nvnh_nvnSamplerInitialize(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief Register the same builder bytes SamplerInitialize saves, without creating a sampler object. */
-uint64_t nvnh_nvnSamplerPoolRegisterSamplerBuilder(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnSamplerPoolRegisterSamplerBuilder(rl_ctx *c, const uint8_t *mem)
 {
     return nvn_register_sampler(c, mem + c->x[2], 0);
 }
@@ -896,7 +895,7 @@ uint64_t nvnh_nvnSamplerPoolRegisterSamplerBuilder(rl_ctx *c, uint8_t *mem)
 /** @brief nvnSamplerFinalize(NVNsampler *). */
 static void sampler_free(void *arg) { nvn_obj_free(nvn_obj_get((uint64_t)(uintptr_t)arg, NVN_SAMPLER)); }
 
-uint64_t nvnh_nvnSamplerFinalize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnSamplerFinalize(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     if (!nvn_async_narrow_drains()) {
@@ -931,21 +930,21 @@ static uint64_t pool_init(rl_ctx *c, uint32_t kind)
 }
 
 /** @brief nvnTexturePoolInitialize(NVNtexturePool *, const NVNmemoryPool *, ptrdiff_t offset, int count): NVNboolean. */
-uint64_t nvnh_nvnTexturePoolInitialize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnTexturePoolInitialize(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     return pool_init(c, NVN_TEXTURE_POOL);
 }
 
 /** @brief nvnSamplerPoolInitialize(NVNsamplerPool *, const NVNmemoryPool *, ptrdiff_t offset, int count): NVNboolean. */
-uint64_t nvnh_nvnSamplerPoolInitialize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnSamplerPoolInitialize(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     return pool_init(c, NVN_SAMPLER_POOL);
 }
 
 /** @brief nvnTexturePoolFinalize(NVNtexturePool *). */
-uint64_t nvnh_nvnTexturePoolFinalize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnTexturePoolFinalize(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     discard_table(false, c->x[0]);
@@ -954,7 +953,7 @@ uint64_t nvnh_nvnTexturePoolFinalize(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnSamplerPoolFinalize(NVNsamplerPool *). */
-uint64_t nvnh_nvnSamplerPoolFinalize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnSamplerPoolFinalize(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     discard_table(true, c->x[0]);
@@ -976,14 +975,14 @@ static uint64_t pool_size(rl_ctx *c, uint32_t kind)
 }
 
 /** @brief nvnTexturePoolGetSize(const NVNtexturePool *): int, the descriptor count. */
-uint64_t nvnh_nvnTexturePoolGetSize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnTexturePoolGetSize(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     return pool_size(c, NVN_TEXTURE_POOL);
 }
 
 /** @brief nvnSamplerPoolGetSize(const NVNsamplerPool *): int, the descriptor count. */
-uint64_t nvnh_nvnSamplerPoolGetSize(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnSamplerPoolGetSize(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     return pool_size(c, NVN_SAMPLER_POOL);
@@ -1002,28 +1001,28 @@ static uint64_t pool_field(rl_ctx *c, uint32_t kind, bool offset)
 }
 
 /** @brief nvnTexturePoolGetMemoryPool(const NVNtexturePool *). */
-uint64_t nvnh_nvnTexturePoolGetMemoryPool(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnTexturePoolGetMemoryPool(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     return pool_field(c, NVN_TEXTURE_POOL, false);
 }
 
 /** @brief nvnTexturePoolGetMemoryOffset(const NVNtexturePool *). */
-uint64_t nvnh_nvnTexturePoolGetMemoryOffset(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnTexturePoolGetMemoryOffset(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     return pool_field(c, NVN_TEXTURE_POOL, true);
 }
 
 /** @brief nvnSamplerPoolGetMemoryPool(const NVNsamplerPool *). */
-uint64_t nvnh_nvnSamplerPoolGetMemoryPool(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnSamplerPoolGetMemoryPool(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     return pool_field(c, NVN_SAMPLER_POOL, false);
 }
 
 /** @brief nvnSamplerPoolGetMemoryOffset(const NVNsamplerPool *). */
-uint64_t nvnh_nvnSamplerPoolGetMemoryOffset(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnSamplerPoolGetMemoryOffset(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     return pool_field(c, NVN_SAMPLER_POOL, true);
@@ -1378,7 +1377,7 @@ static bool reg_queued_on(void)
  * ones read it as written, as when the game's thread waited for the render thread to be idle first. With nothing
  * queued it applies at once. The game's thread goes on without waiting for the item.
  */
-static uint64_t register_texture(rl_ctx *c, uint8_t *mem, bool image)
+static uint64_t register_texture(rl_ctx *c, const uint8_t *mem, bool image)
 {
     reg_job j = { .pool = c->x[0], .id = (uint32_t)c->x[1], .image = image, .tex = c->x[2] };
     /* the console's register copies the texture's descriptor into the pool entry: a later finalize or initialize of
@@ -1450,13 +1449,13 @@ bool nvn_sampler_registered(uint32_t id, uint8_t out[128])
 }
 
 /** @brief nvnTexturePoolRegisterTexture(const NVNtexturePool *, int id, const NVNtexture *, const NVNtextureView *). */
-uint64_t nvnh_nvnTexturePoolRegisterTexture(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnTexturePoolRegisterTexture(rl_ctx *c, const uint8_t *mem)
 {
     return register_texture(c, mem, false);
 }
 
 /** @brief nvnTexturePoolRegisterImage(const NVNtexturePool *, int id, const NVNtexture *, const NVNtextureView *). */
-uint64_t nvnh_nvnTexturePoolRegisterImage(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnTexturePoolRegisterImage(rl_ctx *c, const uint8_t *mem)
 {
     return register_texture(c, mem, true);
 }
@@ -1534,7 +1533,7 @@ static void sampler_reg_run(void *arg)
 }
 
 /** @brief nvnSamplerPoolRegisterSampler(const NVNsamplerPool *, int id, const NVNsampler *). */
-uint64_t nvnh_nvnSamplerPoolRegisterSampler(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnSamplerPoolRegisterSampler(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     sampler_reg_job j = { .pool = c->x[0], .id = (uint32_t)c->x[1] };
@@ -1564,7 +1563,7 @@ uint64_t nvnh_nvnSamplerPoolRegisterSampler(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief The first level and layer a texture view selects (0 and 0 for no view), read through the driver's getters. */
-static int view_base(rl_ctx *c, uint8_t *mem, uint64_t view, uint32_t *level, uint32_t *layer)
+static int view_base(rl_ctx *c, const uint8_t *mem, uint64_t view, uint32_t *level, uint32_t *layer)
 {
     *level = *layer = 0;
     if (!view)
@@ -1585,7 +1584,7 @@ static int view_base(rl_ctx *c, uint8_t *mem, uint64_t view, uint32_t *level, ui
     return rc;
 }
 
-static uint64_t texels(rl_ctx *c, uint8_t *mem, bool write, const char *proc)
+static uint64_t texels(rl_ctx *c, const uint8_t *mem, bool write, const char *proc)
 {
     nvn_tex_desc dd;
     const nvn_tex_desc *d = nvn_texture_desc(c->x[0], &dd) ? &dd : NULL;
@@ -1599,35 +1598,35 @@ static uint64_t texels(rl_ctx *c, uint8_t *mem, bool write, const char *proc)
     nvn_region r;
     memcpy(&r, mem + region, sizeof r);
     uint64_t storage = nvn_tex_storage(d);
-    if (!storage || !nvn_tex_copy(d, mem + storage, level, layer, &r, mem + data, write))
+    if (!storage || !nvn_tex_guest_transfer(d, mem, storage, level, layer, &r, data, write))
         return (uint64_t)rl_guest_fatal(c, "nvn", "%s: region %d,%d,%d %dx%dx%d of level %u layer %u is outside texture 0x%llx",
                                         proc, r.x, r.y, r.z, r.width, r.height, r.depth, level, layer,
                                         (unsigned long long)c->x[0]);
     uint32_t bpb = 0, bw = 1, bh = 1;
-    if (write)
-        nvn_wrote(mem, storage, d->size);
-    else if (nvn_tex_format(d->format, &bpb, &bw, &bh))
-        nvn_wrote(mem, data,
+    if (write) {
+        nvn_mark_dirty(nvn_guest(mem), storage, d->size);
+    } else if (nvn_tex_format(d->format, &bpb, &bw, &bh))
+        nvn_mark_dirty(nvn_guest(mem), data,
                   (uint64_t)(((uint32_t)r.width + bw - 1) / bw) * (((uint32_t)r.height + bh - 1) / bh) * bpb *
                       (uint32_t)r.depth);
     return nvn_ret(c);
 }
 
 /** @brief nvnTextureWriteTexels(const NVNtexture *, const NVNtextureView *, const NVNcopyRegion *, const void *data). */
-uint64_t nvnh_nvnTextureWriteTexels(rl_ctx *c, uint8_t *mem) { return texels(c, mem, true, "nvnTextureWriteTexels"); }
+uint64_t nvnh_nvnTextureWriteTexels(rl_ctx *c, const uint8_t *mem) { return texels(c, mem, true, "nvnTextureWriteTexels"); }
 
 /** @brief nvnTextureReadTexels(const NVNtexture *, const NVNtextureView *, const NVNcopyRegion *, void *data). */
-uint64_t nvnh_nvnTextureReadTexels(rl_ctx *c, uint8_t *mem) { return texels(c, mem, false, "nvnTextureReadTexels"); }
+uint64_t nvnh_nvnTextureReadTexels(rl_ctx *c, const uint8_t *mem) { return texels(c, mem, false, "nvnTextureReadTexels"); }
 
 /** @brief nvnTextureFlushTexels(const NVNtexture *, const NVNtextureView *, const NVNcopyRegion *): the storage is guest memory. */
-uint64_t nvnh_nvnTextureFlushTexels(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnTextureFlushTexels(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     return nvn_ret(c);
 }
 
 /** @brief nvnTextureInvalidateTexels(const NVNtexture *, const NVNtextureView *, const NVNcopyRegion *). */
-uint64_t nvnh_nvnTextureInvalidateTexels(rl_ctx *c, uint8_t *mem)
+uint64_t nvnh_nvnTextureInvalidateTexels(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     return nvn_ret(c);

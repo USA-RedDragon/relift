@@ -1,3 +1,4 @@
+#include "nvn_memory.h"
 /**
  * @file nvn_counters.c
  * @brief NVN GPU counters on the host device.
@@ -31,6 +32,7 @@
 #include "nvn_cond_spv.h"
 #include <relift/thread_name.h>
 #include "nvn_capture.h"
+#include "nvn_async.h"
 #include "nvn_vk.h"
 #include "vkdev.h"
 
@@ -116,6 +118,8 @@ typedef struct event {
     uint32_t immediate;
     /** @brief A report, not a reset; and whether its counter had been reset when it was recorded. */
     bool report, valid;
+    uint16_t skip; /* bytes superseded by later writes, protected by rq.mu */
+    uint64_t probe_gpu; /* unique pool alias at dispatch, not a lookup from the reports thread */
     /** @brief The take the replay that recorded it read as (RELIFT_NVN_REPLAY_WRITES: its write's place). */
     uint64_t take;
 } event;
@@ -128,9 +132,16 @@ typedef struct event {
 static struct rslot {
     VkQueryPool pool;
     event ev[EVENTS];
+    /* Lazy coherent address readback; reused only after this slot's completion. */
+    staging addresses;
+    struct { uint64_t delta; uint32_t before; } probe[64];
+    uint32_t nprobe;
+    /* Recorder-owned bounds; stale after completion is harmless. Reject unrelated
+     * uniform updates before taking rq.mu or walking the event lists. */
+    uint64_t report_lo, report_hi;
     uint32_t n;
     /** @brief The batch's timeline value and whether its completion is queued, being done (claimed) or done. */
-    uint64_t value;
+    uint64_t value, seq;
     bool queued, claimed, done;
     /** @brief The batch's calibrated pair (nvn_vk_calibrate), read when it was submitted; cal false without one. */
     bool cal;
@@ -139,15 +150,15 @@ static struct rslot {
     uint64_t last_ts[EVENTS];
 } rps[NVN_SLOTS];
 
-/** @brief What the slots share: the reports thread, its lock, and guest memory. */
+/** @brief What the slots share: the reports thread and its lock. */
 static struct {
     bool failed, started;
+    const event *publishing; /* only one completion walks at a time */
     /** @brief Test seam: the reports thread leaves queued completions alone (a wait still completes them). */
     bool hold;
     pthread_mutex_t mu;
     pthread_cond_t cv;
     pthread_t thread;
-    uint8_t *mem;
 } rq = { .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER };
 
 /**
@@ -213,6 +224,25 @@ static void accumulate(uint32_t sl, const uint64_t *occ, const uint64_t (*stats)
  */
 static uint64_t uncal_floor;
 
+/** Publish only surviving bytes. Keep naturally aligned 64/32-bit stores for intact
+ * payloads and words; a byte-sized CPU update or R8 copy must not discard its neighbors. */
+static void publish_half(const event *e, unsigned first, uint64_t value, unsigned skip)
+{
+    unsigned live = (~skip >> first) & 0xffu;
+    while (live) {
+        unsigned i = (unsigned)__builtin_ctz(live);
+        unsigned n = live == 255 ? 8 : !(i % 4) && ((live >> i) & 15) == 15 ? 4 : 1;
+        uint64_t addr = e->addr + first + i, data = value >> (8 * i);
+        if (nvn_replay_writes_on()) {
+            nvn_rw_seg seg = { addr, n, (const uint8_t *)&data };
+            nvn_replay_writev_at(NVN_RW_REPORT_GPU, e->take, (nvn_guest_view){ 0 }, &seg, 1);
+        } else {
+            nvn_publish((nvn_guest_view){ 0 }, addr, n, data, 0);
+        }
+        live &= ~(((1u << n) - 1) << i);
+    }
+}
+
 /**
  * @brief The completion's work on read-back results: the events in stream order, each draw's queries added to its
  * queue's counters before the events after it, a counter zeroed at its reset, and each report's value and time
@@ -245,18 +275,39 @@ static void walk(uint32_t s, const uint64_t *occ, const uint64_t (*stats)[STATS]
             when = when < uncal_floor ? uncal_floor : when;
             uncal_floor = when;
         }
-        if (nvn_replay_writes_on()) {
-            /* the value before the time, as the stores below order them */
-            uint64_t ticks = nvn_gpu_ticks(when);
-            nvn_rw_seg v = { e->addr, 8, (const uint8_t *)&value }, t = { e->addr + 8, 8, (const uint8_t *)&ticks };
-            nvn_replay_writev_at(NVN_RW_REPORT_GPU, e->take, rq.mem, &v, 1);
-            __atomic_thread_fence(__ATOMIC_RELEASE);
-            nvn_replay_writev_at(NVN_RW_REPORT_GPU, e->take, rq.mem, &t, 1);
-        } else {
-            __atomic_store_n((uint64_t *)(rq.mem + e->addr), value, __ATOMIC_RELAXED);
-            __atomic_store_n((uint64_t *)(rq.mem + e->addr + 8), nvn_gpu_ticks(when), __ATOMIC_RELEASE);
-            nvn_wrote(rq.mem, e->addr, 16);
+        pthread_mutex_lock(&rq.mu);
+        rq.publishing = e;
+        unsigned skip = e->skip;
+        /* The address was sampled by the GPU at dispatch, not guessed from the
+         * CPU copy. A redirect wins only its actual word, and only over reports
+         * already in the stream at that point. */
+        for (uint32_t j = 0; j < rps[s].nprobe; j++) {
+            if (i >= rps[s].probe[j].before)
+                continue;
+            uint64_t gpu = rl_ld64(rps[s].addresses.map, 8 * j) + rps[s].probe[j].delta;
+            uint64_t off = gpu - e->probe_gpu;
+            if (off <= 12)
+                skip |= 15u << off;
         }
+        pthread_mutex_unlock(&rq.mu);
+        uint64_t ticks = nvn_gpu_ticks(when);
+        if (skip) {
+            publish_half(e, 0, value, skip);
+            __atomic_thread_fence(__ATOMIC_RELEASE);
+            publish_half(e, 8, ticks, skip);
+        } else if (nvn_replay_writes_on()) {
+            uint8_t record[16];
+            rl_st64(record, 0, value);
+            rl_st64(record, 8, ticks);
+            nvn_rw_seg seg = { e->addr, sizeof record, record };
+            nvn_replay_writev_at(NVN_RW_REPORT_GPU, e->take, (nvn_guest_view){ 0 }, &seg, 1);
+        } else {
+            nvn_publish((nvn_guest_view){ 0 }, e->addr, 16, value, ticks);
+        }
+        pthread_mutex_lock(&rq.mu);
+        rq.publishing = NULL;
+        pthread_cond_broadcast(&rq.cv);
+        pthread_mutex_unlock(&rq.mu);
         uint64_t what[6] = { e->addr, e->type, value, e->valid, nvn_gpu_ticks(when), nvn_gpu_ticks(seen) };
         nvn_trace_order("report", "counter report written", 0, 0, 0, what, 6, 0, true);
     }
@@ -319,7 +370,6 @@ static void complete(uint32_t s)
     if (stamped)
         VK(vkResetQueryPool)(g.dev, rps[s].pool, 0, n + 1);
     qs[s].pending = 0;
-    rps[s].n = 0;
     cdev.used[s] = 0;
     if (cdev.last.slot == s)
         cdev.last.valid = false;
@@ -339,6 +389,10 @@ static void claim_or_wait(uint32_t s)
         pthread_mutex_unlock(&rq.mu);
         complete(s);
         pthread_mutex_lock(&rq.mu);
+        /* Keep the event list alive until publication finishes. Readers under rq.mu can then
+         * check exact report ranges even while another thread owns this completion. */
+        rps[s].n = rps[s].nprobe = 0;
+        __atomic_store_n(&rps[s].report_hi, 0, __ATOMIC_RELEASE);
         rps[s].done = true;
         pthread_cond_broadcast(&rq.cv);
     }
@@ -461,7 +515,6 @@ static bool deferrable(replay *r)
         }
         VK(vkResetQueryPool)(g.dev, rps[rec].pool, 0, EVENTS + 1);
     }
-    rq.mem = r->mem;
     if (!rq.started && g.timeline_ok && !hos_fixed()) {
         if (pthread_create(&rq.thread, NULL, reports_main, NULL) != 0) {
             rq.failed = true;
@@ -499,7 +552,21 @@ static void add_event(event e)
     VK(vkCmdWriteTimestamp)(g.cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, rps[rec].pool, rps[rec].n);
     e.slot = qs[rec].pending;
     e.take = nvn_capture_replay_take();
+    if (e.report)
+        nvn_notify_write(e.addr, 16, NVN_WRITE_REPORT, NULL);
+    pthread_mutex_lock(&rq.mu);
+    if (!rps[rec].n) {
+        __atomic_store_n(&rps[rec].report_lo, UINT64_MAX, __ATOMIC_RELEASE);
+        __atomic_store_n(&rps[rec].report_hi, 0, __ATOMIC_RELEASE);
+    }
+    if (e.report) {
+        if (e.addr < rps[rec].report_lo)
+            __atomic_store_n(&rps[rec].report_lo, e.addr, __ATOMIC_RELEASE);
+        if (e.addr + 16 > rps[rec].report_hi)
+            __atomic_store_n(&rps[rec].report_hi, e.addr + 16, __ATOMIC_RELEASE);
+    }
     rps[rec].ev[rps[rec].n++] = e;
+    pthread_mutex_unlock(&rq.mu);
     /* A later report over the address of the last device predicate's counter: that predicate no longer holds. */
     if (e.report && cdev.last.valid && e.addr < cdev.last.at + 8 && cdev.last.at < e.addr + 16)
         cdev.last.valid = false;
@@ -603,6 +670,7 @@ void nvn_counters_submitted(uint64_t value)
     rps[rec].cal_gpu = cg;
     rps[rec].cal_ns = cn;
     rps[rec].value = value;
+    rps[rec].seq = nvn_vk_submitted() + 1;
     rps[rec].queued = true;
     rps[rec].claimed = false;
     rps[rec].done = false;
@@ -627,12 +695,253 @@ uint32_t nvn_counters_reports_pending(void) { return rps[rec].n; }
 void nvn_counters_abandon(void)
 {
     pthread_mutex_lock(&rq.mu);
-    rps[rec].n = 0;
+    rps[rec].n = rps[rec].nprobe = 0;
+    __atomic_store_n(&rps[rec].report_hi, 0, __ATOMIC_RELEASE);
     rps[rec].queued = false;
     rps[rec].claimed = false;
     rps[rec].done = false;
     qs[rec].pending = 0;
     pthread_mutex_unlock(&rq.mu);
+}
+
+/** The live byte mask of a 16-byte report. rq.mu held. */
+static unsigned report_bytes(const event *e, uint64_t guest, uint64_t size)
+{
+    if (!e->report || guest >= e->addr + 16 || e->addr >= guest + size)
+        return 0;
+    unsigned first = guest > e->addr ? (unsigned)(guest - e->addr) : 0;
+    unsigned end = guest + size < e->addr + 16 ? (unsigned)(guest + size - e->addr) : 16;
+    return ((1u << end) - (1u << first)) & ~e->skip;
+}
+
+void nvn_counters_overwrite(uint64_t guest, uint64_t size)
+{
+    /* Mapped flushes may run alongside replay. Unrelated writes need no lock. */
+    uint32_t first = 0;
+    while (first < NVN_SLOTS && (guest >= __atomic_load_n(&rps[first].report_hi, __ATOMIC_ACQUIRE) ||
+                                 guest + size <= __atomic_load_n(&rps[first].report_lo, __ATOMIC_ACQUIRE)))
+        first++;
+    if (first == NVN_SLOTS)
+        return;
+    pthread_mutex_lock(&rq.mu);
+    /* A publisher that took its mask already must finish this one store. Never wait
+     * for a query, a device fence, or the completion of an unrelated report. */
+    while (rq.publishing && report_bytes(rq.publishing, guest, size))
+        pthread_cond_wait(&rq.cv, &rq.mu);
+    for (uint32_t s = first; s < NVN_SLOTS; s++) {
+        if (guest >= rps[s].report_hi || guest + size <= rps[s].report_lo ||
+            (s != rec && (!rps[s].queued || rps[s].done)))
+            continue;
+        for (uint32_t i = 0; i < rps[s].n; i++) {
+            event *e = &rps[s].ev[i];
+            e->skip |= report_bytes(e, guest, size);
+        }
+    }
+    pthread_mutex_unlock(&rq.mu);
+}
+
+/** Pending address probes prevent forwarding a value that might have been overwritten. */
+static bool probed(uint32_t s, uint32_t i)
+{
+    return rps[s].nprobe && i < rps[s].probe[rps[s].nprobe - 1].before;
+}
+
+/** The immediate is final also for a counter reset with no intervening draw queries. */
+static bool payload_known(uint32_t s, uint32_t i)
+{
+    if (probed(s, i))
+        return false;
+    const event *e = &rps[s].ev[i];
+    if (e->type == 0 || e->type == NVN_COUNTER_TIMESTAMP_TOP || e->type >= NVN_COUNTERS || !e->valid)
+        return true;
+    for (uint32_t j = i; j-- > 0;)
+        if (!rps[s].ev[j].report && rps[s].ev[j].st == e->st && rps[s].ev[j].type == e->type)
+            return rps[s].ev[j].slot == e->slot;
+    return false;
+}
+
+/** Enqueue masks earlier reports too, so at most one event owns each byte. Only
+ * unknown bytes actually consumed by this read can force their producer to run. */
+bool nvn_counters_forward(replay *r, uint64_t guest, unsigned n, uint8_t *dst, unsigned *mask)
+{
+    uint64_t through = 0;
+    *mask = 0;
+    if (n > 16)
+        return false;
+    pthread_mutex_lock(&rq.mu);
+    for (uint32_t s = 0; s < NVN_SLOTS; s++) {
+        if (s != rec && (!rps[s].queued || rps[s].done))
+            continue;
+        uint64_t seq = rps[s].queued ? rps[s].seq : UINT64_MAX;
+        for (uint32_t i = 0; i < rps[s].n; i++) {
+            const event *e = &rps[s].ev[i];
+            unsigned live = report_bytes(e, guest, n);
+            if (!live)
+                continue;
+            unsigned known = payload_known(s, i) ? live & 255u : 0;
+            if (known != live && seq > through)
+                through = seq;
+            for (; known; known &= known - 1) {
+                unsigned j = (unsigned)__builtin_ctz(known), k = (unsigned)(e->addr + j - guest);
+                dst[k] = (uint8_t)((uint64_t)e->immediate >> (8 * j));
+                *mask |= 1u << k;
+            }
+        }
+    }
+    pthread_mutex_unlock(&rq.mu);
+    if (through == UINT64_MAX) {
+        if (!nvn_vk_submit(r))
+            return false;
+        through = nvn_vk_submitted();
+    }
+    return !through || nvn_vk_settle_through(through);
+}
+
+/** Supply entire words for a device counter read. A mixed word reads just the
+ * missing bytes; a whole unreported word stays a device-to-device copy. */
+bool nvn_counters_read_words(replay *r, uint64_t guest, unsigned n, uint32_t *words, unsigned *mask)
+{
+    unsigned bytes;
+    uint8_t *dst = (uint8_t *)words;
+    *mask = 0;
+    if (n > 4 || !nvn_counters_forward(r, guest, 4 * n, dst, &bytes))
+        return false;
+    for (unsigned i = 0; i < n; i++) {
+        if (!(bytes & (15u << (4 * i))))
+            continue;
+        *mask |= 1u << i;
+        for (unsigned j = 4 * i; j < 4 * i + 4; j++) {
+            if (bytes & (1u << j))
+                continue;
+            if (!nvn_vk_reading_guest(guest + j, 1))
+                return false;
+            dst[j] = *nvn_rd("report neighbor", r->mem, guest + j, 1);
+        }
+    }
+    return true;
+}
+
+/** A submitted producer may publish independently. Attach probes only to the
+ * recording slot, with a single complete GPU mapping per report. Otherwise use
+ * the ordinary overlap path. Do not hold rq.mu over pool or device operations. */
+bool nvn_counters_probe_prepare(nvn_store_probe *p, uint64_t addr, uint64_t delta)
+{
+    struct rslot *s = &rps[rec];
+    for (uint32_t i = 0; i < NVN_SLOTS; i++)
+        if (i != rec && __atomic_load_n(&rps[i].report_hi, __ATOMIC_ACQUIRE))
+            return false;
+    void *buf;
+    uint64_t off;
+    if (!s->n || s->nprobe == sizeof s->probe / sizeof s->probe[0] || !nvn_guest_buffer(addr, 8, &buf, &off) || off % 4)
+        return false;
+    for (uint32_t i = 0; i < s->n; i++) {
+        event *e = &s->ev[i];
+        if (!e->report || probed(rec, i))
+            continue;
+        uint64_t lo, hi, last;
+        if (nvn_pool_gpu_spans(e->addr, e->addr + 16, &lo, &hi, 1, &last) != 1 || hi - lo != 16)
+            return false;
+        e->probe_gpu = lo;
+    }
+    if (!s->addresses.buf && !nvn_vk_readback_new(&s->addresses, 8 * (sizeof s->probe / sizeof s->probe[0])))
+        return false;
+    *p = (nvn_store_probe){ .buf = (VkBuffer)buf, .off = off, .delta = delta, .batch = nvn_vk_submitted() };
+    return true;
+}
+
+bool nvn_counters_probe_record(replay *r, const nvn_store_probe *p)
+{
+    if (!p->buf)
+        return true;
+    /* Staging may have split the batch. Its reports must finish before this dispatch. */
+    if (p->batch != nvn_vk_submitted())
+        return nvn_vk_settle_through(p->batch + 1);
+    if (!nvn_vk_begin(r))
+        return false;
+    struct rslot *s = &rps[rec];
+    VkBufferCopy copy = { p->off, 8 * s->nprobe, 8 };
+    nvn_vk_barrier(g.cb);
+    VK(vkCmdCopyBuffer)(g.cb, p->buf, s->addresses.buf, 1, &copy);
+    nvn_vk_barrier(g.cb);
+    pthread_mutex_lock(&rq.mu);
+    s->probe[s->nprobe].delta = p->delta;
+    s->probe[s->nprobe++].before = s->n;
+    pthread_mutex_unlock(&rq.mu);
+    return true;
+}
+
+bool nvn_counters_have_reports(void)
+{
+    for (uint32_t s = 0; s < NVN_SLOTS; s++)
+        if (__atomic_load_n(&rps[s].report_hi, __ATOMIC_ACQUIRE))
+            return true;
+    return false;
+}
+
+/** A shader range is a bound, not a coverage mask. Transfer a live report word
+ * to the command stream before the shader, so the device itself reconciles the
+ * result: even a conditional, partial or same-value store leaves exactly the
+ * right bytes for the ordinary direct/mirror readback. Never clear a reservation
+ * for a binding alone. No reports recorded after this draw are in the list yet.
+ *
+ * Query values, calibrated timestamps and mixed words cannot be encoded as
+ * immediate GPU updates. Only on such an intersection finish the producer first,
+ * before staging the draw (which also refreshes its mirror inputs). */
+bool nvn_counters_store_span(replay *r, uint64_t guest, uint64_t size, uint32_t stride, uint32_t extent)
+{
+    if (!size)
+        return true;
+    for (;;) {
+        uint64_t addr = 0, through = 0;
+        uint32_t value = 0;
+        bool seed = false;
+        pthread_mutex_lock(&rq.mu);
+        for (uint32_t s = 0; s < NVN_SLOTS && !through; s++) {
+            if (guest >= rps[s].report_hi || guest + size <= rps[s].report_lo ||
+                (s != rec && (!rps[s].queued || rps[s].done)))
+                continue;
+            for (uint32_t i = 0; i < rps[s].n; i++) {
+                const event *e = &rps[s].ev[i];
+                unsigned live = report_bytes(e, guest, size);
+                /* An XFB stride includes padding, not a store of every byte. */
+                if (stride && extent && extent < stride)
+                    for (unsigned bits = live; bits; bits &= bits - 1) {
+                        unsigned j = (unsigned)__builtin_ctz(bits);
+                        if ((e->addr + j - guest) % stride >= extent)
+                            live &= ~(1u << j);
+                    }
+                if (!live)
+                    continue;
+                through = rps[s].queued ? rps[s].seq : UINT64_MAX;
+                unsigned off = (unsigned)__builtin_ctz(live) & ~3u;
+                addr = e->addr + off;
+                seed = !(live & 0xff00) && !(e->skip & (15u << off)) && payload_known(s, i);
+                value = off ? 0 : e->immediate;
+                break;
+            }
+        }
+        pthread_mutex_unlock(&rq.mu);
+        if (!through)
+            return true;
+        void *buf;
+        uint64_t offset;
+        if (!seed || nvn_replay_writes_on() || !nvn_guest_buffer(addr, 4, &buf, &offset) || offset % 4) {
+            if (through == UINT64_MAX)
+                return nvn_vk_flush(r);
+            if (!nvn_vk_settle_through(through))
+                return false;
+            continue;
+        }
+        bool mirror = nvn_mirror_buffer(buf);
+        if ((mirror && !nvn_mirror_sync(r, false)) || !nvn_vk_begin(r))
+            return false;
+        nvn_vk_barrier(g.cb);
+        VK(vkCmdUpdateBuffer)(g.cb, (VkBuffer)buf, offset, 4, &value);
+        nvn_vk_barrier(g.cb);
+        if (mirror)
+            nvn_mirror_written_guest(addr, 4);
+        nvn_notify_write(addr, 4, NVN_WRITE_DEVICE, NULL);
+    }
 }
 
 bool nvn_counters_report_due(uint64_t guest, uint64_t size)
@@ -643,17 +952,11 @@ bool nvn_counters_report_due(uint64_t guest, uint64_t size)
         return false;
     pthread_mutex_lock(&rq.mu);
     for (uint32_t s = 0; s < NVN_SLOTS && !due; s++) {
-        /* The slot recorded into holds reports not yet submitted; another slot's count only while its completion is
-         * still to run (complete clears n once it wrote them). */
+        /* Include the recording slot and unpublished reports, even during completion. */
         if (s != rec && (!rps[s].queued || rps[s].done))
             continue;
-        /* A completion running now changes the list it reads; count it as due. */
-        if (s != rec && rps[s].claimed) {
-            due = true;
-            break;
-        }
         for (uint32_t i = 0; i < rps[s].n && i < EVENTS && !due; i++)
-            due = rps[s].ev[i].report && rps[s].ev[i].addr < guest + size && guest < rps[s].ev[i].addr + 16;
+            due = report_bytes(&rps[s].ev[i], guest, size) != 0;
     }
     pthread_mutex_unlock(&rq.mu);
     return due;
@@ -680,21 +983,14 @@ int nvn_counters_known(uint64_t guest, uint64_t *value)
         uint32_t s = order[o];
         for (uint32_t i = 0; i < rps[s].n; i++) {
             const event *e = &rps[s].ev[i];
-            if (!e->report || e->addr >= guest + 8 || guest >= e->addr + 16)
+            if (!report_bytes(e, guest, 8))
                 continue;
-            if (e->addr != guest) {
+            if (e->addr != guest || (e->skip & 255)) {
                 /* A report over part of the word, or whose time word is this one: not a value known now. */
                 out = -1;
                 continue;
             }
-            bool fixed = e->type == 0 || e->type == NVN_COUNTER_TIMESTAMP_TOP || e->type >= NVN_COUNTERS || !e->valid;
-            if (!fixed)
-                for (uint32_t j = i; j-- > 0;)
-                    if (!rps[s].ev[j].report && rps[s].ev[j].st == e->st && rps[s].ev[j].type == e->type) {
-                        /* Reset in the same batch with no draw's queries since: the completion writes 0. */
-                        fixed = rps[s].ev[j].slot == e->slot;
-                        break;
-                    }
+            bool fixed = payload_known(s, i);
             *value = e->immediate;
             out = fixed ? 1 : -1;
         }
@@ -714,7 +1010,7 @@ int nvn_counters_pending_report(uint64_t guest, uint32_t *type, int32_t *slots)
             continue;
         for (uint32_t i = 0; i < rps[s].n; i++) {
             const event *e = &rps[s].ev[i];
-            if (!e->report || e->addr != guest)
+            if (!e->report || e->addr != guest || (e->skip & 255) || probed(s, i))
                 continue;
             found = 1;
             *type = e->type;
@@ -730,7 +1026,12 @@ int nvn_counters_pending_report(uint64_t guest, uint32_t *type, int32_t *slots)
     return found;
 }
 
-void nvn_counters_slot(uint32_t slot) { rec = slot; }
+void nvn_counters_slot(uint32_t slot)
+{
+    pthread_mutex_lock(&rq.mu);
+    rec = slot;
+    pthread_mutex_unlock(&rq.mu);
+}
 
 void nvn_counters_batch_begin(VkCommandBuffer cb)
 {
@@ -743,23 +1044,29 @@ void nvn_counters_batch_begin(VkCommandBuffer cb)
     qs[rec].dirty = 0;
 }
 
-/** @brief A report's value and time at at, written at the report's place in the stream. */
-static void report_write(replay *r, uint64_t at, uint64_t value)
+/** @brief One logical CPU write at the already resolved VM address. */
+static void report_write(uint64_t at, uint64_t value)
 {
-    if (nvn_replay_writes_on()) {
-        uint8_t b[16];
-        rl_st64(b, 0, value);
-        rl_st64(b, 8, nvn_gpu_ticks(rl_guest_clock_ns()));
-        nvn_replay_write(NVN_RW_REPORT, r->mem, at, b, sizeof b);
-        return;
-    }
-    nvn_st64(r->mem, at, value);
-    nvn_st64(r->mem, at + 8, nvn_gpu_ticks(rl_guest_clock_ns()));
+    uint8_t b[16];
+    rl_st64(b, 0, value);
+    rl_st64(b, 8, nvn_gpu_ticks(rl_guest_clock_ns()));
+    if (nvn_replay_writes_on())
+        nvn_replay_write(NVN_RW_REPORT, (nvn_guest_view){ 0 }, at, b, sizeof b);
+    else
+        nvn_copy((nvn_guest_view){ 0 }, at, b, sizeof b);
 }
 
 /** @brief Queue one four-word report or, without timestamp queries, write it after the preceding work. */
 static int emit_report(replay *r, event e, bool counted)
 {
+    /* Resolve before any reservation, including the skip mask of older reports.
+     * All queued ranges and both publication paths use this absolute address. */
+    if (!nvn_guest_range(nvn_guest(r->mem), e.addr, 16, &e.addr))
+        return RL_OK;
+    if (e.type == NVN_COUNTER_SAMPLES_PASSED && occ_cpu()) {
+        report_write(e.addr, occ_value());
+        return RL_OK;
+    }
     if (e.addr % 8 == 0 && (!counted || pools()) && deferrable(r)) {
         add_event(e);
         if (hos_fixed() && !nvn_vk_flush(r))
@@ -775,7 +1082,7 @@ static int emit_report(replay *r, event e, bool counted)
     }
     if (!nvn_vk_flush(r))
         return nvn_vk_stop(r, "the host device failed a submit");
-    report_write(r, e.addr, value);
+    report_write(e.addr, value);
     return RL_OK;
 }
 
@@ -820,10 +1127,6 @@ int nvn_counters_report(replay *r, uint32_t type, uint64_t addr)
                                type);
     }
     uint64_t at = nvn_gpu_guest(addr);
-    if (type == NVN_COUNTER_SAMPLES_PASSED && occ_cpu()) {
-        report_write(r, at, occ_value());
-        return RL_OK;
-    }
     event e = { .st = st, .addr = at, .type = type, .report = true, .valid = (st->counter_valid >> type & 1u) != 0 };
     return emit_report(r, e, counted);
 }
@@ -912,14 +1215,14 @@ void nvn_counters_end(uint32_t slot) { (void)slot; }
 int nvn_counters_stamp_check(replay *r)
 {
     static uint8_t mem[64];
-    uint8_t *was = r->mem;
+    const uint8_t *was = r->mem;
     r->mem = mem;
     int rc = nvn_counters_report(r, 0, 0);
     r->mem = was;
     return rc;
 }
 
-int nvn_counters_async_check(uint8_t *mem, uint64_t addr)
+int nvn_counters_async_check(const uint8_t *mem, uint64_t addr)
 {
     if (!g.timeline_ok)
         return 0;
@@ -942,8 +1245,7 @@ int nvn_counters_async_check(uint8_t *mem, uint64_t addr)
         nvn_unlock();
         return 14;
     }
-    memset(mem + addr, 0xaa, 32);
-    nvn_wrote(mem, addr, 32);
+    nvn_fill(nvn_guest(mem), addr, 0xaa, 32);
     nvn_gfx st;
     memset(&st, 0, sizeof st);
     replay r = { .mem = mem, .st = &st };
@@ -970,7 +1272,7 @@ int nvn_counters_async_check(uint8_t *mem, uint64_t addr)
         rc = 15;
     /* Released: both land with no wait on the batch, from the reports thread. The bound only ends a hang. */
     uint64_t limit = rl_guest_clock_ns() + 60000000000ull;
-    while (!rc && __atomic_load_n((uint64_t *)(mem + addr + 24), __ATOMIC_ACQUIRE) == 0xaaaaaaaaaaaaaaaaull)
+    while (!rc && __atomic_load_n((const uint64_t *)(mem + addr + 24), __ATOMIC_ACQUIRE) == 0xaaaaaaaaaaaaaaaaull)
         if (rl_guest_clock_ns() > limit)
             rc = 16;
     if (!rc && !nvn_vk_settle())
@@ -1000,7 +1302,7 @@ int nvn_counters_async_check(uint8_t *mem, uint64_t addr)
     return rc;
 }
 
-int nvn_counters_many_check(uint8_t *mem, uint64_t addr)
+int nvn_counters_many_check(const uint8_t *mem, uint64_t addr)
 {
     nvn_lock();
     int rc = 0;
@@ -1009,8 +1311,7 @@ int nvn_counters_many_check(uint8_t *mem, uint64_t addr)
     nvn_gfx_init(&st);
     replay r = { .mem = mem, .st = &st };
     const uint32_t n = 3 * EVENTS + 7;
-    memset(mem + addr, 0xaa, 16ull * n);
-    nvn_wrote(mem, addr, 16ull * n);
+    nvn_fill(nvn_guest(mem), addr, 0xaa, 16ull * n);
     uint64_t s0 = nvn_vk_submitted();
     for (uint32_t i = 0; i < n && !rc; i++)
         if (nvn_counters_report(&r, NVN_COUNTER_TIMESTAMP_TOP, addr + 16ull * i) != RL_OK)
@@ -1155,10 +1456,10 @@ static int report_at(uint32_t sl, uint64_t at, int *i)
     const struct rslot *s = &rps[sl];
     for (uint32_t k = s->n; k-- > 0;) {
         const event *e = &s->ev[k];
-        if (!e->report || !(e->addr < at + 8 && at < e->addr + 16))
+        if (!report_bytes(e, at, 8))
             continue;
         *i = (int)k;
-        return e->addr == at ? 1 : -1;
+        return e->addr == at && !(e->skip & 255) && !probed(sl, k) ? 1 : -1;
     }
     return 0;
 }
@@ -1264,7 +1565,7 @@ bool nvn_counters_cond_mem(uint64_t at, bool equal, VkBuffer *buf, uint64_t *off
     return true;
 }
 
-int nvn_counters_cond_mem_check(uint8_t *mem, uint64_t at)
+int nvn_counters_cond_mem_check(const uint8_t *mem, uint64_t at)
 {
     if (!g.cond_render)
         return -1;
@@ -1281,9 +1582,8 @@ int nvn_counters_cond_mem_check(uint8_t *mem, uint64_t at)
     } cases[] = { { 0, 0 }, { 7, 7 }, { 7, 8 }, { 1ull << 32, 0 }, { 0xffffffff00000001ull, 0xffffffff00000001ull } };
     for (uint32_t i = 0; i < 2 * sizeof cases / sizeof cases[0] && !rc; i++) {
         bool equal = i & 1;
-        nvn_st64(mem, at, cases[i / 2].a);
-        nvn_st64(mem, at + 16, cases[i / 2].b);
-        nvn_wrote(mem, at, 32);
+        nvn_st64(nvn_guest(mem), at, cases[i / 2].a);
+        nvn_st64(nvn_guest(mem), at + 16, cases[i / 2].b);
         VkBuffer buf;
         uint64_t off;
         if (!nvn_vk_begin(&r) || !nvn_counters_cond_mem(at, equal, &buf, &off) || !nvn_vk_flush(&r))
@@ -1294,9 +1594,8 @@ int nvn_counters_cond_mem_check(uint8_t *mem, uint64_t at)
     /* What the device wrote there earlier in the queue is what it compares: the CPU's bytes say equal, the fill
      * before the predicate makes the first counter differ. */
     if (!rc) {
-        nvn_st64(mem, at, 5);
-        nvn_st64(mem, at + 16, 5);
-        nvn_wrote(mem, at, 32);
+        nvn_st64(nvn_guest(mem), at, 5);
+        nvn_st64(nvn_guest(mem), at + 16, 5);
         VkBuffer buf;
         uint64_t off = 0;
         if (!nvn_vk_begin(&r))
@@ -1311,9 +1610,8 @@ int nvn_counters_cond_mem_check(uint8_t *mem, uint64_t at)
     }
     /* Right after a flush no batch is recorded: the check opens one, never recording into the batch just submitted. */
     if (!rc) {
-        nvn_st64(mem, at, 9);
-        nvn_st64(mem, at + 16, 9);
-        nvn_wrote(mem, at, 32);
+        nvn_st64(nvn_guest(mem), at, 9);
+        nvn_st64(nvn_guest(mem), at + 16, 9);
         VkBuffer buf;
         uint64_t off = 0;
         if (!nvn_vk_begin(&r) || !nvn_vk_flush(&r) || nvn_vk_recording())
@@ -1358,7 +1656,7 @@ int nvn_counters_cond_gpu_check(replay *r, const uint64_t *values, uint32_t n, u
     return 0;
 }
 
-int nvn_counters_cond_gpu_exact_check(uint8_t *mem, uint64_t addr)
+int nvn_counters_cond_gpu_exact_check(const uint8_t *mem, uint64_t addr)
 {
     if (!g.cond_render || !g.query_ok)
         return -1;
@@ -1404,7 +1702,7 @@ int nvn_counters_cond_gpu_exact_check(uint8_t *mem, uint64_t addr)
             rc = 2;
             break;
         }
-        nvn_st64(mem, addr + 16, 0);
+        nvn_st64(nvn_guest(mem), addr + 16, 0);
         st.render_mode = mode;
         st.render_addr = addr;
         bool run = false;
@@ -1428,7 +1726,7 @@ int nvn_counters_cond_gpu_exact_check(uint8_t *mem, uint64_t addr)
     pthread_mutex_unlock(&rq.mu);
     bool run = false;
     uint64_t at = addr + 32;
-    nvn_st64(mem, at + 16, 0);
+    nvn_st64(nvn_guest(mem), at + 16, 0);
     st.render_mode = NVN_RENDER_IF_EQUAL;
     st.render_addr = at;
     if (!rc && (!nvn_vk_begin(&r) || nvn_counters_reset(&r, 1) != RL_OK ||
@@ -1454,7 +1752,7 @@ int nvn_counters_cond_gpu_exact_check(uint8_t *mem, uint64_t addr)
         rc = 25;
     /* A report in batch N with no condition read in N: its staged results decide a draw in N+1 with no wait. */
     at = addr + 64;
-    nvn_st64(mem, at + 16, 0);
+    nvn_st64(nvn_guest(mem), at + 16, 0);
     st.render_addr = at;
     if (!rc && (!nvn_vk_begin(&r) || nvn_counters_reset(&r, 1) != RL_OK ||
                 nvn_counters_begin(&st, false, false) == UINT32_MAX || nvn_counters_report(&r, 1, at) != RL_OK ||
@@ -1477,7 +1775,7 @@ int nvn_counters_cond_gpu_exact_check(uint8_t *mem, uint64_t addr)
     return rc;
 }
 
-int nvn_counters_cond_check(uint8_t *mem, uint64_t addr)
+int nvn_counters_cond_check(const uint8_t *mem, uint64_t addr)
 {
     nvn_lock();
     int rc = 0;
@@ -1489,9 +1787,8 @@ int nvn_counters_cond_check(uint8_t *mem, uint64_t addr)
      * report's value is 0 whatever the device does, so it is taken with no wait (the batch stays open, the memory
      * keeps its old bytes until the completion); with RELIFT_NVN_COND_KNOWN=0 the check waits for the report. */
     bool known = nvn_draw_cond_known_on();
-    memset(mem + addr, 0xaa, 32);
-    nvn_wrote(mem, addr, 32);
-    nvn_st64(mem, addr + 16, 0);
+    nvn_fill(nvn_guest(mem), addr, 0xaa, 32);
+    nvn_st64(nvn_guest(mem), addr + 16, 0);
     nvn_vk_begin(&r);
     if (nvn_counters_report(&r, 0, addr) != RL_OK)
         rc = 1;
@@ -1506,8 +1803,8 @@ int nvn_counters_cond_check(uint8_t *mem, uint64_t addr)
     if (!rc && rl_ld64(mem, addr) != 0)
         rc = 10;
     /* Nothing recorded writes the second pair: the check reads memory as it is and leaves the batch open. */
-    nvn_st64(mem, addr + 64, 5);
-    nvn_st64(mem, addr + 80, 6);
+    nvn_st64(nvn_guest(mem), addr + 64, 5);
+    nvn_st64(nvn_guest(mem), addr + 80, 6);
     if (!rc && !nvn_vk_begin(&r))
         rc = 3;
     st.render_mode = NVN_RENDER_IF_NOT_EQUAL;
@@ -1520,7 +1817,7 @@ int nvn_counters_cond_check(uint8_t *mem, uint64_t addr)
     /* A report due into the pair's second value: known (no wait) or waited for. */
     if (!rc && nvn_counters_report(&r, 0, addr + 80) != RL_OK)
         rc = 6;
-    nvn_st64(mem, addr + 64, 0);
+    nvn_st64(nvn_guest(mem), addr + 64, 0);
     if (!rc && (nvn_draw_render_enabled(&r, &run) != RL_OK || !run || nvn_vk_recording() != known))
         rc = 7;
     /* A samples-passed report after draws (a value only the device knows) is waited for either way. */
@@ -1528,7 +1825,7 @@ int nvn_counters_cond_check(uint8_t *mem, uint64_t addr)
         uint32_t q = nvn_counters_begin(&st, false, false);
         if (q == UINT32_MAX || nvn_counters_report(&r, 1, addr + 128) != RL_OK)
             rc = 11;
-        nvn_st64(mem, addr + 144, 0);
+        nvn_st64(nvn_guest(mem), addr + 144, 0);
         st.render_addr = addr + 128;
         if (!rc && (nvn_draw_render_enabled(&r, &run) != RL_OK || nvn_vk_recording()))
             rc = 12;
@@ -1541,7 +1838,7 @@ int nvn_counters_cond_check(uint8_t *mem, uint64_t addr)
     return rc;
 }
 
-int nvn_counters_lost_check(rl_ctx *c, uint8_t *mem, uint64_t addr)
+int nvn_counters_lost_check(rl_ctx *c, const uint8_t *mem, uint64_t addr)
 {
     nvn_lock();
     int rc = 0;
@@ -1549,8 +1846,7 @@ int nvn_counters_lost_check(rl_ctx *c, uint8_t *mem, uint64_t addr)
     memset(&st, 0, sizeof st);
     nvn_gfx_init(&st);
     replay r = { .c = c, .mem = mem, .st = &st };
-    memset(mem + addr, 0xaa, 32);
-    nvn_wrote(mem, addr, 32);
+    nvn_fill(nvn_guest(mem), addr, 0xaa, 32);
     nvn_vk_test_clear_lost();
     /* A report recorded, then a submit the device refuses: the batch is lost with its report. */
     if (!nvn_vk_begin(&r) || nvn_counters_report(&r, 0, addr) != RL_OK)
@@ -1575,13 +1871,15 @@ int nvn_counters_lost_check(rl_ctx *c, uint8_t *mem, uint64_t addr)
     return rc;
 }
 
-int nvn_counters_order_check(uint8_t *mem, uint64_t addr)
+int nvn_counters_order_check(const uint8_t *mem, uint64_t addr)
 {
     static const int stat_of[NVN_COUNTERS] = { -1, -2, 0, 1, 2, 8, 9, 3, 7, -1, 4, 5, 6, -3, -1 };
     static uint64_t occ[3], stats[3][STATS];
     nvn_gfx st;
     memset(&st, 0, sizeof st);
-    rq.mem = mem;
+    uint64_t absolute;
+    if (!nvn_guest_range(nvn_guest(mem), addr, 256 + 16 * NVN_COUNTERS, &absolute))
+        return -1;
     rps[rec].n = 0;
     for (uint32_t d = 0; d < 3; d++) {
         occ[d] = 1000 + d;
@@ -1604,10 +1902,10 @@ int nvn_counters_order_check(uint8_t *mem, uint64_t addr)
     for (uint32_t t = 1; t < NVN_COUNTERS; t++)
         rps[rec].ev[rps[rec].n++] = (event){ .st = &st, .type = t, .slot = 0 };
     for (uint32_t t = 0; t < NVN_COUNTERS; t++)
-        rps[rec].ev[rps[rec].n++] = (event){ .st = &st, .addr = addr + 16 * t, .type = t, .slot = 1, .report = true, .valid = t != 0 };
+        rps[rec].ev[rps[rec].n++] = (event){ .st = &st, .addr = absolute + 16 * t, .type = t, .slot = 1, .report = true, .valid = t != 0 };
     rps[rec].ev[rps[rec].n++] = (event){ .st = &st, .type = 3, .slot = 2 };
     for (uint32_t t = 0; t < NVN_COUNTERS; t++)
-        rps[rec].ev[rps[rec].n++] = (event){ .st = &st, .addr = addr + 256 + 16 * t, .type = t, .slot = 3, .report = true, .valid = t != 0 };
+        rps[rec].ev[rps[rec].n++] = (event){ .st = &st, .addr = absolute + 256 + 16 * t, .type = t, .slot = 3, .report = true, .valid = t != 0 };
     walk(rec, occ, stats, NULL, 3, rps[rec].n, 77000000);
     rps[rec].n = 0;
     for (uint32_t r = 0; r < 2; r++)
