@@ -1,0 +1,6 @@
+#ifndef RELIFT_X86_LITMUS_ROUNDS_H
+#define RELIFT_X86_LITMUS_ROUNDS_H
+
+#define ITER 100000u
+
+#endif
