@@ -12,6 +12,7 @@ STUB(enable_event, 0xB0, 0x0C)
 STUB(test_event, 0xB0, 0x0B)
 STUB(deliver_event, 0xB0, 0x07)
 STUB(close_event, 0xB0, 0x09)
+STUB(disable_event, 0xB0, 0x0D)
 STUB(clear_pad, 0xB0, 0x5B)
 __attribute__((noinline, naked)) static u32 enter_critical(void)
 {
@@ -38,7 +39,10 @@ int main(void)
     deliver_event(0xF0000010, 0x20, 0, 0);
     u32 first = test_event(h, 0, 0, 0);
     u32 second = test_event(h, 0, 0, 0);
-    close_event(h, 0, 0, 0);
+    u32 closed = close_event(h, 0, 0, 0);
+    u32 bad_enable = enable_event(0xDEADBEEF, 0, 0, 0);
+    u32 bad_disable = disable_event(0xF10000FF, 0, 0, 0);
+    u32 bad_close = close_event(0xF10000FF, 0, 0, 0);
     u32 gone = test_event(h, 0, 0, 0);
     u32 on = status() & 1;
     u32 was = enter_critical();
@@ -46,7 +50,7 @@ int main(void)
     exit_critical();
     u32 after = status() & 1;
     OUT[0] = (h >> 24) | before << 8 | first << 9 | second << 10 | gone << 11;
-    OUT[1] = on | was << 1 | inside << 2 | after << 3;
+    OUT[1] = on | was << 1 | inside << 2 | after << 3 | (closed == 1) << 4 | (bad_enable == 1) << 5 | (bad_disable == 1) << 6 | (bad_close == 1) << 7;
     OUT[2] = 0xC0FFEE;
     for (;;)
         ;
