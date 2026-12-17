@@ -397,6 +397,30 @@ fn bios_card_raw_writes_cannot_retarget_or_race_a_bios_file() {
     run_card_phases("bu-conflicts", &["9", "10", "11", "12", "13", "14"]);
 }
 
+/// Count conflict-check invocations, rather than trying to time a short
+/// transfer. ELF wrapping is specific to Linux; bu.exe exercises the
+/// resulting behavior on other hosts too.
+#[cfg(target_os = "linux")]
+#[test]
+fn bios_card_skips_sector_checks_without_new_raw_activity() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("ps1-card-checks");
+    std::fs::create_dir_all(&dir).expect("makes the dir");
+    let bin = dir.join("checks");
+    let mut cc = runtime_compiler();
+    cc.arg("-Wl,--wrap=rl_ps1_card_raw_changed")
+        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/card_checks.c"));
+    link_runtime(cc, &bin);
+    let out = relift_proc::command(&bin)
+        .output()
+        .expect("runs card checks");
+    eprint!("{}", String::from_utf8_lossy(&out.stdout));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
 fn run_card_phases(name: &str, phases: &[&str]) {
     let exe = fixture_exe("bu");
     let bin = build_runtime_harness(name, &exe);
@@ -574,9 +598,19 @@ fn build_runtime_harness(name: &str, exe_path: &std::path::Path) -> PathBuf {
     for f in &l.output.files {
         relift_cache::write_if_changed(&tmp.join(&f.name), f.text.as_bytes()).expect("writes");
     }
-    let rt = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../runtime"));
-    let libs = runtime_libs();
     let bin = tmp.join("ps1run");
+    let mut cc = runtime_compiler();
+    cc.arg(format!("-I{}", tmp.display()))
+        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/harness.c"));
+    for f in l.output.files.iter().filter(|f| f.name.ends_with(".c")) {
+        cc.arg(tmp.join(&f.name));
+    }
+    link_runtime(cc, &bin);
+    bin
+}
+
+fn runtime_compiler() -> std::process::Command {
+    let rt = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../runtime"));
     let mut cc = relift_proc::command("clang");
     cc.args([
         "-std=c11",
@@ -591,24 +625,23 @@ fn build_runtime_harness(name: &str, exe_path: &std::path::Path) -> PathBuf {
     .arg(format!("-I{}", rt.join("cpus/r3000a").display()))
     .arg(format!("-I{}", rt.join("guests/ps1").display()))
     .arg(format!("-I{}", rt.join("guests/ps1/run").display()))
-    .arg(format!("-I{}", rt.join("guests/ps1/run/include").display()))
-    .arg(format!("-I{}", tmp.display()))
-    .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/harness.c"));
-    for f in l.output.files.iter().filter(|f| f.name.ends_with(".c")) {
-        cc.arg(tmp.join(&f.name));
-    }
+    .arg(format!("-I{}", rt.join("guests/ps1/run/include").display()));
+    cc
+}
+
+fn link_runtime(mut cc: std::process::Command, bin: &std::path::Path) {
+    let libs = runtime_libs();
     cc.args(libs)
         .args(libs)
         .args(host_ldlibs())
         .args(["-lpthread", "-lm", "-ldl", "-o"])
-        .arg(&bin);
+        .arg(bin);
     let out = cc.output().expect("runs clang");
     assert!(
         out.status.success(),
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    bin
 }
 
 fn run_runtime_harness(
