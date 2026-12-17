@@ -1519,6 +1519,10 @@ void nvn_pool_use_write(uint64_t gpu);
  * nvn_pool_wants_mirror picks is moved to a mirror at its GPU address at the next batch boundary (nvn_dev.c).
  */
 void nvn_pool_stored(uint64_t gpu);
+#ifdef RL_CHECKS
+/** Model a shader store on a fill and request the migration boundary without address replay. */
+extern uint64_t nvn_test_store_gpu;
+#endif
 /** @brief How many times nvn_pool_stored read its setting: only for a span not decided yet (for tests). */
 uint64_t nvn_pool_stored_setting_reads(void);
 /**

@@ -12776,6 +12776,10 @@ static int clear_buffer(replay *r, const nvn_cmd *e)
             return nvn_vk_stop(r, "the host device cannot clear a buffer past %llu MiB",
                                (unsigned long long)(NVN_VK_FILL_LIMIT >> 20));
         nvn_vk_barrier(g.cb);
+#ifdef RL_CHECKS
+        if (nvn_test_store_gpu && e->x[1] == nvn_test_store_gpu)
+            nvn_pool_stored(e->x[1]);
+#endif
         if (mirror)
             nvn_mirror_written_by(e->x[1], size, NVN_MW_FILL);
         if (rc_cur)

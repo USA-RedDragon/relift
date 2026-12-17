@@ -815,6 +815,10 @@ static uint64_t g_stored_reads;
 
 uint64_t nvn_pool_stored_setting_reads(void) { return __atomic_load_n(&g_stored_reads, __ATOMIC_RELAXED); }
 
+#ifdef RL_CHECKS
+uint64_t nvn_test_store_gpu;
+#endif
+
 void nvn_pool_stored(uint64_t gpu)
 {
     if (gpu && nvn_spec_guard((nvn_effect){ .kind = NVN_POOL_STORE, .gpu = gpu }))
@@ -832,6 +836,14 @@ void nvn_pool_stored(uint64_t gpu)
     if (!undecided)
         return;
     __atomic_add_fetch(&g_stored_reads, 1, __ATOMIC_RELAXED);
+#ifdef RL_CHECKS
+    if (gpu == nvn_test_store_gpu) {
+        /* Exercise the real flush and due-flag consumption, without replacing
+         * a live import on devices lacking address replay. */
+        __atomic_store_n(&g_migrate_wanted, 1, __ATOMIC_RELEASE);
+        return;
+    }
+#endif
     if (!migrate_on())
         return;
     /* Looked up again: the spans may have changed while the lock was let go. */
