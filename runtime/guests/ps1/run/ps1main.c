@@ -8,6 +8,7 @@
 #include <relift/audio.h>
 #include <relift/input.h>
 #include <relift/menu.h>
+#include <relift/pacing.h>
 #include <relift/ports.h>
 #include <relift/settings.h>
 #include <relift/window.h>
@@ -53,7 +54,7 @@ static const uint8_t pad_bits[] = {PAD_CONTROLS(BIT)};
 #undef P1
 #undef PAD_CONTROLS
 
-enum { CONTROLS = sizeof pad_bits, AUDIO_RATE = 44100, AUDIO_CHUNK = 512, AUDIO_AHEAD = 3 * AUDIO_RATE / 50 };
+enum { CONTROLS = sizeof pad_bits, AUDIO_RATE = 44100, AUDIO_CHUNK = 512 };
 static const rl_port_decl ports[] = {{"p1", "PlayStation Digital Pad", CONTROLS, p1},
                                     {"p2", "PlayStation Digital Pad", CONTROLS, p2}};
 
@@ -88,25 +89,14 @@ static void drain_audio(host *h)
         return;
     int16_t pcm[2 * AUDIO_CHUNK];
     uint32_t n;
-    bool full = rl_audio_queued(h->out) > AUDIO_AHEAD;
+    /* SPU draining is nonblocking, including on close: drop excess PCM. */
+    bool full = rl_pacing_audio_wait(false, h->out, AUDIO_RATE) != 0;
     while ((n = rl_ps1_spu_samples(h->run.m, pcm, AUDIO_CHUNK)) != 0) {
         if (full)
             rl_audio_count_drop(h->out, n);
         else
             rl_audio_write(h->out, pcm, n);
     }
-}
-
-static void pace(host *h)
-{
-    /* GP1(08h) bit 3 (GPUSTAT bit 20) selects PAL. Do not pace headless tests. */
-    uint64_t period = (rl_ps1_gpustat(h->run.m) & (1u << 20)) ? 20000000u : 16683333u;
-    uint64_t now = rl_clock_ns();
-    if (!h->due || now > h->due + 4 * period)
-        h->due = now;
-    h->due += period;
-    if (now < h->due)
-        rl_sleep_ns(h->due - now);
 }
 
 static void on_vblank(void *user, uint64_t n)
@@ -119,7 +109,11 @@ static void on_vblank(void *user, uint64_t n)
     if (n % 30 == 0 || atomic_exchange(&h->save_now, false))
         rl_ps1_cards_flush(h->cards);
     if (h->win && !atomic_load(&h->quit)) {
-        pace(h);
+        /* GPUSTAT bit 20 selects PAL (50 Hz); NTSC is 60000/1001 Hz. */
+        uint64_t period = (rl_ps1_gpustat(h->run.m) & (1u << 20)) ? 20000000u : 16683333u;
+        uint64_t wait = rl_pacing_frame_wait_ns(&h->due, rl_clock_ns(), period);
+        if (wait)
+            rl_sleep_ns(wait);
         if (!atomic_load(&h->quit))
             rl_ps1_present(h->win, h->run.m);
     }
