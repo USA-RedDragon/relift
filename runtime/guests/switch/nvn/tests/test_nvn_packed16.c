@@ -52,8 +52,77 @@ static const uint32_t fetchrow_spv[] = {
     0x0000000b, 0x0000000d, 0x00000015, 0x0003003e, 0x00000021, 0x0000001f, 0x000100fd, 0x00010038,
 };
 
+/**
+ * @brief fetchrow_u.comp, as fetchrow.comp but over a utexture2D, the texel's bits to a buffer of uvec4s (glslc as above):
+ *
+ * layout(set = 0, binding = 0) uniform utexture2D tex;
+ * layout(set = 0, binding = 1) buffer Out { uvec4 o[]; };
+ * void main() { o[gl_WorkGroupID.x] = texelFetch(tex, ivec2(gl_WorkGroupID.x, 0), 0); }
+ */
+static const uint32_t fetchrow_u_spv[] = {
+    0x07230203, 0x00010600, 0x000d000b, 0x00000021, 0x00000000, 0x00020011, 0x00000001, 0x0006000b,
+    0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e, 0x00000000, 0x0003000e, 0x00000000, 0x00000001,
+    0x0008000f, 0x00000005, 0x00000004, 0x6e69616d, 0x00000000, 0x0000000b, 0x00000010, 0x00000017,
+    0x00060010, 0x00000004, 0x00000011, 0x00000001, 0x00000001, 0x00000001, 0x00040047, 0x00000008,
+    0x00000006, 0x00000010, 0x00030047, 0x00000009, 0x00000002, 0x00050048, 0x00000009, 0x00000000,
+    0x00000023, 0x00000000, 0x00040047, 0x0000000b, 0x00000021, 0x00000001, 0x00040047, 0x0000000b,
+    0x00000022, 0x00000000, 0x00040047, 0x00000010, 0x0000000b, 0x0000001a, 0x00040047, 0x00000017,
+    0x00000021, 0x00000000, 0x00040047, 0x00000017, 0x00000022, 0x00000000, 0x00020013, 0x00000002,
+    0x00030021, 0x00000003, 0x00000002, 0x00040015, 0x00000006, 0x00000020, 0x00000000, 0x00040017,
+    0x00000007, 0x00000006, 0x00000004, 0x0003001d, 0x00000008, 0x00000007, 0x0003001e, 0x00000009,
+    0x00000008, 0x00040020, 0x0000000a, 0x0000000c, 0x00000009, 0x0004003b, 0x0000000a, 0x0000000b,
+    0x0000000c, 0x00040015, 0x0000000c, 0x00000020, 0x00000001, 0x0004002b, 0x0000000c, 0x0000000d,
+    0x00000000, 0x00040017, 0x0000000e, 0x00000006, 0x00000003, 0x00040020, 0x0000000f, 0x00000001,
+    0x0000000e, 0x0004003b, 0x0000000f, 0x00000010, 0x00000001, 0x0004002b, 0x00000006, 0x00000011,
+    0x00000000, 0x00040020, 0x00000012, 0x00000001, 0x00000006, 0x00090019, 0x00000015, 0x00000006,
+    0x00000001, 0x00000000, 0x00000000, 0x00000000, 0x00000001, 0x00000000, 0x00040020, 0x00000016,
+    0x00000000, 0x00000015, 0x0004003b, 0x00000016, 0x00000017, 0x00000000, 0x00040017, 0x0000001c,
+    0x0000000c, 0x00000002, 0x00040020, 0x0000001f, 0x0000000c, 0x00000007, 0x00050036, 0x00000002,
+    0x00000004, 0x00000000, 0x00000003, 0x000200f8, 0x00000005, 0x00050041, 0x00000012, 0x00000013,
+    0x00000010, 0x00000011, 0x0004003d, 0x00000006, 0x00000014, 0x00000013, 0x0004003d, 0x00000015,
+    0x00000018, 0x00000017, 0x0004007c, 0x0000000c, 0x0000001b, 0x00000014, 0x00050050, 0x0000001c,
+    0x0000001d, 0x0000001b, 0x0000000d, 0x0007005f, 0x00000007, 0x0000001e, 0x00000018, 0x0000001d,
+    0x00002002, 0x0000000d, 0x00060041, 0x0000001f, 0x00000020, 0x0000000b, 0x0000000d, 0x00000014,
+    0x0003003e, 0x00000020, 0x0000001e, 0x000100fd, 0x00010038,
+};
+
+/**
+ * @brief fetchrow_i.comp, as fetchrow.comp but over a itexture2D, the texel's bits to a buffer of uvec4s (glslc as above):
+ *
+ * layout(set = 0, binding = 0) uniform itexture2D tex;
+ * layout(set = 0, binding = 1) buffer Out { uvec4 o[]; };
+ * void main() { o[gl_WorkGroupID.x] = uvec4(texelFetch(tex, ivec2(gl_WorkGroupID.x, 0), 0)); }
+ */
+static const uint32_t fetchrow_i_spv[] = {
+    0x07230203, 0x00010600, 0x000d000b, 0x00000023, 0x00000000, 0x00020011, 0x00000001, 0x0006000b,
+    0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e, 0x00000000, 0x0003000e, 0x00000000, 0x00000001,
+    0x0008000f, 0x00000005, 0x00000004, 0x6e69616d, 0x00000000, 0x0000000b, 0x00000010, 0x00000017,
+    0x00060010, 0x00000004, 0x00000011, 0x00000001, 0x00000001, 0x00000001, 0x00040047, 0x00000008,
+    0x00000006, 0x00000010, 0x00030047, 0x00000009, 0x00000002, 0x00050048, 0x00000009, 0x00000000,
+    0x00000023, 0x00000000, 0x00040047, 0x0000000b, 0x00000021, 0x00000001, 0x00040047, 0x0000000b,
+    0x00000022, 0x00000000, 0x00040047, 0x00000010, 0x0000000b, 0x0000001a, 0x00040047, 0x00000017,
+    0x00000021, 0x00000000, 0x00040047, 0x00000017, 0x00000022, 0x00000000, 0x00020013, 0x00000002,
+    0x00030021, 0x00000003, 0x00000002, 0x00040015, 0x00000006, 0x00000020, 0x00000000, 0x00040017,
+    0x00000007, 0x00000006, 0x00000004, 0x0003001d, 0x00000008, 0x00000007, 0x0003001e, 0x00000009,
+    0x00000008, 0x00040020, 0x0000000a, 0x0000000c, 0x00000009, 0x0004003b, 0x0000000a, 0x0000000b,
+    0x0000000c, 0x00040015, 0x0000000c, 0x00000020, 0x00000001, 0x0004002b, 0x0000000c, 0x0000000d,
+    0x00000000, 0x00040017, 0x0000000e, 0x00000006, 0x00000003, 0x00040020, 0x0000000f, 0x00000001,
+    0x0000000e, 0x0004003b, 0x0000000f, 0x00000010, 0x00000001, 0x0004002b, 0x00000006, 0x00000011,
+    0x00000000, 0x00040020, 0x00000012, 0x00000001, 0x00000006, 0x00090019, 0x00000015, 0x0000000c,
+    0x00000001, 0x00000000, 0x00000000, 0x00000000, 0x00000001, 0x00000000, 0x00040020, 0x00000016,
+    0x00000000, 0x00000015, 0x0004003b, 0x00000016, 0x00000017, 0x00000000, 0x00040017, 0x0000001c,
+    0x0000000c, 0x00000002, 0x00040017, 0x0000001e, 0x0000000c, 0x00000004, 0x00040020, 0x00000021,
+    0x0000000c, 0x00000007, 0x00050036, 0x00000002, 0x00000004, 0x00000000, 0x00000003, 0x000200f8,
+    0x00000005, 0x00050041, 0x00000012, 0x00000013, 0x00000010, 0x00000011, 0x0004003d, 0x00000006,
+    0x00000014, 0x00000013, 0x0004003d, 0x00000015, 0x00000018, 0x00000017, 0x0004007c, 0x0000000c,
+    0x0000001b, 0x00000014, 0x00050050, 0x0000001c, 0x0000001d, 0x0000001b, 0x0000000d, 0x0007005f,
+    0x0000001e, 0x0000001f, 0x00000018, 0x0000001d, 0x00001002, 0x0000000d, 0x0004007c, 0x00000007,
+    0x00000020, 0x0000001f, 0x00060041, 0x00000021, 0x00000022, 0x0000000b, 0x0000000d, 0x00000014,
+    0x0003003e, 0x00000022, 0x00000020, 0x000100fd, 0x00010038,
+};
+
 /** @brief Fetches texels 0 to n - 1 of row 0 of view into out; false when the host could not. */
-static bool fetch_row(VkImageView view, uint32_t n, float out[][4])
+static bool fetch_row_with(const uint32_t *spv, size_t spv_bytes, VkImageView view, uint32_t n, void *out)
 {
     VkDescriptorSetLayoutBinding lb[2] = { { 0, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL },
                                            { 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL } };
@@ -65,8 +134,7 @@ static bool fetch_row(VkImageView view, uint32_t n, float out[][4])
     VkPipelineLayoutCreateInfo pli = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1,
                                        .pSetLayouts = &sl };
     VkPipelineLayout pl = NULL;
-    VkShaderModuleCreateInfo smi = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = sizeof fetchrow_spv,
-                                     .pCode = fetchrow_spv };
+    VkShaderModuleCreateInfo smi = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = spv_bytes, .pCode = spv };
     VkShaderModule sm = NULL;
     VkPipeline pipe = NULL;
     bool ok = VK(vkCreatePipelineLayout)(g.dev, &pli, NULL, &pl) == VK_SUCCESS &&
@@ -143,13 +211,16 @@ static bool fetch_row(VkImageView view, uint32_t n, float out[][4])
     return ok;
 }
 
+enum read_kind { READ_FLOAT, READ_UINT, READ_SINT };
+
 /**
  * @brief Uploads four packed texels of the guest format `format` (a 4x4 pitch-linear texture's first row) and checks
  * that a program fetching them reads the channels in expect, which are what the guest's bytes mean.
  */
-static void texels_read_as_the_guest_means(uint32_t format, uint64_t pool, uint64_t tex, const void *texels,
-                                          uint32_t bpt, bool exact, const float expect[4][4])
+static void fetch_texels(uint32_t format, uint64_t pool, uint64_t tex, const void *texels, uint32_t bpt,
+                         bool exact, enum read_kind kind, void *got, bool *done)
 {
+    *done = false;
     VkImageAspectFlags aspect;
     VkFormat host = nvn_vk_format(format, &aspect);
     CHECK(host != VK_FORMAT_UNDEFINED);
@@ -192,17 +263,11 @@ static void texels_read_as_the_guest_means(uint32_t format, uint64_t pool, uint6
     CHECK(nvn_vk_flush(&r));
     VkImageView view = nvn_vk_view(v, VK_IMAGE_VIEW_TYPE_2D, NULL);
     CHECK(view != NULL);
-    float got[4][4];
-    bool fetched = view && fetch_row(view, 4, got);
+    const uint32_t *spv = kind == READ_UINT ? fetchrow_u_spv : kind == READ_SINT ? fetchrow_i_spv : fetchrow_spv;
+    size_t size = kind == READ_UINT ? sizeof fetchrow_u_spv : kind == READ_SINT ? sizeof fetchrow_i_spv : sizeof fetchrow_spv;
+    bool fetched = view && fetch_row_with(spv, size, view, 4, got);
     CHECK(fetched);
-    for (uint32_t t = 0; fetched && t < 4; t++)
-        for (uint32_t ch = 0; ch < 4; ch++) {
-            if (fabsf(got[t][ch] - expect[t][ch]) > 2e-3f)
-                fprintf(stderr, "format %u texel %u channel %u: read %f, the guest's value is %f\n", format, t,
-                        ch, got[t][ch], expect[t][ch]);
-            CHECK(fabsf(got[t][ch] - expect[t][ch]) <= 2e-3f);
-        }
-    if (exact) {
+    if (format >= 0x95 && format <= 0x9c) {
         /* An attachment clear of logical red must land in the guest's red bits, not its blue bits. */
         const float red[4] = { 1, 0, 0, 1 };
         uint8_t val[16];
@@ -222,6 +287,37 @@ static void texels_read_as_the_guest_means(uint32_t format, uint64_t pool, uint6
         }
     }
     CHECK(nvn_vk_flush(&r));
+    *done = fetched;
+}
+
+static void texels_read_as_the_guest_means(uint32_t format, uint64_t pool, uint64_t tex, const void *texels,
+                                          uint32_t bpt, bool exact, const float expect[4][4])
+{
+    float got[4][4];
+    bool done;
+    fetch_texels(format, pool, tex, texels, bpt, exact, READ_FLOAT, got, &done);
+    if (!done)
+        return;
+    for (uint32_t t = 0; t < 4; t++)
+        for (uint32_t ch = 0; ch < 4; ch++) {
+            if (fabsf(got[t][ch] - expect[t][ch]) > 2e-3f)
+                fprintf(stderr, "format %u texel %u channel %u: read %f, the guest's value is %f\n", format, t, ch,
+                        got[t][ch], expect[t][ch]);
+            CHECK(fabsf(got[t][ch] - expect[t][ch]) <= 2e-3f);
+        }
+}
+
+static void texels_read_as_the_guest_integers(uint32_t format, uint64_t pool, uint64_t tex, const void *texels,
+                                             uint32_t bpt, enum read_kind kind, const int64_t expect[4][4])
+{
+    uint32_t got[4][4];
+    bool done;
+    fetch_texels(format, pool, tex, texels, bpt, true, kind, got, &done);
+    if (!done)
+        return;
+    for (uint32_t t = 0; t < 4; t++)
+        for (uint32_t ch = 0; ch < 4; ch++)
+            CHECK_EQ(kind == READ_SINT ? (int64_t)(int32_t)got[t][ch] : (int64_t)got[t][ch], expect[t][ch]);
 }
 
 /** @brief RGB5A1 (format 59): red in bits 0-4, green 5-9, blue 10-14, alpha 15. */
@@ -312,4 +408,84 @@ TEST(nvn_bgrx8_and_bgra8_srgb_texels_sample_decoded_in_the_guests_channel_order)
     }
     texels_read_as_the_guest_means(0x9b, 0x240, 0x340, b, 4, true, x);
     texels_read_as_the_guest_means(0x9c, 0x250, 0x350, b, 4, true, a);
+}
+
+/** @brief Four texels of an RGBX format: junk in X (distinct per texel) must read as one. */
+TEST(nvn_rgbx8_unorm_snorm_and_srgb_sample_with_alpha_one)
+{
+    const uint8_t u[16] = { 10, 100, 200, 0, 255, 0, 0, 77, 0, 255, 0, 255, 0, 0, 255, 128 };
+    const int8_t sn[16] = { 64, -127, -64, -5, 127, 0, 0, 3, 0, 127, 0, -128, 0, 0, 127, 9 };
+    float eu[4][4], es[4][4], ee[4][4];
+    for (int t = 0; t < 4; t++)
+        for (int c = 0; c < 3; c++) {
+            eu[t][c] = u[t * 4 + c] / 255.f;
+            ee[t][c] = srgb_to_linear(u[t * 4 + c] / 255.f);
+            es[t][c] = fmaxf(sn[t * 4 + c] / 127.f, -1.f);
+        }
+    for (int t = 0; t < 4; t++)
+        eu[t][3] = es[t][3] = ee[t][3] = 1;
+    texels_read_as_the_guest_means(0x6d, 0x260, 0x360, u, 4, true, eu);
+    texels_read_as_the_guest_means(0x6e, 0x270, 0x370, sn, 4, true, es);
+    texels_read_as_the_guest_means(0x37, 0x280, 0x380, u, 4, true, ee);
+}
+
+/** @brief RGBX16F, RGBX16 and RGBX16SN: three channels and an unused fourth read as alpha one. */
+TEST(nvn_rgbx16_float_unorm_and_snorm_sample_with_alpha_one)
+{
+    const uint16_t h[16] = { 0x3800, 0xb400, 0x4000, 0x7c00, 0x3c00, 0, 0x4400, 0x1234, 0, 0x3555, 0xbc00, 0xffff, 0x2e66, 0x3a00, 0, 5 };
+    const uint16_t un[16] = { 0x4000, 0x8000, 0xffff, 0x1111, 0, 0xffff, 0x2000, 0, 0xc000, 0, 0x1000, 0xffff, 1, 2, 3, 4 };
+    const int16_t sn[16] = { 16384, -32767, -16384, 99, 32767, 0, -32768, 1, 0, 8192, -8192, -1, 1, -1, 0, 7 };
+    const float f[12] = { 0.5f, -0.25f, 2.f, 1.f, 0.f, 4.f, 0.f, 0.333251953f, -1.f, 0.0999755859f, 0.75f, 0.f };
+    float eh[4][4], eu[4][4], es[4][4];
+    for (int t = 0; t < 4; t++) {
+        for (int c = 0; c < 3; c++) {
+            eh[t][c] = f[t * 3 + c];
+            eu[t][c] = un[t * 4 + c] / 65535.f;
+            es[t][c] = fmaxf(sn[t * 4 + c] / 32767.f, -1.f);
+        }
+        eh[t][3] = eu[t][3] = es[t][3] = 1;
+    }
+    texels_read_as_the_guest_means(0x71, 0x290, 0x390, h, 8, true, eh);
+    texels_read_as_the_guest_means(0x72, 0x2a0, 0x3a0, un, 8, true, eu);
+    texels_read_as_the_guest_means(0x73, 0x2b0, 0x3b0, sn, 8, true, es);
+}
+
+/** @brief RGBX32F: three float channels, the fourth word is junk. */
+TEST(nvn_rgbx32f_samples_with_alpha_one)
+{
+    const float v[16] = { 1.5f, -2.f, 1e5f, 99.f, 0.f, 3.25f, -0.5f, -4.f, 7.f, 8.f, 9.f, 100.f, -1.f, 0.125f, 65536.f, 0.f };
+    float e[4][4];
+    for (int t = 0; t < 4; t++) {
+        for (int c = 0; c < 3; c++)
+            e[t][c] = v[t * 4 + c];
+        e[t][3] = 1;
+    }
+    texels_read_as_the_guest_means(0x76, 0x2c0, 0x3c0, v, 16, true, e);
+}
+
+/** @brief The unsigned and signed integer RGBX formats: three channels, the fourth reads as integer one. */
+TEST(nvn_rgbx_integer_formats_sample_with_alpha_one)
+{
+    const uint8_t u8[16] = { 10, 200, 255, 0, 1, 2, 3, 77, 0, 0, 0, 255, 128, 64, 32, 16 };
+    const int8_t i8[16] = { -128, 127, -1, 5, 1, -2, 3, 77, 0, 0, 0, -7, 100, -100, 50, -50 };
+    const uint16_t u16[16] = { 1000, 65535, 0, 9, 7, 8, 9, 10, 300, 400, 500, 600, 1, 2, 3, 4 };
+    const int16_t i16[16] = { -32768, 32767, -1, 9, 7, -8, 9, 10, 300, -400, 500, -600, 1, 2, 3, 4 };
+    const uint32_t u32[16] = { 4000000000u, 1, 0, 9, 7, 8, 9, 10, 300, 400, 500, 600, 1, 2, 3, 4 };
+    const int32_t i32[16] = { -2000000000, 2000000000, -1, 9, 7, -8, 9, 10, 300, -400, 500, -600, 1, 2, 3, 4 };
+    int64_t e[6][4][4];
+    for (int t = 0; t < 4; t++)
+        for (int c = 0; c < 4; c++) {
+            e[0][t][c] = c < 3 ? u8[t * 4 + c] : 1;
+            e[1][t][c] = c < 3 ? i8[t * 4 + c] : 1;
+            e[2][t][c] = c < 3 ? u16[t * 4 + c] : 1;
+            e[3][t][c] = c < 3 ? i16[t * 4 + c] : 1;
+            e[4][t][c] = c < 3 ? u32[t * 4 + c] : 1;
+            e[5][t][c] = c < 3 ? i32[t * 4 + c] : 1;
+        }
+    texels_read_as_the_guest_integers(0x6f, 0x2d0, 0x3d0, u8, 4, READ_UINT, e[0]);
+    texels_read_as_the_guest_integers(0x70, 0x2e0, 0x3e0, i8, 4, READ_SINT, e[1]);
+    texels_read_as_the_guest_integers(0x74, 0x2f0, 0x3f0, u16, 8, READ_UINT, e[2]);
+    texels_read_as_the_guest_integers(0x75, 0x300, 0x400, i16, 8, READ_SINT, e[3]);
+    texels_read_as_the_guest_integers(0x77, 0x310, 0x410, u32, 16, READ_UINT, e[4]);
+    texels_read_as_the_guest_integers(0x78, 0x320, 0x420, i32, 16, READ_SINT, e[5]);
 }
