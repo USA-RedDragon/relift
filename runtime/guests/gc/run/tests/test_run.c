@@ -937,6 +937,30 @@ static void rfi_setup(const rl_fn_entry *entries, uint32_t count, rl_gc **mp, rl
     *schedp = s;
 }
 
+TEST(gc_run_enabling_a_pending_irq_preserves_the_current_cycle)
+{
+    rl_gc *m;
+    rl_ctx *c;
+    rl_sched *s;
+    rfi_setup(rfi_fns, 3, &m, &c, &s);
+    rl_gc_write(m, RL_GC_PI_INTMR, 4, RL_GC_PI_PE_FINISH);
+    rl_gc_write(m, RL_GC_PE_CTRL, 2, 2);
+    rl_gc_pe_finish(m);
+    budget_from_now(c, 1000000);
+    uint64_t before = c->time.deadline - 999983;
+    int64_t left = rl_gc_msr_written(c, 999983, 0xa032);
+    CHECK_EQ(left, 0);
+    CHECK_EQ(c->time.deadline - (uint64_t)left, before);
+    budget_from_now(c, 1000000);
+    before = c->time.deadline - 999971;
+    left = rl_gc_rfi_written(c, 999971, 0xa032);
+    CHECK_EQ(left, 0);
+    CHECK_EQ(c->time.deadline - (uint64_t)left, before);
+    rl_gc_run_clock(NULL);
+    rl_sched_destroy(s);
+    rl_gc_destroy(m);
+}
+
 TEST(gc_run_an_interrupt_pending_when_rfi_sets_ee_is_taken_at_its_target)
 {
     rl_gc *m;
@@ -1021,6 +1045,45 @@ TEST(gc_run_an_interrupt_still_pending_when_a_handler_returns_is_taken_before_th
     CHECK_EQ(g_seen_srr0, 0x80003704u);
     CHECK_EQ(g_seen_r3, 0);
     CHECK_EQ(c->r[3], 1);
+    rl_gc_run_clock(NULL);
+    rl_sched_destroy(s);
+    rl_gc_destroy(m);
+}
+
+static unsigned level_returns;
+static uintptr_t level_low, level_high;
+
+static uint64_t level_vec(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    volatile uint8_t marker = 0;
+    uintptr_t here = (uintptr_t)&marker;
+    if (here < level_low) level_low = here;
+    if (here > level_high) level_high = here;
+    if (++level_returns == 2048)
+        rl_gc_write(rl_gc_run_machine(), RL_GC_PE_CTRL, 2, 10);
+    c->msr = c->spr[spr_slot_of(27)];
+    return srr0_of(c);
+}
+
+TEST(gc_run_a_level_irq_reentered_after_rfi_does_not_grow_the_host_stack)
+{
+    static const rl_fn_entry level_fns[] = {{0x500, 4, 0, level_vec}};
+    rl_gc *m;
+    rl_ctx *c;
+    rl_sched *s;
+    rfi_setup(level_fns, 1, &m, &c, &s);
+    level_returns = 0;
+    level_low = UINTPTR_MAX;
+    level_high = 0;
+    c->msr = 0xa032;
+    rl_gc_write(m, RL_GC_PI_INTMR, 4, RL_GC_PI_PE_FINISH);
+    rl_gc_write(m, RL_GC_PE_CTRL, 2, 2);
+    rl_gc_pe_finish(m);
+    CHECK_EQ(rl_gc_irq(c, g_space, 0x80003704), RL_NO_IRQ);
+    CHECK_EQ(level_returns, 2048);
+    CHECK_EQ(c->pc, 0x80003704);
+    CHECK(level_high - level_low < 4096);
     rl_gc_run_clock(NULL);
     rl_sched_destroy(s);
     rl_gc_destroy(m);
