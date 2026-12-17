@@ -294,3 +294,32 @@ TEST(ppc_the_fp_core_adds_and_reports_inexact)
     CHECK_EQ((uint64_t)r, 0x3FF0000000000000ull);
     CHECK((uint64_t)(r >> 64) & 1u);
 }
+
+TEST(ppc_normal_rounding_keeps_fi_fr_through_ties_and_exponent_carry)
+{
+    const uint64_t one = UINT64_C(0x3FF0000000000000);
+    const uint64_t two = UINT64_C(0x4000000000000000);
+    for (unsigned single = 0; single < 2; single++) {
+        const uint64_t ulp = UINT64_C(1) << (single ? 29 : 0);
+        const uint64_t half = (uint64_t)(single ? 1023 - 24 : 1023 - 53) << 52;
+        const uint64_t worst = (uint64_t)(single ? 1023 + 127 : 1023 + 1023) << 52;
+        const uint64_t next_overflow = (uint64_t)(single ? 1023 + 128 : 0x7FF) << 52;
+        const uint64_t half_overflow = (uint64_t)(single ? 1023 + 127 - 24 : 1023 + 1023 - 53) << 52;
+        const unsigned ctl = single * 4;
+        rl_u128 r = rl_ppc_fcore(0, one, half, 0, ctl);
+        CHECK_EQ((uint64_t)r, one);
+        CHECK_EQ((uint64_t)(r >> 64), 1u); /* Tie to even, down. */
+        r = rl_ppc_fcore(0, one, half + 1, 0, ctl);
+        CHECK_EQ((uint64_t)r, one + ulp);
+        CHECK_EQ((uint64_t)(r >> 64), 3u); /* Sticky bit breaks the tie. */
+        r = rl_ppc_fcore(0, two - ulp, half, 0, ctl);
+        CHECK_EQ((uint64_t)r, two);
+        CHECK_EQ((uint64_t)(r >> 64), 3u); /* Tie to even, carrying into the exponent. */
+        r = rl_ppc_fcore(0, next_overflow - ulp, half_overflow, 0, ctl);
+        CHECK_EQ((uint64_t)r, UINT64_C(0x7FF0000000000000));
+        CHECK_EQ((uint64_t)(r >> 64), 7u); /* The final binade can overflow. */
+        r = rl_ppc_fcore(0, worst, 0, 0, ctl);
+        CHECK_EQ((uint64_t)r, worst);
+        CHECK_EQ((uint64_t)(r >> 64), 0u);
+    }
+}
