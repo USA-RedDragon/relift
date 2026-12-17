@@ -9,8 +9,14 @@
  * 1/main,1/aux,2/main,2/aux,3/main,3/aux. Regular buses have 96 samples,
  * remote buses use only their first 18 samples. All values are signed
  * 32-bit accumulators; additions wrap, final PCM output saturates. */
+#define RL_WII_AX_MAIL_CAPACITY 512u
+
 typedef struct rl_wii_ax {
     int32_t bus[20][96];
+    /* Pending DSP-to-CPU mail after the current MMIO front word. Keep task
+     * replies from later lists instead of overwriting an unread front. */
+    uint32_t mail[RL_WII_AX_MAIL_CAPACITY];
+    unsigned mail_head, mail_count;
     uint16_t main_volume, aux_volume[3], release;
     unsigned syncs;
     bool initialized;
