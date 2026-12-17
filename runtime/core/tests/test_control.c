@@ -173,11 +173,15 @@ TEST(control_changed_only_sends_the_first_sample_and_then_only_changes)
 
 #if !defined(_WIN32)
 
-/** @brief A private folder under the test temporary directory, 0700. */
-static void make_dir(char *dir, size_t n)
+static bool socket_path(char *path, size_t size, const char *dir, const char *name)
 {
-    snprintf(dir, n, "%s/relift-control-XXXXXX", t_tmpdir());
-    CHECK(mkdtemp(dir) != NULL);
+    const size_t limit = sizeof ((struct sockaddr_un *)0)->sun_path - 1;
+    int n = snprintf(path, size, "%s/%s", dir, name);
+    if (n >= 0 && (size_t)n <= limit && (size_t)n < size)
+        return true;
+    fprintf(stderr, "  control socket fixture path needs %d bytes; sun_path allows %zu: %s/%s\n",
+            n, limit, dir, name);
+    return false;
 }
 
 static int connect_to(const char *path)
@@ -215,9 +219,9 @@ static const char *read_line(int s, char *buf, size_t cap, int ms)
 
 TEST(control_socket_serves_a_client_and_pushes_events)
 {
-    char dir[256], path[300], line[4096];
-    make_dir(dir, sizeof dir);
-    snprintf(path, sizeof path, "%s/c.sock", dir);
+    char dir[PATH_MAX], path[PATH_MAX], line[4096];
+    CHECK(t_mkdtemp(dir, sizeof dir, "c.XXXXXX"));
+    CHECK(socket_path(path, sizeof path, dir, "s"));
     rl_settings_reset();
     rl_settings_declare_runtime();
     CHECK(rl_settings_set("control.socket", path) == RL_SETTING_OK);
@@ -288,21 +292,21 @@ TEST(control_socket_serves_a_client_and_pushes_events)
 
 TEST(control_socket_refuses_open_folders_and_files_that_are_not_sockets)
 {
-    char dir[256], path[300], other[300];
-    make_dir(dir, sizeof dir);
+    char dir[PATH_MAX], path[PATH_MAX], other[PATH_MAX];
+    CHECK(t_mkdtemp(dir, sizeof dir, "c.XXXXXX"));
     rl_settings_reset();
     rl_settings_declare_runtime();
 
-    snprintf(other, sizeof other, "%s/open", dir);
+    CHECK(socket_path(other, sizeof other, dir, "open"));
     CHECK(mkdir(other, 0777) == 0);
     CHECK(chmod(other, 0777) == 0);
-    snprintf(path, sizeof path, "%s/c.sock", other);
+    CHECK(socket_path(path, sizeof path, other, "s"));
     CHECK(rl_settings_set("control.socket", path) == RL_SETTING_OK);
     rl_control_start();
     CHECK(!strcmp(rl_control_path(), ""));
     rl_control_stop();
 
-    snprintf(path, sizeof path, "%s/file", dir);
+    CHECK(socket_path(path, sizeof path, dir, "file"));
     int f = open(path, O_CREAT | O_WRONLY, 0600);
     CHECK(f >= 0);
     close(f);

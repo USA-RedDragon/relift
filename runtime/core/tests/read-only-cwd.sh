@@ -5,12 +5,13 @@ case ${1:-} in
     /*) ;;
     *) echo 'read-only-cwd: expected an absolute test binary path' >&2; exit 2 ;;
 esac
-work=$(mktemp -d "${TMPDIR:-/tmp}/relift-test-cwd.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/rl.XXXXXX")
 work=$(CDPATH= cd -- "$work" && pwd -P)
 trap 'chmod u+w "$work/cwd"; rm -rf -- "$work"' EXIT
-mkdir -- "$work/cwd" "$work/tmp"
+mkdir -- "$work/cwd"
 chmod 555 "$work/cwd"
-export TMPDIR="$work/tmp" RELIFT_REPORT_DIR="${RELIFT_REPORT_DIR:-$work/tmp/reports}"
+# Do not add another component to TMPDIR: fixtures may use Unix sockets.
+export TMPDIR="$work" RELIFT_REPORT_DIR="$work/reports"
 cd -- "$work/cwd"
 if [ -w . ]; then
     # chmod does not restrict a privileged caller.

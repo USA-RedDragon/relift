@@ -2141,7 +2141,10 @@ TEST(nvn_shader_tables_child)
     const char *want = getenv("RL_SHADER_EXPECT");
     if (!want)
         return;
-    CHECK(!getenv("RELIFT_NVN_SHADERS") && !getenv("RELIFT_NVN_TABLES"));
+    /* This child alone exercises the executable-relative default. The general
+     * constructor always scrubs inherited paths, even on re-exec. */
+    CHECK_EQ(unsetenv("RELIFT_NVN_SHADERS"), 0);
+    CHECK_EQ(unsetenv("RELIFT_NVN_TABLES"), 0);
     char key[65];
     table_key(key);
     size_t n = 0;

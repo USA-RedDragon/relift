@@ -3587,15 +3587,21 @@ TEST(nvn_every_id_of_a_large_texture_pool_keeps_its_own_slot)
 }
 
 /**
- * @brief The child of nvn_an_image_past_the_old_array_size_keeps_its_own_slot: the shader table in
- * $RELIFT_NVN_SHADERS says the programs use one storage image array, so the set gives the device's whole storage
+ * @brief The child of nvn_an_image_past_the_old_array_size_keeps_its_own_slot: the private shader table passed in
+ * RL_IMAGE_CHILD says the programs use one storage image array, so the set gives the device's whole storage
  * image budget to it, and an image registered at id 33067 of a pool of 33068 keeps its id as its slot. Without
  * $RL_IMAGE_CHILD it is a test that passes.
  */
 TEST(nvn_image_past_the_old_array_size_child)
 {
-    if (!getenv("RL_IMAGE_CHILD"))
+    const char *fixture = getenv("RL_IMAGE_CHILD");
+    if (!fixture)
         return;
+    /* Install the parent's input fixture after startup has scrubbed runtime overrides. */
+    const char *tmp = t_tmpdir();
+    size_t n = strlen(tmp);
+    CHECK(!strncmp(fixture, tmp, n) && fixture[n] == '/');
+    CHECK_EQ(setenv("RELIFT_NVN_TABLES", fixture, 1), 0);
     rl_ctx *c = t_boot(NULL);
     bool up = have_device();
     CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
@@ -3717,10 +3723,8 @@ TEST(nvn_an_image_past_the_old_array_size_keeps_its_own_slot)
     pid_t pid = fork();
     CHECK(pid >= 0);
     if (pid == 0) {
-        setenv("RELIFT_NVN_SHADERS", dir, 1);
-        unsetenv("RELIFT_NVN_TABLES");
         setenv("RELIFT_TEST_ONE", "nvn_image_past_the_old_array_size_child", 1);
-        setenv("RL_IMAGE_CHILD", "1", 1);
+        setenv("RL_IMAGE_CHILD", dir, 1);
         char *argv[] = { exe, NULL };
         execv(exe, argv);
         _exit(126);
