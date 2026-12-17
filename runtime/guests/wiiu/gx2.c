@@ -20,7 +20,7 @@
  *   scan buffers each flip shows; RELIFT_WIIU_DUMP_FRAMES=a,b,c only those flips.
  * - RELIFT_WIIU_GX2_LOG=FILE: one line per executed record.
  * - RELIFT_WIIU_GX2_REGS=FILE: one line per register write.
- * - RELIFT_WIIU_VSYNC=free: GX2WaitForVsync does not wait for the 60 Hz timeline.
+ * - RELIFT_WIIU_VSYNC=free: Disable explicit vsync waits and swap pacing.
  */
 #include "gx2.h"
 #include <relift/finish.h>
@@ -484,6 +484,7 @@ typedef struct scan {
 static scan g_tv, g_drc;
 static uint32_t g_swaps, g_flips, g_swap_interval = 1;
 static uint64_t g_t0, g_last_flip_ns;
+static bool g_swap_wait_credit; /* Protected by g_lock; only the next explicit wait can use it. */
 static const uint64_t vsync_period_ns = 1000000000ull / 60;
 static uint32_t g_draws, g_draws_logged;
 static uint32_t g_alloc_fn, g_free_fn;
@@ -711,6 +712,9 @@ static void flip(scan *d)
  * Call with g_lock held to sample the interval and previous flip together. */
 static uint64_t gx2_vsync_wait_ns(bool swap)
 {
+    bool credit = !swap && g_swap_wait_credit;
+    if (!swap)
+        g_swap_wait_credit = false;
     const char *v = getenv("RELIFT_WIIU_VSYNC");
     if (!g_swap_interval || (v && strcmp(v, "free") == 0))
         return 0;
@@ -719,12 +723,16 @@ static uint64_t gx2_vsync_wait_ns(bool swap)
     uint64_t anchor = g_t0;
     if (g_last_flip_ns > g_t0)
         anchor = rl_pacing_period_boundary_ns(g_t0, g_last_flip_ns, vsync_period_ns, false);
-    if (!swap)
+    uint64_t deadline = anchor + period;
+    if (!swap) {
+        /* Pair with a paced swap only while its frame is still current. */
+        if (credit && now >= g_last_flip_ns && now < deadline)
+            return 0;
         return rl_pacing_period_boundary_ns(anchor, now, period, true) - now;
+    }
 
     /* A swap can use its already reached deadline, including when the guest
      * called GX2WaitForVsync first. Don't force another full tick. */
-    uint64_t deadline = anchor + period;
     return deadline > now ? deadline - now : 0;
 }
 
@@ -738,7 +746,9 @@ static void gx2_sleep_ns(uint64_t ns)
 
 static void exec_swap(void)
 {
-    gx2_sleep_ns(gx2_vsync_wait_ns(true));
+    uint64_t wait_ns = gx2_vsync_wait_ns(true);
+    gx2_sleep_ns(wait_ns);
+    g_swap_wait_credit = wait_ns != 0;
     flip(&g_tv);
     flip(&g_drc);
     uint32_t n = __atomic_add_fetch(&g_flips, 1, __ATOMIC_ACQ_REL);
@@ -848,6 +858,7 @@ static uint64_t gx2_init(rl_ctx *c, uint8_t *mem)
     open_logs();
     pthread_mutex_lock(&g_lock);
     g_t0 = now_ns();
+    g_swap_wait_credit = false;
     memset(g_reg, 0, sizeof g_reg);
     g_state = 0;
     pthread_mutex_unlock(&g_lock);
@@ -983,6 +994,8 @@ static uint64_t gx2_set_swap_interval(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
     pthread_mutex_lock(&g_lock);
+    if (g_swap_interval != arg(c, 0))
+        g_swap_wait_credit = false;
     g_swap_interval = arg(c, 0);
     pthread_mutex_unlock(&g_lock);
     return c->lr;
@@ -1054,7 +1067,7 @@ static uint64_t gx2_swap_status(rl_ctx *c, uint8_t *mem)
     return c->lr;
 }
 
-/** @brief GX2WaitForVsync: wait for the next boundary at the selected swap interval. */
+/** @brief GX2WaitForVsync: wait for the next boundary unless the swap already paced this frame. */
 static uint64_t gx2_wait_vsync(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;

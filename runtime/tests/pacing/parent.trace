@@ -77,4 +77,9 @@ swap interval 0: 120/120 waits match
 swap interval 1: 120/120 waits match
 swap interval 2: 60/60 waits match
 switch interval on next swap: 4/4 waits match
-swap with explicit vsync: 3/3 waits match
+swap with explicit vsync: 4/4 waits match
+swap then wait 0->0: sleeps 3/3, ticks 3/3, status 3/3
+swap then wait 1->1: sleeps 3/3, ticks 3/3, status 3/3
+swap then wait 2->2: sleeps 3/3, ticks 3/3, status 3/3
+swap then wait 1->1: sleeps 5/5, ticks 5/5, status 5/5
+long stall: waits 2/2, status 2/2
