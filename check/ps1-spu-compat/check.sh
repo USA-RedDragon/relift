@@ -23,6 +23,9 @@ build)
     objcopy --redefine-sym ps1_spu_key=gate_key --redefine-sym ps1_spu_voices_step=gate_step "$B/gate.o" "$B/renamed.o"
     ;;
 sweep)
+    "${cc[@]}" -Wall -Wextra -Werror "$D/wrap.c" "$B/renamed.o" "$P/spu_voice.o" \
+        -Wl,--start-group "$B"/librelift_{ps1,r3000a,core}.a -Wl,--end-group -lpthread -lm -o "$B/wrap"
+    "$B/wrap"
     "${cc[@]}" -Wall -Wextra -Werror "$D/sweep.c" "$B/renamed.o" "$P/spu_voice.o" -o "$B/sweep"
     if "$B/sweep" inject 2>"$B/injected.log"; then echo 'missed negative control' >&2; exit 1; else test $? = 1; fi
     grep -F "block scenario=0 frame=11 outputs byte=0" "$B/injected.log"
