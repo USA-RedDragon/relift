@@ -131,6 +131,8 @@ pub struct Rlfl {
     gpu: Gpu,
     mem: *const u8,
     mem_len: usize,
+    mem2: *const u8,
+    mem2_len: usize,
     sink: RlflSink,
     empty: Option<RlflEmptyFn>,
     error: CString,
@@ -249,10 +251,36 @@ pub unsafe extern "C" fn rlfl_new(
         gpu: Gpu::default(),
         mem: mem1,
         mem_len: mem1_len,
+        mem2: core::ptr::null(),
+        mem2_len: 0,
         sink,
         empty: None,
         error: CString::default(),
     }))
+}
+
+/// Gives a Wii front end its MEM2 (physical 0x1000_0000 up), where Wii
+/// games keep display lists, arrays, palettes and textures, and switches on
+/// Hollywood's wider palette fetch; 0, or -1 for a NULL front end or a NULL
+/// `mem2` with a length.
+///
+/// # Safety
+///
+/// `g` is NULL or came from `rlfl_new`; `mem2` holds `mem2_len` bytes for
+/// the front end's life.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rlfl_set_mem2(g: *mut Rlfl, mem2: *const u8, mem2_len: usize) -> c_int {
+    // SAFETY: the caller passes a live front end or NULL.
+    let Some(g) = (unsafe { g.as_mut() }) else {
+        return -1;
+    };
+    if mem2.is_null() && mem2_len != 0 {
+        return -1;
+    }
+    g.mem2 = mem2;
+    g.mem2_len = mem2_len;
+    g.gpu.set_hollywood(true);
+    0
 }
 
 /// Callback for a draw without output vertices (user, GEN_MODE, PE_CONTROL).
@@ -368,15 +396,20 @@ pub unsafe extern "C" fn rlfl_write(g: *mut Rlfl, bytes: *const u8, n: usize) ->
         // SAFETY: `bytes` holds `n` readable bytes.
         unsafe { core::slice::from_raw_parts(bytes, n) }
     };
-    let mem = || {
-        if g.mem_len == 0 {
+    let part = |p: *const u8, n: usize| {
+        if n == 0 {
             &[][..]
         } else {
-            // SAFETY: the caller keeps MEM1 alive. write_scoped drops this view before
-            // each sink call, the only time during this write that MEM1 may change.
-            unsafe { core::slice::from_raw_parts(g.mem, g.mem_len) }
+            // SAFETY: the caller keeps MEM1 and MEM2 alive. write_scoped drops this view before
+            // each sink call, the only time during this write that they may change.
+            unsafe { core::slice::from_raw_parts(p, n) }
         }
     };
+    let ram = relift_gpu_flipper::gpu::Ram {
+        mem1: part(g.mem, g.mem_len),
+        mem2: part(g.mem2, g.mem2_len),
+    };
+    let mem = || &ram;
     let sink = g.sink;
     let gpu = &mut g.gpu;
     let r = guard(|| {
