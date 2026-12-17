@@ -37,11 +37,16 @@ uint64_t ps1_video_half_lines_to_cpu(const rl_ps1 *m, uint32_t half_lines)
     return ((uint64_t)half_lines * ps1_video_line_cycles(m) * CPU_HZ + hz4 - 1) / hz4;
 }
 
+/** @brief The exact duration of a frame in cycles has this numerator. */
+static uint64_t frame_numerator(const rl_ps1 *m)
+{
+    return ps1_video_line_cycles(m) * ps1_video_frame_half_lines(m) * CPU_HZ;
+}
+
 /** @brief The CPU cycles from the phase origin through n frames of the current mode. */
 static uint64_t frame_end(const rl_ps1 *m, uint64_t n)
 {
-    return (uint64_t)((unsigned __int128)n * ps1_video_line_cycles(m) * ps1_video_frame_half_lines(m) * CPU_HZ /
-                      (2u * ps1_video_hz(m)));
+    return (uint64_t)((unsigned __int128)n * frame_numerator(m) / (2u * ps1_video_hz(m)));
 }
 
 static uint64_t frame_edge(const rl_ps1 *m, uint64_t n)
@@ -53,12 +58,11 @@ static uint64_t frame_edge(const rl_ps1 *m, uint64_t n)
 static uint64_t frame_index(const rl_ps1 *m, uint64_t c)
 {
     uint64_t origin = m->vblank_base + m->vblank_delay;
-    uint64_t j = c > origin ? (c - origin) / frame_end(m, 1) : 0;
-    while (frame_edge(m, j + 1) <= c)
-        j++;
-    while (j && frame_edge(m, j) > c)
-        j--;
-    return j;
+    if (c < origin)
+        return 0;
+    /* floor(j * num / den) <= elapsed iff j * num < (elapsed + 1) * den. */
+    unsigned __int128 elapsed = (unsigned __int128)c - origin;
+    return (uint64_t)(((elapsed + 1u) * (2u * ps1_video_hz(m)) - 1u) / frame_numerator(m));
 }
 
 void ps1_vblank_edges(const rl_ps1 *m, uint64_t c, uint64_t *start, uint64_t *next)
