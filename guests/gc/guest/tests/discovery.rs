@@ -104,9 +104,12 @@ fn a_jump_table_bounded_by_a_conditional_return_is_followed() {
 
 /// The runs of text discovery leaves, reported and never lifted: libogc's
 /// argv block after `__app_start`'s branch (data), the unreachable tail of
-/// `main`'s closing loop, and five libogc functions nothing in the hello
-/// calls or points at (`__ext_irq_handler`, `DCFlashInvalidate`,
-/// `ICEnable` and its neighbours, `LCAllocOneTag` and its neighbours).
+/// `main`'s closing loop, and libogc functions nothing in the hello calls or
+/// points at (`DCFlashInvalidate`, `ICEnable` and its neighbours,
+/// `LCAllocOneTag` and its neighbours). `__ext_irq_handler` is covered: its
+/// address is built with `lis r26` before a call and `addi r26` after it
+/// (0x8000D310..18) and handed to `IRQ_Request`, a callback the constants
+/// kept across the call show.
 #[test]
 fn the_hello_leaves_only_unreached_library_code_uncovered() {
     let fe = relift_gc::frontend::Gekko::default();
@@ -122,7 +125,6 @@ fn the_hello_leaves_only_unreached_library_code_uncovered() {
         [
             0x8000_3104,
             0x8000_3290,
-            0x8000_bfe0,
             0x8000_d3f8,
             0x8000_d470,
             0x8000_d688

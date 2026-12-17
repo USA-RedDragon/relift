@@ -698,6 +698,7 @@ fn new_entries(
     granule: u64,
     insts: &BTreeMap<u64, Insn>,
     bookkeeping: &[Reg],
+    seeds: &HashMap<u64, HashMap<Reg, u128>>,
 ) -> Vec<(u64, EntryKind)> {
     let mut out = Vec::new();
     for i in insts.values() {
@@ -707,7 +708,7 @@ fn new_entries(
             out.push((t, EntryKind::Called));
         }
     }
-    for a in consts::code_addresses(module, granule, insts, bookkeeping) {
+    for a in consts::code_addresses(module, granule, insts, bookkeeping, seeds) {
         out.push((a, EntryKind::AddressTaken));
     }
     out.retain(|(a, _)| module.is_code(*a) && a % granule == 0);
@@ -722,8 +723,17 @@ pub fn address_taken(
     granule: u64,
     f: &Function,
     bookkeeping: &[Reg],
+    preserved: &[Reg],
 ) -> BTreeSet<u64> {
-    consts::code_addresses(module, granule, &f.insts, bookkeeping)
+    let seeds = consts::in_states(
+        &f.insts,
+        &f.tables,
+        f.entry,
+        preserved,
+        &BTreeSet::new(),
+        &|_| None,
+    );
+    consts::code_addresses(module, granule, &f.insts, bookkeeping, &seeds)
 }
 
 /// What [`discover_with`] reports while it works.
@@ -1182,12 +1192,30 @@ fn explore<T: Send>(
             let found = grouped(step, |group| {
                 let mut lifter = Lifter::new(fe, module, &pads);
                 let bookkeeping = fe.bookkeeping();
+                let preserved = fe.preserved();
                 group
                     .iter()
                     .enumerate()
                     .map(|(k, &e)| {
                         let ext = extent(&mut lifter, &entries, e);
-                        let new = new_entries(module, granule, &ext.0, &bookkeeping);
+                        let calls: BTreeSet<u64> = ext
+                            .0
+                            .values()
+                            .filter_map(|i| match i {
+                                Insn::Lifted(b) => match (b.exit.flow, b.exit.next) {
+                                    (Flow::Call { .. }, Next::Const(t)) => Some(t),
+                                    _ => None,
+                                },
+                                Insn::Failed(_) => None,
+                            })
+                            .collect();
+                        let kept: HashMap<u64, Option<Vec<Reg>>> =
+                            calls.into_iter().map(|t| (t, lifter.kept_by(t))).collect();
+                        let dead = dead_returns(fe, &ext.0);
+                        let seeds = consts::in_states(&ext.0, &ext.1, e, &preserved, &dead, &|t| {
+                            kept.get(&t).cloned().flatten()
+                        });
+                        let new = new_entries(module, granule, &ext.0, &bookkeeping, &seeds);
                         let o = outline(e, kinds[&e], ext);
                         lifter.keep_from(group.get(k + 1).copied());
                         (o, new)

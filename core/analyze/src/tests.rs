@@ -124,9 +124,9 @@ fn an_own_address_is_a_code_address_unless_a_bookkeeping_register_records_it() {
     );
     let f = &a.functions[&BASE];
     assert_eq!(f.insts.len(), 4);
-    assert!(address_taken(&m, 4, f, &[]).contains(&(BASE + 4)));
+    assert!(address_taken(&m, 4, f, &[], &[]).contains(&(BASE + 4)));
     assert!(
-        address_taken(&m, 4, f, &[relift_ir::Reg(1)]).is_empty(),
+        address_taken(&m, 4, f, &[relift_ir::Reg(1)], &[]).is_empty(),
         "a bookkeeping register's own address is none, nor is its store"
     );
 }
@@ -165,6 +165,51 @@ fn a_constant_known_on_one_path_only_is_forgotten_at_the_join() {
         [BASE, BASE + 0x14],
         "the value written before the branch is still an address, but the add after the join adds none"
     );
+}
+
+#[test]
+fn a_loop_invariant_base_builds_a_callback_address_inside_the_loop() {
+    // The base is set before the loop and kept across the call in it (r2 is
+    // preserved); each pass adds the callback's offset to it and passes the
+    // address on, as NSMB Wii's lis r21 / addi r4,r21,lo around a bl.
+    let m = module(
+        &[
+            word(0x04, 2, 0x1000), // 0x00 li r2, 0x1000 (a page base, no entry on its own)
+            word(0x04, 1, 0x18),   // 0x04 loop: li r1, 0x18
+            word(0x05, 1, 2),      // 0x08 add r1, r2: the callback, 0x1018
+            branch(0x02, 0, 4),    // 0x0c bl 0x1c
+            branch(0x07, 0, -3),   // 0x10 cbz r0, loop
+            word(0x03, 0, 0),      // 0x14 ret
+            word(0x03, 0, 0),      // 0x18 the callback: ret
+            word(0x03, 0, 0),      // 0x1c the callee: ret
+        ],
+        &[],
+        &[BASE],
+    );
+    let a = discover(&Toy, &m);
+    assert_eq!(entries(&a), [BASE, BASE + 0x18, BASE + 0x1c]);
+}
+
+#[test]
+fn a_register_the_paths_into_a_loop_disagree_on_names_no_address() {
+    // As above, but the back edge changes the base: only one path gives
+    // 0x1000, so the add in the loop makes no known address.
+    let m = module(
+        &[
+            word(0x04, 2, 0x1000), // 0x00 li r2, 0x1000
+            word(0x04, 1, 0x18),   // 0x04 loop: li r1, 0x18
+            word(0x05, 1, 2),      // 0x08 add r1, r2
+            branch(0x02, 0, 4),    // 0x0c bl 0x1c
+            word(0x09, 2, 4),      // 0x10 addi r2, 4
+            branch(0x07, 0, -4),   // 0x14 cbz r0, loop
+            word(0x03, 0, 0),      // 0x18 ret
+            word(0x03, 0, 0),      // 0x1c the callee: ret
+        ],
+        &[],
+        &[BASE],
+    );
+    let a = discover(&Toy, &m);
+    assert_eq!(entries(&a), [BASE, BASE + 0x1c]);
 }
 
 #[test]
@@ -210,8 +255,14 @@ fn an_instruction_that_reads_its_own_address_names_no_entry() {
         &[BASE, BASE + 8],
     );
     assert!(
-        consts::code_addresses(&m, 4, &discover(&Toy, &m).functions[&(BASE + 8)].insts, &[])
-            .is_empty()
+        consts::code_addresses(
+            &m,
+            4,
+            &discover(&Toy, &m).functions[&(BASE + 8)].insts,
+            &[],
+            &Default::default()
+        )
+        .is_empty()
     );
 }
 

@@ -312,7 +312,7 @@ pub fn facts(
     Facts {
         summary: summarize(fe, f, &via),
         escaped,
-        taken: crate::address_taken(module, fe.granule(), f, &fe.bookkeeping())
+        taken: crate::address_taken(module, fe.granule(), f, &fe.bookkeeping(), &fe.preserved())
             .into_iter()
             .collect(),
     }
