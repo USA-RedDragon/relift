@@ -13,8 +13,9 @@ must build for any guest (other consoles, PowerPC, MIPS, x86, big-endian,
 - every_allowance_is_used: each allow.txt entry still matches, so the list
   only shrinks.
 - guests_use_core_audio_pacing: player loops must use relift/pacing.h instead
-  of observing the output queue directly. The one non-waiting device-sink
-  admission check is pinned to its write-or-drop form.
+  of observing the output queue directly or computing their own frame waits.
+  The one non-waiting device-sink admission check is pinned to its
+  write-or-drop form.
 
 Each absence rule has a presence control, so an empty walk or a broken
 pattern cannot pass: the walk must find the core's sources, headers and
@@ -30,6 +31,8 @@ failure. Standard library only.
 import os
 import re
 import sys
+
+from pacing_controls import deadline_controls
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RUNTIME = os.path.dirname(HERE)
@@ -144,8 +147,8 @@ def hits(rel, text, rules):
 
 # Match the raw observation even when a caller takes its address or wraps it
 # in a local helper. Do not match mentions in comments or string literals.
-AUDIO_QUEUE_USE = re.compile(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|'
-                             r'(?P<query>\brl_audio_queued\b)', re.S)
+C_TRIVIA = r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\''
+AUDIO_QUEUE_USE = re.compile(C_TRIVIA + r'|(?P<query>\brl_audio_queued\b)', re.S)
 AUDIO_DROP_SINK = "guests/switch/audren_dsp.c"
 AUDIO_DROP_ADMISSION = """if (rl_audio_queued(ar->host) < AR_QUEUE_MAX_FRAMES)
         rl_audio_write(ar->host, pcm, n);
@@ -174,6 +177,74 @@ def private_audio_pacing(rel, text):
     for use in uses:
         line = text.count("\n", 0, use.start()) + 1
         problems.append(f"{rel}:{line}: private audio queue observation; player pacing must use relift/pacing.h")
+    return problems
+
+
+CLOCK = r"\b(?:rl_clock_ns|now_ns)\s*\(\s*\)"
+CLOCK_SAMPLE = re.compile(rf"\b(\w+)\s*=\s*{CLOCK}")
+C_LVALUE = r"\b[A-Za-z_]\w*(?:\s*(?:->|\.)\s*[A-Za-z_]\w*)*"
+ASSIGNMENT = re.compile(rf"(?P<lhs>{C_LVALUE})\s*(?P<op>\+=|=(?!=))\s*(?P<rhs>[^;]+);")
+SLEEP = re.compile(r"\b(?:\w*sleep_ns|(?:clock_)?nanosleep|usleep|SDL_DelayNS?)\s*\(([^;]*)\)")
+
+
+def frame_runner(rel):
+    # Most player entry points live under run/. GB's exact player and GX2's
+    # presentation frontend predate that layout. Device timers are not players.
+    return rel.startswith("guests/") and (
+        "/run/" in rel or rel in {"guests/gb/exact/gbmain.c", "guests/wiiu/gx2.c"}
+    )
+
+
+def deadline_sleeps(body):
+    """Find same-function deadline arithmetic whose result reaches a sleep."""
+    samples = sorted({m.group(1) for m in CLOCK_SAMPLE.finditer(body)})
+    before = r"(?:" + "|".join([CLOCK, *(rf"\b{re.escape(name)}\b" for name in samples)]) + r")"
+    round_to_period = re.compile(rf"\(\s*{before}\s*-\s*{C_LVALUE}\s*\)\s*/\s*"
+                                 r"(?P<period>\w+)\b[^;]*\*\s*(?P=period)\b")
+    assignments = list(ASSIGNMENT.finditer(body))
+    for index, update in enumerate(assignments):
+        lhs = r"\s*".join(map(re.escape, re.findall(r"\w+|->|\.", update["lhs"])))
+        deadline = rf"\b{lhs}\b"
+        rhs = update["rhs"]
+        if not (update["op"] == "+=" or re.match(rf"(?:{deadline}|{before})\s*\+", rhs)
+                or round_to_period.search(rhs)):
+            continue
+        delta = re.compile(rf"{deadline}\s*-\s*{before}")
+        waits = set()
+
+        def uses_wait(expr):
+            return delta.search(expr) is not None or bool(waits.intersection(re.findall(r"\b\w+\b", expr)))
+
+        # Follow a direct subtraction, a saved delay, or a timespec initializer
+        # into the sleep call. A nearby fixed sleep does not make a status read
+        # into pacing. This is a source heuristic, not a C parser.
+        start = update.end()
+        for assign in assignments[index + 1:] + [None]:
+            end = assign.start() if assign else len(body)
+            if any(uses_wait(m.group(1)) for m in SLEEP.finditer(body, start, end)):
+                yield update.start()
+                break
+            if assign:
+                name = assign["lhs"]
+                if uses_wait(assign["rhs"]):
+                    waits.add(name)
+                else:
+                    waits.discard(name)
+                start = assign.end()
+
+
+def private_deadline_pacing(rel, text):
+    if not frame_runner(rel) or not SLEEP.search(text):
+        return []
+    code = re.sub(C_TRIVIA, lambda m: re.sub(r"[^\n]", " ", m.group()), text, flags=re.S)
+    problems = []
+    # File-scope closing braces in the runtime start at column zero.
+    start = 0
+    for body in re.split(r"(?m)(?<=^)\}", code):
+        for pos in deadline_sleeps(body):
+            line = text.count("\n", 0, start + pos) + 1
+            problems.append(f"{rel}:{line}: private frame deadline; player pacing must use relift/pacing.h")
+        start += len(body) + 1
     return problems
 
 
@@ -247,7 +318,11 @@ def main():
     check("every_allowance_is_used", stale)
 
     guest_sources = [rel for rel in walk(GUESTS) if rel.endswith((".c", ".h"))]
-    pacing_problems = [problem for rel in guest_sources for problem in private_audio_pacing(rel, read(rel))]
+    pacing_problems = []
+    for rel in guest_sources:
+        text = read(rel)
+        pacing_problems.extend(private_audio_pacing(rel, text))
+        pacing_problems.extend(private_deadline_pacing(rel, text))
     if AUDIO_DROP_SINK not in guest_sources:
         pacing_problems.append(f"presence control: did not walk the known device sink {AUDIO_DROP_SINK}")
     sample = "guests/example/run/player.c"
@@ -258,6 +333,7 @@ def main():
     if private_audio_pacing(sample, '/* use the pacing API, not rl_audio_queued */\n'
                                     'rl_pacing_audio_wait(quit, out, rate);'):
         pacing_problems.append("positive control: a shared pacing caller was rejected")
+    pacing_problems.extend(deadline_controls(private_deadline_pacing, read))
     check("guests_use_core_audio_pacing", pacing_problems)
 
     for name in checks:
