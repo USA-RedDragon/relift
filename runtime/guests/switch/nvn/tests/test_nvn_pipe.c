@@ -2398,8 +2398,7 @@ TEST(nvn_a_draw_without_its_exact_library_reads_texture_kinds_at_run_time)
  * once per process): batches are submitted before anything makes the draw layouts, so batch slots grow first (the
  * game's first nvnQueueFinish does this with the pipeline warm-up off). Then the layouts are made and every slot
  * a later batch records into must have its descriptor pool, slot 0 too. Each slot made before the layouts once kept a
- * null pool, and the first draw recorded into one crashed in vkAllocateDescriptorSets (Ocarina with the pipeline
- * warm-up off).
+ * null pool, and the first draw recorded into one crashed in vkAllocateDescriptorSets.
  * Without RL_SLOT_POOLS_CHILD it is a test that passes.
  */
 TEST(nvn_draw_slots_made_before_the_layouts_child)

@@ -679,10 +679,11 @@ TEST(nvn_a_compute_base_binding_becomes_a_slot_of_the_compute_layout)
 TEST(nvn_pool_pieces_reach_each_address_at_its_byte)
 {
     /* spans: one unaligned in its buffer, one past the range, one small; the buffers' bytes are guest bytes */
+    const uint64_t high = (1ull << 39) + (1ull << 34);
     nvn_span sp[3] = {
-        { 0xe1b47b0000ull, 0x29000, 0x1000040, (void *)1, 0x1000000 },
-        { 0xe100000000ull, 300ull << 20, 0x4000000, (void *)2, 0x4000000 },
-        { 0xe0a9010540ull, 0x40, 0x200540, (void *)3, 0x200000 },
+        { high + (2ull << 30), 0x11800, 0x1000060, (void *)1, 0x1000000 },
+        { high + (32ull << 20), 272ull << 20, 0x4000000, (void *)2, 0x4000000 },
+        { high + 0x1440, 0x40, 0x200180, (void *)3, 0x200000 },
     };
     nvn_pool_piece pc[16];
     uint32_t dropped, n = nvn_pool_pieces(sp, 3, 128u << 20, 64, pc, 16, &dropped);
@@ -796,21 +797,46 @@ TEST(nvn_pool_index_counts_boundary_starts_before_splitting_a_unit)
     }
 }
 
+/** @brief Above 512 GiB, eight consecutive 8 KiB starts share a 64 KiB index leaf. */
+static const uint64_t dense_pool_base = (1ull << 39) + (3ull << 30);
+
+/** @brief Separate a large pool, sparse small pools, and dense and sparse high address runs. */
+static uint64_t pool_index_start(uint32_t k, uint32_t n)
+{
+    uint32_t sparse_end = n / 2, dense_end = n * 3 / 4;
+    if (!k)
+        return 1ull << 25;
+    if (k < sparse_end)
+        return (5ull << 30) + ((uint64_t)(k + k / 7) << 16) + (k % 4) * 0x400;
+    if (k < dense_end)
+        return dense_pool_base + ((uint64_t)(k - sparse_end) << 13);
+    return dense_pool_base + (4ull << 30) + ((uint64_t)(k - dense_end) << 17);
+}
+
+/** @brief Give each generated range an independent buffer and a backing offset that exercises address translation. */
+static void pool_index_spans(nvn_span *sp, uint32_t n, uint64_t large)
+{
+    for (uint32_t k = 0; k < n; k++) {
+        uint64_t gpu = pool_index_start(k, n);
+        uint64_t size = large;
+        if (k >= n * 3 / 4)
+            size = 0x10000 * (1 + k % 2);
+        else if (k >= n / 2)
+            size = 0x2000;
+        else if (k)
+            size = 0x1000 + (k % 5) * 0x1800;
+        uint64_t mapped = gpu + (4ull << 30);
+        sp[k] = (nvn_span){ gpu, size, mapped, (void *)(uintptr_t)(k + 1), mapped - (k % 4) * 0x40 };
+    }
+}
+
 TEST(nvn_the_pool_index_finds_the_piece_a_binary_search_finds_in_a_few_steps)
 {
-    /* Ocarina's layout: imported pools of 8 KiB to 88 MiB from 0x8000000 to 0x10a7..., several starting in one 64 KiB,
-     * and pools moved to device memory at 0xe1... (above 512 GiB), many small ones next to each other */
     enum { N = 2048 };
     static uint64_t starts[N];
-    uint32_t n = 0;
-    starts[n++] = 0x8000000ull;
-    for (uint64_t a = 0x1042f80000ull; n < 1200; a += 0x2000 + (n % 7) * 0x40000)
-        starts[n++] = a;
-    starts[n++] = 0x10a762dd00ull;
-    for (uint64_t a = 0xe0a9010540ull; n < 1700; a += 0x2000)
-        starts[n++] = a; /* 8 KiB pools back to back: 8 start in each 64 KiB */
-    for (uint64_t a = 0xe16e760000ull; n < N; a += 0x10000 * (1 + n % 3))
-        starts[n++] = a;
+    uint32_t n = N;
+    for (uint32_t k = 0; k < n; k++)
+        starts[k] = pool_index_start(k, n);
     nvn_pool_piece *pc = calloc(N, sizeof *pc);
     CHECK(pc != NULL);
     if (!pc)
@@ -947,27 +973,17 @@ static uint32_t check_slots_against_index(const uint32_t *w, const nvn_pool_piec
 }
 
 /**
- * Accesses no route takes go through the pool index instead of a scan of the stage's 16 storage slots: on Ocarina's
- * pool layout, with slots at the starts, ends and middles of pools, two slots overlapping (the scan took the later
- * one) and slots sharing a pool, the index reaches the byte each slot's descriptor reached at every slot boundary, the
- * pool answer just outside them, no pool outside every pool, and counts at most 9 pieces a lookup; without the index's
- * lower levels the count exceeds that.
+ * Accesses no route takes go through the pool index instead of a scan of the stage's 16 storage slots. With slots at
+ * the starts, ends and middles of pools, overlapping slots (the scan took the later slot) and slots sharing a pool,
+ * the index reaches the same byte at every slot boundary. Outside a slot it finds the enclosing pool, if any.
+ * Each lookup counts at most 9 pieces with the index's lower levels enabled.
  */
 TEST(nvn_the_pool_index_reaches_the_byte_the_storage_slot_search_reached)
 {
     enum { N = 1600 };
     static nvn_span sp[N];
-    uint32_t n = 0;
-    /* imported pools of Ocarina: one at 0x8000000, many from 0x1042f80000, 8 KiB pools back to back above 512 GiB */
-    sp[n] = (nvn_span){ 0x8000000ull, 0x5800000, 0x8000000ull, (void *)(uintptr_t)(n + 1), 0x8000000ull };
-    n++;
-    for (uint64_t a = 0x1042f80000ull; n < 900; a += 0x2000 + (n % 7) * 0x40000, n++)
-        sp[n] = (nvn_span){ a, 0x2000 + (n % 7) * 0x40000 - 0x40 * (n % 3), 0x400000000ull + a, (void *)(uintptr_t)(n + 1),
-                            0x400000000ull + a - 0x40 * (n % 5) };
-    for (uint64_t a = 0xe0a9010540ull; n < 1300; a += 0x2000, n++)
-        sp[n] = (nvn_span){ a, 0x2000, 0x900000000ull + a, (void *)(uintptr_t)(n + 1), 0x900000000ull + a - 0x540 };
-    for (uint64_t a = 0xe16e760000ull; n < N; a += 0x10000 * (1 + n % 3), n++)
-        sp[n] = (nvn_span){ a, 0x10000, 0xa00000000ull + a, (void *)(uintptr_t)(n + 1), 0xa00000000ull + a };
+    uint32_t n = N;
+    pool_index_spans(sp, n, 1ull << 26);
     nvn_pool_piece *pc = calloc(2 * N, sizeof *pc);
     uint32_t first = NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * 2 * N;
     uint32_t *w = calloc(first + NVN_POOL_INDEX_WORDS, 4);
@@ -980,7 +996,7 @@ TEST(nvn_the_pool_index_reaches_the_byte_the_storage_slot_search_reached)
     uint32_t dropped, np = nvn_pool_pieces(sp, n, 128u << 20, 64, pc, 2 * N, &dropped);
     CHECK_EQ(dropped, 0u);
     CHECK(nvn_pool_table_words(w, pc, np, 2 * N, NVN_POOL_INDEX_WORDS) > 0);
-    const uint64_t outside[] = { 0, 0x7fffff, 0x2000000000ull, 0xe0a9010540ull - 1, 0x7fffffffff000ull,
+    const uint64_t outside[] = { 0, 0x7fffff, 0x2000000000ull, dense_pool_base - 1, 0x7fffffffff000ull,
                                  0xffffffffffffffffull };
     uint32_t bad = 0, worst = 0;
     /* slot sets: each slot a range of one pool, as nvn_draw_pool_span requires of a slot a program reaches */
@@ -1070,28 +1086,18 @@ static uint32_t pt_probe(const uint32_t *w, const nvn_pool_piece *pc, uint32_t n
 }
 
 /**
- * The page table is complete and answers exactly as the pool search does: on Ocarina's pool layout (pools at 128 MiB,
- * from 0x1042f80000 and 8 KiB pools back to back above 512 GiB, pieces cut at 128 MiB inside one pool, starts 64 bytes
- * apart) plus pools starting 1, 2 and 16 bytes apart and two at the same address, every probed address (every 4 KiB of
- * every piece, the bytes around each piece's first and last byte, every byte of the close starts, unmapped units and
- * addresses past the 43 bits) gets the piece and byte the search gets, or no piece where the search finds none; no
- * address is left to a search, and the table fits its room.
+ * The page table is complete and answers exactly as the pool search does. The layout mixes a pool cut into
+ * 128 MiB pieces, back-to-back 8 KiB pools above 512 GiB, and pools starting 1, 2 and 16 bytes apart or at the same
+ * address. Probes cover every 4 KiB of each piece, the bytes around each piece's ends, the close starts, unmapped
+ * units and addresses past 43 bits. Every probe gets the same piece and offset, or the same miss, as the search.
+ * The table fits without missing entries.
  */
 TEST(nvn_the_page_table_answers_exactly_as_the_pool_search_does)
 {
     enum { N = 1610, CAP = 2 * N };
     static nvn_span sp[N];
-    uint32_t n = 0;
-    sp[n] = (nvn_span){ 0x8000000ull, 0x15800000, 0x8000000ull, (void *)(uintptr_t)(n + 1), 0x8000000ull };
-    n++;
-    for (uint64_t a = 0x1042f80000ull; n < 900; a += 0x2000 + (n % 7) * 0x40000, n++)
-        sp[n] = (nvn_span){ a, 0x2000 + (n % 7) * 0x40000 - 0x40 * (n % 3), 0x400000000ull + a, (void *)(uintptr_t)(n + 1),
-                            0x400000000ull + a - 0x40 * (n % 5) };
-    for (uint64_t a = 0xe0a9010540ull; n < 1300; a += 0x2000, n++)
-        sp[n] = (nvn_span){ a, 0x2000, 0x900000000ull + a, (void *)(uintptr_t)(n + 1), 0x900000000ull + a - 0x540 };
-    for (uint64_t a = 0xe16e760000ull; n < N - 10; a += 0x10000 * (1 + n % 3), n++)
-        sp[n] = (nvn_span){ a, 0x10000 * (1 + n % 2), 0xa00000000ull + a, (void *)(uintptr_t)(n + 1),
-                            0xa00000000ull + a };
+    uint32_t n = N - 10;
+    pool_index_spans(sp, n, 5 * (1ull << 26));
     /* close starts: 1, 2 and 16 bytes apart, two at one address, a zero-size piece, one inside another */
     static const uint64_t close[10][2] = { { 0x3000000000ull, 0x40 }, { 0x3000000001ull, 0x3 },
                                            { 0x3000000003ull, 0x100 }, { 0x3000000013ull, 0x1 },
@@ -1371,14 +1377,10 @@ TEST(nvn_a_page_table_updated_after_map_and_unmap_answers_as_one_written_whole)
 {
     enum { N = 700, CAP = 2 * N + 64 };
     static nvn_span sp[N + 64];
-    uint32_t n = 0;
-    sp[n] = (nvn_span){ 0x8000000ull, 0x15800000, 0x8000000ull, (void *)(uintptr_t)(n + 1), 0x8000000ull };
-    n++;
-    for (uint64_t a = 0x1042f80000ull; n < 400; a += 0x2000 + (n % 7) * 0x40000, n++)
-        sp[n] = (nvn_span){ a, 0x2000 + (n % 7) * 0x40000 - 0x40 * (n % 3), 0x400000000ull + a,
-                            (void *)(uintptr_t)(n + 1), 0x400000000ull + a - 0x40 * (n % 5) };
-    for (uint64_t a = 0xe0a9010540ull; n < N; a += 0x2000, n++)
-        sp[n] = (nvn_span){ a, 0x2000, 0x900000000ull + a, (void *)(uintptr_t)(n + 1), 0x900000000ull + a - 0x540 };
+    uint32_t n = N;
+    pool_index_spans(sp, n, 5 * (1ull << 26));
+    const uint64_t lower = sp[1].gpu - 0x4000;
+    const uint64_t tail = sp[N - 1].gpu + sp[N - 1].size + 0x2000;
     nvn_pool_piece *pc = calloc(CAP, sizeof *pc);
     uint32_t first = NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * CAP;
     size_t words = (size_t)first + NVN_POOL_INDEX_WORDS + NVN_POOL_PAGE_WORDS;
@@ -1398,14 +1400,14 @@ TEST(nvn_a_page_table_updated_after_map_and_unmap_answers_as_one_written_whole)
     for (uint32_t step = 0; step < 5; step++) {
         if (step == 0) /* 8 KiB pools mapped above every piece, in a unit the pools overlap: no piece moves */
             for (uint32_t i = 0; i < 6; i++)
-                sp[n++] = (nvn_span){ 0x1060000540ull + 0x2000ull * i, 0x2000, 0x700000000ull + i * 0x2000,
-                                      (void *)(uintptr_t)(900 + i), 0x700000000ull + i * 0x2000 - 0x540 };
+                sp[n++] = (nvn_span){ tail + 0x2000ull * i, 0x2000, 0x700000000ull + i * 0x2000,
+                                      (void *)(uintptr_t)(900 + i), 0x700000000ull + i * 0x2000 - 0x140 };
         if (step == 1) { /* one of them unmapped */
             n--;
             sp[n - 3] = sp[n];
         }
         if (step == 2) { /* a pool mapped low (every piece above moves up), one unmapped, one over another, one grown */
-            sp[n++] = (nvn_span){ 0x1042f00000ull, 0x2000, 0x700000000ull, (void *)(uintptr_t)940, 0x700000000ull };
+            sp[n++] = (nvn_span){ lower, 0x2000, 0x700000000ull, (void *)(uintptr_t)940, 0x700000000ull };
             n--;
             sp[5] = sp[n];
             sp[n++] = (nvn_span){ sp[20].gpu + 0x1000, 0x3000, 0x800000000ull, (void *)(uintptr_t)950, 0x800000000ull };
@@ -1420,11 +1422,11 @@ TEST(nvn_a_page_table_updated_after_map_and_unmap_answers_as_one_written_whole)
         nvn_pool_pages_update(st, w, pc, np, first + NVN_POOL_INDEX_WORDS, NVN_POOL_PAGE_BLOCKS, &written);
         nvn_pool_pages(full, pc, np, first + NVN_POOL_INDEX_WORDS, NVN_POOL_PAGE_BLOCKS);
         uint32_t bad = 0, hits = 0;
-        for (uint64_t a = 0x1042e00000ull; a < 0x1042e00000ull + (96ull << 20); a += 0x800)
+        for (uint64_t a = lower - 0x2000; a < lower + (32ull << 20); a += 0x800)
             bad += !pt_same(w, full, pc, np, a, &hits);
-        for (uint64_t a = 0x105ff00000ull; a < 0x1060100000ull; a += 0x200)
+        for (uint64_t a = tail - 0x8000; a < tail + 0x18000; a += 0x200)
             bad += !pt_same(w, full, pc, np, a, &hits);
-        for (uint64_t a = 0xe0a9000000ull; a < 0xe0a9000000ull + (3ull << 20); a += 0x800)
+        for (uint64_t a = dense_pool_base; a < dense_pool_base + (3ull << 20); a += 0x800)
             bad += !pt_same(w, full, pc, np, a, &hits);
         for (uint32_t k = 0; k < np; k++) {
             uint64_t pr[6] = { pc[k].gpu, pc[k].gpu - 1, pc[k].gpu + pc[k].size - 1, pc[k].gpu + pc[k].size,

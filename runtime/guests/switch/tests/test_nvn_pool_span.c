@@ -342,17 +342,23 @@ TEST(nvn_pool_span_a_built_address_reader_is_wide)
     CHECK(nvn_span_module_wide(&m));
 }
 
-/* e446ca06's shape: a word of compute uniform buffer slot 7 at + 0x24, and 16 bytes per id from storage slot 0 */
+enum { LOAD_UBO = 2, LOAD_SSBO = 3, FIXED_LO = -12, FIXED_HI = -5,
+       ROW_STEP = 96, LANE_STEP = 24, ELEMENT_LO = 8, ELEMENT_HI = 15 };
+static const uint32_t span_load_dims[6] = { 1, 3, 1, 4, 1, 1 };
+
+/** @brief Eight bytes before a fixed base, and eight payload bytes per element of a strided 2D array. */
 static void span_loads(nvn_span_load ld[2])
 {
     memset(ld, 0, 2 * sizeof *ld);
-    ld[0] = (nvn_span_load){ .from = NVN_SPAN_LOAD_UBO, .slot = 7, .lo = 0x24, .hi = 0x27 };
+    ld[0] = (nvn_span_load){ .from = NVN_SPAN_LOAD_UBO, .slot = LOAD_UBO, .lo = FIXED_LO, .hi = FIXED_HI };
     const nvn_iface_rec a[5] = {
-        { NVN_IFACE_LOAD_AFFINE, 0x310u, 0x0u, 0x0u },   { NVN_IFACE_LOAD_AFFINE, 0x10310u, 0x0u, 0xfu },
-        { NVN_IFACE_LOAD_AFFINE, 0x20310u, 0x200u, 0x0u }, { NVN_IFACE_LOAD_AFFINE, 0x30310u, 0x0u, 0x10u },
-        { NVN_IFACE_LOAD_AFFINE, 0x40310u, 0x0u, 0x0u },
+        { NVN_IFACE_LOAD_AFFINE, 0x50u, ELEMENT_LO, ELEMENT_LO },
+        { NVN_IFACE_LOAD_AFFINE, 0x10050u, ELEMENT_LO, ELEMENT_HI },
+        { NVN_IFACE_LOAD_AFFINE, 0x20050u, 0, ROW_STEP },
+        { NVN_IFACE_LOAD_AFFINE, 0x30050u, 0, LANE_STEP },
+        { NVN_IFACE_LOAD_AFFINE, 0x40050u, 0, 0 },
     };
-    ld[1] = (nvn_span_load){ .from = NVN_SPAN_LOAD_STORAGE, .slot = 0, .affine = true };
+    ld[1] = (nvn_span_load){ .from = NVN_SPAN_LOAD_STORAGE, .slot = LOAD_SSBO, .affine = true };
     memcpy(ld[1].recs, a, sizeof a);
 }
 
@@ -361,10 +367,9 @@ TEST(nvn_pool_span_a_ranged_load_outside_the_span_is_not_waited_for)
     nvn_span_load ld[2];
     span_loads(ld);
     uint64_t ubo[NVN_UBO_SLOTS] = { 0 }, ssbo[NVN_STORAGE_SLOTS] = { 0 }, lo = SPAN_LO, hi = SPAN_HI;
-    ubo[7] = 0x900000;
-    ssbo[0] = 0x910000;
-    const uint32_t dims[6] = { 10, 1, 1, 32, 1, 1 };
-    CHECK(nvn_span_loads_clear(ld, 2, ubo, ~0u, ssbo, ~0u, dims, &lo, &hi, 1));
+    ubo[LOAD_UBO] = hi + 0x1000;
+    ssbo[LOAD_SSBO] = hi + 0x2000;
+    CHECK(nvn_span_loads_clear(ld, 2, ubo, ~0u, ssbo, ~0u, span_load_dims, &lo, &hi, 1));
 }
 
 TEST(nvn_pool_span_a_ranged_load_inside_the_span_is_waited_for)
@@ -372,16 +377,18 @@ TEST(nvn_pool_span_a_ranged_load_inside_the_span_is_waited_for)
     nvn_span_load ld[2];
     span_loads(ld);
     uint64_t ubo[NVN_UBO_SLOTS] = { 0 }, ssbo[NVN_STORAGE_SLOTS] = { 0 }, lo = SPAN_LO, hi = SPAN_HI;
-    const uint32_t dims[6] = { 10, 1, 1, 32, 1, 1 };
-    /* the uniform buffer's word at + 0x24 is the span's first word; the bytes before it are not */
-    ubo[7] = SPAN_LO - 0x24;
-    ssbo[0] = 0x910000;
-    CHECK(!nvn_span_loads_clear(ld, 2, ubo, ~0u, ssbo, ~0u, dims, &lo, &hi, 1));
-    ubo[7] = SPAN_LO - 0x28;
-    CHECK(nvn_span_loads_clear(ld, 2, ubo, ~0u, ssbo, ~0u, dims, &lo, &hi, 1));
-    /* the affine entry's last element (320 of 16 bytes) ends in the span */
-    ssbo[0] = SPAN_LO - 320 * 16 + 1;
-    CHECK(!nvn_span_loads_clear(ld, 2, ubo, ~0u, ssbo, ~0u, dims, &lo, &hi, 1));
+    /* The inclusive fixed range ends one byte before the span, then overlaps by one byte. */
+    ubo[LOAD_UBO] = lo + (-FIXED_HI - 1);
+    ssbo[LOAD_SSBO] = hi + 0x2000;
+    CHECK(nvn_span_loads_clear(ld, 2, ubo, ~0u, ssbo, ~0u, span_load_dims, &lo, &hi, 1));
+    ubo[LOAD_UBO]++;
+    CHECK(!nvn_span_loads_clear(ld, 2, ubo, ~0u, ssbo, ~0u, span_load_dims, &lo, &hi, 1));
+    ubo[LOAD_UBO]--;
+    /* The last payload at row 2, lane 3 has the same touching/overlap boundary. */
+    ssbo[LOAD_SSBO] = lo - (2 * ROW_STEP + 3 * LANE_STEP + ELEMENT_HI + 1);
+    CHECK(nvn_span_loads_clear(ld, 2, ubo, ~0u, ssbo, ~0u, span_load_dims, &lo, &hi, 1));
+    ssbo[LOAD_SSBO]++;
+    CHECK(!nvn_span_loads_clear(ld, 2, ubo, ~0u, ssbo, ~0u, span_load_dims, &lo, &hi, 1));
 }
 
 TEST(nvn_pool_span_a_load_whose_base_the_gpu_may_write_stays_wide)
@@ -389,12 +396,11 @@ TEST(nvn_pool_span_a_load_whose_base_the_gpu_may_write_stays_wide)
     nvn_span_load ld[2];
     span_loads(ld);
     uint64_t ubo[NVN_UBO_SLOTS] = { 0 }, ssbo[NVN_STORAGE_SLOTS] = { 0 }, lo = SPAN_LO, hi = SPAN_HI;
-    ubo[7] = 0x900000;
-    ssbo[0] = 0x910000;
-    const uint32_t dims[6] = { 10, 1, 1, 32, 1, 1 };
+    ubo[LOAD_UBO] = hi + 0x1000;
+    ssbo[LOAD_SSBO] = hi + 0x2000;
     /* after a deferred bind the slot's address is read at the replay from guest memory the GPU may write: unknown */
-    CHECK(!nvn_span_loads_clear(ld, 2, ubo, ~0u & ~(1u << 7), ssbo, ~0u, dims, &lo, &hi, 1));
-    CHECK(!nvn_span_loads_clear(ld, 2, ubo, ~0u, ssbo, ~0u & ~1u, dims, &lo, &hi, 1));
+    CHECK(!nvn_span_loads_clear(ld, 2, ubo, ~(1u << LOAD_UBO), ssbo, ~0u, span_load_dims, &lo, &hi, 1));
+    CHECK(!nvn_span_loads_clear(ld, 2, ubo, ~0u, ssbo, ~(1u << LOAD_SSBO), span_load_dims, &lo, &hi, 1));
     /* an indirect dispatch (counts in GPU memory): no affine range */
     CHECK(!nvn_span_loads_clear(ld, 2, ubo, ~0u, ssbo, ~0u, NULL, &lo, &hi, 1));
     /* a load the translator could not bound (a base loaded from memory, or a c[1] word): the program is wide */
