@@ -290,9 +290,10 @@ int rl_ps1_main(const rl_ps1_program *p, int argc, char **argv)
         rl_settings_set("video", "headless");
     rl_window_set_events(on_window, &h);
     status = rl_window_main(run_body, &h);
-    rl_window_set_events(NULL, NULL);
+    /* A quit request during atomic replacement must take the graceful path. */
     if (!rl_ps1_cards_flush(h.cards) && !status)
         status = 1;
+    rl_window_set_events(NULL, NULL);
 done:
     rl_ps1_cards_close(h.cards);
     rl_ps1_run_free(&h.run);

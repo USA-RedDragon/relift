@@ -7,6 +7,12 @@
 #include "ps1run.h"
 
 #include <pthread.h>
+#ifdef RL_PS1_TEST_WRAP_SAVE
+#include "quit.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+#endif
 #include <relift/audio.h>
 #include <relift/input.h>
 #include <relift/menu.h>
@@ -21,7 +27,7 @@ static struct fixture {
     uint64_t time[3];
     uint16_t pad[2][2];
     int16_t first[4];
-    bool red, pause_on_close, bios, bios_zeroed;
+    bool red, pause_on_close, bios, bios_zeroed, saving;
 } f;
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
@@ -128,6 +134,28 @@ static uint16_t bios_pad(const uint8_t *buf)
     return buf[0] == 0 && buf[1] == 0x41 ? (uint16_t)(buf[2] | buf[3] << 8) : 0;
 }
 
+/* Write sector 0x41 on both cards through SIO. This is before the test
+ * window emits its normal close on the fourth present. */
+static bool write_cards(rl_ps1_run *run)
+{
+    for (unsigned slot = 0; slot < 2; slot++) {
+        uint8_t bytes[138] = {0x81, 'W', 0, 0, 0, 0x41};
+        memset(bytes + 6, 0x55 + slot, 128);
+        bytes[134] = 0x41; /* XOR of address and the 128 equal payload bytes */
+        rl_ps1_write(run->m, 0x1F80104Au, 2, 3 | (slot << 13));
+        uint32_t reply = 0;
+        for (unsigned j = 0; j < sizeof bytes; j++) {
+            rl_ps1_write(run->m, 0x1F801040u, 1, bytes[j]);
+            rl_sched_stall(run->k, 1600);
+            rl_ps1_read(run->m, 0x1F801040u, 1, &reply);
+        }
+        rl_ps1_write(run->m, 0x1F80104Au, 2, 0);
+        if (reply != 0x47)
+            return false;
+    }
+    return true;
+}
+
 static uint64_t program(rl_ctx *c, uint8_t *mem)
 {
     rl_ps1_run *run = rl_ps1_run_current();
@@ -165,6 +193,8 @@ static uint64_t program(rl_ctx *c, uint8_t *mem)
                 return RL_PENDING;
             rl_sched_stall(run->k, c->time.budget > 0 ? (uint64_t)c->time.budget : 1);
         }
+        if (i == 0 && f.saving && !write_cards(run))
+            return rl_pend_exit_process(c, 98);
         if (i == 1 || i == 2) {
             f.pad[i - 1][0] = f.bios ? bios_pad(mem + 0x3000) : pad_read(run, 0);
             f.pad[i - 1][1] = f.bios ? bios_pad(mem + 0x3040) : pad_read(run, 1);
@@ -173,11 +203,12 @@ static uint64_t program(rl_ctx *c, uint8_t *mem)
     return rl_pend_exit_process(c, 82);
 }
 
-static int run_fixture(bool pause, bool bios)
+static int run_fixture_with_save(bool pause, bool bios, const char *save_dir)
 {
     memset(&f, 0, sizeof f);
     f.pause_on_close = pause;
     f.bios = bios;
+    f.saving = save_dir != NULL;
     static const rl_fn_entry fn = {0x80010000u, 4, 0, program};
     static const rl_unit unit = {.abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 1, .fns = &fn, .name = "ps1-test"};
     const rl_unit *units[] = {&unit};
@@ -185,13 +216,18 @@ static int run_fixture(bool pause, bool bios)
     exe[0x12] = exe[0x1A] = 1;
     exe[0x13] = exe[0x1B] = 0x80;
     exe[0x1C] = 4;
-    const rl_ps1_program p = {.exe = exe, .exe_len = sizeof exe, .units = units, .unit_count = 1, .title = "PS1 test"};
+    const rl_ps1_program p = {.exe = exe, .exe_len = sizeof exe, .units = units, .unit_count = 1,
+                              .title = "PS1 test", .id = save_dir ? "ps1-test" : NULL};
     char *argv[] = {"ps1-test", "--no-save", NULL};
     rl_settings_reset();
     rl_ports_reset();
     rl_window_set_backend(&window);
     rl_audio_set_backend(&audio);
-    int status = rl_ps1_main(&p, 2, argv);
+    if (save_dir) {
+        rl_settings_declare_runtime();
+        rl_settings_set("save.dir", save_dir);
+    }
+    int status = rl_ps1_main(&p, save_dir ? 1 : 2, argv);
     rl_window_set_backend(NULL);
     rl_audio_set_backend(NULL);
     rl_input_publish(&(rl_input_snapshot){0});
@@ -199,6 +235,56 @@ static int run_fixture(bool pause, bool bios)
     rl_settings_reset();
     return status;
 }
+
+static int run_fixture(bool pause, bool bios)
+{
+    return run_fixture_with_save(pause, bios, NULL);
+}
+
+#ifdef RL_PS1_TEST_WRAP_SAVE
+static unsigned interrupted_saves;
+bool __real_rl_file_save_end(FILE *fp, const char *tmp, const char *dest, bool ok);
+bool __wrap_rl_file_save_end(FILE *fp, const char *tmp, const char *dest, bool ok);
+bool __wrap_rl_file_save_end(FILE *fp, const char *tmp, const char *dest, bool ok)
+{
+    if (f.saving && interrupted_saves++ == 0) {
+        fprintf(stderr, "quit request before atomic replace: %s\n", dest);
+        rl_quit_request(143);
+    }
+    return __real_rl_file_save_end(fp, tmp, dest, ok);
+}
+
+TEST(ps1_main_quit_during_close_commits_both_cards)
+{
+    char dir[4096], game[4096], path[4096];
+    const char *tmp = getenv("TMPDIR");
+    int len = snprintf(dir, sizeof dir, "%s/ps1-close-XXXXXX", tmp ? tmp : ".");
+    CHECK(len > 0 && (size_t)len < sizeof dir);
+    CHECK(mkdtemp(dir) != NULL);
+    interrupted_saves = 0;
+    CHECK_EQ(run_fixture_with_save(false, false, dir), 0);
+    CHECK_EQ(f.closes, 1u);
+    CHECK_EQ(interrupted_saves, 2u);
+    len = snprintf(game, sizeof game, "%s/ps1-test", dir);
+    CHECK(len > 0 && (size_t)len < sizeof game);
+    for (unsigned slot = 0; slot < 2; slot++) {
+        len = snprintf(path, sizeof path, "%s/card%u.mcr", game, slot + 1);
+        CHECK(len > 0 && (size_t)len < sizeof path);
+        FILE *file = fopen(path, "rb");
+        CHECK(file != NULL);
+        CHECK_EQ(fseek(file, 0, SEEK_END), 0);
+        CHECK_EQ(ftell(file), 128 * 1024);
+        CHECK_EQ(fseek(file, 0x41 * 128, SEEK_SET), 0);
+        for (unsigned i = 0; i < 128; i++)
+            CHECK_EQ(fgetc(file), 0x55 + slot);
+        CHECK_EQ(fclose(file), 0);
+        CHECK_EQ(unlink(path), 0);
+    }
+    /* Removing the directory proves that no abandoned atomic-save temp remains. */
+    CHECK_EQ(rmdir(game), 0);
+    CHECK_EQ(rmdir(dir), 0);
+}
+#endif
 
 TEST(ps1_main_closes_while_the_pause_menu_is_up)
 {

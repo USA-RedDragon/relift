@@ -878,6 +878,11 @@ $(SMS_PSG_SCRIPT): $(BUILD)/obj/guests/sms/tests/tool/psg_script.o $(SMS_OBJS)
 $(SMS_YM2413_SCRIPT): $(BUILD)/obj/guests/sms/tests/tool/ym2413_script.o $(SMS_OBJS)
 $(GBAR_TESTS): $(GBAR_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS) $(GBA_OBJS) $(GBAR_OBJS)
 $(N64_TESTS): $(N64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(N64_OBJS)
+# GNU-compatible linker fault injection, only in the PS1 test binary.
+ifneq ($(findstring linux,$(MACHINE)),)
+$(BUILD)/obj/guests/ps1/tests/test_main.o: override CFLAGS += -DRL_PS1_TEST_WRAP_SAVE
+$(PS1_TESTS): LDLIBS += -Wl,--wrap=rl_file_save_end
+endif
 $(PS1_TESTS): $(PS1_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(PS1_OBJS) $(PS1R_OBJS) $(R3000A_OBJS)
 $(R3000A_TESTS): $(R3000A_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(R3000A_OBJS)
 $(GC_TESTS): $(GC_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(GC_OBJS)
