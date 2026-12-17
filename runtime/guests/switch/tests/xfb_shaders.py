@@ -77,7 +77,10 @@ void main() {
     EndPrimitive();
 }
 '''
-shaders = [(program(1), 'vert', vertex, []), (program(2), 'geom', geometry, memory),
+integer = 'layout(location=0) in vec4 attr;\n' + vertex.replace(
+    '100u * gl_InstanceIndex + gl_VertexIndex', 'floatBitsToUint(attr.x)')
+shaders = [(program(5), 'vert', integer, []),
+           (program(1), 'vert', vertex, []), (program(2), 'geom', geometry, memory),
            (program(4), 'geom', native, [(15, 0, 4, 0)]),
            (sha256(b'relift gs input lines' + program(2)).digest(), 'geom', lines, memory),
            (program(3), 'comp', compute, memory + [(21, 4, 3, 6 | 1 << 8)]),

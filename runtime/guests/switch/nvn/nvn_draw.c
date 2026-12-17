@@ -3658,7 +3658,8 @@ static int stage_draw(replay *r, void *arg)
                              : itype == 1 ? (uint32_t)ip[2 * i] | (uint32_t)ip[2 * i + 1] << 8
                                           : rl_ld32(ip, 4 * (uint64_t)i);
                 uint32_t last = st->restart_index & nvn_index_mask(itype);
-                bool restart = kp->primitive_restart && x == last;
+                /* The host list may already be split, but ip still holds guest indices. */
+                bool restart = st->primitive_restart && x == last;
                 if (!restart && (int64_t)x + base > hi)
                     hi = (int64_t)x + base;
             }
