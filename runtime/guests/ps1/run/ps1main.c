@@ -138,11 +138,12 @@ static int run_body(void *arg)
 {
     host *h = arg;
     rl_thread_bind(h->run.t);
+    int status = 1;
     const rl_window_backend *b = rl_window_backend_current();
     if (b && b->present_rgb) {
         h->win = b->open(h->p->title && *h->p->title ? h->p->title : "relift PS1", 640, 480);
         if (!h->win)
-            return 1;
+            goto done;
     }
     if (h->win && !h->no_audio) {
         h->out = rl_audio_open(AUDIO_RATE, 2);
@@ -158,8 +159,12 @@ static int run_body(void *arg)
         b->close(h->win);
     const rl_pending *pending = &rl_common(h->run.c)->pend;
     if (r == RL_OK)
-        return 0;
-    return pending->kind == RL_PEND_EXIT_PROCESS ? (int)pending->code : 1;
+        status = 0;
+    else if (pending->kind == RL_PEND_EXIT_PROCESS)
+        status = (int)pending->code;
+done:
+    rl_thread_bind(NULL);
+    return status;
 }
 
 static bool create_parents(char *path)

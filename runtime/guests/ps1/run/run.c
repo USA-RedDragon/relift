@@ -158,6 +158,11 @@ void rl_ps1_run_free(rl_ps1_run *r)
         rl_sched_destroy(r->s);
     if (g_run == r)
         g_run = NULL;
+    if (r->t && rl_thread_current() == r->t)
+        rl_thread_bind(NULL);
+    rl_thread_free(r->t);
     r->s = NULL;
     r->k = NULL;
+    r->t = NULL;
+    r->c = NULL;
 }
