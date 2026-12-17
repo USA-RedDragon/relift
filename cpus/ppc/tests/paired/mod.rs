@@ -43,6 +43,83 @@ fn bits(pair: [f64; 2]) -> [u64; 2] {
     pair.map(f64::to_bits)
 }
 
+fn single_bits(pair: [u32; 2]) -> [u64; 2] {
+    pair.map(|word| f64::from(f32::from_bits(word)).to_bits())
+}
+
+#[test]
+fn paired_arithmetic_obeys_fpscr_rounding_in_both_lanes() {
+    // Both exact results sit between single-precision numbers, with the
+    // smaller magnitude odd. Opposite signs distinguish RN=2 from RN=3.
+    let odd = f64::from(f32::from_bits(0x3f80_0001));
+    let half_ulp = 1.0 / 16_777_216.0;
+    for (rn, increase_magnitude) in [
+        (0, [true, true]),   // nearest, ties to even
+        (1, [false, false]), // toward zero
+        (2, [true, false]),  // toward +infinity
+        (3, [false, true]),  // toward -infinity
+    ] {
+        let mut c = cpu(0, 0, rn);
+        put_pair(&mut c, 6, bits([odd, -odd]));
+        put_pair(&mut c, 7, bits([half_ulp, -half_ulp]));
+        put_pair(&mut c, 8, bits([1.5, 1.5]));
+        run(
+            &mut c,
+            &[
+                a_form(18, 6, 7, 0, 21), // ps_add
+                a_form(19, 6, 0, 8, 25), // ps_mul
+            ],
+        );
+        let [pos, neg] = increase_magnitude.map(u32::from);
+        assert_eq!(
+            get_pair(&c, 18),
+            single_bits([0x3f80_0001 + pos, 0xbf80_0001 + neg]),
+            "ps_add RN={rn}"
+        );
+        assert_eq!(
+            get_pair(&c, 19),
+            single_bits([0x3fc0_0001 + pos, 0xbfc0_0001 + neg]),
+            "ps_mul RN={rn}"
+        );
+    }
+}
+
+#[test]
+fn paired_halfway_underflow_checks_tininess_before_rounding_in_ni_mode() {
+    // min_normal * (1 - 2^-24) lands halfway between the largest
+    // subnormal and min_normal (even). Neither operand is subnormal.
+    let min_normal = f64::from(f32::MIN_POSITIVE);
+    let below_one = f64::from(f32::from_bits(0x3f7f_ffff));
+    for (ni, expected) in [(0, [0x0080_0000, 0x8080_0000]), (1, [0, 0x8000_0000])] {
+        let mut c = cpu(0, ni, 0);
+        put_pair(&mut c, 6, bits([min_normal, -min_normal]));
+        put_pair(&mut c, 7, bits([below_one, below_one]));
+        run(&mut c, &[a_form(18, 6, 0, 7, 25)]); // ps_mul
+        assert_eq!(get_pair(&c, 18), single_bits(expected), "NI={ni}");
+    }
+}
+
+#[test]
+fn paired_subnormal_operands_can_be_moved_but_tiny_products_flush_in_ni_mode() {
+    // A move bypasses arithmetic. The multiply stays tiny, independent
+    // of whether NI zeros the operand or only flushes the result.
+    let subnormal = single_bits([0x0008_0000, 0x8008_0000]);
+    for (ni, expected) in [(0, [0x0018_0000, 0x8018_0000]), (1, [0, 0x8000_0000])] {
+        let mut c = cpu(0, ni, 0);
+        put_pair(&mut c, 6, subnormal);
+        put_pair(&mut c, 7, bits([3.0, 3.0]));
+        run(
+            &mut c,
+            &[
+                x(4, 17, 0, 6, 72),      // ps_mr
+                a_form(18, 6, 0, 7, 25), // ps_mul
+            ],
+        );
+        assert_eq!(get_pair(&c, 17), subnormal, "ps_mr NI={ni}");
+        assert_eq!(get_pair(&c, 18), single_bits(expected), "ps_mul NI={ni}");
+    }
+}
+
 #[test]
 fn paired_merge_routes_four_independent_lanes() {
     let mut c = cpu(0, 0, 0);
@@ -114,7 +191,7 @@ fn paired_select_treats_both_zeros_as_nonnegative_and_nans_as_unordered() {
 }
 
 #[test]
-fn paired_sums_round_only_the_sum_at_the_single_precision_boundary() {
+fn paired_sums_route_lanes_and_round_midpoints_to_even() {
     let mut c = cpu(0, 0, 0);
     // 2^-23 is half a binary32 ULP at 2.0. Below, the low lane of A
     // and high lane of B are deliberately unrelated to the cross-lane sum.
@@ -210,6 +287,45 @@ fn scalar_estimates_meet_their_own_error_bound() {
 }
 
 #[test]
+fn estimate_instructions_match_750_black_box_bits() {
+    // Frozen results from the 750 sections of the black-box SPEC/data in
+    // 3de4e2941, not guaranteed by the documented relative error bound.
+    let reciprocal = [19.09375, -13.5234375];
+    let square_root = [14.281494140625, 27.23583984375];
+    // The rsqrte inputs select opposite exponent-parity banks. Both raw
+    // estimates have fraction bits that round up under round-to-nearest
+    // but are dropped by the paired single-precision result conversion.
+    for rn in 0..4 {
+        let mut c = cpu(0, 0, rn);
+        put_pair(&mut c, 6, bits(reciprocal));
+        put_pair(&mut c, 7, bits(square_root));
+        c.set_fpr(8, reciprocal[1].to_bits());
+        c.set_fpr(9, square_root[1].to_bits());
+        run(
+            &mut c,
+            &[
+                a_form(18, 0, 6, 0, 24), // ps_res
+                a_form(19, 0, 7, 0, 26), // ps_rsqrte
+                x(59, 20, 0, 8, 24),     // fres
+                x(63, 21, 0, 9, 26),     // frsqrte
+            ],
+        );
+        assert_eq!(
+            get_pair(&c, 18),
+            single_bits([0x3d56_8680, 0xbd97_6cf0]),
+            "ps_res RN={rn}"
+        );
+        assert_eq!(
+            get_pair(&c, 19),
+            single_bits([0x3e87_7d23, 0x3e44_3762]),
+            "ps_rsqrte RN={rn}"
+        );
+        assert_eq!(c.fpr(20), 0xbfb2_ed9e_0000_0000, "fres RN={rn}");
+        assert_eq!(c.fpr(21), 0x3fc8_86ec_5800_0000, "frsqrte RN={rn}");
+    }
+}
+
+#[test]
 fn quantized_indexed_pair_uses_independent_load_and_store_scales() {
     let mut c = cpu(0, 0, 0);
     c.set_gpr(5, 0x320);
@@ -235,8 +351,8 @@ fn quantized_indexed_pair_uses_independent_load_and_store_scales() {
     assert_eq!(get_pair(&c, 20), bits([-4.875, 258.0]));
     assert_eq!(&c.mem.bytes[0x362..0x366], &[0xfe, 0x7f, 0x5a, 0x5a]);
 
-    // Reset the second byte to a sentinel so a stray store in W=1 is visible.
-    c.mem.bytes[0x363] = 0x5a;
+    // Reset both bytes: W=1 must write PS0 but leave the second byte alone.
+    c.mem.bytes[0x362..0x364].fill(0x5a);
     run(&mut c, &[xw(21, 5, 6, 1, 38), xw(21, 7, 8, 1, 39)]);
     assert_eq!(get_pair(&c, 21), bits([-4.875, 1.0]));
     assert_eq!(c.gpr(5), 0x324);
