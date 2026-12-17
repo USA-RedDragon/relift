@@ -124,6 +124,12 @@ static void pad_byte(ps1_sio_pad *p, uint8_t o)
 
 static void card_written(ps1_sio_card *c) { c->dirty++; }
 
+static void advance_card_insertion(ps1_sio_card *c)
+{
+    if (++c->insertion == 0)
+        ++c->insertion;
+}
+
 static bool card_store(ps1_sio_card *c, uint32_t offset, const uint8_t *src, uint32_t size)
 {
     c->flag &= (uint8_t)~0x08u;
@@ -139,8 +145,16 @@ static void card_store_sector(ps1_sio_card *c, uint32_t sector, const uint8_t *s
     bool changed = card_store(c, sector * 128u, src, 128);
     /* A byte-identical directory rewrite can still publish replacement file
      * data. Invalidate open descriptors without marking the image dirty. */
-    if (changed || (sector >= 1 && sector <= 15))
-        c->raw_stamp[sector] = ++c->raw_generation;
+    if (changed || (sector >= 1 && sector <= 15)) {
+        if (++c->raw_generation == 0) {
+            /* Old descriptor comparisons cannot cross the wrap. Change the
+             * insertion identity without changing the selected image or dirty state. */
+            advance_card_insertion(c);
+            memset(c->raw_stamp, 0, sizeof c->raw_stamp);
+            c->raw_generation = 1;
+        }
+        c->raw_stamp[sector] = c->raw_generation;
+    }
 }
 
 /** @brief The memory card takes byte o (psx-spx "Memory Card Read/Write Commands", a Sony card). */
@@ -577,8 +591,7 @@ void rl_ps1_set_card(rl_ps1 *m, uint32_t slot, uint8_t *data)
     run_until(m, ps1_now(m));
     ps1_sio_card *c = &m->sio.card[slot];
     c->data = data;
-    if (++c->insertion == 0)
-        ++c->insertion;
+    advance_card_insertion(c);
     c->flag = 0x08;
     device_deselect(&c->dev);
 }
