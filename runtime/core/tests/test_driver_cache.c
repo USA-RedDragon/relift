@@ -213,6 +213,23 @@ TEST(driver_cache_is_set_up_when_the_vulkan_entry_point_is_asked_for)
     clear_env();
 }
 
+/* Use the normal startup path without redirecting XDG_DATA_HOME inside this test. */
+TEST(driver_cache_defaults_to_the_runner_sandbox)
+{
+    clear_env();
+    rl_settings_set_app(NULL);
+    rl_settings_set_game(NULL);
+    rl_driver_cache_rearm();
+    rl_driver_cache_setup();
+    const char *root = getenv("XDG_DATA_HOME");
+    const char *path = getenv("MESA_SHADER_CACHE_DIR");
+    struct stat st;
+    CHECK(root && *root && path && !strncmp(path, root, strlen(root)) && path[strlen(root)] == '/');
+    CHECK(stat(path, &st) == 0 && S_ISDIR(st.st_mode));
+    rl_driver_cache_rearm();
+    clear_env();
+}
+
 /* A program that never names itself still gets the cache, under relift's own user folder. */
 TEST(driver_cache_is_set_up_for_a_program_that_never_named_itself)
 {
