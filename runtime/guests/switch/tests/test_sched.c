@@ -759,8 +759,8 @@ TEST(a_guest_thread_that_drains_the_render_queue_leaves_its_core)
     uint64_t heap;
     rl_ctx *c = setup(&heap);
     /* The drainer (index 0) queues a job that runs until flag 2 is set and drains the queue; the other thread (index
-     * 1) shares its core and sets flag 2. A drain that keeps the core leaves the job to its 5 s limit. In one observed hang,
-     * nvnMemoryPoolFinalize drained holding core 1 while three woken threads of that core waited. */
+     * 1) shares its core and sets flag 2. A drain that keeps the core leaves the job to its 5 s limit. In one observed
+     * windowed run, nvnMemoryPoolFinalize hung while draining with core 1 held and three woken threads of that core waiting. */
     setenv("RELIFT_NVN_ASYNC_REPLAY", "1", 1);
     S.ok[2] = 0;
     uint32_t a = spawn(c, heap, F_NVN_DRAINER, 0, 44, 0), b = spawn(c, heap, F_FLAG2, 1, 44, 0);
