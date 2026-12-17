@@ -7,14 +7,15 @@ void nvn_land_bytes(const uint8_t *dst, const void *src, size_t size);
 /** The one stream-order gate for guest writes. A report reserves its place on enqueue;
  * publishing the surviving bytes cannot cancel a newer report. Likewise a mirror landing
  * only exposes an earlier device write, never a second write after a later Begin. A shader
- * binding or a predicted range invalidates a baked stride but proves no byte overwritten. */
-void nvn_notify_write(uint64_t guest, uint64_t size, nvn_write_kind kind, const void *src)
+ * binding or a predicted range invalidates a baked stride but proves no byte overwritten. Returns false for a
+ * rejected range, so callers that copy bytes can report that the write did not land. */
+bool nvn_notify_write(uint64_t guest, uint64_t size, nvn_write_kind kind, const void *src)
 {
     /* GPU dependencies may describe virtual ranges without CPU backing. Only an actual
      * byte destination requires the VM; never let a metadata interval wrap either. */
     if (!size || size > UINT64_MAX - guest ||
         (src && !nvn_guest_range((nvn_guest_view){ 0 }, guest, size, &guest)))
-        return;
+        return false;
     if (kind == NVN_WRITE_CPU || kind == NVN_WRITE_TRACKED || kind == NVN_WRITE_DEVICE || kind == NVN_WRITE_REPORT)
         nvn_counters_overwrite(guest, size);
     if (kind == NVN_WRITE_REPORT)
@@ -29,6 +30,7 @@ void nvn_notify_write(uint64_t guest, uint64_t size, nvn_write_kind kind, const 
         nvn_mark_dirty((nvn_guest_view){ 0 }, guest, size);
     /* NVN_WRITE_REPORT is marked in the report queue, not as a device dependency.
      * NVN_WRITE_TRACKED and PUBLISH_TRACKED mark through nvn_track_write itself. */
+    return true;
 }
 
 void nvn_copy(nvn_guest_view view, uint64_t addr, const void *src, size_t size)
