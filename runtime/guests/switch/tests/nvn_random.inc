@@ -378,9 +378,14 @@ TEST(nvn_random_streams)
         CHECK_EQ(fflush(out), 0);
         if (scenario == UNIFORM)
             CHECK_EQ(rl_ld32(bytes, 16), rl_ld32(bytes, 32));
-        if (scenario == FEEDBACK)
-            for (unsigned i = 0; i < 5; i++)
+        if (scenario == FEEDBACK) {
+            CHECK_EQ(rl_ld32(bytes, 64), 16); /* stride and six captured vec4 positions */
+            CHECK_EQ(rl_ld32(bytes, 68), 96);
+            for (unsigned i = 2; i < 5; i++)
                 CHECK_EQ(rl_ld32(bytes, 64 + 4 * i), 0);
+            for (unsigned i = 0; i < 6; i++)
+                CHECK_EQ(rl_ld32(bytes, 128 + i * 16 + 12), 0x3f800000); /* w == 1 */
+        }
         CHECK_EQ(rl_ld32(bytes, 0), groups);
     }
     nvn_vk_chunk_force_due(0);
