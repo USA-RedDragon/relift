@@ -136,6 +136,7 @@ pub(crate) fn code_addresses(
     for (&pc, i) in insts {
         if prev_end != Some(pc) || targets.contains(&pc) || after_call {
             known = seeds.get(&pc).cloned().unwrap_or_default();
+            known.retain(|r, _| !bookkeeping.contains(r));
         }
         let Insn::Lifted(b) = i else {
             prev_end = None;
