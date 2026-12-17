@@ -300,7 +300,7 @@ static int reinsert(void)
     return 0;
 }
 
-static int raw_directory_conflict(int async)
+static int raw_directory_conflict(int async, int same_name)
 {
     raw_data[0] = 0x39;
     CHECK(100, sio_sector(0, 64, raw_data));
@@ -308,7 +308,7 @@ static int raw_directory_conflict(int async)
     CHECK(101, fd >= 3 && poll() == 1 && raw_sector(0, 1) && raw[20] == 'O');
     u8 checksum = 0;
     for (u32 i = 0; i < 127; ++i) {
-        raw_data[i] = i >= 10 && i < 13 ? "NEW"[i - 10] : raw[10 + i];
+        raw_data[i] = !same_name && i >= 10 && i < 13 ? "NEW"[i - 10] : raw[10 + i];
         checksum ^= raw_data[i];
     }
     raw_data[127] = checksum;
@@ -317,6 +317,10 @@ static int raw_directory_conflict(int async)
     data[0] = 0x7A;
     if (async)
         CHECK(102, CALL(write, fd, data, 128) == 0 && !poll());
+    if (same_name) {
+        data[128] = 0x55;
+        CHECK(120, sio_sector(0, 64, data + 128));
+    }
     CHECK(103, sio_sector(0, 1, raw_data) && !poll());
     if (async) {
         tick();
@@ -326,8 +330,9 @@ static int raw_directory_conflict(int async)
     }
     CHECK(106, CALL(get_errno, 0, 0, 0) == 5);
     CHECK(107, CALL(close, fd, 0, 0) == fd && !poll());
-    fd = CALL(open, "bu00:NEW", 1, 0);
-    CHECK(108, fd >= 3 && poll() == 1 && CALL(read, fd, data, 128) == 128 && poll() == 1 && data[0] == 0x39);
+    fd = CALL(open, same_name ? "bu00:OLD" : "bu00:NEW", 1, 0);
+    CHECK(108, fd >= 3 && poll() == 1 && CALL(read, fd, data, 128) == 128 && poll() == 1);
+    CHECK(121, data[0] == (same_name ? 0x55 : 0x39));
     return 0;
 }
 
@@ -387,7 +392,7 @@ __attribute__((used)) static void run(u32 phase)
             else if (phase == 6) err = old_irq();
             else if (phase == 7) err = irq_start();
             else if (phase == 8) err = reinsert();
-            else if (phase == 9 || phase == 10) err = raw_directory_conflict(phase == 10);
+            else if (phase == 9 || phase == 10 || phase == 14) err = raw_directory_conflict(phase == 10, phase == 14);
             else if (phase == 11 || phase == 12) err = raw_data_conflict(phase == 11);
             else if (phase == 13) err = long_name_event();
         }

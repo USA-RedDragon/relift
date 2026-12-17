@@ -9,13 +9,13 @@
 #include <stdint.h>
 
 typedef struct ps1_card_fd {
-    uint64_t insertion, opened_at_write;
+    uint64_t insertion, opened_at_raw;
     uint32_t pos, mode;
     uint8_t slot, head;
 } ps1_card_fd;
 
 typedef struct ps1_card_request {
-    uint64_t insertion, submitted_vblank, submitted_at_write;
+    uint64_t insertion, submitted_vblank, submitted_at_raw;
     uint32_t op, slot, fd, addr, size, sector;
 } ps1_card_request;
 
