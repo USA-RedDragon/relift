@@ -358,6 +358,8 @@ bool nvn_crop_rect(const int32_t crop[4], uint32_t width, uint32_t height, uint3
 
 /** @brief Texture, sampler and descriptor pool procs (nvn_tex.c). */
 #define NVN_TEXTURE_PROCS(X)                                                                                           \
+    X(nvnTextureBuilderGetViewOffset)                                                                                  \
+    X(nvnTextureGetViewOffset)                                                                                         \
     X(nvnTextureBuilderGetStorageSize)                                                                                 \
     X(nvnTextureBuilderGetStorageClass)                                                                                \
     X(nvnTextureBuilderGetStorageAlignment)                                                                            \

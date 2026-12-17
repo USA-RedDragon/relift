@@ -1584,6 +1584,33 @@ static int view_base(rl_ctx *c, const uint8_t *mem, uint64_t view, uint32_t *lev
     return rc;
 }
 
+/* The offset is relative to texture storage, not the memory pool. */
+static uint64_t view_offset(rl_ctx *c, const uint8_t *mem, bool builder)
+{
+    uint64_t object = c->x[0], view = c->x[1];
+    nvn_tex_desc d;
+    if (builder) {
+        int rc = read_storage(c, mem, object, &d, NULL, NULL);
+        if (rc != RL_OK)
+            return (uint64_t)rc;
+    } else if (!nvn_texture_desc(object, &d)) {
+        return (uint64_t)rl_guest_fatal(c, "nvn", "nvnTextureGetViewOffset on 0x%llx, not a texture",
+                                        (unsigned long long)object);
+    }
+    uint32_t level, layer;
+    int rc = view_base(c, mem, view, &level, &layer);
+    if (rc != RL_OK)
+        return (uint64_t)rc;
+    uint32_t layers = d.target == TARGET_3D ? 1 : d.target == TARGET_CUBEMAP ? 6 : d.depth ? d.depth : 1;
+    if (level >= NVN_TEX_MAX_LEVELS || level >= (d.levels ? d.levels : 1) || layer >= layers)
+        return (uint64_t)rl_guest_fatal(c, "nvn", "view level %u layer %u outside texture layout", level, layer);
+    c->x[0] = d.level_offset[level] + d.layer_stride * layer;
+    return nvn_ret(c);
+}
+
+uint64_t nvnh_nvnTextureBuilderGetViewOffset(rl_ctx *c, const uint8_t *mem) { return view_offset(c, mem, true); }
+uint64_t nvnh_nvnTextureGetViewOffset(rl_ctx *c, const uint8_t *mem) { return view_offset(c, mem, false); }
+
 static uint64_t texels(rl_ctx *c, const uint8_t *mem, bool write, const char *proc)
 {
     nvn_tex_desc dd;
