@@ -21,6 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* The muted fallback intentionally uses the NTSC interval on PAL until 5a893e95e. */
 #define FRAME_NS 16688154ull
 #define AUDIO_CHUNK 1024u
 
