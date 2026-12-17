@@ -2384,7 +2384,7 @@ mod runtime_dir_tests {
         assert!(rt.join("../cpus/arm64/NOTICE-sail-arm").is_file());
         assert!(rt.join("../cpus/arm64/NOTICE-AARCHMRS").is_file());
         assert!(rt.join("../cpus/x86/NOTICE-sail-x86").is_file());
-        let result = std::process::Command::new(env!("CARGO"))
+        let result = relift_proc::command(env!("CARGO"))
             .current_dir(manifest.parent().unwrap())
             .args([
                 "metadata",
