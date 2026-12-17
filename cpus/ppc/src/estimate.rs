@@ -83,5 +83,3 @@ pub(super) fn scalar(square_root: bool, b: u64, xenon: bool, ni: bool) -> u128 {
     };
     u128::from(bits)
 }
-
-

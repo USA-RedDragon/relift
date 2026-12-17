@@ -76,5 +76,4 @@ static rl_u128 ppc_scalar_reciprocal(bool square_root, uint64_t b, bool xenon, b
     return sign | ppc_estimate_widen_finite32(magnitude);
 }
 
-
 #endif

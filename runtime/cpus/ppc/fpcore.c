@@ -308,42 +308,6 @@ static uint64_t rint_to(uint64_t b, uint8_t rn)
     return o;
 }
 
-static const uint32_t VLOGEFP[16][2] = {
-    {0x0000, 12},
-    {0x0600, 10},
-    {0x0b00, 10},
-    {0x1000, 9},
-    {0x1480, 9},
-    {0x1900, 9},
-    {0x1d80, 8},
-    {0x2180, 8},
-    {0x2580, 8},
-    {0x297f, 7},
-    {0x2cff, 7},
-    {0x307f, 7},
-    {0x33fe, 6},
-    {0x36fe, 6},
-    {0x39fe, 6},
-    {0x3cfe, 6},
-};
-static const uint32_t VEXPTEFP[16][2] = {
-    {0x0006, 6},
-    {0x0306, 6},
-    {0x0606, 6},
-    {0x0906, 6},
-    {0x0c07, 7},
-    {0x0f87, 7},
-    {0x1307, 7},
-    {0x1680, 8},
-    {0x1a80, 8},
-    {0x1e80, 8},
-    {0x2288, 9},
-    {0x2708, 9},
-    {0x2b88, 9},
-    {0x3008, 10},
-    {0x3508, 10},
-    {0x3a08, 12},
-};
 static uint16_t half_of(uint32_t x)
 {
     uint16_t sign = (uint16_t)((x >> 16) & 0x8000);
@@ -380,6 +344,7 @@ static uint32_t single_of_half(uint16_t h)
     return sign | ((e + 112) << 23) | (m << 13);
 }
 
+#include "vmx.h"
 
 static u128 to_int(uint64_t b, uint8_t rn, unsigned bits)
 {
@@ -448,8 +413,7 @@ __attribute__((noinline)) static u128 general_fcore(unsigned op, uint64_t a, uin
         return round_to(&x, m);
     }
     case OP_VEST:
-        return a <= 1 ? ppc_vector_reciprocal(a == 1, (uint32_t)b, m.ni)
-                      : vmx_log_or_exp(a, (uint32_t)b, m.ni);
+        return vmx_lane(a, (uint32_t)b, m.ni);
     case OP_HALF: return a == 0 ? (u128)half_of((uint32_t)b) : (u128)single_of_half((uint16_t)b);
     case OP_RINT: return ((b >> 52) & 0x7FF) == 0x7FF ? 0 : rint_to(b, m.rn);
     case OP_RES:

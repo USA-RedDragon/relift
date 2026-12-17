@@ -423,47 +423,12 @@ fn rint(b: u64, rn: u8) -> u64 {
     r.to_bits()
 }
 
-/// The Cell PPE's `vlogefp` estimate per 1/16 of the significand, in
-/// 2048ths with a step per 1/2048 (RPCS3's `ppu_vlogefp_segments`).
-const VLOGEFP: [(u32, u32); 16] = [
-    (0x0000, 12),
-    (0x0600, 10),
-    (0x0b00, 10),
-    (0x1000, 9),
-    (0x1480, 9),
-    (0x1900, 9),
-    (0x1d80, 8),
-    (0x2180, 8),
-    (0x2580, 8),
-    (0x297f, 7),
-    (0x2cff, 7),
-    (0x307f, 7),
-    (0x33fe, 6),
-    (0x36fe, 6),
-    (0x39fe, 6),
-    (0x3cfe, 6),
-];
+// Historical attribution for the retired segment tables:
+// The Cell PPE's `vlogefp` estimate per 1/16 of the significand, in
+// 2048ths with a step per 1/2048 (RPCS3's `ppu_vlogefp_segments`).
 
-/// The Cell PPE's `vexptefp` significand per 1/16 of the fraction of the
-/// exponent (RPCS3's `ppu_vexptefp_segments`).
-const VEXPTEFP: [(u32, u32); 16] = [
-    (0x0006, 6),
-    (0x0306, 6),
-    (0x0606, 6),
-    (0x0906, 6),
-    (0x0c07, 7),
-    (0x0f87, 7),
-    (0x1307, 7),
-    (0x1680, 8),
-    (0x1a80, 8),
-    (0x1e80, 8),
-    (0x2288, 9),
-    (0x2708, 9),
-    (0x2b88, 9),
-    (0x3008, 10),
-    (0x3508, 10),
-    (0x3a08, 12),
-];
+// The Cell PPE's `vexptefp` significand per 1/16 of the fraction of the
+// exponent (RPCS3's `ppu_vexptefp_segments`).
 
 /// The half of the single `x`, rounded toward zero.
 fn half_of(x: u32) -> u16 {
@@ -517,16 +482,8 @@ fn single_of_half(h: u16) -> u32 {
     sign | ((e + 112) << 23) | (m << 13)
 }
 
-/// The exponent and fraction of a single with a nonzero fraction and a
-/// zero exponent field, normalized.
-fn normalize(m: u32) -> (i32, u32) {
-    let shift = m.leading_zeros() - 8;
-    (1 - shift as i32, (m << shift) & 0x7F_FFFF)
-}
-
-/// The VMX estimate `kind` (see [`VEST`]) of the single `x` on the Cell
-/// PPE, the design Xenon's core shares (not checked on a Xenon); `nj`
-/// takes denormal operands and results as zeros.
+#[path = "vmx.rs"]
+mod vmx;
 
 /// The double bits of the single `(-1)^neg × 1.frac × 2^e` (or the
 /// subnormal `0.frac × 2^(e+1)` when `e` is -127).
@@ -641,8 +598,7 @@ pub fn eval(op: u8, a: u64, b: u64, c: u64, ctl: u8) -> u128 {
         TO_I32 => return to_int(b, m.rn, 32),
         TO_I64 => return to_int(b, m.rn, 64),
         FROM_I64 => return from_i64(b, m),
-        VEST if a <= 1 => return u128::from(estimate::vector(a == 1, b as u32, m.ni)),
-        VEST => return u128::from(vmx_log_or_exp(a, b as u32, m.ni)),
+        VEST => return u128::from(vmx::lane(a, b as u32, m.ni)),
         HALF if a == 0 => return u128::from(half_of(b as u32)),
         HALF => return u128::from(single_of_half(b as u16)),
         RINT if (b >> 52) & 0x7FF == 0x7FF => return 0,
