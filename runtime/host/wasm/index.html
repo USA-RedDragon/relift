@@ -65,11 +65,21 @@ output { color:#8ae7bf } pre { white-space:pre-wrap; overflow-wrap:anywhere }
 const noticeGroups = ['Screen shaders', 'Game fonts', 'Game components', 'Other game notices'];
 function parseRuntimeNotices(bytes) {
     if (bytes === null) return null;
-    if (!bytes || bytes.length > 16 * 1024 * 1024 || bytes.includes('\0')) throw Error('The bundled license notices could not be read.');
+    const invalid = () => { throw Error('The bundled license notices could not be read.'); };
+    if (!bytes || bytes.length > 16 * 1024 * 1024 || !bytes.endsWith('\n') || bytes.includes('\0')) invalid();
+    if (bytes.startsWith('Relift runtime source-component notices\nRuntime notice format: 1\n')) {
+        const end = '---- End of relift runtime notices ----\n';
+        if (!bytes.endsWith(end)) invalid();
+        bytes = bytes.slice(0, -end.length);
+    }
     const rows = [];
     let row, meta = false, body = [];
     function finish() {
-        if (row) { row.body = body.join('\n'); rows.push(row); }
+        if (row) {
+            row.body = body.join('\n');
+            if (!row.body.trim()) invalid();
+            rows.push(row);
+        }
         body = [];
     }
     for (const line of bytes.split(/\r?\n/)) {
@@ -96,7 +106,7 @@ function parseRuntimeNotices(bytes) {
         }
     }
     finish();
-    if (!rows.length) throw Error('The bundled license notices could not be read.');
+    if (!rows.length) invalid();
     return rows.sort((a,b) => noticeGroups.indexOf(a.group) - noticeGroups.indexOf(b.group));
 }
 </script>
@@ -119,6 +129,7 @@ function setNotices(text) {
 }
 function noticePage(state, row) {
     noticeState = state;
+    noticeRepeat = Infinity; // a held stick from the previous page cannot scroll this one
     const reading = state === 'reader', listing = state === 'list';
     noticeHeading.textContent = reading ? row.title : listing ? 'Licenses' : 'Settings';
     noticeSub.textContent = reading ? row.license : listing ? 'Third-party software, fonts and shaders. Not every game uses every component.' : '';
@@ -480,7 +491,11 @@ async function run(file) {
 }
 async function readNoticeFile(file) {
     if (file && file.size > 16 * 1024 * 1024) { setNotices('Invalid notice'); return; }
-    setNotices(file ? await file.text() : null);
+    if (!file) setNotices(null);
+    else {
+        try { setNotices(new TextDecoder('utf-8', {fatal: true}).decode(await file.arrayBuffer())); }
+        catch { setNotices('Invalid notice'); }
+    }
     if (gameMenu.open && noticeState !== 'settings') listNotices();
 }
 noticePicker.onchange = () => readNoticeFile(noticePicker.files[0]).catch(e => { noticeError = String(e); });

@@ -36,4 +36,9 @@ test('no notices is distinct from a malformed file', () => {
     const parse = parser();
     assert.equal(parse(null), null);
     assert.throws(() => parse('no header'), /could not be read/);
+    assert.throws(() => parse('===== Empty =====\n'), /could not be read/);
+    const versioned = 'Relift runtime source-component notices\nRuntime notice format: 1\n\n'
+        + '===== Fixture =====\n\nA complete line.\n';
+    assert.throws(() => parse(versioned), /could not be read/);
+    assert.equal(parse(versioned + '\n---- End of relift runtime notices ----\n')[0].body.trim(), 'A complete line.');
 });

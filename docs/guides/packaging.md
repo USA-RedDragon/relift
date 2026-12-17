@@ -34,6 +34,16 @@ specific to the components their packagers add. `runtime-NOTICES` includes the
 screen-shader dependencies' MPL terms and source links; keep the source archive
 for the exact build available with its distribution or release.
 
+In a game with the runtime menu, open **Settings → Licenses** to read the
+bundled notices. The menu lists sections from `runtime-NOTICES`; it does not
+embed copies in the game. To add a section, update
+`relift/licenses/runtime-notices.json` and run
+`python3 -I scripts/ci/package_notices.py --write`. `name` and `notice` are
+required. Optional `license`, `group`, `links` (label and HTTPS URL pairs) and
+`also` (additional source files for one notice) control the listing and reader.
+Without a group the section appears under **Game components**. Keep the original
+license files verbatim; the generator copies them into the package notice.
+
 ## PlayStation 4: GameCube host
 
 The experimental x86-64 host draws GameCube GX commands on the PS4 GPU
@@ -213,9 +223,12 @@ The freestanding `x86_64_syscall` corpus variant exercises this path;
 there is no Linux loader, libc startup, argument stack or `mmap` support.
 
 Open `runtime/host/wasm/index.html` locally in Chromium and select the
-trusted **compiled module**. The page reads it with the file picker and
-never fetches inputs. Commands take space-separated arguments and print
-output and exit status. Game Boy uses arrows, Z and X for A and B, right
+trusted **compiled module**. For licenses, also choose the package's
+`licenses/runtime-NOTICES`; a web page cannot read files beside one picked by
+the user. When serving the page and a module from the same origin, you can
+instead open `index.html?module=/path/to/program.wasm`. The page loads
+`/path/to/licenses/runtime-NOTICES` if available. Commands take
+space-separated arguments and print output and exit status. Game Boy uses arrows, Z and X for A and B, right
 Shift for Select and Enter for Start. Game Boy, Game Boy Advance and Nintendo 64
 programs stream RGB frames to the page and block for the next key mask over
 the host channel (`runtime/host/wasm/channel.h`).
