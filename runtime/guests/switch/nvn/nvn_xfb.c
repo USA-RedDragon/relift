@@ -553,25 +553,20 @@ static int memory_prepare(replay *r, const nvn_module *last, uint32_t mode, uint
     if (!nvn_xfb_primitives(mode, count, &prims))
         return nvn_vk_stop(r, "program %s captures transform feedback from draw primitive %u, which the memory path "
                               "does not take", last->key, mode);
-    if (st->inst_count != 1)
-        return nvn_vk_stop(r, "program %s captures transform feedback in a draw of %u instances, which the memory path "
-                              "does not take", last->key, st->inst_count);
-    uint64_t bytes = (uint64_t)prims * last->xfb_slots * last->xfb_record;
+    uint64_t slots = (uint64_t)prims * last->xfb_slots;
+    if (slots > UINT32_MAX || (slots && st->inst_count > SIZE_MAX / last->xfb_record / slots))
+        return nvn_vk_stop(r, "transform feedback record size overflow for %s", last->key);
+    uint64_t bytes = slots * last->xfb_record * st->inst_count;
     if (!bytes)
         return RL_OK;
     int rc = settle(r);
     if (rc != RL_OK)
         return rc;
-    if (st->xfb.scratch.size < bytes) {
-        if (st->xfb.scratch.buf)
-            nvn_vk_staging_free(&st->xfb.scratch);
-        if (!nvn_vk_xfb_scratch_new(&st->xfb.scratch, bytes, &st->xfb.scratch_gpu))
-            return nvn_vk_stop(r, "cannot make %llu bytes of transform feedback records", (unsigned long long)bytes);
-    }
-    memset(st->xfb.scratch.map, 0, bytes);
+    if (!nvn_xfb_scratch(r, bytes, &x->scratch))
+        return nvn_vk_stop(r, "cannot make %llu bytes of transform feedback records", (unsigned long long)bytes);
     x->mem = last;
-    x->slots = prims * last->xfb_slots;
-    x->scratch = st->xfb.scratch_gpu;
+    x->slots = (uint32_t)slots;
+    x->instances = st->inst_count;
     return RL_OK;
 }
 
@@ -730,12 +725,17 @@ int nvn_xfb_draw_finish(replay *r, const nvn_xfb_draw *x)
         return nvn_vk_stop(r, "transform feedback counters unavailable");
     for (uint32_t i = 0; i < NVN_XFB_BUFFERS; i++)
         count[i] = before[i];
-    /* Only the current draw's records are live; scratch.size is the reusable allocation's capacity. */
-    uint64_t bytes = (uint64_t)x->slots * x->mem->xfb_record;
-    uint8_t *scratch = bytes <= SIZE_MAX ? nvn_vk_snapshot(st->xfb.scratch.map, (size_t)bytes) : NULL;
+    /* Only this draw's records are live; scratch.size is the reusable allocation's capacity. Snapshot all
+     * instances before writing so a failed read cannot leave a partially captured draw. */
+    uint32_t instances = x->instances ? x->instances : 1;
+    uint64_t region = (uint64_t)x->slots * x->mem->xfb_record;
+    uint8_t *scratch = region <= SIZE_MAX / instances
+                           ? nvn_vk_snapshot(st->xfb.scratch.map, (size_t)(region * instances)) : NULL;
     if (!scratch)
         return nvn_vk_stop(r, "transform feedback records unavailable");
-    bool ok = pack_tracked(r, x, scratch, count);
+    bool ok = true;
+    for (uint32_t i = 0; i < instances && ok; i++)
+        ok = pack_tracked(r, x, scratch + i * region, count);
     free(scratch);
     if (!ok)
         return nvn_vk_stop(r, "no memory to write a draw's transform feedback records");

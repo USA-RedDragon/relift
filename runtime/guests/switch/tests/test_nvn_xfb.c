@@ -369,3 +369,46 @@ TEST(nvn_xfb_counts_every_auto_draw_under_one_reason)
     CHECK_EQ(now[NVN_XFB_AUTO_DEMOTE_GS] - was[NVN_XFB_AUTO_DEMOTE_GS], 1u);
     CHECK_EQ(now[NVN_XFB_AUTO_NO_EXT] - was[NVN_XFB_AUTO_NO_EXT], 0u);
 }
+
+TEST(nvn_xfb_memory_path_packs_each_instance_after_the_one_before)
+{
+    rl_ctx *c = t_boot(NULL);
+    CHECK(nvn_vk_ready());
+    uint64_t heap = t_heap(c, 0x200000), hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, pool = heap + 0x200;
+    CHECK(nvn_pool_make(pool, at, 4 * hp, 0));
+    uint8_t *mem = t_mem();
+    memset(mem + at, 0x5a, 64);
+    nvn_gfx st = { 0 };
+    nvn_gfx_init(&st);
+    st.inst_count = 2;
+    st.inst_base = 5;
+    st.xfb.on = true;
+    st.xfb.addr[0] = nvn_pool_gpu(pool) + 8;
+    st.xfb.size[0] = 32;
+    replay r = { .c = c, .mem = mem, .st = &st };
+    static const nvn_module m = { .key = "ordered-xfb", .xfb_mask = 1, .xfb_stride = { 4 },
+                                  .xfb_record = 8, .xfb_slots = 1, .xfb_topology = 1 };
+    nvn_xfb_draw draw;
+    uint8_t counters[16] = { 0 };
+    st.xfb.counters.map = counters;
+    nvn_lock();
+    CHECK(nvn_vk_begin(&r));
+    CHECK_EQ(nvn_xfb_draw_prepare(&r, &m, 0 /* points */, 2, &draw), RL_OK);
+    CHECK_EQ(draw.slots, 2u);
+    CHECK(st.xfb.scratch.size >= 32);
+    static const uint32_t records[] = { 501, 502, 601, 602 };
+    for (uint32_t i = 0; i < 4; i++) {
+        rl_st32(st.xfb.scratch.map, i * 8, records[i]);
+        rl_st32(st.xfb.scratch.map, i * 8 + 4, 1);
+    }
+    CHECK_EQ(nvn_xfb_draw_finish(&r, &draw), RL_OK);
+    CHECK(nvn_vk_flush(&r));
+    nvn_unlock();
+    CHECK(!memcmp(mem + at + 8, records, sizeof records));
+    CHECK_EQ(rl_ld32(counters, 0), sizeof records);
+    for (uint32_t i = 0; i < 64; i++)
+        if (i < 8 || i >= 8 + sizeof records)
+            CHECK_EQ(mem[at + i], 0x5au);
+    nvn_vk_staging_free(&st.xfb.scratch);
+}

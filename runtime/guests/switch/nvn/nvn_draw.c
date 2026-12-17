@@ -4925,15 +4925,23 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
     nvn_draw_remember(&nvn_recent_draws, nvn_vk_submitted() + 1, &note);
     uint64_t crumb = nvn_crumb_before(r, 'd', &note);
     nvn_cond_begin(st);
-    if (xp)
-        VK(vkCmdDrawIndexed)(g.cb, dd.xcount, st->inst_count, 0, indexed ? base : (int32_t)first, st->inst_base);
-    else if (indexed)
-        VK(vkCmdDrawIndexed)(g.cb, count, st->inst_count, 0, base, st->inst_base);
-    else if (bytecount)
-        g.draw_indirect_byte_count(g.cb, st->inst_count, st->inst_base, st->xfb.bc.buf, st->xfb.bc.off, 0,
-                                   st->xfb.bc.stride);
-    else
-        VK(vkCmdDraw)(g.cb, count, st->inst_count, first, st->inst_base);
+    /* Primitive IDs restart for every instance. Give each instance its own region in capture scratch. */
+    bool each = xd.mem && st->inst_count > 1;
+    for (uint32_t inst = 0; inst < (each ? st->inst_count : 1); inst++) {
+        uint32_t n = each ? 1 : st->inst_count, at = st->inst_base + inst;
+        if (each) {
+            fp.xfb_scratch = xd.scratch + (uint64_t)inst * xd.slots * xd.mem->xfb_record;
+            nvn_cmd_push(d.layout, FIXED_STAGES, sizeof fp, &fp);
+        }
+        if (xp)
+            VK(vkCmdDrawIndexed)(g.cb, dd.xcount, n, 0, indexed ? base : (int32_t)first, at);
+        else if (indexed)
+            VK(vkCmdDrawIndexed)(g.cb, count, n, 0, base, at);
+        else if (bytecount)
+            g.draw_indirect_byte_count(g.cb, n, at, st->xfb.bc.buf, st->xfb.bc.off, 0, st->xfb.bc.stride);
+        else
+            VK(vkCmdDraw)(g.cb, count, n, first, at);
+    }
     nvn_crumb_after(crumb);
     nvn_cond_end(st);
     note_conservative_draw(&k, st);
