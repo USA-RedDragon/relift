@@ -13,6 +13,9 @@ typedef unsigned long DWORD;
 #define MOVEFILE_REPLACE_EXISTING 1u
 #define MOVEFILE_WRITE_THROUGH 8u
 #define MAX_PATH 260
+#define INVALID_FILE_ATTRIBUTES ((DWORD)-1)
+#define FILE_ATTRIBUTE_DIRECTORY 0x10u
+DWORD GetFileAttributesW(const wchar_t *);
 int MultiByteToWideChar(unsigned, DWORD, const char *, int, wchar_t *, int);
 int WideCharToMultiByte(unsigned, DWORD, const wchar_t *, int, char *, int, const char *, int *);
 DWORD GetFullPathNameW(const wchar_t *, DWORD, wchar_t *, wchar_t **);
