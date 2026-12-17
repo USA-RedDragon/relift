@@ -5,8 +5,21 @@
 
 use std::path::{Path, PathBuf};
 
+use sha2::{Digest, Sha256};
+
 use crate::import::BoxError;
 use crate::settings::Settings;
+
+fn target_dir(cache: &Path, manifest: &Path, triple: Option<&str>, feature: &str) -> PathBuf {
+    // One exported Cargo archive per source tree: the lock is released
+    // before the C linker opens the archive. An extracted manifest already
+    // lives under its source pack's content hash; a live checkout keeps its
+    // own incremental build even after ordinary source edits.
+    let id = Sha256::digest(manifest.as_os_str().as_encoded_bytes());
+    let hex: String = id[..16].iter().map(|b| format!("{b:02x}")).collect();
+    let variant = triple.map_or_else(|| feature.to_owned(), |t| format!("{feature}-{t}"));
+    cache.join("rtcode").join(hex).join(variant)
+}
 
 /// The run-time code engine with the CPU frontend `feature` (`cpus/rtcode`,
 /// docs/abi.md section 6.1), built with cargo into the cache the first time
@@ -26,11 +39,11 @@ pub(crate) fn library(
         )
         .into());
     }
+    // Both paths must be anchored in the caller before Cargo changes cwd.
+    let manifest = crate::paths::canonical(manifest)?;
     let base = crate::import::cache_root(settings)?;
-    let target = base.join(match triple {
-        Some(t) => format!("rtcode-{feature}-{t}"),
-        None => format!("rtcode-{feature}"),
-    });
+    std::fs::create_dir_all(&base)?;
+    let target = target_dir(&crate::paths::canonical(base)?, &manifest, triple, feature);
     let dir = triple.map_or(target.clone(), |t| target.join(t));
     let lib = dir.join("release").join("librelift_rtcode_ffi.a");
     let mut cmd = relift_proc::command("cargo");
@@ -39,6 +52,9 @@ pub(crate) fn library(
         "--release",
         "--locked",
         "--quiet",
+        "--no-default-features",
+        "--features",
+        feature,
         "--manifest-path",
     ])
     .arg(&manifest)
@@ -59,4 +75,28 @@ pub(crate) fn library(
         .into());
     }
     Ok(lib)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn different_engine_sources_features_and_targets_have_separate_archives() {
+        let cache = Path::new("cache");
+        let packed = Path::new("cache/runtime/pack-hash/cpus/rtcode/Cargo.toml");
+        let later_pack = Path::new("cache/runtime/later-pack/cpus/rtcode/Cargo.toml");
+        let live = Path::new("checkout/cpus/rtcode/Cargo.toml");
+        let baseline = target_dir(cache, packed, None, "arm64");
+        let variants = [
+            target_dir(cache, later_pack, None, "arm64"),
+            target_dir(cache, live, None, "arm64"),
+            target_dir(cache, packed, None, "x86"),
+            target_dir(cache, packed, Some("aarch64-unknown-linux-gnu"), "arm64"),
+        ];
+        assert_eq!(target_dir(cache, packed, None, "arm64"), baseline);
+        for other in variants {
+            assert_ne!(other, baseline);
+        }
+    }
 }

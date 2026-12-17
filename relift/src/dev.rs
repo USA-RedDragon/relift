@@ -365,6 +365,7 @@ impl Server {
                 .collect(),
             output: lib.clone(),
             link_flags: self.tools.hot_link.clone(),
+            link_inputs: vec![],
             pools: Vec::new(),
             root: None,
         };

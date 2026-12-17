@@ -2360,7 +2360,7 @@ fn packed_runtime(cache: &Path) -> Option<PathBuf> {
     let hex: String = hash[..8].iter().map(|b| format!("{b:02x}")).collect();
     let dst = cache.join("runtime").join(hex);
     crate::runtime_pack::unpack(RUNTIME_PACK, &dst).ok()?;
-    Some(dst.join("runtime"))
+    crate::paths::canonical(dst.join("runtime")).ok()
 }
 
 #[cfg(test)]
@@ -2822,17 +2822,19 @@ pub(crate) fn build_project(
     } else {
         ["-lpthread", "-lm"].map(String::from).into()
     };
-    if emitted.engine {
-        libs.push(
+    let engine = emitted
+        .engine
+        .then(|| {
             crate::rtcode::library(
                 settings,
                 &runtime_dir(settings),
                 cross.as_ref().map(crate::cross::Build::triple),
                 "arm64",
-            )?
-            .display()
-            .to_string(),
-        );
+            )
+        })
+        .transpose()?;
+    if let Some(lib) = &engine {
+        libs.push(lib.display().to_string());
     }
     if COLD_FAR && cross.is_none() && !emitted.cold.is_empty() {
         let script = out.join("cold.ld");
@@ -2874,6 +2876,7 @@ pub(crate) fn build_project(
                 asm: extras.assembler(),
                 compiles: rt_compiles,
                 output: rt_lib.clone(),
+                link_inputs: engine.iter().cloned().collect(),
                 link_flags: shlib_flags(runtime_lib_name())
                     .into_iter()
                     .chain(libs.iter().cloned())
@@ -2891,6 +2894,7 @@ pub(crate) fn build_project(
                 asm: extras.assembler(),
                 compiles,
                 output: exe.clone(),
+                link_inputs: engine.iter().cloned().collect(),
                 link_flags: [rt_lib.display().to_string()]
                     .into_iter()
                     .chain(resources.iter().cloned())
@@ -2911,6 +2915,7 @@ pub(crate) fn build_project(
                 asm: extras.assembler(),
                 compiles,
                 output: exe.clone(),
+                link_inputs: engine.into_iter().collect(),
                 link_flags: resources
                     .iter()
                     .cloned()
