@@ -9,6 +9,10 @@
 #include "sms.h"
 
 #include <stdlib.h>
+#if !defined(_WIN32)
+#include <dirent.h>
+#include <unistd.h>
+#endif
 
 static sms m;
 static uint8_t rom[0x80000];
@@ -74,6 +78,51 @@ TEST(machine_sega_mapper_maps_cartridge_ram_at_0x8000)
     CHECK_EQ(sms_read(&m, 0x8123, 0), 0);
     sms_write(&m, 0xFFFC, 0x00, 0);
     CHECK_EQ(sms_read(&m, 0x8123, 0), (uint8_t)(2 ^ 0x20));
+}
+
+TEST(machine_cart_ram_banks_reset_and_power_cycle)
+{
+#if !defined(_WIN32)
+    char dir[PATH_MAX];
+    CHECK(t_mkdtemp(dir, sizeof dir, "sms-machine.XXXXXX"));
+    CHECK_EQ(chdir(dir), 0);
+#endif
+    boot(SMS_SYSTEM_MS, SMS_MAPPER_SEGA, 0x40000);
+    sms_write(&m, 0xC123, 0xA6, 0);
+    sms_write(&m, 0xFFFC, 0x08, 0);
+    CHECK(!m.cart_ram_dirty);
+    sms_write(&m, 0x8123, 0x51, 0);
+    CHECK(m.cart_ram_dirty);
+    sms_write(&m, 0xFFFC, 0x0C, 0);
+    CHECK_EQ(sms_read(&m, 0x8123, 0), 0);
+    sms_write(&m, 0x8123, 0x92, 0);
+    sms_write(&m, 0xFFFC, 0x08, 0);
+    CHECK_EQ(sms_read(&m, 0x8123, 0), 0x51);
+    CHECK_EQ(sms_read(&m, 0xC123, 0), 0xA6);
+    m.buttons = SMS_BUTTON_RESET;
+    sms_catch_up(&m, sms_cycle_of(&m, 240u * SMS_VDP_LINE));
+    CHECK_EQ(sms_in(&m, 0xDD, 0) & 0x10, 0);
+    CHECK_EQ(sms_read(&m, 0x8123, 0), 0x51);
+    sms_write(&m, 0xFFFC, 0x0C, 0);
+    CHECK_EQ(sms_read(&m, 0x8123, 0), 0x92);
+    CHECK_EQ(sms_read(&m, 0xC123, 0), 0xA6);
+    boot(SMS_SYSTEM_MS, SMS_MAPPER_SEGA, 0x40000);
+    sms_write(&m, 0xFFFC, 0x08, 0);
+    CHECK_EQ(sms_read(&m, 0x8123, 0), 0);
+    sms_write(&m, 0xFFFC, 0x0C, 0);
+    CHECK_EQ(sms_read(&m, 0x8123, 0), 0);
+    CHECK_EQ(sms_read(&m, 0xC123, 0), 0);
+    CHECK(!m.cart_ram_dirty);
+#if !defined(_WIN32)
+    DIR *d = opendir(".");
+    CHECK(d != NULL);
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL)
+        CHECK(!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."));
+    CHECK_EQ(closedir(d), 0);
+    CHECK_EQ(chdir(".."), 0);
+    CHECK_EQ(rmdir(dir), 0);
+#endif
 }
 
 TEST(machine_codemasters_mapper_banks_on_writes_to_each_slot)
