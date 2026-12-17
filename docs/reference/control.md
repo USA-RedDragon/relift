@@ -20,7 +20,7 @@ most 64 KB (`too_long`); a client that does not read for a second is dropped.
 
 ```c
 if (relift_control_wants())
-    relift_publish("oot.state", "{\"map\":\"Market\",\"life\":12}");
+    relift_publish("demo.state", "{\"map\":\"Workshop\",\"life\":12}");
 ```
 
 `relift_publish(name, json)` takes one JSON value of at most 4096 bytes with no line break; names are letters, digits,
