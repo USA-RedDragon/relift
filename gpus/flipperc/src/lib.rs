@@ -396,18 +396,30 @@ pub unsafe extern "C" fn rlfl_write(g: *mut Rlfl, bytes: *const u8, n: usize) ->
         // SAFETY: `bytes` holds `n` readable bytes.
         unsafe { core::slice::from_raw_parts(bytes, n) }
     };
-    let part = |p: *const u8, n: usize| {
-        if n == 0 {
-            &[][..]
-        } else {
-            // SAFETY: the caller keeps MEM1 and MEM2 alive. write_scoped drops this view before
-            // each sink call, the only time during this write that they may change.
-            unsafe { core::slice::from_raw_parts(p, n) }
+    // Store raw pointers, not borrowed slices: a sink may write either RAM
+    // bank. Only tail() creates a borrow, and write_scoped_empty drops each
+    // memory read before invoking any sink callback.
+    struct HostRam {
+        banks: [(*const u8, usize); 2],
+    }
+    impl relift_gpu_flipper::gpu::Memory for HostRam {
+        fn tail(&self, address: u32) -> &[u8] {
+            let physical = address & 0x3fff_ffff;
+            let (bank, offset) = match physical.checked_sub(relift_gpu_flipper::gpu::MEM2) {
+                Some(offset) => (1, offset as usize),
+                None => (0, physical as usize),
+            };
+            let (pointer, length) = self.banks[bank];
+            if offset >= length {
+                return &[];
+            }
+            // SAFETY: the caller keeps both banks alive and permits mutation
+            // only from callbacks, outside the scoped memory reads.
+            unsafe { core::slice::from_raw_parts(pointer.add(offset), length - offset) }
         }
-    };
-    let ram = relift_gpu_flipper::gpu::Ram {
-        mem1: part(g.mem, g.mem_len),
-        mem2: part(g.mem2, g.mem2_len),
+    }
+    let ram = HostRam {
+        banks: [(g.mem, g.mem_len), (g.mem2, g.mem2_len)],
     };
     let mem = || &ram;
     let sink = g.sink;
