@@ -48,6 +48,14 @@ fn a_dynamic_i386_executable_gives_needs_plt_slots_and_a_glibc() {
 }
 
 #[test]
+fn the_dynamic_i386_fixture_does_not_embed_a_home_directory() {
+    let data = std::fs::read(path("dyn32")).expect("fixture");
+    for prefix in [b"/home/".as_slice(), b"/Users/"] {
+        assert!(!data.windows(prefix.len()).any(|window| window == prefix));
+    }
+}
+
+#[test]
 fn an_i386_shared_object_gives_every_dynamic_relocation_kind_it_holds() {
     let o = load("dso32.so");
     assert_eq!(o.kind, Kind::Relocatable);

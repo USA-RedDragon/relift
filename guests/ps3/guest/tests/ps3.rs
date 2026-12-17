@@ -650,6 +650,13 @@ fn run_ppu() -> Run {
 }
 
 #[test]
+fn the_ps3_fixture_does_not_embed_a_home_directory() {
+    for prefix in [b"/home/".as_slice(), b"/Users/"] {
+        assert!(!PPU_ELF.windows(prefix.len()).any(|window| window == prefix));
+    }
+}
+
+#[test]
 fn hello_spu_simd_writes_what_its_spu_computed() {
     let Run {
         files,
