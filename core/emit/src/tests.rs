@@ -23,11 +23,11 @@ fn a_register_one_instruction_outside_loops_writes_is_stored_there() {
     let blocks = lift_all(&code, 0x100);
     let out = emit(&Toy, &[function(0x100, &blocks)], &[], &Options::default());
     let s = shard(&out);
+    assert!(!s.contains("r2 = rl_e_ld64(&c->x[2])"), "{s}");
     assert!(
         s.contains("    r2 = UINT64_C(0x7);\n    c->x[2] = r2;"),
         "{s}"
     );
-    assert!(!s.contains("r2 = c->x[2]"), "{s}");
     assert_eq!(s.matches("c->x[2] = r2;").count(), 1, "{s}");
 }
 
