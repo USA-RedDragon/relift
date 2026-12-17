@@ -134,7 +134,7 @@ TEST(vkacct_alarm_names_the_churning_function_at_its_rate_once)
     done();
     CHECK(count("vk churn: vkCreateImage (image) at churn_site+0x") == 1);
     CHECK(count("vk churn: vkAllocateMemory (device memory) at churn_site+0x") == 1);
-    CHECK(strstr(logbuf, "churn_site+0x") && strstr(logbuf, ": 1.00/present over presents 10-29, in 100% of presents, "
+    CHECK(strstr(logbuf, "churn_site+0x") && strstr(logbuf, ": 1.00/present over presents 30-49, in 100% of presents, "
                                                             "destroyed 1.00/present, 2048 texels/present"));
     CHECK(strstr(logbuf, "8192 bytes/present"));
     CHECK(strstr(logbuf, "accounting cost") != NULL);
@@ -224,6 +224,20 @@ TEST(vkacct_a_wrapper_above_names_its_own_caller)
     CHECK(rl_vkacct_site_get(1, &st) && st.at != 0x1234 && st.made == 1);
 }
 
+TEST(vkacct_a_load_that_keeps_what_it_makes_raises_no_alarm_but_a_leak_does)
+{
+    setup(10, 20, 1);
+    rlvk_buffer_create_info bi = { .size = 64 };
+    for (int p = 0; p < 110; p++) { /* windows 10-29, 30-49, 50-69 keep everything: a long load; 70-89 is the 4th */
+        make_buffer(1, &bi);
+        rl_vkacct_present();
+        if (p == 69)
+            CHECK(count("vk churn:") == 0);
+    }
+    done();
+    CHECK(count("vk churn: vkCreateBuffer") == 1 && strstr(logbuf, "over presents 70-89, in 100% of presents, destroyed 0.00"));
+}
+
 TEST(vkacct_a_guest_frame_takes_the_present_boundary_over_the_presenter)
 {
     setup(10, 20, 1);
@@ -234,7 +248,7 @@ TEST(vkacct_a_guest_frame_takes_the_present_boundary_over_the_presenter)
     }
     done();
     CHECK(count("vk churn: vkCreateImage (image) at churn_site+0x") == 1);
-    CHECK(strstr(logbuf, ": 1.00/present over presents 10-29") != NULL);
+    CHECK(strstr(logbuf, ": 1.00/present over presents 30-49") != NULL);
 }
 
 static void set_churn(const char *v)

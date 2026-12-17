@@ -61,6 +61,8 @@ typedef struct site {
     /** @brief Window: made, destroyed, bytes made, presents with a make, ns in the real calls. */
     uint64_t w_made, w_gone, w_bytes, w_presents, w_ns;
     uint64_t last_present;
+    /** @brief Steady windows in a row the site met the alarm's rate. */
+    uint32_t hot;
     bool alarmed, named;
     char name[160];
 } site;
@@ -683,7 +685,11 @@ static void close_window(uint64_t from, uint64_t to)
     for (uint32_t i = 0; i < A.nsites; i++) {
         site *s = &A.sites[i];
         if (steady && heavy(s->kind) && s->w_made) {
-            bool alarm = s->w_presents * ALARM_SPREAD >= (uint64_t)w || (double)s->w_ns / w >= ALARM_NS_PER_PRESENT;
+            bool rate = s->w_presents * ALARM_SPREAD >= (uint64_t)w || (double)s->w_ns / w >= ALARM_NS_PER_PRESENT;
+            s->hot = rate ? s->hot + 1 : 0;
+            /* Churn, not a load: two windows in a row, destroying at least half of what it makes (made and dropped
+             * again), or four in a row without (a steady leak). */
+            bool alarm = (s->hot >= 2 && s->w_gone * 2 >= s->w_made) || s->hot >= 4;
             if (alarm && !s->alarmed) {
                 s->alarmed = true;
                 site_line(RL_LOG_WARN, "vk churn:", s, w, from, to, cost_us);
@@ -692,6 +698,8 @@ static void close_window(uint64_t from, uint64_t to)
                 site_line(RL_LOG_INFO, "vk churn site:", s, w, from, to, cost_us);
         } else if (A.verbose && (s->w_made || s->w_gone)) {
             site_line(RL_LOG_INFO, steady ? "vk acct site:" : "vk acct warm-up site:", s, w, from, to, cost_us);
+        } else if (heavy(s->kind)) {
+            s->hot = 0;
         }
         s->w_made = s->w_gone = s->w_bytes = s->w_presents = s->w_ns = 0;
     }

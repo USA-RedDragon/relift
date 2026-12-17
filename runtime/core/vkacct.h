@@ -7,7 +7,8 @@
  * pools goes through a counting wrapper that keeps the call site (the wrapper's return address). rl_vkacct_present
  * (called by the core presenter once per present) closes windows of presents. After a warm-up, a site that creates
  * memory, images, buffers or pipelines in at least 1/8 of a window's presents, or spends 0.05 ms per present in those
- * calls, is logged once (`vk churn:`), with its function and rate: in steady state these should be zero. Each window
+ * calls, in two windows in a row while destroying at least half of what it makes (or in four in a row: a leak), is
+ * logged once (`vk churn:`), with its function and rate: in steady state these should be zero. Each window
  * that saw any steady creation of those kinds logs every such site (`vk churn site:`) with its rate and ms per present,
  * so slower churn under the alarm still shows, plus the accounting's own measured cost (`vk accounting cost:`).
  *
