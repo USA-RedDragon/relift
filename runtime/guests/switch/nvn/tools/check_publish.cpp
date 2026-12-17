@@ -4,6 +4,7 @@
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/InstIterator.h"
 #include "llvm/IR/Instructions.h"
+#include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IRReader/IRReader.h"
 #include "llvm/Support/SourceMgr.h"
@@ -75,8 +76,8 @@ static void terminal(Function &f, StringRef target, bool accepted)
     // supply PAR_ACCEPTED (1). All other edges must supply PAR_REFUSED (0).
     auto *br = publish->getNextNode();
     auto *phi = dyn_cast_or_null<PHINode>(ret->getReturnValue());
-    if (!branch(br) || br->getNumSuccessors() != 1 || br->getSuccessor(0) != ret->getParent() ||
-        !phi || phi != &ret->getParent()->front() || phi->getNextNode() != ret)
+    if (!branch(br) || br->getNumSuccessors() != 1 || br->getSuccessor(0) != ret->getParent() || !phi ||
+        phi != &ret->getParent()->front() || phi->getNextNode() != ret)
         reject(f, "unexpected control flow after publication");
     for (unsigned i = 0; i < phi->getNumIncomingValues(); ++i) {
         auto *v = dyn_cast<ConstantInt>(phi->getIncomingValue(i));
@@ -109,7 +110,22 @@ int main(int argc, char **argv)
         return 2;
     terminal(*attempt, "par_publish", true);
     terminal(*publish, "nvn_rec_seg_publish", false);
-    const std::set<StringRef> pure{"arena_mask", "strlen", "strncmp", "rl_frame_count", "nvn_vk_flush_epoch", "nvn_vk_submitted"};
+    const std::set<StringRef> pure{"arena_mask",         "strlen",          "strncmp", "rl_frame_count",
+                                   "nvn_vk_flush_epoch", "nvn_vk_submitted"};
+    const std::set<StringRef> reviewed{"arena_publish",
+                                       "draw_history_join",
+                                       "gfx_publish",
+                                       "marks_publish",
+                                       "nvn_arena_mark",
+                                       "nvn_arena_zero",
+                                       "nvn_counters_publish_draws",
+                                       "nvn_rec_seg_publish",
+                                       "nvn_texset_log_publish",
+                                       "nvn_texset_publish_uses",
+                                       "nvn_vk_publish_idle_image",
+                                       "rctx_publish_state",
+                                       "rl_frame_program_ran",
+                                       "slot_busy_owner"};
     std::set<Function *> seen;
     std::vector<Function *> work{publish};
     while (!work.empty()) {
@@ -128,9 +144,18 @@ int main(int argc, char **argv)
                 reject(*f, "indirect or unknown call");
             StringRef name = callee->getName();
             outs() << f->getName() << " -> " << name << '\n';
-            if (callee->isIntrinsic() && (name.starts_with("llvm.cttz.") || name.starts_with("llvm.memcpy.") ||
-                name.starts_with("llvm.memmove.") || name.starts_with("llvm.memset.") || name.starts_with("llvm.threadlocal.address.")))
+            switch (callee->getIntrinsicID()) {
+            case Intrinsic::cttz:
+            case Intrinsic::memcpy:
+            case Intrinsic::memmove:
+            case Intrinsic::memset:
+            case Intrinsic::threadlocal_address:
                 continue;
+            default:
+                break;
+            }
+            if (!pure.count(name) && !reviewed.count(name))
+                reject(*f, "unreviewed call " + name);
             if (!pure.count(name) && !call->getType()->isVoidTy())
                 reject(*f, "potentially fallible " + name);
             if (!callee->isDeclaration())
