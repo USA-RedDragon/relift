@@ -14,7 +14,9 @@
 #include "spirvval.h"
 #include "vkdev.h"
 
+#include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <ftw.h>
 #include <signal.h>
 #include <stdio.h>
@@ -120,11 +122,103 @@ static bool copy_exe(const char *from, const char *to)
     return ok && chmod(to, 0700) == 0;
 }
 
+/* Remove children through directory handles, never through a symlink. */
+static int clear_staged_dir(int fd)
+{
+    int scan = dup(fd);
+    if (scan < 0)
+        return -1;
+    DIR *d = fdopendir(scan);
+    if (!d) {
+        close(scan);
+        return -1;
+    }
+    int rc = 0;
+    for (;;) {
+        errno = 0;
+        struct dirent *entry = readdir(d);
+        if (!entry) {
+            if (errno)
+                rc = -1;
+            break;
+        }
+        const char *name = entry->d_name;
+        if (!strcmp(name, ".") || !strcmp(name, ".."))
+            continue;
+        struct stat st;
+        if (fstatat(fd, name, &st, AT_SYMLINK_NOFOLLOW) != 0) {
+            rc = -1;
+            break;
+        }
+        if (S_ISDIR(st.st_mode)) {
+            int child = openat(fd, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+            struct stat opened, current;
+            if (child < 0) {
+                rc = -1;
+                break;
+            }
+            if (fstat(child, &opened) != 0 || opened.st_dev != st.st_dev || opened.st_ino != st.st_ino ||
+                clear_staged_dir(child) != 0 || fstatat(fd, name, &current, AT_SYMLINK_NOFOLLOW) != 0 ||
+                current.st_dev != opened.st_dev || current.st_ino != opened.st_ino ||
+                unlinkat(fd, name, AT_REMOVEDIR) != 0)
+                rc = -1;
+            close(child);
+        } else if (unlinkat(fd, name, 0) != 0) {
+            rc = -1;
+        }
+        if (rc)
+            break;
+    }
+    if (closedir(d) != 0)
+        rc = -1;
+    return rc;
+}
+
+bool t_scoped_dir_make(t_scoped_dir *dir, const char *tmpl)
+{
+    if (!t_mkdtemp(dir->path, sizeof dir->path, tmpl))
+        return false;
+    dir->fd = open(dir->path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (dir->fd < 0) {
+        int error = errno;
+        (void)rmdir(dir->path);
+        errno = error;
+        return false;
+    }
+    return true;
+}
+
+void t_scoped_dir_cleanup(t_scoped_dir *dir)
+{
+    if (dir->fd < 0)
+        return;
+    struct stat held, current;
+    /* POSIX cannot rmdir by handle: a swap after the last check can remove only an empty directory at this exact
+     * path in the test's own TMPDIR. The staged-executable cleanup below has the same limit. */
+    if (fstat(dir->fd, &held) != 0 || lstat(dir->path, &current) != 0 || held.st_dev != current.st_dev ||
+        held.st_ino != current.st_ino || clear_staged_dir(dir->fd) != 0 || lstat(dir->path, &current) != 0 ||
+        held.st_dev != current.st_dev || held.st_ino != current.st_ino || rmdir(dir->path) != 0)
+        t_fail(__FILE__, __LINE__, "remove owned scratch directory", 0, 0, 0);
+    close(dir->fd);
+    dir->fd = -1;
+}
+
 int t_run_staged_exe(const char *test)
 {
     char self[PATH_MAX], dir[PATH_MAX], exe[PATH_MAX + 16];
     if (!rl_exe_self(self, sizeof self) || !t_mkdtemp(dir, sizeof dir, "relift-test-exe-XXXXXX"))
         return -1;
+    int dirfd = open(dir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    struct stat created;
+    if (dirfd < 0 || fstat(dirfd, &created) != 0) {
+        int error = errno;
+        perror("opening staged test directory");
+        if (dirfd >= 0)
+            close(dirfd);
+        (void)rmdir(dir);
+        errno = error;
+        return -1;
+    }
     snprintf(exe, sizeof exe, "%s/test", dir);
     int result = -1;
     if (copy_exe(self, exe)) {
@@ -145,11 +239,16 @@ int t_run_staged_exe(const char *test)
                 result = WEXITSTATUS(status);
         }
     }
-    if (nftw(dir, remove_test_data_entry, 16, FTW_DEPTH | FTW_PHYS) != 0) {
-        perror("removing staged test executable");
-        if (result == 0)
-            result = -1;
+    struct stat current;
+    if (lstat(dir, &current) != 0 || current.st_dev != created.st_dev || current.st_ino != created.st_ino) {
+        fprintf(stderr, "staged test directory changed; leaving both directories alone: %s\n", dir);
+        result = -1;
+    } else if (clear_staged_dir(dirfd) != 0 || lstat(dir, &current) != 0 || current.st_dev != created.st_dev ||
+               current.st_ino != created.st_ino || rmdir(dir) != 0) {
+        fprintf(stderr, "cannot remove staged test directory safely: %s\n", dir);
+        result = -1;
     }
+    close(dirfd);
     return result;
 }
 
