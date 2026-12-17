@@ -228,15 +228,61 @@ pub fn copy(st: &State, v: u32, frame: u64) -> Copy {
     }
 }
 
-/// `n` bytes of main memory at physical address `addr` (a cached or
-/// uncached virtual address works too); zeros past its end.
-pub fn read(mem: &[u8], addr: u32, n: usize) -> Vec<u8> {
-    let a = (addr & 0x3FFF_FFFF) as usize;
-    let mut out = vec![0u8; n];
-    if a < mem.len() {
-        let k = n.min(mem.len() - a);
-        out[..k].copy_from_slice(&mem[a..a + k]);
+/// Main memory as the GPU reads it, by physical address (a cached or
+/// uncached virtual address works too).
+pub trait Memory {
+    /// The bytes from `addr` to the end of the memory holding it; empty
+    /// outside memory.
+    fn tail(&self, addr: u32) -> &[u8];
+}
+
+/// A GameCube's memory, or a Wii's MEM1 alone: physical addresses from 0.
+impl Memory for [u8] {
+    fn tail(&self, addr: u32) -> &[u8] {
+        self.get((addr & 0x3FFF_FFFF) as usize..).unwrap_or(&[])
     }
+}
+
+impl<const N: usize> Memory for [u8; N] {
+    fn tail(&self, addr: u32) -> &[u8] {
+        self.as_slice().tail(addr)
+    }
+}
+
+impl Memory for Vec<u8> {
+    fn tail(&self, addr: u32) -> &[u8] {
+        self.as_slice().tail(addr)
+    }
+}
+
+/// The physical address of a Wii's MEM2.
+pub const MEM2: u32 = 0x1000_0000;
+
+/// A Wii's memory: MEM1 from physical 0, MEM2 from [`MEM2`]. Wii games keep
+/// display lists, arrays, palettes and textures in either.
+#[derive(Clone, Copy)]
+pub struct Ram<'a> {
+    pub mem1: &'a [u8],
+    pub mem2: &'a [u8],
+}
+
+impl Memory for Ram<'_> {
+    fn tail(&self, addr: u32) -> &[u8] {
+        let a = addr & 0x3FFF_FFFF;
+        match a.checked_sub(MEM2) {
+            Some(off) => self.mem2.get(off as usize..).unwrap_or(&[]),
+            None => self.mem1.tail(a),
+        }
+    }
+}
+
+/// `n` bytes of main memory at `addr`; zeros past the end of the memory
+/// holding it.
+pub fn read<R: Memory + ?Sized>(mem: &R, addr: u32, n: usize) -> Vec<u8> {
+    let mut out = vec![0u8; n];
+    let t = mem.tail(addr);
+    let k = n.min(t.len());
+    out[..k].copy_from_slice(&t[..k]);
     out
 }
 
@@ -296,9 +342,12 @@ struct Last {
 
 /// `n` bytes of `mem` at `addr` (as [`read`]) without a copy when they are
 /// all inside it.
-pub(crate) fn view(mem: &[u8], addr: u32, n: usize) -> alloc::borrow::Cow<'_, [u8]> {
-    let a = (addr & 0x3FFF_FFFF) as usize;
-    match mem.get(a..a.saturating_add(n)) {
+pub(crate) fn view<R: Memory + ?Sized>(
+    mem: &R,
+    addr: u32,
+    n: usize,
+) -> alloc::borrow::Cow<'_, [u8]> {
+    match mem.tail(addr).get(..n) {
         Some(b) => alloc::borrow::Cow::Borrowed(b),
         None => alloc::borrow::Cow::Owned(read(mem, addr, n)),
     }
@@ -411,10 +460,10 @@ impl Gpu {
     /// display lists, arrays and textures from `mem` (main memory, guest
     /// byte order), and gives `sink` each event in stream order. Returns
     /// the first fault; the stream goes on after it.
-    pub fn write(
+    pub fn write<R: Memory + ?Sized>(
         &mut self,
         bytes: &[u8],
-        mem: &[u8],
+        mem: &R,
         sink: &mut dyn FnMut(Event),
     ) -> Result<(), Fault> {
         self.write_scoped(bytes, || mem, sink)
@@ -423,7 +472,7 @@ impl Gpu {
     /// Like [`Self::write`], but borrows main memory only for a fetch or draw
     /// preparation. The guard is dropped before each sink call, including
     /// those inside a display list: the sink may then write copy results.
-    pub fn write_scoped<M: core::ops::Deref<Target = [u8]>>(
+    pub fn write_scoped<R: Memory + ?Sized, M: core::ops::Deref<Target = R>>(
         &mut self,
         bytes: &[u8],
         mem: impl Fn() -> M,
@@ -436,7 +485,7 @@ impl Gpu {
     /// output vertices. It receives GEN_MODE and PE_CONTROL in place of a
     /// full draw. Setup still updates depth and the normal latch; there is
     /// no texture fetch, texture validation or register buffer for that draw.
-    pub fn write_scoped_empty<M: core::ops::Deref<Target = [u8]>>(
+    pub fn write_scoped_empty<R: Memory + ?Sized, M: core::ops::Deref<Target = R>>(
         &mut self,
         bytes: &[u8],
         mem: impl Fn() -> M,
@@ -457,12 +506,11 @@ impl Gpu {
             frame,
         } = self;
         let err = dec.walk(bytes, |dec, cmd| {
-            if let Command::CallList { addr, size } = cmd {
-                let end = u64::from(addr & 0x3FFF_FFFF) + u64::from(size);
-                if end > mem().len() as u64 {
-                    first.get_or_insert(Fault::Stream(Error::ListRange { addr, size }));
-                    return;
-                }
+            if let Command::CallList { addr, size } = cmd
+                && (mem().tail(addr).len() as u64) < u64::from(size)
+            {
+                first.get_or_insert(Fault::Stream(Error::ListRange { addr, size }));
+                return;
             }
             let mut on = |s: &State, c: &Command| match c {
                 Command::Draw {
@@ -472,7 +520,7 @@ impl Gpu {
                     data,
                 } => {
                     let ram = mem();
-                    let verts = loader.unpack(&s.cp, *vat, usize::from(*count), data, &ram);
+                    let verts = loader.unpack(&s.cp, *vat, usize::from(*count), data, &*ram);
                     vertex::latch_normal(s.cp[crate::CP_VCD_LO as usize], verts, normal);
                     let r = config.get(s, *vat).and_then(|c| {
                         draw(
@@ -481,7 +529,7 @@ impl Gpu {
                             *prim,
                             c,
                             verts,
-                            &ram,
+                            &*ram,
                             programs,
                             textures,
                             depth,
@@ -522,7 +570,7 @@ impl Gpu {
                 }
                 _ => {}
             };
-            if let Err(e) = st.apply(&cmd, dec, &mut |a, n| read(&mem(), a, n), &mut on) {
+            if let Err(e) = st.apply(&cmd, dec, &mut |a, n| read(&*mem(), a, n), &mut on) {
                 first.get_or_insert(Fault::Stream(e));
             }
         });
@@ -558,13 +606,13 @@ fn key(c: &Config) -> u64 {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw(
+fn draw<R: Memory + ?Sized>(
     s: &State,
     pe: shader::Pe,
     prim: crate::Primitive,
     c: &Config,
     verts: &[f32],
-    mem: &[u8],
+    mem: &R,
     programs: &mut ProgramCache,
     textures: &mut Textures,
     depth: &mut setup::DepthPlane,

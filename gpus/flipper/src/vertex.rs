@@ -267,13 +267,13 @@ pub(crate) struct Loader {
 }
 
 impl Loader {
-    pub(crate) fn unpack(
+    pub(crate) fn unpack<R: crate::gpu::Memory + ?Sized>(
         &mut self,
         cp: &[u32; 256],
         vat: u8,
         count: usize,
         data: &[u8],
-        ram: &[u8],
+        ram: &R,
     ) -> &mut [f32] {
         let i = usize::from(vat & 7);
         let key = [
