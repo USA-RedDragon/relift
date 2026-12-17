@@ -1230,6 +1230,21 @@ static void map_dirty(void *user, uint64_t addr, uint64_t size)
     mi.why.map_mirrors++;
 }
 
+bool nvn_mirror_sync_idle(void)
+{
+    if (!mi.n && !rl_gpumem_on())
+        return true;
+    pthread_once(&mi_once, mi_init);
+    pthread_mutex_lock(&mi.lock);
+    /* nvn_mirror_sync would change nothing: no map change, no new writes, no fresh page bitmap, no check stop, and the
+     * stamp it keeps is the current one */
+    bool idle = __atomic_load_n(&NVN_VM_MAP_GEN, __ATOMIC_ACQUIRE) == mi.map_gen && nvn_track_epoch() == mi.epoch &&
+                !mi.pages_fresh && check_mode() != 2 && mi.sync_stamp == nvn_track_stamp() &&
+                !(__atomic_load_n(&mi.force, __ATOMIC_ACQUIRE) & NVN_CHECK_FORCE_SKIP_SYNC);
+    pthread_mutex_unlock(&mi.lock);
+    return idle;
+}
+
 bool nvn_mirror_sync(replay *r, bool may_flush)
 {
     if (!mi.n && !rl_gpumem_on())

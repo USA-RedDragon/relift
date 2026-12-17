@@ -8179,8 +8179,13 @@ int nvn_vk_ring_check(void)
 
 int nvn_vk_stage(replay *r, int (*stage)(replay *r, void *arg), void *arg, const char *what)
 {
-    if (rc_cur)
-        return nvn_vk_range_fail("a staged transfer");
+    if (rc_cur) {
+        /* a thread preparing a range stages into its own upload window when the mirrors' sync would do nothing (the
+         * replay thread's last sync is current); a stage that needs a flush fails the range there (nvn_vk_flush) */
+        if (!nvn_mirror_sync_idle())
+            return nvn_vk_range_fail("a staged transfer with a mirror sync to make");
+        return stage(r, arg);
+    }
     if (nvn_mirror_any())
         nvn_vk_range_hazard(NVN_HZ_MIRROR);
     if (!nvn_mirror_sync(r, true))

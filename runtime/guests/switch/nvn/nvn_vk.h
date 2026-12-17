@@ -1941,6 +1941,11 @@ void nvn_label_draw(replay *r, VkCommandBuffer cb, const char *kind, const char 
 /** @brief Names a Vulkan object for the capture tool (printf format). */
 void nvn_label_object(VkObjectType type, uint64_t handle, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
 bool nvn_mirror_sync(replay *r, bool may_flush);
+/**
+ * @brief Whether nvn_mirror_sync would do nothing now (no map change, no guest write since the last sync, no fresh
+ * page bitmap, the same track stamp): a thread preparing a range stages a draw only then.
+ */
+bool nvn_mirror_sync_idle(void);
 /** @brief Why the last nvn_mirror_sync failed, for the stop report. */
 const char *nvn_mirror_failure(void);
 /** @brief Frees the staging of uploads once the batch that used it completed. */

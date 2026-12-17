@@ -1779,3 +1779,49 @@ TEST(nvn_a_range_refused_on_the_worker_thread_names_its_reason)
         printf("  refused: %s\n", why);
     CHECK(why && !strstr(why, "no reason"));
 }
+
+typedef struct {
+    nvn_rctx *rc;
+    int calls, rc_stage;
+    const char *why;
+} stage_job;
+
+static int count_stage(replay *r, void *arg)
+{
+    (void)r;
+    ((stage_job *)arg)->calls++;
+    return RL_OK;
+}
+
+static void *stage_worker(void *arg)
+{
+    stage_job *j = arg;
+    nvn_vk_rctx_use(j->rc);
+    replay r = { 0 };
+    j->rc_stage = nvn_vk_stage(&r, count_stage, j, "a test stage");
+    nvn_vk_rctx_use(NULL);
+    nvn_vk_rctx_failed(j->rc, &j->why);
+    return NULL;
+}
+
+/**
+ * A thread preparing a range stages a draw's data (nvn_vk_stage) when the memory mirrors' sync has nothing to do: the
+ * stage runs once on the worker and the range does not fail (in Scarlet's battle every draw's staging failed its range
+ * before this, 54 ranges a present).
+ */
+TEST(nvn_a_range_worker_stages_a_draw_when_the_mirrors_have_nothing_to_sync)
+{
+    CHECK(nvn_mirror_sync_idle());
+    static stage_job j;
+    memset(&j, 0, sizeof j);
+    j.rc = nvn_vk_rctx_new();
+    CHECK(j.rc != NULL);
+    nvn_vk_rctx_copy(j.rc, NULL);
+    pthread_t th;
+    CHECK_EQ(pthread_create(&th, NULL, stage_worker, &j), 0);
+    pthread_join(th, NULL);
+    CHECK_EQ(j.rc_stage, RL_OK);
+    CHECK_EQ(j.calls, 1);
+    CHECK(j.why == NULL);
+    nvn_vk_rctx_free(j.rc);
+}
