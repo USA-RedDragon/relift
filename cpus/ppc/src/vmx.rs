@@ -38,70 +38,100 @@ fn power(x: u32) -> u32 {
     if exponent < 1 { 0 } else { word }
 }
 
-#[inline]
+#[inline(always)]
 fn logarithm(e: i32, f: u32) -> u32 {
     let index = (f >> (23 - VMX_LOG_BITS)) as usize;
-    let fixed = e * UNIT as i32 + (i32::from(VMX_LOG[index]) << VMX_LOG_ZEROS);
-    let mag = fixed.unsigned_abs();
-    let shift = mag.leading_zeros();
-    let frac = (mag.wrapping_shl(shift) >> 8) % UNIT;
-    let word = pack((fixed as u32) & SIGN, 135 - shift as i32, frac, 0);
-    if mag == 0 { 0 } else { word }
+    // All table fractions are multiples of 2^-11. In these units even
+    // log2(the smallest subnormal) fits in 20 signed bits, so conversion
+    // to binary32 and the normal power-of-two scaling are both exact.
+    const FRACTION_BITS: u32 = 23 - VMX_LOG_ZEROS;
+    let fixed = (e << FRACTION_BITS) + i32::from(VMX_LOG[index]);
+    (fixed as f32 * (1.0 / (1 << FRACTION_BITS) as f32)).to_bits()
 }
 
-#[inline]
+#[inline(always)]
+fn inv_fraction(f: u32) -> u32 {
+    let index = (f >> (23 - VMX_INV_BITS)) as usize;
+    VMX_INV_MIN[index >> VMX_INV_BLOCK] + u32::from(VMX_INV[index])
+}
+
+#[inline(always)]
+fn root_fraction(key: u32) -> u32 {
+    let key = key as usize;
+    VMX_ROOT_MIN[key >> VMX_ROOT_BLOCK] + u32::from(VMX_ROOT[key])
+}
+
+#[inline(always)]
 pub(super) fn lane(op: u64, x: u32, nj: bool) -> u32 {
-    if op >= 3 {
-        return power(x);
+    let mag = x & !SIGN;
+    match op {
+        0 if mag.wrapping_sub(UNIT) < 252 * UNIT => {
+            // A single magnitude range check proves both input and output
+            // are normal. No rounding or NJ check is needed in that range.
+            let exponent = 253 * UNIT - (mag & INF);
+            (x & SIGN) | exponent | inv_fraction(mag % UNIT)
+        }
+        1 if mag.wrapping_sub(UNIT) < INF - UNIT => {
+            // The low bit of the biased exponent is adjacent to the
+            // fraction prefix. The (odd) bias flips that parity bit.
+            let key =
+                ((mag >> (23 - VMX_ROOT_BITS)) ^ (1 << VMX_ROOT_BITS)) & ((2 << VMX_ROOT_BITS) - 1);
+            let exponent = ((380 * UNIT - (mag & INF)) >> 1) & INF;
+            let word = exponent | root_fraction(key);
+            if x < SIGN { word } else { INF | (UNIT / 2) }
+        }
+        2 if mag.wrapping_sub(UNIT) < INF - UNIT => {
+            let word = logarithm((mag >> 23) as i32 - 127, mag % UNIT);
+            if x < SIGN { word } else { INF | (UNIT / 2) }
+        }
+        0..=2 => exceptional(op, x, nj),
+        _ => power(x),
     }
+}
+
+#[cold]
+#[inline(never)]
+fn exceptional(op: u64, x: u32, nj: bool) -> u32 {
     let sign = x & SIGN;
     let mag = x ^ sign;
-    let mut e = (mag >> 23) as i32 - 127;
-    let mut f = mag % UNIT;
-    if mag.wrapping_sub(UNIT) >= INF - UNIT {
-        if mag > INF {
-            return x | (UNIT / 2);
-        }
-        if mag == 0 || (nj && mag < UNIT) {
-            return if op == 2 { SIGN | INF } else { sign | INF };
-        }
-        if mag == INF {
-            return match (op, sign) {
-                (0, _) => sign,
-                (_, SIGN) => INF | (UNIT / 2),
-                (1, _) => 0,
-                _ => INF,
-            };
-        }
-        let shift = mag.leading_zeros() - 8;
-        e = -126 - shift as i32;
-        f = (mag << shift) % UNIT;
+    if mag > INF {
+        return x | (UNIT / 2);
     }
+    if mag == INF {
+        return match (op, sign) {
+            (0, _) => sign,
+            (_, SIGN) => INF | (UNIT / 2),
+            (1, _) => 0,
+            _ => INF,
+        };
+    }
+    if mag == 0 || (nj && mag < UNIT) {
+        return if op == 2 { SIGN | INF } else { sign | INF };
+    }
+    let (e, f) = if mag < UNIT {
+        let shift = mag.leading_zeros() - 8;
+        (-126 - shift as i32, (mag << shift) % UNIT)
+    } else {
+        ((mag >> 23) as i32 - 127, mag % UNIT)
+    };
     match op {
         0 => {
-            let index = (f >> (23 - VMX_INV_BITS)) as usize;
-            let fraction = VMX_INV_MIN[index >> VMX_INV_BLOCK] + u32::from(VMX_INV[index]);
             let exponent = 126 - e;
-            if (exponent as u32).wrapping_sub(1) >= 254 {
-                if exponent >= 255 {
-                    return sign | INF;
-                }
-                if nj {
-                    return sign;
-                }
-                return pack(sign, 0, fraction, (1 - exponent) as u32);
+            if exponent >= 255 {
+                sign | INF
+            } else if exponent > 0 {
+                pack(sign, exponent, inv_fraction(f), 0)
+            } else if nj {
+                sign
+            } else {
+                pack(sign, 0, inv_fraction(f), (1 - exponent) as u32)
             }
-            pack(sign, exponent, fraction, 0)
         }
+        _ if sign != 0 => INF | (UNIT / 2),
         1 => {
-            let key = (((e as u32 & 1) << VMX_ROOT_BITS) | (f >> (23 - VMX_ROOT_BITS))) as usize;
-            let fraction = VMX_ROOT_MIN[key >> VMX_ROOT_BLOCK] + u32::from(VMX_ROOT[key]);
-            let word = pack(0, 126 - (e >> 1), fraction, 0);
-            if sign == 0 { word } else { INF | (UNIT / 2) }
+            let key = ((e as u32 & 1) << VMX_ROOT_BITS) | (f >> (23 - VMX_ROOT_BITS));
+            pack(0, 126 - (e >> 1), root_fraction(key), 0)
         }
-        _ => {
-            let word = logarithm(e, f);
-            if sign == 0 { word } else { INF | (UNIT / 2) }
-        }
+        _ => logarithm(e, f),
     }
 }
