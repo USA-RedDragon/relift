@@ -626,6 +626,63 @@ TEST(sync_irq_recomputes_after_dot_divider_change)
                    0x08000001u, windows, 1, 8, true);
 }
 
+TEST(sync_timer_counter_above_target_wraps_before_match)
+{
+    static const uint64_t hits[2][4] = {{6, 6, 1940, 1944}, {49515, 6, 6, 566126}};
+    for (uint32_t n = 0; n < 2; n++) {
+        for (uint32_t sync = 0; sync < 4; sync++) {
+            rl_ps1 *m = rl_ps1_create();
+            rl_sched *s = rl_sched_create(NULL);
+            CHECK(m && s);
+            rl_sched_cpu *k = rl_sched_add_cpu(s, 1);
+            CHECK(k);
+            rl_ps1_attach(m, s, k);
+            uint32_t reg = RL_PS1_TIMER_BASE + 16u * n, irq = RL_PS1_IRQ_TMR0 << n;
+            CHECK(rl_ps1_write(m, reg + 8, 4, 2));
+            CHECK(rl_ps1_write(m, reg + 4, 4, 0x19u | (sync << 1)));
+            CHECK(rl_ps1_write(m, reg, 4, 0xFFFCu));
+            run_to(k, hits[n][sync] - 1);
+            CHECK_EQ(rl_ps1_irq_stat(m) & irq, 0u);
+            run_to(k, hits[n][sync]);
+            CHECK_EQ(rl_ps1_irq_stat(m) & irq, irq);
+            CHECK_EQ(rl_ps1_timer_counter(m, n), 2u);
+            rl_ps1_destroy(m);
+            rl_sched_destroy(s);
+        }
+    }
+}
+
+TEST(sync_timer_counter_above_target_zero_reaches_overflow_then_target)
+{
+    for (uint32_t n = 0; n < 2; n++) {
+        rl_ps1 *m = rl_ps1_create();
+        rl_sched *s = rl_sched_create(NULL);
+        CHECK(m && s);
+        rl_sched_cpu *k = rl_sched_add_cpu(s, 1);
+        CHECK(k);
+        rl_ps1_attach(m, s, k);
+        uint32_t reg = RL_PS1_TIMER_BASE + 16u * n, irq = RL_PS1_IRQ_TMR0 << n;
+        CHECK(rl_ps1_write(m, reg + 8, 4, 0));
+        CHECK(rl_ps1_write(m, reg + 4, 4, 0x7Bu)); /* mode 1, reset, repeat both IRQs */
+        CHECK(rl_ps1_write(m, reg, 4, 0xFFFCu));
+        run_to(k, 2);
+        CHECK_EQ(rl_ps1_irq_stat(m) & irq, 0u);
+        CHECK_EQ(rl_ps1_timer_counter(m, n), 0xFFFEu);
+        run_to(k, 3);
+        CHECK_EQ(rl_ps1_irq_stat(m) & irq, irq);
+        CHECK_EQ(rl_ps1_timer_counter(m, n), 0xFFFFu);
+        CHECK(rl_ps1_write(m, RL_PS1_I_STAT, 4, ~irq));
+        run_to(k, 4);
+        CHECK_EQ(rl_ps1_irq_stat(m) & irq, irq);
+        CHECK_EQ(rl_ps1_timer_counter(m, n), 0u);
+        uint32_t mode;
+        CHECK(rl_ps1_read(m, reg + 4, 4, &mode));
+        CHECK_EQ(mode & 0x1800u, 0x1800u);
+        rl_ps1_destroy(m);
+        rl_sched_destroy(s);
+    }
+}
+
 /* Display ranges applied at present: psx-spx "GP1(06h) - Horizontal Display range" (x1 260h is the first visible pixel,
  * pixels per line = (((x2 - x1) / cycles_per_pix) + 2) AND NOT 3, in video clock units) and "GP1(07h) - Vertical Display
  * range" (lines = y2 - y1; 88h - 120 = 16 is the first line of a centered NTSC picture). The picture is placed at
