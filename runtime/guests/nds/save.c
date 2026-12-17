@@ -7,19 +7,11 @@
  */
 #include "nds_int.h"
 
-#include <relift/settings.h>
+#include "core.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#ifdef _WIN32
-#include <direct.h>
-#define make_dir(p) _mkdir(p)
-#else
-#include <sys/stat.h>
-#include <unistd.h>
-#define make_dir(p) mkdir(p, 0777)
-#endif
 
 static const struct {
     const char *name;
@@ -88,53 +80,15 @@ int rl_nds_save_read(rl_nds *m, const char *path)
     return rc;
 }
 
-static void make_dirs(const char *path)
-{
-    char *p = strdup(path);
-    if (!p)
-        return;
-    for (char *c = p + 1; *c; c++)
-        if (*c == '/' || *c == '\\') {
-            char sep = *c;
-            *c = 0;
-            make_dir(p);
-            *c = sep;
-        }
-    free(p);
-}
-
 int rl_nds_save_write(rl_nds *m, const char *path)
 {
     nds_backup *b = &m->cart.bk;
     if (!b->data)
         return 1;
-    char *tmp = malloc(strlen(path) + 5);
-    if (!tmp)
+    if (!rl_file_save_write(path, b->data, b->len))
         return -1;
-    strcpy(tmp, path);
-    strcat(tmp, ".tmp");
-    make_dirs(path);
-    int rc = -1;
-    FILE *f = fopen(tmp, "wb");
-    if (f) {
-        bool ok = fwrite(b->data, 1, b->len, f) == b->len && fflush(f) == 0;
-#ifndef _WIN32
-        ok = ok && fsync(fileno(f)) == 0;
-#endif
-        ok = fclose(f) == 0 && ok;
-#ifdef _WIN32
-        if (ok)
-            remove(path);
-#endif
-        if (ok && rename(tmp, path) == 0)
-            rc = 0;
-        else
-            remove(tmp);
-    }
-    if (rc == 0)
-        b->dirty = false;
-    free(tmp);
-    return rc;
+    b->dirty = false;
+    return 0;
 }
 
 int rl_nds_save_poll(rl_nds *m, const char *path, uint64_t quiet)
@@ -148,32 +102,7 @@ int rl_nds_save_poll(rl_nds *m, const char *path, uint64_t quiet)
 
 bool rl_nds_save_path(char *out, size_t size, const char *rom_path)
 {
-    const char *base = rom_path;
-    for (const char *c = rom_path; *c; c++)
-        if (*c == '/' || *c == '\\')
-            base = c + 1;
-    size_t stem = strlen(base);
-    const char *dot = strrchr(base, '.');
-    if (dot && dot != base)
-        stem = (size_t)(dot - base);
-    char dir[4096];
-    const char *save = rl_setting_str("save.dir");
-    if (*save) {
-        snprintf(dir, sizeof dir, "%s", save);
-    } else if (rl_settings_app() && rl_settings_user_dir(dir, sizeof dir - 8, rl_settings_app())) {
-        strcat(dir, "/save");
-    } else {
-        size_t n = (size_t)(base - rom_path);
-        if (n == 0)
-            snprintf(dir, sizeof dir, ".");
-        else
-            snprintf(dir, sizeof dir, "%.*s", (int)(n - 1), rom_path);
-    }
-    size_t dl = strlen(dir);
-    while (dl > 1 && (dir[dl - 1] == '/' || dir[dl - 1] == '\\'))
-        dir[--dl] = 0;
-    int n = snprintf(out, size, "%s/%.*s.sav", dir, (int)stem, base);
-    return n > 0 && (size_t)n < size;
+    return rl_file_save_path(out, size, rom_path, ".sav");
 }
 
 static void poke(rl_nds *m, uint32_t addr, unsigned size, uint32_t v) { rl_nds_write(m, RL_NDS_ARM9, addr, size, v); }

@@ -5,6 +5,8 @@
  */
 #include "gb_int.h"
 
+#include "core.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -57,29 +59,13 @@ int rl_gb_save(rl_gb *g, const char *path)
     if (n == 0)
         return 1;
     uint8_t *buf = malloc(n);
-    char *tmp = malloc(strlen(path) + 5);
     int rc = -1;
-    if (buf && tmp) {
+    if (buf) {
         rl_gb_save_bytes(g, buf);
-        strcpy(tmp, path);
-        strcat(tmp, ".tmp");
-        FILE *f = fopen(tmp, "wb");
-        if (f) {
-            bool ok = fwrite(buf, 1, n, f) == n;
-            ok = fclose(f) == 0 && ok;
-#ifdef _WIN32
-            if (ok)
-                remove(path);
-#endif
-            if (ok && rename(tmp, path) == 0)
-                rc = 0;
-            else
-                remove(tmp);
-        }
+        rc = rl_file_save_write(path, buf, n) ? 0 : -1;
     }
     if (rc != 0)
         g->dirty = true;
-    free(tmp);
     free(buf);
     return rc;
 }

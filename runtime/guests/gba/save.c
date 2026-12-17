@@ -7,19 +7,13 @@
  */
 #include "gba_int.h"
 
+#include "core.h"
+
 #include <relift/settings.h>
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#ifdef _WIN32
-#include <direct.h>
-#define make_dir(p) _mkdir(p)
-#else
-#include <sys/stat.h>
-#include <unistd.h>
-#define make_dir(p) mkdir(p, 0777)
-#endif
 
 /* coverage: gba/modes save.sram save.flash64 save.flash128 */
 enum { SRAM_LEN = 0x8000, FLASH64_LEN = 0x10000, FLASH128_LEN = 0x20000, EEPROM_SMALL = 512, EEPROM_LARGE = 8192 };
@@ -199,54 +193,16 @@ int rl_gba_save_read(rl_gba *g, const char *path)
     return rc;
 }
 
-static void make_dirs(const char *path)
-{
-    char *p = strdup(path);
-    if (!p)
-        return;
-    for (char *c = p + 1; *c; c++)
-        if (*c == '/' || *c == '\\') {
-            char sep = *c;
-            *c = 0;
-            make_dir(p);
-            *c = sep;
-        }
-    free(p);
-}
-
 /* coverage: gba/modes save.file */
 int rl_gba_save_write(rl_gba *g, const char *path)
 {
     gba_save *s = &g->save;
     if (s->kind == RL_GBA_SAVE_NONE || (s->kind == RL_GBA_SAVE_EEPROM && !s->ee.sized))
         return 1;
-    char *tmp = malloc(strlen(path) + 5);
-    if (!tmp)
+    if (!rl_file_save_write(path, s->data, s->len))
         return -1;
-    strcpy(tmp, path);
-    strcat(tmp, ".tmp");
-    make_dirs(path);
-    int rc = -1;
-    FILE *f = fopen(tmp, "wb");
-    if (f) {
-        bool ok = fwrite(s->data, 1, s->len, f) == s->len && fflush(f) == 0;
-#ifndef _WIN32
-        ok = ok && fsync(fileno(f)) == 0;
-#endif
-        ok = fclose(f) == 0 && ok;
-#ifdef _WIN32
-        if (ok)
-            remove(path);
-#endif
-        if (ok && rename(tmp, path) == 0)
-            rc = 0;
-        else
-            remove(tmp);
-    }
-    if (rc == 0)
-        s->dirty = false;
-    free(tmp);
-    return rc;
+    s->dirty = false;
+    return 0;
 }
 
 int rl_gba_save_poll(rl_gba *g, const char *path, uint64_t quiet)
@@ -260,32 +216,7 @@ int rl_gba_save_poll(rl_gba *g, const char *path, uint64_t quiet)
 
 bool rl_gba_save_path(char *out, size_t size, const char *rom_path)
 {
-    const char *base = rom_path;
-    for (const char *c = rom_path; *c; c++)
-        if (*c == '/' || *c == '\\')
-            base = c + 1;
-    size_t stem = strlen(base);
-    const char *dot = strrchr(base, '.');
-    if (dot && dot != base)
-        stem = (size_t)(dot - base);
-    char dir[4096];
-    const char *save = rl_setting_str("save.dir");
-    if (*save) {
-        snprintf(dir, sizeof dir, "%s", save);
-    } else if (rl_settings_app() && rl_settings_user_dir(dir, sizeof dir - 8, rl_settings_app())) {
-        strcat(dir, "/save");
-    } else {
-        size_t n = (size_t)(base - rom_path);
-        if (n == 0)
-            snprintf(dir, sizeof dir, ".");
-        else
-            snprintf(dir, sizeof dir, "%.*s", (int)(n - 1), rom_path);
-    }
-    size_t dl = strlen(dir);
-    while (dl > 1 && (dir[dl - 1] == '/' || dir[dl - 1] == '\\'))
-        dir[--dl] = 0;
-    int n = snprintf(out, size, "%s/%.*s.sav", dir, (int)stem, base);
-    return n > 0 && (size_t)n < size;
+    return rl_file_save_path(out, size, rom_path, ".sav");
 }
 
 void rl_gba_declare_settings(void) { rl_settings_declare_runtime(); }

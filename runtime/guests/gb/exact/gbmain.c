@@ -137,13 +137,7 @@ static void save_now(host *H)
         free(b);
         return;
     }
-    size_t plen = strlen(H->save) + 8;
-    char *tmp = malloc(plen);
-    FILE *f = tmp ? (snprintf(tmp, plen, "%s.tmp", H->save), fopen(tmp, "wb")) : NULL;
-    bool ok = f && fwrite(b, 1, n, f) == n;
-    if (f && fclose(f) != 0)
-        ok = false;
-    if (ok && rename(tmp, H->save) == 0) {
+    if (rl_file_save_write(H->save, b, n)) {
         free(H->saved);
         H->saved = b;
         H->saved_len = n;
@@ -151,7 +145,6 @@ static void save_now(host *H)
     } else {
         rl_log(RL_LOG_WARN, "gb", "could not write the save %s", H->save);
     }
-    free(tmp);
     free(b);
 }
 
