@@ -457,7 +457,6 @@ __attribute__((noinline)) static u128 general_fcore(unsigned op, uint64_t a, uin
 
 static rl_u128 ppc_other_core(unsigned op, uint64_t a, uint64_t b, uint64_t c, unsigned ctl)
 {
-    op &= 0xF;
     /* Quantized paired loads convert small signed integers. If all bits
      * fit the destination significand, normalization is exact in every
      * rounding mode and cannot set an exception flag. */
@@ -510,6 +509,7 @@ static rl_u128 ppc_other_core(unsigned op, uint64_t a, uint64_t b, uint64_t c, u
 
 rl_u128 rl_ppc_fcore(unsigned op, uint64_t a, uint64_t b, uint64_t c, unsigned ctl)
 {
+    op &= 0xF;
     if (op == OP_VEST) return vmx_lane(a, (uint32_t)b, (ctl & 32) != 0);
     return ppc_other_core(op, a, b, c, ctl);
 }
