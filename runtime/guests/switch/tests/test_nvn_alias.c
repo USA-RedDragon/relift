@@ -4,6 +4,7 @@
  * image over its storage, unless the guest CPU wrote the bytes after that draw, as a game does when it fills a glyph
  * cache in the memory of a render target it no longer uses.
  */
+#include "nvn/nvn_msaa_spv.h"
 #include "nvn/nvn_priv.h"
 #include "nvn/nvn_vk.h"
 #include "nvn/nvn_watch.h"
@@ -157,6 +158,175 @@ TEST(nvn_alias_refill_preserves_the_guest_write_and_reuses_the_device_bytes)
     src->d.block_h = 4;
     src->d.height--;
     CHECK(!nvn_untile_refill(&p.r, src, dst));
+}
+
+static uint64_t rt_view_format(rl_ctx *c, uint8_t *mem)
+{
+    rl_st32(mem, c->x[1], rl_ld32(mem, c->x[0]));
+    c->x[0] = 1;
+    return c->x[30];
+}
+
+static uint64_t rt_view_unset(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    c->x[0] = 0;
+    return c->x[30];
+}
+
+static uint64_t rt_view_loader(rl_ctx *c, uint8_t *mem)
+{
+    c->x[0] = t_code(!strcmp((const char *)(mem + c->x[0]), "nvnTextureViewGetFormat") ? 1 : 2);
+    return c->x[30];
+}
+
+static void bind_rt_view(bool matching_size)
+{
+    rl_ctx *c = t_boot(NULL);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    uint64_t heap = t_heap(c, 0x200000), at = heap + 0x20000, pool = heap + 0x100, tex = heap + 0x800;
+    c->sp = heap + 0x100000;
+    uint64_t addrs[] = { t_code(0), t_code(1), t_code(2) }, code_free = 0x9000000ull;
+    rl_fn fns[] = { rt_view_loader, rt_view_format, rt_view_unset };
+    t_guest_fns(addrs, fns, 3);
+    const rl_switch_hook *hook = rl_nvn_switch_hook();
+    CHECK_EQ(hook->start(hook->user, &code_free), 0);
+    rl_dispatch_view(c);
+    hook->defined(hook->user, "nvnBootstrapLoaderInternal", t_code(0));
+    nvn_tex_desc d = { .target = 1, .format = 3, .width = 4, .height = 4, .depth = 1, .levels = 1,
+                       .flags = 1u << 4, .stride = 32, .pool = pool, .swizzle = { 2, 3, 4, 5 } };
+    CHECK(nvn_pool_make(pool, at, 0x10000, 0));
+    memset(t_mem() + at, 0x13, 0x10000);
+    CHECK(nvn_tex_layout(&d));
+    CHECK(nvn_texture_record(tex, &d, NULL));
+    struct {
+        uint64_t tex, view;
+        uint8_t bytes[NVN_VIEW_BYTES];
+    } payload = { .tex = tex, .view = NVN_SNAP | 16, .bytes = { matching_size ? 1 : 8 } };
+    nvn_cmdset set = { .bytes = (uint8_t *)&payload, .nbytes = sizeof payload };
+    static nvn_gfx st;
+    static replay r;
+    r = (replay){ .c = c, .mem = t_mem(), .st = &st, .s = &set };
+    nvn_cmd bind = { .op = NVN_CMD_SET_RENDER_TARGETS, .x = { 0, 1, NVN_SNAP, NVN_SNAP | 8 } };
+    int rc = nvn_vk_cmd(&r, &bind);
+    if (!matching_size) {
+        CHECK_EQ(rc, RL_PENDING);
+        CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
+        CHECK_EQ(t_mem()[at], 0x13);
+        return;
+    }
+    CHECK_EQ(rc, RL_OK);
+    CHECK_EQ(st.color[0].format, VK_FORMAT_R8_UNORM);
+    float color[4] = { 171 / 255.f, 0, 0, 1 };
+    r.s = &(nvn_cmdset){ .bytes = (uint8_t *)color, .nbytes = sizeof color };
+    nvn_cmd clear = { .op = NVN_CMD_CLEAR_COLOR, .x = { 0, 0, NVN_SNAP, 0xf } };
+    CHECK_EQ(nvn_vk_cmd(&r, &clear), RL_OK);
+    CHECK(nvn_vk_store_plain(&r, st.color[0].v) && nvn_vk_flush(&r));
+    for (unsigned y = 0; y < d.height; y++) {
+        for (unsigned x = 0; x < d.width; x++)
+            CHECK_EQ(t_mem()[at + y * d.stride + x], 171);
+        CHECK_EQ(t_mem()[at + y * d.stride + d.width], 0x13);
+    }
+}
+
+TEST(nvn_rt_view_same_texel_size_renders_through_the_view) { bind_rt_view(true); }
+TEST(nvn_rt_view_different_texel_size_is_rejected) { bind_rt_view(false); }
+
+static void draw_targetless_scissor(replay *r, VkRect2D *area)
+{
+    /* The fullscreen triangle has no attachments or fragment outputs. Observe its rasterization with an occlusion query. */
+    VkShaderModuleCreateInfo shader = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+                                       .codeSize = sizeof nvn_msaa_vert_spv, .pCode = nvn_msaa_vert_spv };
+    VkShaderModule vert;
+    CHECK_EQ(VK(vkCreateShaderModule)(g.dev, &shader, NULL, &vert), VK_SUCCESS);
+    VkPipelineLayoutCreateInfo li = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
+    VkPipelineLayout layout;
+    CHECK_EQ(VK(vkCreatePipelineLayout)(g.dev, &li, NULL, &layout), VK_SUCCESS);
+    VkFormat formats[8] = { 0 };
+    VkPipelineRenderingCreateInfo rendering = { .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
+                                                .colorAttachmentCount = 8, .pColorAttachmentFormats = formats };
+    VkPipelineShaderStageCreateInfo stage = { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                                             .stage = VK_SHADER_STAGE_VERTEX_BIT, .module = vert, .pName = "main" };
+    VkPipelineVertexInputStateCreateInfo vi = { .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO };
+    VkPipelineInputAssemblyStateCreateInfo ia = { .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
+                                                   .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST };
+    VkPipelineViewportStateCreateInfo vp = { .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
+                                             .viewportCount = 1, .scissorCount = 1 };
+    VkPipelineRasterizationStateCreateInfo rs = { .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+                                                  .polygonMode = VK_POLYGON_MODE_FILL, .lineWidth = 1.f };
+    VkPipelineMultisampleStateCreateInfo ms = { .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
+                                                .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT };
+    VkPipelineColorBlendAttachmentState blends[8] = { 0 };
+    VkPipelineColorBlendStateCreateInfo bs = { .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
+                                               .attachmentCount = 8, .pAttachments = blends };
+    const VkDynamicState states[] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
+    VkPipelineDynamicStateCreateInfo ds = { .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
+                                            .dynamicStateCount = 2, .pDynamicStates = states };
+    VkGraphicsPipelineCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = &rendering,
+                                         .stageCount = 1, .pStages = &stage, .pVertexInputState = &vi,
+                                         .pInputAssemblyState = &ia, .pViewportState = &vp, .pRasterizationState = &rs,
+                                         .pMultisampleState = &ms, .pColorBlendState = &bs, .pDynamicState = &ds,
+                                         .layout = layout };
+    VkPipeline pipe;
+    CHECK_EQ(VK(vkCreateGraphicsPipelines)(g.dev, NULL, 1, &ci, NULL, &pipe), VK_SUCCESS);
+    VkQueryPoolCreateInfo qi = { .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
+                                  .queryType = VK_QUERY_TYPE_OCCLUSION, .queryCount = 1 };
+    VkQueryPool query;
+    CHECK_EQ(VK(vkCreateQueryPool)(g.dev, &qi, NULL, &query), VK_SUCCESS);
+    CHECK(nvn_vk_begin(r));
+    VK(vkCmdResetQueryPool)(g.cb, query, 0, 1);
+    CHECK(nvn_vk_begin_rendering(r, area));
+    CHECK_EQ(area->extent.width, 116);
+    CHECK_EQ(area->extent.height, 58);
+    VkViewport viewport;
+    VkRect2D clip;
+    CHECK_EQ(nvn_draw_viewports(r->st, *area, 0, &viewport, &clip), 1);
+    VK(vkCmdSetViewport)(g.cb, 0, 1, &viewport);
+    VK(vkCmdSetScissor)(g.cb, 0, 1, &clip);
+    VK(vkCmdBindPipeline)(g.cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+    VK(vkCmdBeginQuery)(g.cb, query, 0, g.occlusion_precise ? VK_QUERY_CONTROL_PRECISE_BIT : 0);
+    VK(vkCmdDraw)(g.cb, 3, 1, 0, 0);
+    VK(vkCmdEndQuery)(g.cb, query, 0);
+    CHECK(nvn_vk_flush(r));
+    uint64_t samples = 0;
+    CHECK_EQ(VK(vkGetQueryPoolResults)(g.dev, query, 0, 1, sizeof samples, &samples, sizeof samples,
+                                      VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT), VK_SUCCESS);
+    CHECK(samples != 0);
+    if (g.occlusion_precise)
+        CHECK_EQ(samples, 5000);
+    printf("  attachment-less draw counted %llu samples\n", (unsigned long long)samples);
+    VK(vkDestroyQueryPool)(g.dev, query, NULL);
+    VK(vkDestroyPipeline)(g.dev, pipe, NULL);
+    VK(vkDestroyPipelineLayout)(g.dev, layout, NULL);
+    VK(vkDestroyShaderModule)(g.dev, vert, NULL);
+}
+
+TEST(nvn_rt_view_no_targets_uses_scissor_far_corner)
+{
+    rl_ctx *c = t_boot(NULL);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    static nvn_gfx st;
+    static replay r;
+    r = (replay){ .c = c, .mem = t_mem(), .st = &st };
+    nvn_cmd bind = { .op = NVN_CMD_SET_RENDER_TARGETS, .x = { 0, 8 } };
+    nvn_cmd scissor = { .op = NVN_CMD_SET_SCISSOR, .x = { 0, 16, 8, 100, 50 } };
+    CHECK_EQ(nvn_vk_cmd(&r, &bind), RL_OK);
+    VkRect2D area;
+    CHECK(!nvn_vk_begin_rendering(&r, &area));
+    CHECK_EQ(nvn_vk_cmd(&r, &scissor), RL_OK);
+    draw_targetless_scissor(&r, &area);
+    st.viewports[0][2] = 160;
+    st.viewports[0][3] = 90;
+    CHECK(nvn_vk_begin_rendering(&r, &area));
+    CHECK_EQ(area.extent.width, 160);
+    CHECK_EQ(area.extent.height, 90);
+    CHECK(nvn_vk_flush(&r));
 }
 
 TEST(nvn_color_reduction_preserves_neighboring_colors_on_the_target_and_its_alias)

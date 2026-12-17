@@ -4793,8 +4793,8 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
     if ((rc = nvn_counters_prepare(r)) != RL_OK)
         return rc;
     AMARK("draw: xfb+counters prepare");
-    if (nvn_vk_no_targets(st->ncolor, st->color, st->depth.v) &&
-        !(st->viewports[0][2] >= 1 && st->viewports[0][3] >= 1)) {
+    uint32_t area_w, area_h;
+    if (nvn_vk_no_targets(st->ncolor, st->color, st->depth.v) && !nvn_vk_no_target_area(st, &area_w, &area_h)) {
         /* No target, and no viewport to size a pass by: the draw shows only through its programs' memory writes,
          * transform feedback and the counters. With none of those it changes nothing the guest can read. */
         bool fx = false;
@@ -4813,7 +4813,7 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
             return RL_OK;
         }
         return nvn_vk_stop(r,
-                           "a draw with no render target and no viewport that something observes (memory writes %d, "
+                           "a draw with no render target, viewport or scissor that something observes (memory writes %d, "
                            "counters %d, transform feedback %d; vs %s fs %s): it needs the console's default viewport",
                            fx, st->counting, st->xfb.on, mods[0] ? mods[0]->key : "-", mods[1] ? mods[1]->key : "-");
     }
