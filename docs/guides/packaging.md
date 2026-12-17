@@ -233,6 +233,11 @@ Shift for Select and Enter for Start. Game Boy, Game Boy Advance and Nintendo 64
 programs stream RGB frames to the page and block for the next key mask over
 the host channel (`runtime/host/wasm/channel.h`).
 
+The viewer embeds WebAssembly compiled from the native C notice parser, so it can
+read notices even when opened directly as a local HTML file. When changing the C
+parser or its browser interface, regenerate the embedded module with
+`python3 runtime/host/wasm/build-notice-parser.py` (Zig).
+
 For standalone execution, use `wasmtime command.wasm a b`. For Game Boy,
 give it a directory with `--dir DIR::/relift` holding the key messages in `in`
 and read the video messages from `out` (see `scripts/ci/wasm-frames.py`). Key bits
