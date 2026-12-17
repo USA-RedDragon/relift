@@ -135,6 +135,59 @@ fn a_wii_front_end_reads_display_lists_from_mem2() {
 }
 
 #[test]
+fn a_sink_can_rewrite_either_ram_bank_before_the_next_list_read() {
+    struct Writer {
+        ram: *mut u8,
+        finishes: u32,
+    }
+    unsafe extern "C" fn finish(user: *mut c_void) {
+        // SAFETY: the test keeps Writer and its UnsafeCell RAM alive.
+        let writer = unsafe { &mut *user.cast::<Writer>() };
+        writer.finishes += 1;
+        if writer.finishes == 1 {
+            // SAFETY: no GPU memory read is live during the sink callback.
+            unsafe {
+                writer
+                    .ram
+                    .add(32)
+                    .copy_from_nonoverlapping([0x61, 0x45, 0, 0, 2].as_ptr(), 5)
+            };
+        }
+    }
+    for address in [0x0000_0020u32, 0x1000_0020] {
+        let mem1 = std::cell::UnsafeCell::new([0u8; 64]);
+        let mem2 = std::cell::UnsafeCell::new([0u8; 64]);
+        let mut writer = Writer {
+            ram: if address < 0x1000_0000 {
+                mem1.get().cast()
+            } else {
+                mem2.get().cast()
+            },
+            finishes: 0,
+        };
+        let sink = RlflSink {
+            user: (&mut writer as *mut Writer).cast(),
+            finish: Some(finish),
+            draw: None,
+            copy: None,
+            token: None,
+            feedback: None,
+        };
+        let mut stream = vec![0x61, 0x45, 0, 0, 2, 0x40];
+        stream.extend_from_slice(&address.to_be_bytes());
+        stream.extend_from_slice(&32u32.to_be_bytes());
+        // SAFETY: both banks, the sink and the nonoverlapping stream outlive g.
+        unsafe {
+            let g = rlfl_new(mem1.get().cast(), 64, &sink);
+            assert_eq!(rlfl_set_mem2(g, mem2.get().cast(), 64), 0);
+            assert_eq!(rlfl_write(g, stream.as_ptr(), stream.len()), 0);
+            assert_eq!(writer.finishes, 2);
+            rlfl_free(g);
+        }
+    }
+}
+
+#[test]
 fn empty_callback_is_optional_and_observes_pe_control() {
     unsafe extern "C" fn empty(user: *mut c_void, mode: u32, pe: u32) {
         // SAFETY: the test supplies a live pair through the sink.
