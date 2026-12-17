@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -130,6 +132,29 @@ test('non-HTTPS or control characters suppress the link, not the component', () 
 test('the embedded wasm matches the C parser sources', () => {
     execFileSync('python3', ['-I', fileURLToPath(new URL('../build-notice-parser.py', import.meta.url)), '--check']);
 });
+
+test('the pinned rebuild rejects changed Wasm bytes with a matching source digest',
+    { skip: !process.env.RELIFT_NOTICE_CHECK_REBUILD }, () => {
+        const script = fileURLToPath(new URL('../build-notice-parser.py', import.meta.url));
+        const check = (...args) => execFileSync('python3', ['-I', script, ...args], { stdio: 'pipe' });
+        check('--check-rebuild');
+        const scratch = mkdtempSync(join(tmpdir(), 'relift-notice-test-'));
+        try {
+            const path = join(scratch, 'index.html');
+            const altered = html.replace(/(<script id="notice-wasm"[^>]*>)([\s\S]*?)(<\/script>)/,
+                (_, before, payload, after) => {
+                    // Append an empty custom section: Wasm still validates, the payload bytes differ.
+                    const bytes = Buffer.concat([Buffer.from(payload, 'base64'), Buffer.from([0, 1, 0])]);
+                    assert.ok(WebAssembly.validate(bytes));
+                    return `${before}\n${bytes.toString('base64')}\n${after}`;
+                });
+            writeFileSync(path, altered);
+            check('--check', '--html', path);
+            assert.throws(() => check('--check-rebuild', '--html', path), /embedded notice parser Wasm differs/);
+        } finally {
+            rmSync(scratch, { recursive: true, force: true });
+        }
+    });
 
 const canonical = process.env.RELIFT_NOTICE_MARKDOWN;
 test('reads the canonical page, keeps SoftFloat, and refuses a removed real fence', { skip: !canonical }, () => {

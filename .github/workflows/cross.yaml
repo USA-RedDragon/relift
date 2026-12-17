@@ -29,6 +29,10 @@ jobs:
         with:
           key: wasm-host
       - uses: ./.github/actions/install-zig
+      - name: Rebuild and compare the standalone notice parser Wasm
+        env:
+          RELIFT_NOTICE_CHECK_REBUILD: '1'
+        run: node --test --test-name-pattern='pinned rebuild' runtime/host/wasm/tests/runtime-notices.test.mjs
       - name: Install Wasmtime
         working-directory: ${{ runner.temp }}
         run: |

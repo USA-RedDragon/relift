@@ -21,18 +21,23 @@ sources = [host / 'build-notice-parser.py', host / 'notice-parser.c', core / 'me
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('--cc', default='zig cc -target wasm32-wasi', help='WASI-capable compiler command (include linker flags as needed)')
-    cli.add_argument('--check', action='store_true', help='verify the embedded payload source fingerprint without building')
+    check = cli.add_mutually_exclusive_group()
+    check.add_argument('--check', action='store_true', help='verify the embedded payload source fingerprint without building')
+    check.add_argument('--check-rebuild', action='store_true', help='verify source fingerprint and compare Wasm bytes to a rebuild')
+    cli.add_argument('--html', type=Path, help='check an alternate HTML file instead of index.html')
     args = cli.parse_args()
-    html = host / 'index.html'
+    if args.html and not (args.check or args.check_rebuild):
+        cli.error('--html is for verification only')
+    html = args.html or host / 'index.html'
     content = html.read_text(encoding='utf-8')
-    pattern = r'(<script id="notice-wasm" type="application/octet-stream" data-source=")[^"]*(">)\n[\s\S]*?(</script>)'
+    pattern = r'(<script id="notice-wasm" type="application/octet-stream" data-source=")[^"]*(">)\n([\s\S]*?)(</script>)'
     digest = hashlib.sha256(b'\0'.join(p.read_bytes() for p in sources)).hexdigest()
     match = re.search(pattern, content)
     if not match:
         cli.error('index.html is missing the notice-wasm payload placeholder')
+    if (args.check or args.check_rebuild) and not match[0].startswith(match[1] + digest + match[2]):
+        cli.error('notice parser payload is stale; run build-notice-parser.py')
     if args.check:
-        if f'data-source="{digest}"' not in match[0]:
-            cli.error('notice parser payload is stale; run build-notice-parser.py')
         return
     with tempfile.TemporaryDirectory(prefix='relift-notice-wasm-') as tmp:
         output = Path(tmp) / 'notice.wasm'
@@ -41,10 +46,19 @@ def main():
                         '-mexec-model=reactor', '-Wl,--export-memory',
                         '-Wl,--strip-all', str(core / 'menu_notices.c'),
                         str(host / 'notice-parser.c'), '-o', str(output)], check=True, env=env)
-        payload = base64.b64encode(output.read_bytes()).decode('ascii')
+        wasm = output.read_bytes()
+    if args.check_rebuild:
+        try:
+            embedded = base64.b64decode(''.join(match[3].split()), validate=True)
+        except ValueError:
+            cli.error('invalid embedded notice parser base64')
+        if embedded != wasm:
+            cli.error('embedded notice parser Wasm differs from the rebuild; run build-notice-parser.py with the pinned Zig')
+        return
+    payload = base64.b64encode(wasm).decode('ascii')
     # Wrap lines for review and avoid requiring a separate .wasm fetch from a file: URL.
     lines = '\n'.join(payload[i:i + 100] for i in range(0, len(payload), 100))
-    content = content[:match.start()] + match[1] + digest + match[2] + '\n' + lines + '\n' + match[3] + content[match.end():]
+    content = content[:match.start()] + match[1] + digest + match[2] + '\n' + lines + '\n' + match[4] + content[match.end():]
     html.write_text(content, encoding='utf-8')
 
 
