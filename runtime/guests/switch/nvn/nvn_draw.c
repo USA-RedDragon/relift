@@ -3623,17 +3623,11 @@ static int stage_draw(replay *r, void *arg)
             if (!nvn_vk_reading_guest(nvn_gpu_guest(dd->iaddr), bytes))
                 return nvn_vk_stop(r, "the host device failed a submit");
             const void *raw = nvn_rd("indices with a restart index to rewrite", r->mem, nvn_gpu_guest(dd->iaddr), bytes);
-            uint32_t *wide = malloc(count ? (size_t)count * 4 : 4);
+            uint32_t *wide = nvn_vk_reserve_upload(r, (uint64_t)count * 4, 16, &dd->ioff);
             if (!wide)
-                return nvn_vk_stop(r, "out of memory rewriting %u indices around restart index 0x%x", count, st->restart_index);
-            if (!nvn_restart_rewrite(raw, itype, count, st->restart_index, wide)) {
-                free(wide);
-                return nvn_vk_stop(r, "restart index 0x%x in a draw that also has the index 0xffffffff", st->restart_index);
-            }
-            bool ok = nvn_vk_upload_bytes(r, wide, (uint64_t)count * 4, 0, 16, &dd->ioff);
-            free(wide);
-            if (!ok)
                 return nvn_vk_stop(r, "the upload arena is full");
+            if (!nvn_restart_rewrite(raw, itype, count, st->restart_index, wide))
+                return nvn_vk_stop(r, "restart index 0x%x in a draw that also has the index 0xffffffff", st->restart_index);
             dd->ivk = VK_INDEX_TYPE_UINT32;
         } else {
             VkDeviceSize po;
