@@ -37,6 +37,32 @@ void main() {
 # Interface records: buffer 0, stride 4; scratch bytes, slots, line strip; select word 0.
 memory = [(15, 0, 4, 0), (16, 8, 3, 6), (17, 0, 0, 0xffffff00)]
 lines = geometry.replace('triangles', 'lines').replace('i<3', 'i<2')
+stash = '''
+#extension GL_EXT_buffer_reference : require
+layout(buffer_reference, std430, buffer_reference_align=4) buffer Words { uint w[]; };
+layout(push_constant) uniform Push { layout(offset=32) Words records; layout(offset=48) uint first; };
+void main() {
+    records.w[256*(gl_VertexIndex-first)] = 100u * gl_InstanceIndex + gl_VertexIndex;
+    gl_Position = vec4(0,0,0,1);
+    gl_PointSize = 1;
+}
+'''
+compute = '''
+#extension GL_EXT_buffer_reference : require
+layout(local_size_x=64) in;
+layout(buffer_reference, std430, buffer_reference_align=4) buffer Words { uint w[]; };
+layout(push_constant) uniform Push { layout(offset=24) Words scratch; Words records; Words indices; uint count; };
+void main() {
+    uint p = gl_GlobalInvocationID.x;
+    if (p >= count) return;
+    for (uint i=0; i<3; i++) {
+        uint k = 3*p+i;
+        scratch.w[2*k] = records.w[256*indices.w[k]];
+        scratch.w[2*k+1] = i+1;
+    }
+}
+'''
+passthrough = 'void main() { gl_Position = vec4(0,0,0,1); }'
 native = '''
 layout(triangles) in;
 layout(line_strip, max_vertices=3) out;
@@ -53,7 +79,10 @@ void main() {
 '''
 shaders = [(program(1), 'vert', vertex, []), (program(2), 'geom', geometry, memory),
            (program(4), 'geom', native, [(15, 0, 4, 0)]),
-           (sha256(b'relift gs input lines' + program(2)).digest(), 'geom', lines, memory)]
+           (sha256(b'relift gs input lines' + program(2)).digest(), 'geom', lines, memory),
+           (program(3), 'comp', compute, memory + [(21, 4, 3, 6 | 1 << 8)]),
+           (sha256(b'relift vs stash' + program(1)).digest(), 'vert', stash, []),
+           (sha256(b'relift gs pass' + program(3)).digest(), 'vert', passthrough, [])]
 
 
 def table():

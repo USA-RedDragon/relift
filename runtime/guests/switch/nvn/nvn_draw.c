@@ -4392,9 +4392,9 @@ static int gs_index(replay *r, bool indexed, uint32_t itype, uint64_t iaddr, int
     return RL_OK;
 }
 
-/** @brief The draw run for a geometry program as compute (gscomp.rs): see the comments inside. */
+/** @brief One instance of a geometry draw run as compute (gscomp.rs), with its own stash and emission slots. */
 static int draw_gs_compute(replay *r, pipe_key *k, module **mods, uint32_t mode, bool indexed, uint32_t itype,
-                           uint64_t iaddr, int32_t base, uint32_t first, uint32_t count, fixed_push *fp)
+                           uint64_t iaddr, int32_t base, uint32_t first, uint32_t count, fixed_push *fp, uint32_t instance)
 {
     nvn_gfx *st = r->st;
     module *gs = mods[2];
@@ -4423,7 +4423,7 @@ static int draw_gs_compute(replay *r, pipe_key *k, module **mods, uint32_t mode,
             if (i < count && (uint32_t)v != m)
                 continue;
             if (i > from) {
-                rc = draw_gs_compute(r, &plain, mods, mode, true, itype, iaddr + (uint64_t)from * sz, base, first, i - from, fp);
+                rc = draw_gs_compute(r, &plain, mods, mode, true, itype, iaddr + (uint64_t)from * sz, base, first, i - from, fp, instance);
                 if (rc != RL_OK)
                     return rc;
             }
@@ -4431,9 +4431,6 @@ static int draw_gs_compute(replay *r, pipe_key *k, module **mods, uint32_t mode,
         }
         return RL_OK;
     }
-    if (st->inst_count != 1)
-        return nvn_vk_stop(r, "geometry program %s in a draw of %u instances, which the compute back end does not take",
-                           gs->key, st->inst_count);
     uint32_t nprims;
     if (!nvn_xfb_primitives(mode, count, &nprims) || !nvn_gs_corners(mode))
         return nvn_vk_stop(r, "geometry program %s after primitive mode %u", gs->key, mode);
@@ -4492,9 +4489,8 @@ static int draw_gs_compute(replay *r, pipe_key *k, module **mods, uint32_t mode,
     check_slots(st, mods, 0, 4);
     draw_data dd = { .k = &kv, .mods = mods, .indexed = indexed, .itype = itype, .first = first, .count = count,
                      .base = base, .iaddr = iaddr };
-    if ((rc = nvn_vk_stage(r, stage_draw, &dd, "a draw")) != RL_OK)
-        return rc;
-    mark_stage_writes(r, st, mods, 0, 4, true);
+    /* The previous instance may still be reading rows and records. Retire it before clearing these buffers
+     * and before staging: a flush releases that batch's descriptor sets and uploads. */
     if (!nvn_vk_flush(r))
         return nvn_vk_stop(r, "the host device failed a submit");
     if (indexed && !nvn_vk_reading_guest(nvn_gpu_guest(iaddr), (uint64_t)count * (itype == 0 ? 1 : itype == 1 ? 2 : 4)))
@@ -4538,8 +4534,9 @@ static int draw_gs_compute(replay *r, pipe_key *k, module **mods, uint32_t mode,
     gfp.gs_count = (uint32_t)threads;
     gfp.gs_out = pfp.gs_out = vfp.gs_out = gsb.rows_gpu;
     VkRect2D area;
-    if ((rc = nvn_counters_prepare(r)) != RL_OK)
+    if ((rc = nvn_counters_prepare(r)) != RL_OK || (rc = nvn_vk_stage(r, stage_draw, &dd, "a draw")) != RL_OK)
         return rc;
+    mark_stage_writes(r, st, mods, 0, 4, true);
     bool layered = pass->writes_layer;
     if (!nvn_vk_begin_rendering_layered(r, &area, layered))
         return stop_no_targets(r);
@@ -4557,9 +4554,9 @@ static int draw_gs_compute(replay *r, pipe_key *k, module **mods, uint32_t mode,
         nvn_cmd_bind_vertex(NVN_VERTEX_BUFFERS + j, g.arena.buf, dd.int_off[j]);
     if (indexed) {
         nvn_cmd_bind_index(dd.ibuf, dd.ioff, dd.ivk);
-        VK(vkCmdDrawIndexed)(g.cb, count, 1, 0, base, 0);
+        VK(vkCmdDrawIndexed)(g.cb, count, 1, 0, base, instance);
     } else {
-        VK(vkCmdDraw)(g.cb, count, 1, first, 0);
+        VK(vkCmdDraw)(g.cb, count, 1, first, instance);
     }
     nvn_vk_end_rendering();
     nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_COMPUTE, pg);
@@ -4769,8 +4766,16 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
     if (k.depth_test)
         nvn_motion_draw_shape(r, mods[0] ? mods[0]->key : NULL, indexed ? iaddr : 0, count,
                               indexed ? base : (int32_t)first);
-    if (gsc)
-        return draw_gs_compute(r, &k, mods, mode, indexed, itype, iaddr, base, first, count, &fp);
+    if (gsc) {
+        /* Keep c0's guest base instance and the full staged attribute span. Only the stash draw advances
+         * firstInstance. Each instance completes all its primitives before the next one starts. */
+        for (uint32_t i = 0; i < st->inst_count; i++) {
+            rc = draw_gs_compute(r, &k, mods, mode, indexed, itype, iaddr, base, first, count, &fp, st->inst_base + i);
+            if (rc != RL_OK)
+                return rc;
+        }
+        return RL_OK;
+    }
     if (ph.on > 0 || NVN_ATTR_ON())
         ph_mark(PH_VERTEX_KEY);
     k.capture_stats = g.pipe_exec && nvn_pipe_stats_wants(mods[1] ? mods[1]->key : NULL);
