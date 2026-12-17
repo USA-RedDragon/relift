@@ -20,6 +20,9 @@ printf '%s  %s\n' "$digest" "$2" | sha256sum --check --strict -
 work=$(mktemp -d -- "$(dirname -- "$3")/.launcher.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 mkdir "$work/AppDir"
+# BEGIN launcher font notices
+cp -R "$here/licenses" "$work/AppDir/licenses"
+# END launcher font notices
 install -m 755 "$1" "$work/AppDir/AppRun"
 install -m 644 "$here/assets/dev.relift.Launcher.svg" "$here/assets/dev.relift.Launcher.desktop" \
     "$here/../relift/licenses/type2-runtime-LICENSE" "$work/AppDir/"

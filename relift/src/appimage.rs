@@ -335,7 +335,7 @@ pub fn desktop_file(slug: &str, name: &str, platform: &str, game: bool) -> Strin
 
 fn licenses_file(name: &str, bundled: &[Bundled], switch: bool) -> String {
     let mut s = format!(
-        "{name}\n\nThis AppImage holds a program built with relift and these third-party components.\nThe game's own code and data belong to their rights holders.\n\n- relift-owned runtime code: MIT (the text is in relift-LICENSE); incorporated components retain their own licenses. Recompilation does not grant rights to the guest code or data\n- AppImage type 2 runtime ({}), the start of this file: MIT, {} (the text is in type2-runtime-LICENSE)\n",
+        "{name}\n\nThis AppImage holds a program built with relift and these third-party components.\nThe source program's code and data remain subject to their rights holders' terms.\n\n- relift-owned runtime code: MIT (the text is in relift-LICENSE); incorporated components retain their own licenses. Recompilation does not grant rights to the guest code or data\n- AppImage type 2 runtime ({}), the start of this file: runtime-owned code is MIT; statically linked dependencies retain their own licenses (including libfuse LGPL terms). {} (the existing notices are in type2-runtime-LICENSE; this is not a statement that all distribution obligations are fulfilled)\n",
         crate::appimage_runtime::TAG,
         crate::appimage_runtime::HOME
     );

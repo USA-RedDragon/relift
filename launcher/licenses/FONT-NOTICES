@@ -1,0 +1,38 @@
+Launcher default-font notices
+=============================
+
+This collection covers the four fonts embedded by epaint_default_fonts 0.35.0,
+selected by the launcher's egui default_fonts feature. It is not a complete
+inventory of launcher dependencies or a statement of legal clearance.
+The relift MIT license does not replace these font licenses.
+
+Ubuntu-Light.ttf
+  Copyright 2011 Canonical Ltd.  Licensed under the Ubuntu Font Licence 1.0
+  Complete license: verbatimfonttexts/UFL.txt
+
+NotoEmoji-Regular.ttf
+  Copyright 2013 Google Inc. All Rights Reserved.
+  Complete license: verbatimfonttexts/OFL.txt (SIL Open Font License 1.1)
+
+Hack-Regular.ttf
+  Copyright (c) 2018 Source Foundry Authors
+  Copyright (c) 2003 by Bitstream, Inc. All Rights Reserved.
+  The work in the DejaVu project was committed to the public domain.
+  Complete notices and licenses: verbatimfonttexts/Hack-Regular.txt
+  This includes both the MIT License and the Bitstream Vera License.
+
+emoji-icon-font.ttf
+  Copyright (c) 2014 John Slegers
+  Complete license: verbatimfonttexts/emoji-icon-font-mit-license.txt (MIT)
+
+The four license text files are reproduced verbatim from the pinned font crate.
+Ubuntu and Noto copyright statements above come from their actual TTF name
+records; the other copyright statements also appear in the supplied text files.
+See manifest.json for exact source URLs, versions and SHA-256 checksums.
+
+Font crate archive:
+https://static.crates.io/crates/epaint_default_fonts/epaint_default_fonts-0.35.0.crate
+SHA-256: 13ee4e1f553a3584c301f3a56ff1a775f1384781396cea301c8d952e9b93f560
+
+Pinned upstream source:
+https://github.com/emilk/egui/tree/6f15dc0e16b26edce1fc2a05212eaf7e749c1d05/crates/epaint_default_fonts

@@ -1,0 +1,25 @@
+ares-derived Z80 CPU components
+
+sail/z80.sail identifies ares component/processor/z80 as the source of the
+ported block-I/O flag algorithms and X/Y rules. The generated implementation
+is src/lift/generated.rs.
+Upstream project: https://github.com/ares-emulator/ares
+The upstream revision used for this CPU port is not recorded in the inspected
+source and remains unresolved; no runtime machine-layer revision is asserted here.
+This supplements, and does not replace, existing model/source attribution.
+
+The complete ISC notice retained at the end of sail/z80.sail follows:
+
+Copyright (c) 2004-2025 ares team, Near et al
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
+IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.

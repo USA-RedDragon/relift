@@ -10,6 +10,8 @@
     {"name": "NDS timers (ares ISC)", "notice": "runtime/guests/nds/NOTICE"},
     {"name": "Sega machine (ares ISC)", "notice": "runtime/guests/sms/NOTICE"},
     {"name": "Ryujinx MIT and envytools MIT (shader decoder; Ryujinx also credited in Switch service ports)", "notice": "gpus/sm53/NOTICE"},
-    {"name": "Berkeley SoftFloat 3e (BSD-3-Clause)", "notice": "runtime/third_party/softfloat3e/COPYING.txt"}
+    {"name": "Berkeley SoftFloat 3e (BSD-3-Clause)", "notice": "runtime/third_party/softfloat3e/COPYING.txt"},
+    {"name": "RSP CPU overlay (ares ISC; upstream revision unresolved)", "notice": "cpus/rsp/NOTICE-ares"},
+    {"name": "Z80 CPU model (ares ISC; upstream revision unresolved)", "notice": "cpus/z80/NOTICE-ares"}
   ]
 }

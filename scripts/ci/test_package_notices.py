@@ -24,6 +24,9 @@ class PackageNotices(unittest.TestCase):
         source = (ROOT / 'relift/src/appimage.rs').read_text()
         self.assertNotIn('runtime and the code relift generated: MIT', source)
         self.assertIn('Recompilation does not grant rights to the guest code or data', source)
+        self.assertFalse("The game's own code and data belong" in source,
+                         'package notice still assumes a game')
+        self.assertIn('statically linked dependencies retain their own licenses', source)
 
     def test_appimage_and_apk_include_the_verbatim_runtime_collection(self):
         appimage = (ROOT / 'relift/src/appimage.rs').read_text()
@@ -68,6 +71,18 @@ class PackageNotices(unittest.TestCase):
         self.assertEqual(hashlib.sha256(license_text).hexdigest(),
                          '369ea6b0f7ba57544067e9d470ca82a927da787fb0a749b11cb55f1fd0ba47ae')
         self.assertIn(b'95a5c3ee250f80c3b9d139658649d9ffb6db3eec', notice)
+
+    def test_ares_cpu_notices_preserve_existing_license_texts(self):
+        expected = [
+            ('cpus/rsp/NOTICE-ares', b'removed:\n\n', '5ee57af761e25f55d4d7a48803b20ec96f28962ea4b6c32983c629b1b472e692'),
+            ('cpus/z80/NOTICE-ares', b'follows:\n\n', '2fc64483c82a44677957929824bccc69d489125687109f0af6f2478b19670458'),
+        ]
+        for relative, marker, digest in expected:
+            with self.subTest(relative=relative):
+                notice = (ROOT / relative).read_bytes()
+                self.assertEqual(hashlib.sha256(notice.split(marker, 1)[1]).hexdigest(), digest)
+                self.assertIn(b'remains unresolved', notice)
+                self.assertNotIn(b'0b928930', notice)  # runtime pin is not evidence for CPU provenance
 
     def test_runtime_notice_bundle_is_current(self):
         script = ROOT / 'scripts/ci/package_notices.py'

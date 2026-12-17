@@ -1,0 +1,26 @@
+ares-derived RSP CPU components
+
+The vector/COP2 overlay in gen/rsp.sail identifies ares n64/rsp/interpreter-vpu.cpp
+as its source. Its generated implementations include src/lift/generated/vector.rs
+and vmem.rs. tests/cop2/reference.rs also identifies an ares reference port.
+Upstream project: https://github.com/ares-emulator/ares
+The upstream revision used for these CPU ports is not recorded in the inspected
+source and remains unresolved; no runtime machine-layer revision is asserted here.
+This supplements, and does not replace, the existing Sail/BSD notices.
+
+The complete ISC notice already retained in gen/rsp.sail is reproduced below,
+with only the surrounding source-comment prefix/indentation removed:
+
+Copyright (c) 2004-2025 ares team, Near et al
+
+Permission to use, copy, modify, and/or distribute this software for
+any purpose with or without fee is hereby granted, provided that the
+above copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
