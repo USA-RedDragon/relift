@@ -12,7 +12,7 @@
 
 #include <string.h>
 
-enum { SECTOR_BYTES = 128, BLOCK_BYTES = 8192, BLOCKS = 15, NAME_BYTES = 20 };
+enum { SECTOR_BYTES = 128, BLOCK_BYTES = 8192, BLOCKS = PS1_CARD_FILE_BLOCKS, NAME_BYTES = 20 };
 enum { DIR_FIRST = 0x51, DIR_MIDDLE = 0x52, DIR_LAST = 0x53, DIR_FREE = 0xA0, DELETED = 0x50 };
 enum { F_READ = 1, F_WRITE = 2, F_CREATE = 0x200, F_ASYNC = 0x8000, FD_FIRST = 3, FD_END = 16 };
 enum { NOENT = 2, BADF = 9, IOERR = 5, BUSY = 0x10, EXISTS = 0x11, XDEV = 0x12,
@@ -25,11 +25,6 @@ typedef struct card_path {
     uint8_t slot;
     char name[NAME_BYTES + 1];
 } card_path;
-
-typedef struct card_chain {
-    uint8_t block[BLOCKS];
-    uint32_t count, size;
-} card_chain;
 
 static uint8_t *guest_ram(rl_ps1 *m, uint32_t addr, uint32_t size)
 {
@@ -98,7 +93,7 @@ static unsigned find_name(const uint8_t *image, const char *name, unsigned state
 
 /* Validate the entire chain before performing a read, write, erase or restore.
  * On disk, a next-link is zero based, unlike its directory frame number. */
-static bool chain_read(const uint8_t *image, unsigned head, bool deleted, card_chain *out)
+static bool chain_read(const uint8_t *image, unsigned head, bool deleted, ps1_card_chain *out)
 {
     if (!head || head > BLOCKS)
         return false;
@@ -147,7 +142,7 @@ static unsigned create_file(rl_ps1 *m, const uint8_t *image, const card_path *pa
     for (unsigned i = 1; i <= BLOCKS; ++i) {
         if ((used & (1u << i)) || entry(image, i)[0] != DIR_FIRST + DELETED)
             continue;
-        card_chain old;
+        ps1_card_chain old;
         bool intact = chain_read(image, i, true, &old);
         for (unsigned j = 0; intact && j < old.count; ++j)
             intact = (used & (1u << old.block[j])) == 0;
@@ -208,13 +203,21 @@ static int open_file(rl_ps1 *m, ps1_card_bios *bios, const uint8_t *image, const
     } else if (!head) {
         return -NOENT;
     }
-    card_chain chain;
+    ps1_card_chain chain = {0};
     if (!chain_read(image, head, false, &chain))
         return -IOERR;
-    bios->fd[fd] = (ps1_card_fd){.insertion = rl_ps1_card_insertion(m, path->slot),
-                                .opened_at_raw = rl_ps1_card_raw_generation(m, path->slot),
-                                .mode = mode, .slot = path->slot, .head = (uint8_t)head};
+    bios->fd[fd] = (ps1_card_fd){.chain = chain, .insertion = rl_ps1_card_insertion(m, path->slot),
+                                .validated_at_raw = rl_ps1_card_raw_generation(m, path->slot),
+                                .mode = mode, .slot = path->slot};
     return (int)fd;
+}
+
+static uint32_t extent(const ps1_card_chain *chain, uint32_t pos, uint32_t len, uint32_t *offset)
+{
+    uint32_t within = pos % BLOCK_BYTES;
+    uint32_t bytes = BLOCK_BYTES - within;
+    *offset = chain->block[pos / BLOCK_BYTES] * BLOCK_BYTES + within;
+    return bytes < len ? bytes : len;
 }
 
 static int transfer_file(rl_ps1 *m, ps1_card_fd *file, uint32_t addr, uint32_t len, bool write,
@@ -225,45 +228,49 @@ static int transfer_file(rl_ps1 *m, ps1_card_fd *file, uint32_t addr, uint32_t l
     const uint8_t *image = rl_ps1_card_image(m, file->slot);
     if (!image || rl_ps1_card_insertion(m, file->slot) != file->insertion)
         return -BUSY;
-    card_chain chain;
-    if (!formatted(image) || !chain_read(image, file->head, false, &chain))
+    if (file->stale)
         return -IOERR;
-    for (unsigned i = 0; i < chain.count; ++i)
-        if (rl_ps1_card_raw_changed(m, file->slot, chain.block[i], 1, file->opened_at_raw))
+    const ps1_card_chain *chain = &file->chain;
+    uint64_t raw = rl_ps1_card_raw_generation(m, file->slot);
+    if (file->validated_at_raw != raw) {
+        /* BIOS unlink/format invalidate descriptors directly; raw writes
+         * may have touched the chain without changing its insertion. */
+        file->stale = !formatted(image);
+        for (unsigned i = 0; !file->stale && i < chain->count; ++i)
+            file->stale = rl_ps1_card_raw_changed(m, file->slot, chain->block[i], 1, file->validated_at_raw);
+        if (file->stale)
             return -IOERR;
-    if (file->pos % SECTOR_BYTES || len % SECTOR_BYTES || file->pos > chain.size)
+        file->validated_at_raw = raw;
+    }
+    if (file->pos % SECTOR_BYTES || len % SECTOR_BYTES || file->pos > chain->size)
         return -INVAL;
-    if (len > chain.size - file->pos)
-        len = chain.size - file->pos;
+    if (len > chain->size - file->pos)
+        len = chain->size - file->pos;
     if (!len)
         return 0;
     uint8_t *buf = guest_ram(m, addr, len);
     if (!buf)
         return -INVAL;
-    /* Validate every extent before touching any sector: even a conflict in
-     * the last block rejects the entire pending write. */
-    struct { uint32_t offset, size; } extents[BLOCKS];
-    unsigned count = 0;
-    for (uint32_t n = 0; n < len;) {
-        uint32_t pos = file->pos + n;
-        uint32_t within = pos % BLOCK_BYTES;
-        uint32_t bytes = BLOCK_BYTES - within;
-        if (bytes > len - n)
-            bytes = len - n;
-        uint32_t offset = chain.block[pos / BLOCK_BYTES] * BLOCK_BYTES + within;
-        if (write && request && rl_ps1_card_raw_changed(m, file->slot, offset / SECTOR_BYTES,
-                (bytes + SECTOR_BYTES - 1) / SECTOR_BYTES, request->submitted_at_raw))
-            return -IOERR;
-        extents[count].offset = offset;
-        extents[count++].size = bytes;
-        n += bytes;
+    /* If raw activity overlapped a pending request, inspect every extent
+     * before touching any: a conflict in the last block rejects it all. */
+    if (write && request && request->submitted_at_raw != raw) {
+        for (uint32_t n = 0; n < len;) {
+            uint32_t offset;
+            uint32_t bytes = extent(chain, file->pos + n, len - n, &offset);
+            if (rl_ps1_card_raw_changed(m, file->slot, offset / SECTOR_BYTES,
+                    (bytes + SECTOR_BYTES - 1) / SECTOR_BYTES, request->submitted_at_raw))
+                return -IOERR;
+            n += bytes;
+        }
     }
-    for (unsigned i = 0; i < count; ++i) {
+    for (uint32_t n = 0; n < len;) {
+        uint32_t offset;
+        uint32_t bytes = extent(chain, file->pos + n, len - n, &offset);
         if (write)
-            rl_ps1_card_write_bytes(m, file->slot, extents[i].offset, buf, extents[i].size);
+            rl_ps1_card_write_bytes(m, file->slot, offset, buf + n, bytes);
         else
-            memcpy(buf, image + extents[i].offset, extents[i].size);
-        buf += extents[i].size;
+            memcpy(buf + n, image + offset, bytes);
+        n += bytes;
     }
     file->pos += len;
     return (int)len;
@@ -312,7 +319,7 @@ static uint32_t dir_next(rl_ps1 *m, ps1_card_bios *bios, uint32_t addr)
 static void invalidate_fds(ps1_card_bios *bios, unsigned slot, unsigned head)
 {
     for (unsigned fd = FD_FIRST; fd < FD_END; ++fd) {
-        if (bios->fd[fd].slot != slot || (head && bios->fd[fd].head != head))
+        if (bios->fd[fd].slot != slot || (head && bios->fd[fd].chain.block[0] != head))
             continue;
         bios->fd[fd].insertion = 0;
         /* Keep the scheduled failure event, but never follow a recycled fd. */
@@ -349,7 +356,7 @@ static int change_file(rl_ps1 *m, ps1_card_bios *bios, const uint8_t *image, con
         memcpy(f + 10, new_path.name, NAME_BYTES + 1);
         store_entry(m, path->slot, head, f);
     } else {
-        card_chain chain;
+        ps1_card_chain chain;
         if (!chain_read(image, head, undelete, &chain))
             return IOERR;
         for (unsigned i = 0; i < chain.count; ++i) {
@@ -543,7 +550,9 @@ void ps1_kernel_card_vblank(rl_ctx *c, uint8_t *mem)
         } else {
             uint8_t *ram = guest_ram(m, p.addr, SECTOR_BYTES);
             uint32_t offset = p.sector * SECTOR_BYTES;
-            if (!ram || (p.op == REQ_SECTOR_WRITE && rl_ps1_card_raw_changed(m, p.slot, p.sector, 1, p.submitted_at_raw))) {
+            bool conflict = p.op == REQ_SECTOR_WRITE && rl_ps1_card_raw_generation(m, p.slot) != p.submitted_at_raw &&
+                            rl_ps1_card_raw_changed(m, p.slot, p.sector, 1, p.submitted_at_raw);
+            if (!ram || conflict) {
                 bios->error = ram ? IOERR : INVAL;
                 spec = CARD_ERROR;
             } else if (p.op == REQ_SECTOR_WRITE) {

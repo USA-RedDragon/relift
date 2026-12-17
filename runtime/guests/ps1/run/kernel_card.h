@@ -8,10 +8,19 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+enum { PS1_CARD_FILE_BLOCKS = 15 };
+
+typedef struct ps1_card_chain {
+    uint8_t block[PS1_CARD_FILE_BLOCKS];
+    uint32_t count, size;
+} ps1_card_chain;
+
 typedef struct ps1_card_fd {
-    uint64_t insertion, opened_at_raw;
+    ps1_card_chain chain;
+    uint64_t insertion, validated_at_raw;
     uint32_t pos, mode;
-    uint8_t slot, head;
+    uint8_t slot;
+    bool stale;
 } ps1_card_fd;
 
 typedef struct ps1_card_request {
