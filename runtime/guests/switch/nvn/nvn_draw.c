@@ -4603,6 +4603,17 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
     if (st->inst_count && st->inst_count - 1 > UINT32_MAX - st->inst_base)
         return nvn_vk_stop(r, "%u instances from firstInstance %u exceed the 32-bit instance range",
                            st->inst_count, st->inst_base);
+    if (indexed) {
+        if (itype > 2)
+            return nvn_vk_stop(r, "index type %u", itype);
+        /* Validate the whole range from the original binding, before firstIndex can wrap the address
+         * or land in an unrelated pool. All CPU scans and recursive restart runs are slices of it. */
+        uint64_t bytes = ((uint64_t)first_index + count) << itype;
+        if (count && (bytes - 1 > UINT64_MAX - iaddr || !nvn_gpu_mapped(iaddr, bytes)))
+            return nvn_vk_stop(r, "%u indices from %u at 0x%llx exceed the index buffer", count, first_index,
+                               (unsigned long long)iaddr);
+        iaddr += (uint64_t)first_index << itype;
+    }
     if (__builtin_expect(nvn_vk_count_on != 0, 0))
         __atomic_fetch_add(&nvn_vk_count_draws, 1, __ATOMIC_RELAXED);
     NVN_S1_ADD(draws);
@@ -7792,8 +7803,7 @@ static int draw_indirect(replay *r, uint32_t mode, bool indexed, uint32_t itype,
         st->inst_base = rec.base_instance;
         st->inst_count = rec.instances;
         uint64_t args = indirect + (uint64_t)i * stride;
-        int rc = indexed ? draw_record(r, mode, true, itype, index + ((uint64_t)rec.first << (itype > 2 ? 2 : itype)),
-                                       rec.base_vertex, 0, rec.count, args, rec.first)
+        int rc = indexed ? draw_record(r, mode, true, itype, index, rec.base_vertex, 0, rec.count, args, rec.first)
                          : draw_record(r, mode, false, 0, 0, 0, rec.first, rec.count, args, 0);
         if (rc != RL_OK)
             return rc;
