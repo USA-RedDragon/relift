@@ -524,25 +524,32 @@ static void enter(rl_ctx *c, uint64_t next)
 #define IRQ_DEPTH 32u
 static uint32_t g_irq_depth;
 
-uint64_t rl_gc_irq(rl_ctx *c, uint8_t *mem, uint64_t next)
+static uint32_t interrupt_vector(void)
 {
-    if (!(c->msr & MSR_EE))
-        return RL_NO_IRQ;
     rl_gc_set_now(g_m, tb_raw());
-    uint64_t vector;
+    uint32_t vector;
     if (rl_gc_external(g_m))
         vector = 0x500u;
     else if (g_dec_pending) {
         g_dec_pending = false;
         vector = 0x900u;
     } else
-        return RL_NO_IRQ;
+        return 0;
     g_stats.irqs++;
-    return exception(c, mem, next, (uint32_t)vector, 0);
+    return vector;
+}
+
+uint64_t rl_gc_irq(rl_ctx *c, uint8_t *mem, uint64_t next)
+{
+    if (!(c->msr & MSR_EE))
+        return RL_NO_IRQ;
+    uint32_t vector = interrupt_vector();
+    return vector ? exception(c, mem, next, vector, 0) : RL_NO_IRQ;
 }
 
 static uint64_t exception(rl_ctx *c, uint8_t *mem, uint64_t next, uint32_t vector, uint32_t cause)
 {
+retry_exception:
     if (g_irq_depth >= IRQ_DEPTH) {
         rl_guest_fatal(c, "gc", "%u interrupt entries are open at once; a handler neither returns nor switches threads", g_irq_depth);
         return RL_IRQ_REDIRECT;
@@ -582,8 +589,10 @@ static uint64_t exception(rl_ctx *c, uint8_t *mem, uint64_t next, uint32_t vecto
         c->pc = next;
         /* The handler's rfi set MSR from SRR1: an interrupt still raised (another source, or one that came during
          * the handler) goes in now, before the instruction at next, as on the 750. */
-        if ((c->msr & MSR_EE) && (rl_gc_external(g_m) || g_dec_pending))
-            return rl_gc_irq(c, mem, next);
+        if ((c->msr & MSR_EE) && (vector = interrupt_vector()) != 0) {
+            cause = 0;
+            goto retry_exception;
+        }
         if (rl_gc_external(g_m) || g_dec_pending)
             rl_sched_break(g_k);
         return RL_NO_IRQ;
@@ -631,8 +640,12 @@ int64_t rl_gc_msr_written(rl_ctx *c, int64_t budget, uint64_t msr)
             }
         }
     }
-    if ((msr & MSR_EE) && (rl_gc_external(g_m) || g_dec_pending))
+    if ((msr & MSR_EE) && (rl_gc_external(g_m) || g_dec_pending)) {
+        /* deadline - budget is the current cycle, even when the local budget
+         * has not yet been written back to c->time. */
+        c->time.deadline -= (uint64_t)budget;
         return 0;
+    }
     return budget;
 }
 
