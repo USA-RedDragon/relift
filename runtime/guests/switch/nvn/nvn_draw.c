@@ -3626,12 +3626,14 @@ static int stage_draw(replay *r, void *arg)
             uint32_t *wide = malloc(count ? (size_t)count * 4 : 4);
             if (!wide)
                 return nvn_vk_stop(r, "out of memory rewriting %u indices around restart index 0x%x", count, st->restart_index);
-            bool ok = nvn_restart_rewrite(raw, itype, count, st->restart_index, wide);
-            if (ok)
-                ok = nvn_vk_upload_bytes(r, wide, (uint64_t)count * 4, 0, 16, &dd->ioff);
+            if (!nvn_restart_rewrite(raw, itype, count, st->restart_index, wide)) {
+                free(wide);
+                return nvn_vk_stop(r, "restart index 0x%x in a draw that also has the index 0xffffffff", st->restart_index);
+            }
+            bool ok = nvn_vk_upload_bytes(r, wide, (uint64_t)count * 4, 0, 16, &dd->ioff);
             free(wide);
             if (!ok)
-                return nvn_vk_stop(r, "restart index 0x%x in a draw that also has the index 0xffffffff", st->restart_index);
+                return nvn_vk_stop(r, "the upload arena is full");
             dd->ivk = VK_INDEX_TYPE_UINT32;
         } else {
             VkDeviceSize po;

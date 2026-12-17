@@ -364,6 +364,47 @@ TEST(nvn_xfb_compute_restart_skips_empty_runs_and_emits_the_final_run_once)
     CHECK_EQ(memcmp(t_mem() + f.at, words, sizeof words), 0);
 }
 
+static void restart_stop(bool conflict)
+{
+    capture f = { 0 };
+    setup(&f);
+    if (!f.r.st)
+        return;
+    f.st.code[2] = 0;
+    const uint32_t indices[] = { 0, 1, 2, 42, 3, 4, conflict ? UINT32_MAX : 5 };
+    memcpy(t_mem() + f.at + 512, indices, sizeof indices);
+    nvn_cmd restart = { .op = NVN_CMD_SET_PRIMITIVE_RESTART, .x = { 0, 1, 42 } };
+    nvn_cmd draw = { .op = NVN_CMD_DRAW_ELEMENTS, .x = { 0, 5, 2, 7, f.gpu + 512 } };
+    CHECK_EQ(nvn_draw_cmd(&f.r, &restart), RL_OK);
+    CHECK(nvn_vk_flush(&f.r));
+    char path[PATH_MAX], text[8192];
+    int fd = t_mkstemp(path, sizeof path, "nvn-stop-XXXXXX"), saved = dup(2);
+    CHECK(fd >= 0 && saved >= 0);
+    unlink(path);
+    fflush(stderr);
+    CHECK_EQ(dup2(fd, 2), 2);
+    uint64_t size = g.arena.size;
+    if (!conflict)
+        g.arena.size = sizeof indices - 1;
+    int rc = nvn_draw_cmd(&f.r, &draw);
+    g.arena.size = size;
+    fflush(stderr);
+    CHECK_EQ(dup2(saved, 2), 2);
+    close(saved);
+    CHECK_EQ(lseek(fd, 0, SEEK_SET), 0);
+    ssize_t len = read(fd, text, sizeof text - 1);
+    close(fd);
+    finish(&f);
+    CHECK_EQ(rc, RL_PENDING);
+    CHECK(len > 0);
+    text[len] = 0;
+    CHECK_EQ(strstr(text, "also has the index 0xffffffff") != NULL, conflict);
+    CHECK_EQ(strstr(text, "upload arena is full") != NULL, !conflict);
+}
+
+TEST(nvn_restart_stop_reports_arena_exhaustion) { restart_stop(false); }
+TEST(nvn_restart_stop_reports_conflicting_vertex) { restart_stop(true); }
+
 static void recapture(bool mirror)
 {
     capture f = { 0 };
