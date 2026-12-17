@@ -380,56 +380,7 @@ static uint32_t single_of_half(uint16_t h)
     return sign | ((e + 112) << 23) | (m << 13);
 }
 
-static uint32_t vmx_log_or_exp(uint64_t kind, uint32_t x, bool nj)
-{
-    const uint32_t INF = 0x7F800000u, QNAN = 0x7FC00000u;
-    uint32_t sign = x & 0x80000000u;
-    int exp = (int)((x >> 23) & 0xFF);
-    uint32_t frac = x & 0x7FFFFF;
-    if (exp == 0xFF && frac != 0)
-        return x | 0x400000u;
-    bool zero = exp == 0 && (nj || frac == 0);
-    int e = exp;
-    uint32_t m = frac;
-    if (exp == 0 && !zero) {
-        unsigned shift = (unsigned)__builtin_clz(frac) - 8;
-        m = (frac << shift) & 0x7FFFFF;
-        e = 1 - (int)shift;
-    }
-    switch (kind) {
-    case 2: {
-        if (exp == 0xFF)
-            return sign ? QNAN : x;
-        if (zero)
-            return 0xFF800000u;
-        if (sign)
-            return QNAN;
-        uint32_t key = m >> 12;
-        const uint32_t *seg = VLOGEFP[key >> 7];
-        int fixed = (e - 127) * 2048 + (int)((seg[0] + seg[1] * (key & 0x7F)) >> 3);
-        float f = (float)fixed / 2048.0f;
-        uint32_t o;
-        memcpy(&o, &f, 4);
-        return o;
-    }
-    default: {
-        if (exp == 0xFF)
-            return sign ? 0 : x;
-        if (exp > 150)
-            return sign ? 0 : INF;
-        int64_t full = frac | 0x800000;
-        int64_t mag = exp >= 135 ? full << (exp - 135) : exp > 111 ? full >> (135 - exp) : 0;
-        int64_t fixed = (sign ? -mag : mag) >> 4;
-        int64_t r = 127 + (fixed >> 11);
-        if (r >= 0xFF)
-            return INF;
-        if (r <= 0)
-            return 0;
-        const uint32_t *seg = VEXPTEFP[(fixed >> 7) & 0xF];
-        return (uint32_t)r << 23 | ((seg[0] + seg[1] * (uint32_t)(fixed & 0x7F)) >> 3) << 12;
-    }
-    }
-}
+#include "vmx.h"
 
 static u128 to_int(uint64_t b, uint8_t rn, unsigned bits)
 {
@@ -498,8 +449,7 @@ __attribute__((noinline)) static u128 general_fcore(unsigned op, uint64_t a, uin
         return round_to(&x, m);
     }
     case OP_VEST:
-        return a <= 1 ? ppc_vector_reciprocal(a == 1, (uint32_t)b, m.ni)
-                      : vmx_log_or_exp(a, (uint32_t)b, m.ni);
+        return vmx_lane(a, (uint32_t)b, m.ni);
     case OP_HALF: return a == 0 ? (u128)half_of((uint32_t)b) : (u128)single_of_half((uint16_t)b);
     case OP_RINT: return ((b >> 52) & 0x7FF) == 0x7FF ? 0 : rint_to(b, m.rn);
     case OP_RES:
