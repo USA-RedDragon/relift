@@ -377,8 +377,9 @@ void nvn_rec_sync(void)
 /** @brief A call a segment cannot take reached a recording thread's drain or end: it went to the driver out of order. */
 static void seg_fault(const char *what)
 {
-    rl_log(RL_LOG_ERROR, "nvn", "%s while recording a segment of a replay range: the range was split where it must not be",
-           what);
+    /* Fatal invariant violation: avoid the shared diagnostic ring and tee. */
+    fprintf(stderr, "nvn: %s while recording a segment of a replay range: the range was split where it must not be\n",
+            what);
     abort();
 }
 

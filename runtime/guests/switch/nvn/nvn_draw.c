@@ -1597,14 +1597,14 @@ static void note_conservative_draw(const pipe_key *k, const nvn_gfx *st)
 {
     if (k->conservative_raster && k->conservative_dilate != st->conservative_dilate &&
         NVN_S1_ADD(dilation_clamped) == 0)
-        rl_log(RL_LOG_WARN, "nvn", "conservative dilation requested %g px, applied %g px (host maximum %g, step %g)",
+        NVN_OWNER_LOG(RL_LOG_WARN, "nvn", "conservative dilation requested %g px, applied %g px (host maximum %g, step %g)",
                0.25 * st->conservative_dilate, 0.25 * k->conservative_dilate, g.conservative_extra_max, g.conservative_step);
     if (!k->conservative_raster || (!g.conservative_degenerate_triangles && g.conservative_base == 0) ||
         (k->topology != VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST && k->topology != VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP &&
          k->topology != VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN))
         return;
     if (NVN_S1_ADD(conservative_fallback) == 0)
-        rl_log(RL_LOG_WARN, "nvn", "using host conservative triangle coverage: base overestimation %.9g px, "
+        NVN_OWNER_LOG(RL_LOG_WARN, "nvn", "using host conservative triangle coverage: base overestimation %.9g px, "
                "degenerateTrianglesRasterized %u; post-snap coverage may include extra pixels",
                g.conservative_base, (unsigned)g.conservative_degenerate_triangles);
 }
@@ -5000,7 +5000,7 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
         if (nvn_draw_unobservable(fx, st->counting, st->xfb.on)) {
             nvn_stat_add(&nvn_draws_unobservable, 1);
             if (nvn_draws_unobservable == 1)
-                rl_log(RL_LOG_INFO, "nvn",
+                NVN_OWNER_LOG(RL_LOG_INFO, "nvn",
                        "a draw with no render target, no viewport and nothing that observes it is skipped (vs %s fs "
                        "%s); later ones are counted in the stats",
                        mods[0] ? mods[0]->key : "-", mods[1] ? mods[1]->key : "-");

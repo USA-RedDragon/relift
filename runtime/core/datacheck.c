@@ -169,7 +169,8 @@ static bool hw_sha(void)
 static void blocks(uint32_t h[8], const uint8_t *p, size_t n)
 {
 #ifdef HW_BLOCKS
-    static _Atomic int hw = -1;
+    /* First use can occur on a speculative thread. Cache only on this thread. */
+    static _Thread_local int hw = -1;
     int v = hw;
     if (v < 0)
         hw = v = hw_sha();

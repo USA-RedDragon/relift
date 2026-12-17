@@ -1075,7 +1075,7 @@ static uint64_t bank_of_code(uint64_t code)
         }
     pthread_mutex_unlock(&g_banks.mu);
     if (b && size > BANK_WINDOW) {
-        rl_log(RL_LOG_ERROR, "nvn", "the program at 0x%llx has a constant bank of 0x%llx bytes, larger than the 0x%x its key covers: refused",
+        NVN_OWNER_LOG(RL_LOG_ERROR, "nvn", "the program at 0x%llx has a constant bank of 0x%llx bytes, larger than the 0x%x its key covers: refused",
                (unsigned long long)code, (unsigned long long)size, BANK_WINDOW);
         return 0;
     }

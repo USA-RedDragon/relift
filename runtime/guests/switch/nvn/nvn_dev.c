@@ -1264,7 +1264,7 @@ static const struct pool_span *guest_span(uint64_t guest, uint64_t size, bool wh
         nvn_stat_add(&nvn_span_stat[0], 1);
         nvn_stat_add(&nvn_span_stat[1], 1);
         if (trim == 2 && guest_span_search(guest, size, whole) != p)
-            rl_log(RL_LOG_ERROR, "nvn", "RELIFT_NVN_TRIM=check: the span memo of 0x%llx+0x%llx differs from a search",
+            NVN_OWNER_LOG(RL_LOG_ERROR, "nvn", "RELIFT_NVN_TRIM=check: the span memo of 0x%llx+0x%llx differs from a search",
                    (unsigned long long)guest, (unsigned long long)size);
         return p;
     }

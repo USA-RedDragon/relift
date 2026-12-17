@@ -12211,7 +12211,7 @@ static int clear_color_to(replay *r, uint32_t idx, const uint8_t *val)
     VkClearAttachment ca = { .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .colorAttachment = idx };
     memcpy(&ca.clearValue.color, val, 16);
     if (rl_cfg()->trace_os)
-        rl_log(RL_LOG_INFO, "nvn", "clear target %u (storage 0x%llx) to %g %g %g %g", idx,
+        NVN_OWNER_LOG(RL_LOG_INFO, "nvn", "clear target %u (storage 0x%llx) to %g %g %g %g", idx,
                (unsigned long long)r->st->color[idx].v->storage, (double)ca.clearValue.color.float32[0],
                (double)ca.clearValue.color.float32[1], (double)ca.clearValue.color.float32[2],
                (double)ca.clearValue.color.float32[3]);
