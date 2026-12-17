@@ -217,6 +217,7 @@ typedef struct ov_params {
 
 static bool fail(const char *what, rlvk_result r)
 {
+    rl_vkdev_result(r);
     rl_log(RL_LOG_WARN, "present", "%s failed (VkResult %d)", what, (int)r);
     return false;
 }
@@ -1257,8 +1258,12 @@ static void keep_capture(rl_present *p)
     uint8_t *out = malloc(n * 4);
     if (!out)
         return;
-    rl_vkdev_buf_invalidate(p->d, &p->readback);
+    if (rl_vkdev_read_begin(p->d, &p->readback) != RLVK_SUCCESS) {
+        free(out);
+        return;
+    }
     memcpy(out, p->readback.map, n * 4);
+    rl_vkdev_read_end();
     if (p->sc_format == RLVK_FORMAT_B8G8R8A8_UNORM || p->sc_format == RLVK_FORMAT_B8G8R8A8_SRGB)
         for (size_t i = 0; i < n; i++) {
             uint8_t t = out[i * 4];
@@ -1321,7 +1326,7 @@ static bool caps_moved(rl_present *p)
 static void retire_draw(rl_present *p)
 {
     const rlvk_dev *d = p->d;
-    d->vkWaitForFences(d->device, 1, &p->fence, 1, ~(uint64_t)0);
+    rl_vkdev_result(d->checked_WaitForFences(d->device, 1, &p->fence, 1, ~(uint64_t)0));
     gpu_time_read(d);
     pthread_mutex_lock(&p->lock);
     for (uint32_t i = 0; i < SLOTS; i++)
@@ -1418,7 +1423,7 @@ static void *trace_main(void *arg)
         g_trace_count--;
         pthread_mutex_unlock(&g_trace_lock);
         const rlvk_dev *d = j.owner->d;
-        rlvk_result r = d->vkWaitForPresentKHR(d->device, j.swapchain, j.id, TRACE_WAIT_NS);
+        rlvk_result r = rl_vkdev_result(d->checked_WaitForPresentKHR(d->device, j.swapchain, j.id, TRACE_WAIT_NS));
         uint64_t shown = rl_clock_ns();
         if (r == RLVK_SUCCESS && g_trace_file) {
             fprintf(g_trace_file, "%llu %llu %llu\n", (unsigned long long)j.ready_ns, (unsigned long long)j.queued_ns,
@@ -1550,12 +1555,21 @@ bool rl_present_capture_due(uint64_t draw, uint64_t frame, uint64_t every, uint6
  */
 static void pc_write(rl_present *p, uint64_t n)
 {
-    rl_vkdev_buf_invalidate(p->d, &p->readback);
+    size_t bytes = (size_t)p->sc_w * p->sc_h * 4;
+    uint8_t *pixels = malloc(bytes);
+    if (!pixels || rl_vkdev_read_begin(p->d, &p->readback) != RLVK_SUCCESS) {
+        free(pixels);
+        return;
+    }
+    memcpy(pixels, p->readback.map, bytes);
+    rl_vkdev_read_end();
     char path[sizeof p->pc_dir + 64];
     snprintf(path, sizeof path, "%s/present-%06llu-d%06llu.png", p->pc_dir, (unsigned long long)p->work_number,
              (unsigned long long)n);
     bool bgra = p->sc_format == RLVK_FORMAT_B8G8R8A8_UNORM || p->sc_format == RLVK_FORMAT_B8G8R8A8_SRGB;
-    if (!rl_png_write_rgb(path, p->sc_w, p->sc_h, p->readback.map, (size_t)p->sc_w * 4, bgra)) {
+    bool written = rl_png_write_rgb(path, p->sc_w, p->sc_h, pixels, (size_t)p->sc_w * 4, bgra);
+    free(pixels);
+    if (!written) {
         rl_log(RL_LOG_ERROR, "present", "present.capture: cannot write %s", path);
         return;
     }
@@ -1636,7 +1650,7 @@ static int64_t pace_pair(rl_present *p)
 {
     if (p->fg_show >= 0) {
         const rlvk_dev *d = p->d;
-        if (d->vkWaitForFences(d->device, 1, &p->fence, 1, UINT64_MAX) != RLVK_SUCCESS)
+        if (rl_vkdev_result(d->checked_WaitForFences(d->device, 1, &p->fence, 1, UINT64_MAX)) != RLVK_SUCCESS)
             return 0;
         p->fg_spacing = rl_fg_interval(&p->fg_pacer, (int64_t)rl_clock_ns());
         if (p->fg_spacing && !p->fg_announced) {
@@ -1685,7 +1699,7 @@ static bool draw(rl_present *p, bool capture, bool frame, int64_t *pair_due)
     }
     retire_draw(p);
     uint32_t index = 0;
-    rlvk_result r = d->vkAcquireNextImageKHR(d->device, p->swapchain, ~(uint64_t)0, p->acquired, 0, &index);
+    rlvk_result r = rl_vkdev_result(d->vkAcquireNextImageKHR(d->device, p->swapchain, ~(uint64_t)0, p->acquired, 0, &index));
     if (r == RLVK_ERROR_OUT_OF_DATE_KHR) {
         p->stale = true;
         return false;
@@ -1732,7 +1746,7 @@ static bool draw(rl_present *p, bool capture, bool frame, int64_t *pair_due)
             const rlvk_handle *pSemaphores;
             const uint64_t *pValues;
         } wi = { 1000207004, NULL, 0, 1, &src->wait_sem, &src->wait_value };
-        rlvk_result wr = d->vkWaitSemaphores ? d->vkWaitSemaphores(d->device, &wi, UINT64_MAX) : -1;
+        rlvk_result wr = d->checked_WaitSemaphores ? rl_vkdev_result(d->checked_WaitSemaphores(d->device, &wi, UINT64_MAX)) : -1;
         if (wr != RLVK_SUCCESS)
             rl_log(RL_LOG_ERROR, "present", "waiting for the frame's copy failed (%d)", (int)wr);
         after = false;
@@ -1768,7 +1782,7 @@ static bool draw(rl_present *p, bool capture, bool frame, int64_t *pair_due)
     };
     uint64_t queued_ns = rl_clock_ns();
     rl_vkdev_queue_lock();
-    r = d->vkQueueSubmit(d->queue, 1, &sub, p->fence);
+    r = rl_vkdev_result(d->checked_QueueSubmit(d->queue, 1, &sub, p->fence));
     if (pair_due && r == RLVK_SUCCESS && !p->fg_make_failed) {
         rl_vkdev_queue_unlock();
         *pair_due = pace_pair(p);
@@ -1776,7 +1790,7 @@ static bool draw(rl_present *p, bool capture, bool frame, int64_t *pair_due)
         queued_ns = rl_clock_ns();
     }
     rl_lowlat_present_begin(d, p->swapchain, id);
-    rlvk_result pr = r == RLVK_SUCCESS ? d->vkQueuePresentKHR(d->queue, &pi) : r;
+    rlvk_result pr = r == RLVK_SUCCESS ? rl_vkdev_result(d->vkQueuePresentKHR(d->queue, &pi)) : r;
     rl_vkdev_queue_unlock();
     rl_lowlat_present_end(d, p->swapchain, id);
     if (r != RLVK_SUCCESS) {
@@ -1803,14 +1817,21 @@ static bool draw(rl_present *p, bool capture, bool frame, int64_t *pair_due)
     if (watch_present && pr == RLVK_SUCCESS)
         trace_queue(p, id, p->work_ready_ns, queued_ns, frame);
     count_present(p, rl_clock_ns() - t0);
-    if (capture || keep || watch)
-        d->vkWaitForFences(d->device, 1, &p->fence, 1, ~(uint64_t)0);
+    if ((capture || keep || watch) &&
+        rl_vkdev_result(d->checked_WaitForFences(d->device, 1, &p->fence, 1, ~(uint64_t)0)) != RLVK_SUCCESS)
+        return false;
     if (keep)
         pc_write(p, n);
     if (watch) {
-        rl_vkdev_buf_invalidate(p->d, &p->readback);
-        bool bgra = p->sc_format == RLVK_FORMAT_B8G8R8A8_UNORM || p->sc_format == RLVK_FORMAT_B8G8R8A8_SRGB;
-        rl_flashwatch_push(&p->flash, p->work_number, p->readback.map, p->sc_w, p->sc_h, (size_t)p->sc_w * 4, bgra);
+        size_t stride = (size_t)p->sc_w * 4;
+        uint8_t *pixels = stride && p->sc_h <= SIZE_MAX / stride ? malloc(stride * p->sc_h) : NULL;
+        if (pixels && rl_vkdev_read_begin(p->d, &p->readback) == RLVK_SUCCESS) {
+            memcpy(pixels, p->readback.map, stride * p->sc_h);
+            rl_vkdev_read_end();
+            bool bgra = p->sc_format == RLVK_FORMAT_B8G8R8A8_UNORM || p->sc_format == RLVK_FORMAT_B8G8R8A8_SRGB;
+            rl_flashwatch_push(&p->flash, p->work_number, pixels, p->sc_w, p->sc_h, stride, bgra);
+        }
+        free(pixels);
     }
     if (capture)
         keep_capture(p);

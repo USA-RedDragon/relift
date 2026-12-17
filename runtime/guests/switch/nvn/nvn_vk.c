@@ -562,7 +562,7 @@ static void submit_drain(void);
 static VkResult guest_submit(const VkSubmitInfo *si)
 {
     rl_vkdev_guest_queue_lock();
-    VkResult r = VK(vkQueueSubmit)(g.queue, 1, si, g.fence);
+    VkResult r = rl_vkdev_result(VK(vkQueueSubmit)(g.queue, 1, si, g.fence));
     rl_vkdev_guest_queue_unlock();
     return r;
 }
@@ -616,7 +616,7 @@ static void *submit_main(void *arg)
         si.pNext = nvn_gpucount_submit_next(si.pNext);
         rl_vkdev_guest_queue_lock();
         nvn_gpuprof_entered(j.slot);
-        VkResult vr = VK(vkQueueSubmit)(g.queue, 1, &si, j.fence);
+        VkResult vr = rl_vkdev_result(VK(vkQueueSubmit)(g.queue, 1, &si, j.fence));
         rl_vkdev_guest_queue_unlock();
         nvn_gpuprof_handed(j.slot);
         if (vr == VK_SUCCESS && j.retire)
@@ -749,7 +749,7 @@ static void *retire_main(void *arg)
         uint64_t v = tl.q[tl.head % RETIRE_JOBS].value;
         pthread_mutex_unlock(&tl.mu);
         /* A failed wait (a lost device) still signals, so no waiter waits forever; the fence's owner reports it. */
-        (void)VK(vkWaitForFences)(g.dev, 1, &f, VK_TRUE, UINT64_MAX);
+        (void)rl_vkdev_result(VK(vkWaitForFences)(g.dev, 1, &f, VK_TRUE, UINT64_MAX));
         VkSemaphoreSignalInfo si = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO, .semaphore = g.timeline, .value = v };
         VkResult vr = VK(vkSignalSemaphore)(g.dev, &si);
         if (vr != VK_SUCCESS)
@@ -829,7 +829,7 @@ static void *tl_probe_signal(void *arg)
     VkSubmitInfo si = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .pNext = &tsi, .signalSemaphoreCount = 1,
                         .pSignalSemaphores = &tlp.sem };
     rl_vkdev_guest_queue_lock();
-    (void)VK(vkQueueSubmit)(tlp.queue, 1, &si, NULL);
+    (void)rl_vkdev_result(VK(vkQueueSubmit)(tlp.queue, 1, &si, NULL));
     rl_vkdev_guest_queue_unlock();
     pthread_mutex_lock(&tlp.mu);
     tlp.done = true;
@@ -878,7 +878,7 @@ static void *tl_probe(void *arg)
                         .pWaitSemaphores = &hold, .pWaitDstStageMask = &stage, .signalSemaphoreCount = 1,
                         .pSignalSemaphores = &tlp.sem };
     rl_vkdev_guest_queue_lock();
-    VkResult vr = VK(vkQueueSubmit)(tlp.queue, 1, &si, NULL);
+    VkResult vr = rl_vkdev_result(VK(vkQueueSubmit)(tlp.queue, 1, &si, NULL));
     rl_vkdev_guest_queue_unlock();
     if (vr != VK_SUCCESS) {
         tl_probe_release(hold);
@@ -891,7 +891,7 @@ static void *tl_probe(void *arg)
         uint64_t v = 1;
         VkSemaphoreWaitInfo wi = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO, .semaphoreCount = 1,
                                    .pSemaphores = &tlp.sem, .pValues = &v };
-        VK(vkWaitSemaphores)(g.dev, &wi, UINT64_MAX);
+        rl_vkdev_result(VK(vkWaitSemaphores)(g.dev, &wi, UINT64_MAX));
         goto out;
     }
     struct timespec dl;
@@ -910,7 +910,7 @@ static void *tl_probe(void *arg)
     uint64_t two = 2;
     VkSemaphoreWaitInfo wi = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO, .semaphoreCount = 1,
                                .pSemaphores = &tlp.sem, .pValues = &two };
-    VK(vkWaitSemaphores)(g.dev, &wi, UINT64_MAX);
+    rl_vkdev_result(VK(vkWaitSemaphores)(g.dev, &wi, UINT64_MAX));
     found = returned ? TL_GPU : TL_HOST;
 out:
     if (hold)
@@ -1909,7 +1909,7 @@ static bool run_probe(const uint32_t *code, size_t size, staging *buf, uint32_t 
     submit_drain();
     ok = VK(vkEndCommandBuffer)(g.cb) == VK_SUCCESS && VK(vkResetFences)(g.dev, 1, &g.fence) == VK_SUCCESS &&
          guest_submit(&si) == VK_SUCCESS &&
-         VK(vkWaitForFences)(g.dev, 1, &g.fence, VK_TRUE, UINT64_MAX) == VK_SUCCESS;
+         rl_vkdev_result(VK(vkWaitForFences)(g.dev, 1, &g.fence, VK_TRUE, UINT64_MAX)) == VK_SUCCESS;
 out:
     if (dp)
         VK(vkDestroyDescriptorPool)(g.dev, dp, NULL);
@@ -1945,7 +1945,12 @@ static bool probe_glsl_fma32(bool szinp)
     uint32_t *w = (uint32_t *)(void *)buf.map;
     memset(w, 0, 16ull * rows);
     nvn_probe_gfma_input(w);
-    bool ok = run_probe(nvn_probe_gfma, sizeof nvn_probe_gfma, &buf, rows, 0, (rows + 63) / 64, 0) && nvn_probe_gfma_check(w);
+    bool ok = run_probe(nvn_probe_gfma, sizeof nvn_probe_gfma, &buf, rows, 0, (rows + 63) / 64, 0) &&
+              rl_vkdev_read_begin(NULL, NULL) == RLVK_SUCCESS;
+    if (ok) {
+        ok = nvn_probe_gfma_check(w);
+        rl_vkdev_read_end();
+    }
     nvn_vk_staging_free(&buf);
     return ok;
 }
@@ -1971,7 +1976,12 @@ static bool probe_canonical_nan(bool szinp, bool dp32, bool fma32)
             continue;
         memset(w, 0, 8ull * rows * sizeof(uint32_t));
         nvn_probe_nan_input(w);
-        ok = run_probe(v[k].code, v[k].size, &buf, rows, 0, (rows + 63) / 64, 0) && nvn_probe_nan_check(w);
+        ok = run_probe(v[k].code, v[k].size, &buf, rows, 0, (rows + 63) / 64, 0) &&
+             rl_vkdev_read_begin(NULL, NULL) == RLVK_SUCCESS;
+        if (ok) {
+            ok = nvn_probe_nan_check(w);
+            rl_vkdev_read_end();
+        }
     }
     nvn_vk_staging_free(&buf);
     return ok;
@@ -2008,7 +2018,10 @@ static uint32_t probe_denorm32(bool szinp, bool dp32, bool ftz32, bool *preserve
         if (!run_probe(code, size, &buf, rows, 0, (rows + 63) / 64, 0))
             continue;
         nvn_denorm_class c;
+        if (rl_vkdev_read_begin(NULL, NULL) != RLVK_SUCCESS)
+            continue;
         uint32_t got = nvn_probe_denorm_check(w, rows, &c);
+        rl_vkdev_read_end();
         if (mode == 1) {
             *preserve_mode = got == 2;
         } else if (mode == 2) {
@@ -2041,8 +2054,11 @@ static bool probe_exact_f16(void)
     memset(w, 0, (uint64_t)words * sizeof(uint32_t));
     nvn_probe_f16_input(w);
     uint32_t bad = UINT32_MAX;
-    if (run_probe(nvn_probe_f16, sizeof nvn_probe_f16, &buf, nvn_probe_f16_rows(), nvn_probe_f16_convs(), 32768 / 64, 0))
+    if (run_probe(nvn_probe_f16, sizeof nvn_probe_f16, &buf, nvn_probe_f16_rows(), nvn_probe_f16_convs(), 32768 / 64, 0) &&
+        rl_vkdev_read_begin(NULL, NULL) == RLVK_SUCCESS) {
         bad = nvn_probe_f16_check(w);
+        rl_vkdev_read_end();
+    }
     if (bad)
         rl_log(RL_LOG_INFO, "nvn", "%s: half-precision probe off in %u results; halves stay integer code", g.name, bad);
     nvn_vk_staging_free(&buf);
@@ -2093,8 +2109,11 @@ static bool probe_hmma_coop(bool usable, bool *wave32)
     memset(w, 0, (uint64_t)words * sizeof(uint32_t));
     nvn_probe_hmma_input(w);
     uint32_t bad = UINT32_MAX;
-    if (run_probe(nvn_probe_hmma, sizeof nvn_probe_hmma, &buf, tiles, tiles, 2 * tiles, 32))
+    if (run_probe(nvn_probe_hmma, sizeof nvn_probe_hmma, &buf, tiles, tiles, 2 * tiles, 32) &&
+        rl_vkdev_read_begin(NULL, NULL) == RLVK_SUCCESS) {
         bad = nvn_probe_hmma_check(w);
+        rl_vkdev_read_end();
+    }
     if (bad)
         rl_log(RL_LOG_INFO, "nvn", "%s: cooperative matrix HMMA probe off in %u words; HMMA stays exact code", g.name,
                bad);
@@ -2290,8 +2309,11 @@ bool nvn_vk_denorm_stress(uint32_t rows, uint32_t seed, nvn_denorm_class *out)
     memset(w, 0, 16ull * rows);
     nvn_probe_denorm_random(w, rows, seed);
     bool ok = run_probe(nvn_probe_den, sizeof nvn_probe_den, &buf, rows, 0, (rows + 63) / 64, 0);
-    if (ok)
+    ok = ok && rl_vkdev_read_begin(NULL, NULL) == RLVK_SUCCESS;
+    if (ok) {
         nvn_probe_denorm_check(w, rows, out);
+        rl_vkdev_read_end();
+    }
     nvn_vk_staging_free(&buf);
     return ok;
 }
@@ -3272,6 +3294,25 @@ bool nvn_vk_staging_new(staging *s, uint64_t size)
 bool nvn_vk_readback_new(staging *s, uint64_t size)
 {
     return staging_with(s, size, true, 0);
+}
+
+bool nvn_vk_read_bytes(void *dst, const void *map, size_t size)
+{
+    if (rl_vkdev_read_begin(NULL, NULL) != RLVK_SUCCESS)
+        return false;
+    memcpy(dst, map, size);
+    rl_vkdev_read_end();
+    return true;
+}
+
+void *nvn_vk_snapshot(const void *map, size_t size)
+{
+    void *copy = malloc(size);
+    if (copy && !nvn_vk_read_bytes(copy, map, size)) {
+        free(copy);
+        return NULL;
+    }
+    return copy;
 }
 
 bool nvn_vk_staging_new_gpu(staging *s, uint64_t size)
@@ -4777,9 +4818,10 @@ static bool slot_done(uint32_t s)
 {
     if (!pending[s].on)
         return true;
-    if (!done_buf.map)
+    if (!done_buf.map || rl_vkdev_read_begin(NULL, NULL) != RLVK_SUCCESS)
         return false;
     uint32_t v = __atomic_load_n((const uint32_t *)(const void *)done_buf.map + s, __ATOMIC_ACQUIRE);
+    rl_vkdev_read_end();
     return (int32_t)(v - (uint32_t)pending[s].seq) >= 0;
 }
 
@@ -5257,7 +5299,7 @@ static bool wait_slot(uint32_t s)
     }
     /* Timed around the wait itself: on kgsl even vkGetFenceStatus blocks until the fence signals. */
     int64_t w0 = now_ns();
-    VkResult vr = VK(vkWaitForFences)(g.dev, 1, &g.fences[s], VK_TRUE, UINT64_MAX);
+    VkResult vr = rl_vkdev_result(VK(vkWaitForFences)(g.dev, 1, &g.fences[s], VK_TRUE, UINT64_MAX));
     if (pending[s].host)
         tl_retired(pending[s].signal);
     int64_t w1 = now_ns();
@@ -5509,7 +5551,7 @@ static void *land_main(void *arg)
                                    .pSemaphores = &g.timeline,
                                    .pValues = &value };
         /* a failed wait (a lost device) lands nothing: the slot's own wait reports it */
-        if (VK(vkWaitSemaphores)(g.dev, &wi, UINT64_MAX) == VK_SUCCESS && nvn_mirror_land_gen(gen))
+        if (rl_vkdev_result(VK(vkWaitSemaphores)(g.dev, &wi, UINT64_MAX)) == VK_SUCCESS && nvn_mirror_land_gen(gen))
             __atomic_add_fetch(&land.landed, 1, __ATOMIC_RELAXED);
         land_fire();
         /* A page bitmap landed and queued its marked pages: this thread records nothing (a command buffer is the
@@ -6095,7 +6137,12 @@ static void spec_bytes(uint64_t seq, const uint8_t *src, uint64_t guest, uint64_
     spec.e[spec.n].off = off;
     spec.e[spec.n].slot = g.slot;
     spec.e[spec.n].code = false;
+    if (rl_vkdev_read_begin(NULL, NULL) != RLVK_SUCCESS) {
+        spec.poisoned = true;
+        return;
+    }
     spec.e[spec.n].hash = bytes_hash(g.arena.map + off, n);
+    rl_vkdev_read_end();
     spec.e[spec.n].plo = plo;
     spec.e[spec.n].phi = phi;
     spec.e[spec.n].since = since;
@@ -6143,9 +6190,16 @@ static bool spec_cpu_written(uint32_t i)
         if (!nvn_watch_cpu_after(p, hp, spec.e[i].since)) {
             uint8_t *to = g.arena.map + spec.e[i].off + (a - lo);
             const uint8_t *from = spec.e[i].src + (a - lo);
-            if (spec.e[i].slot == g.slot && memcmp(to, from, b - a)) {
-                memcpy(to, from, b - a);
-                changed = true;
+            if (spec.e[i].slot == g.slot) {
+                /* The guest source may fault. Never touch it with the reader held. */
+                void *before = nvn_vk_snapshot(to, b - a);
+                if (!before)
+                    return false;
+                if (memcmp(before, from, b - a)) {
+                    memcpy(to, from, b - a);
+                    changed = true;
+                }
+                free(before);
             }
             continue;
         }
@@ -7327,7 +7381,7 @@ int nvn_vk_timeline_check(void)
     /* Then the host reaches both values. */
     VkSemaphoreWaitInfo wi = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO, .semaphoreCount = 1,
                                .pSemaphores = &g.timeline, .pValues = &vb };
-    if (!rc && VK(vkWaitSemaphores)(g.dev, &wi, CHECK_GUARD_NS) != VK_SUCCESS)
+    if (!rc && rl_vkdev_result(VK(vkWaitSemaphores)(g.dev, &wi, CHECK_GUARD_NS)) != VK_SUCCESS)
         rc = 8;
     /* The move to GPU signals: not while a host signal is still to come, then in order. */
     if (!rc) {
@@ -7358,7 +7412,7 @@ int nvn_vk_timeline_check(void)
         uint64_t want = g.timeline_value;
         VkSemaphoreWaitInfo last = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO, .semaphoreCount = 1,
                                      .pSemaphores = &g.timeline, .pValues = &want };
-        uint64_t got = VK(vkWaitSemaphores)(g.dev, &last, CHECK_GUARD_NS) == VK_SUCCESS ? tl_value() : 0;
+        uint64_t got = rl_vkdev_result(VK(vkWaitSemaphores)(g.dev, &last, CHECK_GUARD_NS)) == VK_SUCCESS ? tl_value() : 0;
         if (got != want) {
             printf("  timeline: %llu after the last signal, which was %llu\n", (unsigned long long)got,
                    (unsigned long long)want);
@@ -8879,17 +8933,20 @@ static bool write_back_body(replay *r, vimg *u)
     nvn_vk_barrier(g.cb);
     VK(vkCmdCopyImageToBuffer)(g.cb, u->image, VK_IMAGE_LAYOUT_GENERAL, s.buf, n, bic);
     nvn_vk_barrier(g.cb);
-    bool ok = nvn_vk_flush(r);
+    uint8_t *copy = nvn_vk_flush(r) ? nvn_vk_snapshot(s.map, total) : NULL;
+    bool ok = copy != NULL;
     at = 0;
     for (uint32_t l = 0; ok && l < n; l++) {
         uint32_t w = d->width >> l ? d->width >> l : 1, h = d->height >> l ? d->height >> l : 1, dl = depth_of(d, l);
         uint64_t layer_bytes = (uint64_t)((w + bw - 1) / bw) * ((h + bh - 1) / bh) * bpb * dl;
         nvn_region rg = { 0, 0, 0, (int32_t)w, (int32_t)h, (int32_t)dl };
         for (uint32_t k = 0; ok && k < rr.layerCount; k++)
-            ok = nvn_tex_copy(d, r->mem + u->storage, l, k, &rg, s.map + at + layer_bytes * k, true);
+            ok = nvn_tex_copy(d, r->mem + u->storage, l, k, &rg, copy + at + layer_bytes * k, true);
         at += layer_bytes * rr.layerCount;
     }
-    nvn_wrote(r->mem, u->storage, d->size);
+    free(copy);
+    if (ok)
+        nvn_wrote(r->mem, u->storage, d->size);
     nvn_vk_staging_free(&s);
     return ok;
 }
@@ -12254,8 +12311,12 @@ static int copy_buffer_to_texture(replay *r, const nvn_cmd *e)
         if (!nvn_vk_upload_bytes(r, from, p.span, 0, 16, &off))
             return nvn_vk_stop(r, "nvnCommandBufferCopyBufferToTexture of %llu bytes, more than the upload arena holds",
                                (unsigned long long)p.span);
-        if ((flags & COPY_MIRRORS) && bw == 1 && bh == 1)
+        if ((flags & COPY_MIRRORS) && bw == 1 && bh == 1) {
+            if (rl_vkdev_read_begin(NULL, NULL) != RLVK_SUCCESS)
+                return nvn_vk_stop(r, "upload arena unavailable");
             mirror_texels(g.arena.map + off, rg, flags, bpb, p.row_bytes, p.image_bytes);
+            rl_vkdev_read_end();
+        }
     }
     nvn_vk_written(dst);
     nvn_vk_begin(r);
@@ -12364,8 +12425,10 @@ static int copy_texture_to_buffer(replay *r, const nvn_cmd *e)
         return nvn_vk_stop(r, "nvnCommandBufferCopyTextureToBuffer of %llu bytes: no readback buffer",
                            (unsigned long long)(row * rows * layers));
     bool ok;
+    uint8_t *copy = NULL;
     if (src->decoded) {
-        ok = nvn_vk_flush(r) && copy_blocks(r, src, level, layer, rg, s.map, row * rows, false);
+        copy = malloc(bytes);
+        ok = copy && nvn_vk_flush(r) && copy_blocks(r, src, level, layer, rg, copy, row * rows, false);
     } else {
         nvn_vk_begin(r);
         nvn_vk_barrier(g.cb);
@@ -12376,19 +12439,20 @@ static int copy_texture_to_buffer(replay *r, const nvn_cmd *e)
         }
         VK(vkCmdCopyImageToBuffer)(g.cb, src->image, VK_IMAGE_LAYOUT_GENERAL, s.buf, ds ? 2 : 1, regions);
         nvn_vk_barrier(g.cb);
-        ok = nvn_vk_flush(r);
+        copy = nvn_vk_flush(r) ? nvn_vk_snapshot(s.map, bytes + (ds ? count * 5 : 0)) : NULL;
+        ok = copy != NULL;
         if (ok && ds)
-            copy_ds_texels(src, s.map + bytes, s.map, count, false);
+            copy_ds_texels(src, copy + bytes, copy, count, false);
     }
     ok = ok && nvn_vk_reading_guest(at, p.span);
     if (ok && mirror)
-        mirror_texels(s.map, rg, flags, bpb, row, row * rows);
+        mirror_texels(copy, rg, flags, bpb, row, row * rows);
     nvn_wwatch_note(at, p.span, "nvnCommandBufferCopyTextureToBuffer by readback");
     nvn_rw_seg *segs = ok && nvn_replay_writes_on() ? malloc(sizeof *segs * rows * layers) : NULL;
     for (uint64_t z = 0; ok && z < layers; z++)
         for (uint64_t y = 0; y < rows; y++) {
             uint64_t to = at + z * p.image_bytes + y * p.row_bytes;
-            const uint8_t *from = (const uint8_t *)s.map + (z * rows + y) * row;
+            const uint8_t *from = copy + (z * rows + y) * row;
             if (segs)
                 segs[z * rows + y] = (nvn_rw_seg){ to, row, from };
             else
@@ -12400,6 +12464,7 @@ static int copy_texture_to_buffer(replay *r, const nvn_cmd *e)
     else if (ok)
         nvn_wrote(r->mem, at, p.span);
     free(segs);
+    free(copy);
     nvn_vk_staging_free(&s);
     return ok ? RL_OK : nvn_vk_stop(r, "the host device failed a submit");
 }
@@ -15298,7 +15363,7 @@ uint8_t *nvn_vk_read_rgba8(replay *r, vimg *v)
         ok = nvn_vk_flush(r);
     }
     if (ok)
-        memcpy(px, s.map, bytes);
+        ok = nvn_vk_read_bytes(px, s.map, bytes);
     nvn_vk_staging_free(&s);
     if (tmp)
         VK(vkDestroyImage)(g.dev, tmp, NULL);
@@ -15364,7 +15429,7 @@ static bool present_buffer(uint64_t bytes)
  * @brief Copies v's level 0 into the present buffer as RGBA8 (RGBA8 images straight, other color formats through a
  * blit) and makes it visible to the CPU. NULL when it cannot (a depth image or a failed submit).
  */
-static const uint8_t *present_readback(replay *r, vimg *v)
+static uint8_t *present_readback(replay *r, vimg *v)
 {
     if (v->aspect != VK_IMAGE_ASPECT_COLOR_BIT)
         return NULL;
@@ -15389,13 +15454,15 @@ static const uint8_t *present_readback(replay *r, vimg *v)
         VK(vkFreeMemory)(g.dev, tmp_mem, NULL);
     if (!ok)
         return NULL;
-    if (!pres_buf.coherent) {
-        VkMappedMemoryRange mr = { .sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
-                                   .memory = pres_buf.s.memory,
-                                   .size = VK_WHOLE_SIZE };
-        VK(vkInvalidateMappedMemoryRanges)(g.dev, 1, &mr);
+    rlvk_buf view = { .memory = (rlvk_handle)(uintptr_t)pres_buf.s.memory, .coherent = pres_buf.coherent };
+    uint8_t *copy = malloc(bytes);
+    if (!copy || rl_vkdev_read_begin(rl_vkdev(), &view) != RLVK_SUCCESS) {
+        free(copy);
+        return NULL;
     }
-    return pres_buf.s.map;
+    memcpy(copy, pres_buf.s.map, bytes);
+    rl_vkdev_read_end();
+    return copy;
 }
 
 /**
@@ -15553,7 +15620,7 @@ static void *reap_main(void *arg)
                                    .semaphoreCount = 1,
                                    .pSemaphores = &g.timeline,
                                    .pValues = &v };
-        VkResult vr = VK(vkWaitSemaphores)(g.dev, &wi, UINT64_MAX);
+        VkResult vr = rl_vkdev_result(VK(vkWaitSemaphores)(g.dev, &wi, UINT64_MAX));
         int64_t t = now_ns();
         pthread_mutex_lock(&reap.mu);
         /* A failed wait (a lost device) still moves on, so no acquire waits forever. */
@@ -15896,7 +15963,7 @@ int64_t nvn_pace_reap_check(int early)
     if (f) {
         pace_present(1, 0);
         held_end(&h);
-        VK(vkWaitForFences)(g.dev, 1, &f, VK_TRUE, UINT64_MAX);
+        rl_vkdev_result(VK(vkWaitForFences)(g.dev, 1, &f, VK_TRUE, UINT64_MAX));
         /* An acquire comes a while after the GPU finished the present (a frame later in a slow game). */
         struct timespec d = { 0, 30000000l };
         nanosleep(&d, NULL);
@@ -16526,11 +16593,35 @@ static void stutter_note(void)
 
 /** @brief A capture in flight: the copy of the presented image in its own staging buffer, written as a PNG by the capture thread once the device finished the copy. */
 typedef struct cap_job {
+    vkf_capture_job pending;
+    uint64_t idle_epoch;
     staging st;
     uint64_t value;
 } cap_job;
 
-static void cap_ready(void *arg) { (void)reaped_at(((cap_job *)arg)->value); }
+/* The pacing reaper advances even on error. It is not completion evidence. */
+static bool cap_wait(void *arg, uint64_t timeout)
+{
+    cap_job *j = arg;
+    VkSemaphoreWaitInfo wi = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO,
+                               .semaphoreCount = 1, .pSemaphores = &g.timeline, .pValues = &j->value };
+    return !rl_vkdev_lost() && VK(vkWaitSemaphores)(g.dev, &wi, timeout) == VK_SUCCESS;
+}
+
+static bool cap_ready(void *arg)
+{
+    /* This runs after submit. A later all-queue idle permits retirement
+     * (not pixel access) even when loss prevents further timeline polls. */
+    cap_job *j = arg;
+    j->idle_epoch = rl_vkdev_idle_epoch();
+    return cap_wait(j, UINT64_MAX);
+}
+
+static bool cap_poll(void *arg)
+{
+    cap_job *j = arg;
+    return j->idle_epoch != rl_vkdev_idle_epoch() || cap_wait(j, 0);
+}
 
 static void cap_done(void *arg)
 {
@@ -16547,7 +16638,7 @@ static void cap_done(void *arg)
  */
 static bool capture_async(replay *r, vimg *v, const uint32_t rect[4], uint32_t w, uint64_t frame)
 {
-    if (!g.timeline_ok || v->aspect != VK_IMAGE_ASPECT_COLOR_BIT ||
+    if (!g.timeline_ok || g.timeline_host || v->aspect != VK_IMAGE_ASPECT_COLOR_BIT ||
         !(v->format == VK_FORMAT_R8G8B8A8_UNORM || v->format == VK_FORMAT_R8G8B8A8_SRGB))
         return false;
     cap_job *j = calloc(1, sizeof *j);
@@ -16555,6 +16646,7 @@ static bool capture_async(replay *r, vimg *v, const uint32_t rect[4], uint32_t w
         return false;
     uint64_t bytes = (uint64_t)v->d.width * v->d.height * 4;
     if (!nvn_vk_readback_new(&j->st, bytes) || !nvn_vk_begin(r)) {
+        nvn_vk_staging_free(&j->st);
         free(j);
         return false;
     }
@@ -16575,6 +16667,9 @@ static bool capture_async(replay *r, vimg *v, const uint32_t rect[4], uint32_t w
                             .stride = (size_t)w * 4,
                             .px = j->st.map + ((size_t)rect[1] * w + rect[0]) * 4,
                             .ready = cap_ready,
+                            .deferred = &j->pending,
+                            .poll = cap_poll,
+                            .shared = true,
                             .done = cap_done,
                             .arg = j };
     vkf_capture_queue(&job);
@@ -16662,7 +16757,7 @@ int nvn_present(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const
     rl_window *win = NULL;
     rl_present *pres = NULL;
     bool shown = true;
-    const uint8_t *px = NULL;
+    uint8_t *px = NULL;
     uint64_t frame;
     bool capture = cropped && vkf_capture_due(&frame);
     bool counted = false, busy = false, acquired = false;
@@ -16744,6 +16839,7 @@ int nvn_present(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const
         }
         rgb = pres_buf.rgb;
     }
+    free(px);
     nvn_present_unlock();
     if (!v)
         return RL_PENDING;

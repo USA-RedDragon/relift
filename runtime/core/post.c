@@ -241,6 +241,7 @@ static const struct {
 
 static bool fail(const char *what, rlvk_result r)
 {
+    rl_vkdev_result(r);
     rl_log(RL_LOG_WARN, "post", "picture options are off: %s failed (VkResult %d)", what, (int)r);
     return false;
 }
@@ -347,7 +348,7 @@ static bool make_pipelines(vk *v)
 static rlvk_result submit(vk *v, const rlvk_submit_info *sub)
 {
     rl_vkdev_queue_lock();
-    rlvk_result r = v->d->vkQueueSubmit(v->d->queue, 1, sub, v->fence);
+    rlvk_result r = rl_vkdev_result(v->d->checked_QueueSubmit(v->d->queue, 1, sub, v->fence));
     rl_vkdev_queue_unlock();
     return r;
 }
@@ -374,7 +375,7 @@ static bool upload(vk *v, rlvk_buf *dst, const uint32_t *data, size_t n)
             v->d->vkCmdCopyBuffer(v->cmd, stage.buffer, dst->buffer, 1, &copy);
             ok = v->d->vkEndCommandBuffer(v->cmd) == RLVK_SUCCESS &&
                  submit(v, &sub) == RLVK_SUCCESS &&
-                 v->d->vkWaitForFences(v->d->device, 1, &v->fence, 1, ~(uint64_t)0) == RLVK_SUCCESS;
+                 rl_vkdev_result(v->d->checked_WaitForFences(v->d->device, 1, &v->fence, 1, ~(uint64_t)0)) == RLVK_SUCCESS;
             v->d->vkResetFences(v->d->device, 1, &v->fence);
         }
         if (!ok)
@@ -678,12 +679,14 @@ static bool run(vk *v, bool up, uint32_t aa, uint32_t cv, const uint8_t *rgb, ui
     r = submit(v, &sub);
     if (r != RLVK_SUCCESS)
         return fail("vkQueueSubmit", r);
-    r = v->d->vkWaitForFences(v->d->device, 1, &v->fence, 1, ~(uint64_t)0);
+    r = rl_vkdev_result(v->d->checked_WaitForFences(v->d->device, 1, &v->fence, 1, ~(uint64_t)0));
     v->d->vkResetFences(v->d->device, 1, &v->fence);
     if (r != RLVK_SUCCESS)
         return fail("vkWaitForFences", r);
-    rl_vkdev_buf_invalidate(v->d, so);
+    if (rl_vkdev_read_begin(v->d, so) != RLVK_SUCCESS)
+        return false;
     unpack(out, so->map, n);
+    rl_vkdev_read_end();
     return true;
 }
 

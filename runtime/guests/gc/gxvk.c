@@ -28,7 +28,9 @@
 #include "core.h"
 #include "png.h"
 #include "vkdev.h"
+#include <relift/settings.h>
 
+#include <assert.h>
 #include <inttypes.h>
 #if defined(__linux__)
 #include "fault_exit.h"
@@ -102,13 +104,17 @@ typedef struct gx_snapshot {
 #endif
 
 struct rl_gxvk {
+    rlvk_retired retired; /* First member: lets the device reaper recover its owner. */
 #if defined(__linux__)
     gx_snapshot *snapshots, *job;
     pthread_t worker;
     int request, reply;
-    bool worker_live;
+    bool worker_live, discard_copies;
 #endif
     gx_memory mem;
+    /* Replay can fault and wake the worker before the caller finishes
+     * its rows. Keep each producer's safety scratch independent. */
+    gx_rows sync_rows, worker_rows;
     bool raw_capture, disable_copy_filter;
     pthread_mutex_t lock;
     const rlvk_dev *d;
@@ -131,6 +137,7 @@ struct rl_gxvk {
     gx_arena vtx, regs, stage, sets;
     rlvk_buf rb;
     rlvk_buf feedback, feedback_host;
+    uint32_t feedback_cache[RL_GXVK_FEEDBACK_WORDS];
     bool feedback_dirty, bbox_active;
     /** @brief Offset of the last register buffer copied this batch, and its words (for reuse). */
     size_t last_regs_off;
@@ -141,10 +148,16 @@ struct rl_gxvk {
     uint32_t *last_regs;
     size_t last_regs_cap;
     bool recording, pass_open, up_used;
+    /* An unreliable batch permanently stops recording. An accepted submit
+     * keeps its fence and all referenced allocations until proven idle. */
+    rlvk_result batch_error;
+    bool fence_pending;
     gx_tex dummy, plane;
     rlfl_view_key_v1 view_key;
     uint64_t view_serial;
-    bool view_live;
+    bool view_live, plane_retired;
+    uint64_t copy_epoch;
+    rlvk_handle copy_pipe, copy_set;
     gx_tex *texs;
     size_t ntex, captex;
     size_t tex_bytes;
@@ -161,10 +174,16 @@ struct rl_gxvk {
     bool warned_pipe;
 };
 
+static bool batch_ok(const rl_gxvk *g)
+{
+    return g->batch_error == RLVK_SUCCESS && !rl_vkdev_lost();
+}
+
 static bool ok(rlvk_result r, const char *what)
 {
     if (r == RLVK_SUCCESS)
         return true;
+    rl_vkdev_result(r);
     rl_log(RL_LOG_ERROR, "gc-gx", "%s failed (VkResult %d)", what, (int)r);
     return false;
 }
@@ -344,7 +363,9 @@ static bool gxvk_hook(void *user, rl_vkdev_build *b)
 
 static void gxvk_require_once(void)
 {
-    rl_vkdev_require("gc gx renderer", RLVK_API_VERSION_1_1, RLVK_QUEUE_GRAPHICS_BIT, gxvk_hook, NULL);
+    /* The opt-in Flipper programs are SPIR-V 1.5. Preserve the legacy device floor otherwise. */
+    uint32_t api = rl_setting_bool("gpu.gc_resident") ? RLVK_API_VERSION_1_2 : RLVK_API_VERSION_1_1;
+    rl_vkdev_require("gc gx renderer", api, RLVK_QUEUE_GRAPHICS_BIT, gxvk_hook, NULL);
 }
 
 uint32_t rl_gxvk_pe(const rl_gxvk *g) { return g->pe; }
@@ -436,6 +457,8 @@ static void barrier(rl_gxvk *g, rlvk_handle cmd, rlvk_handle img, uint32_t aspec
 
 static bool begin(rl_gxvk *g)
 {
+    if (!batch_ok(g))
+        return false;
     if (g->recording)
         return true;
     rlvk_command_buffer_begin_info bi = { .sType = RLVK_ST_COMMAND_BUFFER_BEGIN_INFO,
@@ -559,11 +582,43 @@ static void arena_free(const rlvk_dev *d, gx_arena *a)
     }
 }
 
+/* An unpublished plane may still be in use by its producer. Only an
+ * explicitly retired plane can be reaped, never just any !view_live plane. */
+static void reap_plane(rl_gxvk *g)
+{
+    if (!g->plane_retired || g->recording || !batch_ok(g))
+        return;
+    image_free(g, &g->plane.img, &g->plane.mem, &g->plane.view);
+    g->plane_retired = false;
+}
+
+static void retire_plane(rl_gxvk *g)
+{
+    g->view_live = false;
+    g->plane_retired = g->plane.img != 0;
+    reap_plane(g);
+}
+
+static void refresh_plane_stamp(rl_gxvk *g)
+{
+    const rlfl_view_key_v1 *k = &g->view_key;
+    if (g->view_live && (!g->mem.stamps ||
+        rl_wstamp_arm(g->mem.stamps, RL_GC_MEM1_CACHED + k->address, k->byte_len) != k->generation))
+        retire_plane(g);
+}
+
 /** @brief Submits the batch and waits for it; the arenas and pools are free again. */
 static bool flush(rl_gxvk *g)
 {
-    if (!g->recording)
+    if (!batch_ok(g))
+        return false;
+    if (!g->recording) {
+        if (g->plane.img) {
+            refresh_plane_stamp(g);
+            reap_plane(g);
+        }
         return true;
+    }
     const rlvk_dev *d = g->d;
     pass_end(g);
     if (g->feedback_dirty) {
@@ -572,28 +627,50 @@ static bool flush(rl_gxvk *g)
         d->vkCmdCopyBuffer(g->cmd_draw, g->feedback.buffer, g->feedback_host.buffer, 1, &copy);
         feedback_barrier(g, GXV_STAGE_HOST, GXV_ACCESS_HOST_READ);
     }
-    bool good = ok(d->vkEndCommandBuffer(g->cmd_up), "vkEndCommandBuffer") &&
-                ok(d->vkEndCommandBuffer(g->cmd_draw), "vkEndCommandBuffer");
-    if (good) {
-        arena_flush(d, &g->vtx);
-        arena_flush(d, &g->regs);
-        arena_flush(d, &g->stage);
-        rlvk_handle cmds[2] = { g->cmd_up, g->cmd_draw };
-        rlvk_submit_info si = { .sType = RLVK_ST_SUBMIT_INFO,
-                                .commandBufferCount = g->up_used ? 2 : 1,
-                                .pCommandBuffers = g->up_used ? cmds : cmds + 1 };
-        rl_vkdev_guest_queue_lock();
-        good = ok(d->vkQueueSubmit(d->guest_queue, 1, &si, g->fence), "vkQueueSubmit");
-        rl_vkdev_guest_queue_unlock();
-        if (good)
-            good = ok(d->vkWaitForFences(d->device, 1, &g->fence, 1, UINT64_MAX), "vkWaitForFences");
-        d->vkResetFences(d->device, 1, &g->fence);
-        g->stats.submits++;
+    rlvk_result result = d->vkEndCommandBuffer(g->cmd_up);
+    if (result == RLVK_SUCCESS)
+        result = d->vkEndCommandBuffer(g->cmd_draw);
+    if (!ok(result, "vkEndCommandBuffer"))
+        goto failed;
+    arena_flush(d, &g->vtx);
+    arena_flush(d, &g->regs);
+    arena_flush(d, &g->stage);
+    rlvk_handle cmds[2] = { g->cmd_up, g->cmd_draw };
+    rlvk_submit_info si = { .sType = RLVK_ST_SUBMIT_INFO,
+                            .commandBufferCount = g->up_used ? 2 : 1,
+                            .pCommandBuffers = g->up_used ? cmds : cmds + 1 };
+    rl_vkdev_guest_queue_lock();
+    result = rl_vkdev_lost() ? RLVK_ERROR_DEVICE_LOST :
+             rl_vkdev_result(d->checked_QueueSubmit(d->guest_queue, 1, &si, g->fence));
+    rl_vkdev_guest_queue_unlock();
+    if (!ok(result, "vkQueueSubmit"))
+        goto failed;
+    g->stats.submits++;
+    g->fence_pending = true;
+    result = rl_vkdev_result(d->checked_WaitForFences(d->device, 1, &g->fence, 1, UINT64_MAX));
+    if (!ok(result, "vkWaitForFences"))
+        goto failed;
+    g->fence_pending = false;
+    if (g->feedback_dirty) {
+        result = rl_vkdev_read_begin(d, &g->feedback_host);
+        if (!ok(result, "feedback readback"))
+            goto failed;
+        memcpy(g->feedback_cache, g->feedback_host.map, sizeof g->feedback_cache);
+        rl_vkdev_read_end();
+        g->feedback_dirty = false;
     }
-    d->vkResetCommandBuffer(g->cmd_up, 0);
-    d->vkResetCommandBuffer(g->cmd_draw, 0);
+    result = rl_vkdev_lost() ? RLVK_ERROR_DEVICE_LOST : d->vkResetFences(d->device, 1, &g->fence);
+    if (!ok(result, "vkResetFences"))
+        goto failed;
+    result = d->vkResetCommandBuffer(g->cmd_up, 0);
+    if (result == RLVK_SUCCESS)
+        result = d->vkResetCommandBuffer(g->cmd_draw, 0);
+    if (!ok(result, "vkResetCommandBuffer"))
+        goto failed;
     for (gx_block *b = g->sets.first; b; b = b->next) {
-        g->f.vkResetDescriptorPool(d->device, b->pool, 0);
+        result = g->f.vkResetDescriptorPool(d->device, b->pool, 0);
+        if (!ok(result, "vkResetDescriptorPool"))
+            goto failed;
         if (b == g->sets.current)
             break;
     }
@@ -604,20 +681,36 @@ static bool flush(rl_gxvk *g)
     g->recording = g->up_used = g->have_last_regs = false;
     g->vtx.used = g->regs.used = g->stage.used = 0;
     g->sets.used = 0;
-    if (good && g->feedback_dirty) {
-        rl_vkdev_buf_invalidate(d, &g->feedback_host);
-        g->feedback_dirty = false;
-    }
     g->batch++;
-    return good;
+    if (g->plane.img) {
+        refresh_plane_stamp(g);
+        reap_plane(g);
+    }
+    return true;
+
+failed:
+    /* Same-batch draws may have used the provisional token. Neither its
+     * contents nor other recorded layout/state changes can be relied on.
+     * Do not advance the batch, reset its objects, or reuse any storage. */
+    g->batch_error = result;
+    g->recording = false;
+    retire_plane(g);
+    return false;
+}
+
+/* Cached reads never borrow a mapping, even when no flush is necessary. */
+static const uint32_t *feedback_words(rl_gxvk *g, bool sync)
+{
+    if (sync && g->feedback_dirty && !flush(g))
+        return NULL;
+    return batch_ok(g) ? g->feedback_cache : NULL;
 }
 
 uint32_t rl_gxvk_feedback_read(rl_gxvk *g, uint32_t index)
 {
     pthread_mutex_lock(&g->lock);
-    uint32_t value = 0;
-    if (index < RL_GXVK_FEEDBACK_WORDS && (!g->feedback_dirty || flush(g)))
-        value = ((const uint32_t *)g->feedback_host.map)[index];
+    const uint32_t *words = index < RL_GXVK_FEEDBACK_WORDS ? feedback_words(g, true) : NULL;
+    uint32_t value = words ? words[index] : 0;
     pthread_mutex_unlock(&g->lock);
     return value;
 }
@@ -1058,7 +1151,7 @@ static void draw_part(rl_gxvk *g, const rlfl_draw *dr, size_t record_offset, uns
         /* BP payloads are 24 bits. Carry the host tracking latch in the unused high byte
          * of the uploaded copy only, never in the cache compared against the next draw. */
         if (g->bbox_active && dr->regs_words > 0x1155)
-            ((uint32_t *)((uint8_t *)g->regs.current->buf.map + roff))[0x1155] |= 1u << 24;
+            ((uint32_t *)((uint8_t *)g->regs.current->buf.map + roff))[0x1155] = dr->regs[0x1155] | (1u << 24);
         g->stats.regs_uploads++;
         g->regs.used = roff + rbytes;
         g->last_regs_off = roff;
@@ -1161,6 +1254,8 @@ static void draw_part(rl_gxvk *g, const rlfl_draw *dr, size_t record_offset, uns
  * remain borrowed for this entire call. */
 static void draw_locked(rl_gxvk *g, const rlfl_draw *dr, unsigned resident)
 {
+    if (!batch_ok(g))
+        return;
     if (dr->vertex_count <= VTX_BYTES / VTX_STRIDE && dr->regs_words <= REGS_BYTES / 4) {
         draw_part(g, dr, 0, resident);
         return;
@@ -1201,19 +1296,19 @@ void rl_gxvk_draw(void *user, const rlfl_draw *dr)
     pthread_mutex_unlock(&g->lock);
 }
 
-/* One independently owned, preconverted RGB565 plane. Publication, queries,
+/* One independently owned, preconverted RGBA8 plane. Publication, queries,
  * preflight and binding revocation serialize with ordinary renderer work. */
-static bool view_current(rl_gxvk *g, uint64_t epoch)
+static bool recycle_plane(rl_gxvk *g)
 {
-    const rlfl_view_key_v1 *k = &g->view_key;
-    return g->view_live && epoch == k->binding_epoch && g->mem.stamps &&
-           rl_wstamp_arm(g->mem.stamps, RL_GC_MEM1_CACHED + k->address, k->byte_len) == k->generation;
+    retire_plane(g);
+    /* Replacement must not rewrite a descriptor still in the batch. */
+    return batch_ok(g) && (!g->plane_retired || flush(g));
 }
 
 bool rl_gxvk_publish(rl_gxvk *g, const rlfl_view_key_v1 *k, const uint8_t *rgba)
 {
     pthread_mutex_lock(&g->lock);
-    g->view_live = false;
+    retire_plane(g);
     bool good = false;
     if (!k || !rgba || !g->mem.bytes || !g->mem.stamps || g->view_serial == UINT64_MAX ||
         k->format != 4 || !k->width || !k->height || k->width > RL_GXVK_EFB_W || k->height > RL_GXVK_EFB_H ||
@@ -1223,13 +1318,8 @@ bool rl_gxvk_publish(rl_gxvk *g, const rlfl_view_key_v1 *k, const uint8_t *rgba)
         rl_wstamp_arm(g->mem.stamps, RL_GC_MEM1_CACHED + k->address, k->byte_len) != k->generation)
         goto out;
     gx_tex *t = &g->plane;
-    /* Retire any earlier descriptor references before recycling this single slot. */
-    if (t->img && !flush(g)) {
-        g->view_serial = UINT64_MAX;
+    if (!recycle_plane(g))
         goto out;
-    }
-    if (t->img)
-        image_free(g, &t->img, &t->mem, &t->view);
     *t = (gx_tex){ .w = k->width, .h = k->height, .levels = 1 };
     if ((g->stage.used + 2 * k->byte_len + 16 > STAGE_BYTES && !arena_next(g, &g->stage)) || !begin(g) ||
         !image_make(g, t->w, t->h, RLVK_FORMAT_R8G8B8A8_UNORM,
@@ -1251,10 +1341,13 @@ static uint64_t view_query(void *user, const rlfl_view_key_v1 *k)
 {
     rl_gxvk *g = user;
     pthread_mutex_lock(&g->lock);
+    /* Observe retirement even when the frontend already supplied a newer
+     * generation (or is now asking about a different texture). */
+    refresh_plane_stamp(g);
     const rlfl_view_key_v1 *s = &g->view_key;
-    bool hit = k->address == s->address && k->byte_len == s->byte_len && k->stride == s->stride &&
+    bool hit = g->view_live && k->binding_epoch == s->binding_epoch && k->address == s->address && k->byte_len == s->byte_len && k->stride == s->stride &&
                k->width == s->width && k->height == s->height && k->format == s->format &&
-               k->generation == s->generation && view_current(g, k->binding_epoch);
+               k->generation == s->generation;
     uint64_t token = hit ? g->view_serial : 0;
     pthread_mutex_unlock(&g->lock);
     return token;
@@ -1271,13 +1364,14 @@ static int view_draw(void *user, const rlfl_draw_v1 *d)
     memcpy(r.scissor, d->scissor, sizeof r.scissor);
     unsigned resident = 0;
     pthread_mutex_lock(&g->lock);
+    refresh_plane_stamp(g);
     for (unsigned i = 0; i < RLFL_MAPS; ++i) {
         const rlfl_map_v1 *m = &d->maps[i];
         if (!m->kind && !m->token)
             continue;
         if (m->kind == RLFL_MAP_RESIDENT_IMAGE && m->token && m->token == g->view_serial &&
             !m->id && !m->rgba && m->levels == 1 && m->width == g->view_key.width &&
-            m->height == g->view_key.height && view_current(g, d->binding_epoch)) {
+            m->height == g->view_key.height && g->view_live && d->binding_epoch == g->view_key.binding_epoch) {
             resident |= 1u << i;
         } else if (m->kind != RLFL_MAP_CPU_RGBA || !m->rgba || m->token) {
             pthread_mutex_unlock(&g->lock);
@@ -1297,7 +1391,38 @@ rlfl_texture_views_v1 rl_gxvk_views(rl_gxvk *g)
     return (rlfl_texture_views_v1){ RLFL_TEXTURE_VIEWS_V1, sizeof(rlfl_texture_views_v1), g, view_query, view_draw };
 }
 
+void rl_gxvk_copy_epoch(rl_gxvk *g, uint64_t epoch)
+{
+    pthread_mutex_lock(&g->lock);
+    retire_plane(g);
+    g->copy_epoch = epoch;
+    pthread_mutex_unlock(&g->lock);
+}
+
 /* ---- copies ---- */
+
+/* Guest stores may fault, resolve an older snapshot and enter Vulkan. Never
+ * perform them under a device reader. Replay even overlapping rows in order. */
+static bool stage_copy(rl_gxvk *g, const rlvk_buf *buf, const gx_source *src, gx_memory mem, gx_rows *rows)
+{
+    if (rl_vkdev_read_begin(g->d, buf) != RLVK_SUCCESS)
+        return false;
+    rows->used = 0;
+    rows->failed = false;
+    mem.stage = rows;
+    if (src->copy->to_texture)
+        gx_texture_copy(mem, src);
+    else
+        gx_display_copy(mem, src);
+    rl_vkdev_read_end();
+    mem.stage = NULL;
+    if (rows->failed)
+        return false;
+    uint64_t addr = src->copy->dest;
+    for (size_t i = 0; i < rows->used; i += rows->width, addr += src->copy->stride)
+        gx_store(mem, addr, rows->data + i, rows->width);
+    return true;
+}
 
 #if defined(__linux__)
 /* The single MEM1 owner lends the renderer to this thread while blocked
@@ -1325,10 +1450,12 @@ static void *copy_worker(void *arg)
         gx_snapshot *s = __atomic_load_n(&g->job, __ATOMIC_ACQUIRE);
         if (!s)
             return NULL;
-        if (s->batch == g->batch && !flush(g))
-            rl_finish_exit(RL_EXIT_SOFTWARE); /* Never expose stale bytes after a failed submit. */
-        rl_vkdev_buf_invalidate(g->d, &s->buf);
-        gx_texture_copy((gx_memory){g->mem.bytes, g->mem.size, NULL, g->mem.mem2, g->mem.mem2_size}, &s->src);
+        if (!g->discard_copies) {
+            gx_memory mem = g->mem;
+            mem.stamps = NULL; /* Already resolving this stamped range. */
+            if ((s->batch == g->batch && !flush(g)) || !stage_copy(g, &s->buf, &s->src, mem, &g->worker_rows))
+                rl_finish_exit(RL_EXIT_SOFTWARE); /* Never expose stale bytes. */
+        }
         s->pending = false;
         __atomic_store_n(&g->job, NULL, __ATOMIC_RELEASE);
         rendezvous(g->reply, true);
@@ -1368,14 +1495,19 @@ static bool start_copies(rl_gxvk *g)
 
 static void finish_copies(rl_gxvk *g)
 {
-    if (!g->worker_live)
+    if (g->worker_live) {
+        /* At teardown/rebind remove the tracker callbacks even for a failed
+         * batch, without touching readback memory whose contents are unknown. */
+        g->discard_copies = !batch_ok(g);
+        rl_wstamp_resolve(g->mem.stamps, RL_GC_MEM1_CACHED, g->mem.size);
+        rendezvous(g->request, true);
+        pthread_join(g->worker, NULL);
+        close(g->request);
+        close(g->reply);
+        g->worker_live = false;
+    }
+    if (g->fence_pending)
         return;
-    rl_wstamp_resolve(g->mem.stamps, RL_GC_MEM1_CACHED, g->mem.size);
-    rendezvous(g->request, true);
-    pthread_join(g->worker, NULL);
-    close(g->request);
-    close(g->reply);
-    g->worker_live = false;
     while (g->snapshots) {
         gx_snapshot *s = g->snapshots;
         g->snapshots = s->next;
@@ -1440,8 +1572,9 @@ void rl_gxvk_set_mem1(rl_gxvk *g, uint8_t *bytes, size_t size, rl_wstamp *stamps
 #if defined(__linux__)
     finish_copies(g);
 #endif
-    g->view_live = false;
-    g->mem = (gx_memory){ bytes, size, stamps, g->mem.mem2, g->mem.mem2_size };
+    retire_plane(g);
+    g->copy_epoch = 0;
+    g->mem = (gx_memory){ bytes, size, stamps, g->mem.mem2, g->mem.mem2_size, NULL };
     pthread_mutex_unlock(&g->lock);
 }
 
@@ -1451,7 +1584,8 @@ void rl_gxvk_set_mem2(rl_gxvk *g, uint8_t *bytes, size_t size)
 #if defined(__linux__)
     finish_copies(g);
 #endif
-    g->view_live = false;
+    retire_plane(g);
+    g->copy_epoch = 0;
     g->mem.mem2 = bytes;
     g->mem.mem2_size = bytes ? size : 0;
     pthread_mutex_unlock(&g->lock);
@@ -1598,11 +1732,11 @@ static void record_clear(rl_gxvk *g, const gxv_rect2d *r, uint32_t fmt, bool col
 static bool efb_word_read(rl_gxvk *g, const gxv_rect2d *r, bool depth, uint32_t *word)
 {
     record_readback(g, r, depth);
-    if (!flush(g))
+    if (!flush(g) || rl_vkdev_read_begin(g->d, &g->rb) != RLVK_SUCCESS)
         return false;
-    rl_vkdev_buf_invalidate(g->d, &g->rb);
     size_t off = depth ? (size_t)RL_GXVK_EFB_W * RL_GXVK_EFB_H * 4 : 0;
     memcpy(word, (const uint8_t *)g->rb.map + off, sizeof *word);
+    rl_vkdev_read_end();
     *word &= 0xFFFFFF;
     return true;
 }
@@ -1784,10 +1918,122 @@ void rl_gxvk_scanout(void *user, uint64_t field, uint32_t addr, uint32_t odd, ui
     pthread_mutex_unlock(&g->lock);
 }
 
+static bool efb_pipeline(rl_gxvk *g, const uint32_t *code, size_t words, rlvk_handle *out)
+{
+    const rlvk_dev *d = g->d;
+    rlvk_handle sm = shader(g, code, words);
+    if (!sm)
+        return false;
+    rlvk_compute_pipeline_create_info ci = {
+        .sType = RLVK_ST_COMPUTE_PIPELINE_CREATE_INFO,
+        .stage = { .sType = RLVK_ST_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                   .stage = RLVK_SHADER_STAGE_COMPUTE_BIT,
+                   .module = sm,
+                   .pName = "main" },
+        .layout = g->clear_layout,
+        .basePipelineIndex = -1,
+    };
+    bool good = ok(d->vkCreateComputePipelines(d->device, 0, 1, &ci, NULL, out), "vkCreateComputePipelines");
+    d->vkDestroyShaderModule(d->device, sm, NULL);
+    return good;
+}
+
+static bool efb_set(rl_gxvk *g, rlvk_handle *set)
+{
+    const rlvk_dev *d = g->d;
+    rlvk_descriptor_set_allocate_info ai = { .sType = RLVK_ST_DESCRIPTOR_SET_ALLOCATE_INFO,
+                                             .descriptorPool = g->clear_pool,
+                                             .descriptorSetCount = 1,
+                                             .pSetLayouts = &g->clear_dsl };
+    return ok(d->vkAllocateDescriptorSets(d->device, &ai, set), "vkAllocateDescriptorSets");
+}
+
+static void efb_bind(rl_gxvk *g, rlvk_handle set, rlvk_handle target)
+{
+    const rlvk_dev *d = g->d;
+    rlvk_descriptor_image_info im[2] = { { 0, g->efb_view[0], RLVK_IMAGE_LAYOUT_GENERAL },
+                                         { 0, target, RLVK_IMAGE_LAYOUT_GENERAL } };
+    rlvk_write_descriptor_set w[2];
+    for (uint32_t k = 0; k < 2; k++)
+        w[k] = (rlvk_write_descriptor_set) { .sType = RLVK_ST_WRITE_DESCRIPTOR_SET,
+                                             .dstSet = set,
+                                             .dstBinding = k,
+                                             .descriptorCount = 1,
+                                             .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+                                             .pImageInfo = &im[k] };
+    d->vkUpdateDescriptorSets(d->device, 2, w, 0, NULL);
+}
+
+#if defined(__linux__)
+/* Allocate before reserving the snapshot: retiring the previous plane can advance the batch.
+ * Unsupported views and allocation failures leave the ordinary RAM copy path intact. */
+static bool prepare_plane(rl_gxvk *g, const rlfl_copy *c, const gxv_rect2d *r)
+{
+    assert(g->copy_epoch); /* Disabled copies must not even enter eligibility testing. */
+    /* Only formats with an exact matching sampler layout. In particular, copy
+     * format 8 is a channel copy, not the indexed texture format C8. */
+    unsigned tile_width, tile_bytes;
+    switch (c->format) {
+    case 1: tile_width = 8; tile_bytes = 32; break; /* I8 */
+    case 3: /* IA8 */
+    case 4: /* RGB565 */
+    case 5: tile_width = 4; tile_bytes = 32; break; /* RGB5A3 */
+    case 6: tile_width = 4; tile_bytes = 64; break; /* RGBA8 */
+    default: return false;
+    }
+    unsigned scale = c->half_scale ? 2 : 1;
+    unsigned width = r->width / scale, height = r->height / scale;
+    unsigned stride = width / tile_width * tile_bytes;
+    if (!g->mem.stamps || g->view_serial == UINT64_MAX || !c->to_texture ||
+        c->pixel_format > 2 || g->aa || c->depth || c->gamma || (c->intensity && c->format != 1 && c->format != 3) ||
+        c->filter[0] || c->filter[1] != 64 || c->filter[2] || c->stride != stride ||
+        !width || !height || width % tile_width || height % 4 || (c->dest & 31) ||
+        c->src[2] != r->width || c->src[3] != r->height || width * scale != r->width || height * scale != r->height ||
+        c->dest > RL_GC_MEM1_SIZE - stride * (height / 4))
+        return false;
+    if (!g->copy_pipe && !efb_pipeline(g, rl_gxvk_spv_efb_plane, sizeof rl_gxvk_spv_efb_plane / 4, &g->copy_pipe))
+        return false;
+    if (!g->copy_set && !efb_set(g, &g->copy_set))
+        return false;
+    gx_tex *t = &g->plane;
+    if (!recycle_plane(g))
+        return false;
+    *t = (gx_tex){ .w = width, .h = height, .levels = 1 };
+    if (!image_make(g, t->w, t->h, RLVK_FORMAT_R8G8B8A8_UNORM,
+                    GX_IMAGE_USAGE_STORAGE | RLVK_IMAGE_USAGE_SAMPLED_BIT | GXV_IMAGE_USAGE_TRANSFER_SRC,
+                    RLVK_IMAGE_ASPECT_COLOR_BIT, &t->img, &t->mem, &t->view)) {
+        image_free(g, &t->img, &t->mem, &t->view);
+        return false;
+    }
+    efb_bind(g, g->copy_set, t->view);
+    return true;
+}
+
+static void record_plane(rl_gxvk *g, const gxv_rect2d *r, const rlfl_copy *c)
+{
+    const rlvk_dev *d = g->d;
+    rlvk_handle cmd = g->cmd_draw;
+    uint32_t rect[] = { (uint32_t)r->x, (uint32_t)r->y, g->plane.w, g->plane.h,
+                        c->pixel_format, c->format, c->half_scale ? 2u : 1u, c->intensity };
+    efb_barrier(g, GX_STAGE_COMPUTE, GXV_ACCESS_SHADER_READ);
+    barrier(g, cmd, g->plane.img, RLVK_IMAGE_ASPECT_COLOR_BIT, RLVK_IMAGE_LAYOUT_UNDEFINED,
+            RLVK_IMAGE_LAYOUT_GENERAL, GXV_STAGE_TOP_OF_PIPE, 0, GX_STAGE_COMPUTE, GX_ACCESS_SHADER_WRITE);
+    d->vkCmdBindPipeline(cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, g->copy_pipe);
+    d->vkCmdBindDescriptorSets(cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, g->clear_layout, 0, 1, &g->copy_set, 0, NULL);
+    d->vkCmdPushConstants(cmd, g->clear_layout, RLVK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof rect, rect);
+    d->vkCmdDispatch(cmd, (g->plane.w + 7) / 8, (g->plane.h + 7) / 8, 1);
+    barrier(g, cmd, g->plane.img, RLVK_IMAGE_ASPECT_COLOR_BIT, RLVK_IMAGE_LAYOUT_GENERAL,
+            GXV_LAYOUT_SHADER_READ_ONLY, GX_STAGE_COMPUTE, GX_ACCESS_SHADER_WRITE,
+            GXV_STAGE_FRAGMENT_SHADER | GXV_STAGE_COLOR_ATTACHMENT_OUTPUT | GX_STAGE_COMPUTE, GXV_ACCESS_SHADER_READ);
+}
+#endif
+
 void rl_gxvk_copy(void *user, const rlfl_copy *c)
 {
     rl_gxvk *g = user;
     pthread_mutex_lock(&g->lock);
+    if (!batch_ok(g))
+        goto out;
     gxv_rect2d r;
     clamp_rect(&r, c->src[0], c->src[1], c->src[2], c->src[3]);
     if (!c->to_texture && g->bbox_active) {
@@ -1804,10 +2050,20 @@ void rl_gxvk_copy(void *user, const rlfl_copy *c)
     unsigned bottom = write_ram && !(c->clamp & 2) && (uint32_t)r.y + r.height < RL_GXVK_EFB_H;
     gxv_rect2d area = { r.x, r.y - (int32_t)top, r.width, r.height + top + bottom };
 #if defined(__linux__)
+    bool plane = write_ram && g->copy_epoch && prepare_plane(g, c, &r);
     gx_snapshot *s = write_ram ? reserve_copy(g, c, &r, top, bottom) : NULL;
+    if (plane && !s) {
+        retire_plane(g);
+        plane = false;
+    }
 #endif
-    if (!begin(g))
+    if (!begin(g)) {
+#if defined(__linux__)
+        if (plane)
+            retire_plane(g);
+#endif
         goto out;
+    }
 #if defined(__linux__)
     if (s) {
         pass_end(g);
@@ -1821,12 +2077,21 @@ void rl_gxvk_copy(void *user, const rlfl_copy *c)
                                    .dstAccessMask = GXV_ACCESS_HOST_READ };
         g->d->vkCmdPipelineBarrier(g->cmd_draw, GXV_STAGE_TRANSFER, GXV_STAGE_HOST | GXV_STAGE_FRAGMENT_SHADER |
                                    GXV_STAGE_COLOR_ATTACHMENT_OUTPUT | GX_STAGE_COMPUTE, 0, 1, &mb, 0, NULL, 0, NULL);
+        if (plane)
+            record_plane(g, &r, c);
         record_clear(g, &r, c->pixel_format, c->clear_color, c->clear_alpha, c->clear_z, c->clear_rgba, c->clear_zvalue);
         s->pending = rl_wstamp_defer(g->mem.stamps, RL_GC_MEM1_CACHED + c->dest, s->span, land_copy, s);
-        if (!s->pending && flush(g)) {
-            rl_vkdev_buf_invalidate(g->d, &s->buf);
-            gx_texture_copy(g->mem, &s->src);
+        if (plane && s->pending) {
+            uint64_t generation = rl_wstamp_arm(g->mem.stamps, RL_GC_MEM1_CACHED + c->dest, s->span);
+            g->view_key = (rlfl_view_key_v1){ g->copy_epoch, generation, c->dest, (uint32_t)s->span,
+                                              g->plane.w, g->plane.h, c->stride, c->format };
+            ++g->view_serial;
+            g->view_live = true;
+        } else if (plane) {
+            retire_plane(g);
         }
+        if (!s->pending && flush(g))
+            stage_copy(g, &s->buf, &s->src, g->mem, &g->sync_rows);
         goto out;
     }
 #endif
@@ -1835,32 +2100,30 @@ void rl_gxvk_copy(void *user, const rlfl_copy *c)
     record_clear(g, &r, c->pixel_format, c->clear_color, c->clear_alpha, c->clear_z, c->clear_rgba, c->clear_zvalue);
     if ((!xfb && !write_ram) || !flush(g))
         goto out;
-    rl_vkdev_buf_invalidate(g->d, &g->rb);
     if (write_ram) {
         const uint8_t *words = g->rb.map;
         if (c->depth)
             words += (size_t)RL_GXVK_EFB_W * RL_GXVK_EFB_H * 4;
         gx_source src = { words, r.width, r.height, top, bottom, c };
-        if (c->to_texture) {
-            gx_texture_copy(g->mem, &src);
-        } else if (g->disable_copy_filter) {
+        rlfl_copy center;
+        if (!c->to_texture && g->disable_copy_filter) {
             /* Preserve the gain even for non-normalized guest coefficients. */
-            rlfl_copy center = *c;
+            center = *c;
             center.filter[1] += c->filter[0] + c->filter[2];
             center.filter[0] = center.filter[2] = 0;
             src.copy = &center;
-            gx_display_copy(g->mem, &src);
-        } else {
-            gx_display_copy(g->mem, &src);
         }
+        if (!stage_copy(g, &g->rb, &src, g->mem, &g->sync_rows))
+            goto out;
     }
     if (!xfb || (g->mem.bytes && !g->raw_capture))
         goto out;
-    if (!frame_size(g, r.width, r.height))
+    if (!frame_size(g, r.width, r.height) || rl_vkdev_read_begin(g->d, &g->rb) != RLVK_SUCCESS)
         goto out;
     for (size_t i = 0; i < (size_t)r.width * r.height; i++) {
         resolve_rgba(g, i + top * r.width, g->frame + 4 * i);
     }
+    rl_vkdev_read_end();
     g->fno = c->frame ? c->frame : g->fno + 1;
     dump_frame(g, g->fno);
     tex_trim(g);
@@ -1876,10 +2139,9 @@ bool rl_gxvk_read_efb(rl_gxvk *g, uint32_t x, uint32_t y, uint32_t w, uint32_t h
     bool good = r.width && r.height && begin(g);
     if (good) {
         record_readback(g, &r, depth != NULL);
-        good = flush(g);
+        good = flush(g) && rl_vkdev_read_begin(g->d, &g->rb) == RLVK_SUCCESS;
     }
     if (good) {
-        rl_vkdev_buf_invalidate(g->d, &g->rb);
         const uint8_t *m = g->rb.map;
         for (size_t i = 0; i < (size_t)r.width * r.height; i++) {
             uint32_t word;
@@ -1891,6 +2153,7 @@ bool rl_gxvk_read_efb(rl_gxvk *g, uint32_t x, uint32_t y, uint32_t w, uint32_t h
                 depth[i] = (float)(word & 0xFFFFFF) / 16777215.0f;
             }
         }
+        rl_vkdev_read_end();
     }
     pthread_mutex_unlock(&g->lock);
     return good;
@@ -1952,9 +2215,8 @@ uint16_t rl_gxvk_pe_read(void *user, uint32_t offset)
     if (offset < 0x18) {
         rl_gxvk *vk = user;
         pthread_mutex_lock(&vk->lock);
-        uint16_t result = 0;
-        if (!vk->bbox_active || !vk->feedback_dirty || flush(vk))
-            result = (uint16_t)((const uint32_t *)vk->feedback_host.map)[(offset - 0x10) / 2];
+        const uint32_t *words = feedback_words(vk, vk->bbox_active);
+        uint16_t result = words ? (uint16_t)words[(offset - 0x10) / 2] : 0;
         if (vk->bbox_active) {
             vk->bbox_active = false;
             vk->have_last_regs = false;
@@ -1971,8 +2233,8 @@ uint16_t rl_gxvk_pe_read(void *user, uint32_t offset)
     rl_gxvk *g = user;
     pthread_mutex_lock(&g->lock);
     uint32_t value = 0;
-    if (!g->feedback_dirty || flush(g)) {
-        const uint32_t *words = g->feedback_host.map;
+    const uint32_t *words = feedback_words(g, true);
+    if (words) {
         uint32_t index = 4 + 2 * ((offset - 0x18) / 4);
         value = index == 14 ? words[index] : (words[index] >> 2) | (words[index + 1] << 30);
     }
@@ -2030,46 +2292,18 @@ static bool clear_setup(rl_gxvk *g)
                                              .pPushConstantRanges = &pr };
     if (!ok(d->vkCreatePipelineLayout(d->device, &pli, NULL, &g->clear_layout), "vkCreatePipelineLayout"))
         return false;
-    rlvk_handle sm = shader(g, rl_gxvk_spv_efb_clear, sizeof rl_gxvk_spv_efb_clear / 4);
-    if (!sm)
-        return false;
-    rlvk_compute_pipeline_create_info ci = {
-        .sType = RLVK_ST_COMPUTE_PIPELINE_CREATE_INFO,
-        .stage = { .sType = RLVK_ST_PIPELINE_SHADER_STAGE_CREATE_INFO,
-                   .stage = RLVK_SHADER_STAGE_COMPUTE_BIT,
-                   .module = sm,
-                   .pName = "main" },
-        .layout = g->clear_layout,
-        .basePipelineIndex = -1,
-    };
-    bool good = ok(d->vkCreateComputePipelines(d->device, 0, 1, &ci, NULL, &g->clear_pipe), "vkCreateComputePipelines");
-    d->vkDestroyShaderModule(d->device, sm, NULL);
-    if (!good)
+    if (!efb_pipeline(g, rl_gxvk_spv_efb_clear, sizeof rl_gxvk_spv_efb_clear / 4, &g->clear_pipe))
         return false;
     /* A pool of its own: the draws' pool is reset every batch. */
-    rlvk_descriptor_pool_size ps = { RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 2 };
+    rlvk_descriptor_pool_size ps = { RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 4 };
     rlvk_descriptor_pool_create_info dpi = {
-        .sType = RLVK_ST_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 1, .poolSizeCount = 1, .pPoolSizes = &ps
+        .sType = RLVK_ST_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 2, .poolSizeCount = 1, .pPoolSizes = &ps
     };
     if (!ok(d->vkCreateDescriptorPool(d->device, &dpi, NULL, &g->clear_pool), "vkCreateDescriptorPool"))
         return false;
-    rlvk_descriptor_set_allocate_info ai = { .sType = RLVK_ST_DESCRIPTOR_SET_ALLOCATE_INFO,
-                                             .descriptorPool = g->clear_pool,
-                                             .descriptorSetCount = 1,
-                                             .pSetLayouts = &g->clear_dsl };
-    if (!ok(d->vkAllocateDescriptorSets(d->device, &ai, &g->clear_set), "vkAllocateDescriptorSets"))
+    if (!efb_set(g, &g->clear_set))
         return false;
-    rlvk_descriptor_image_info im[2] = { { 0, g->efb_view[0], RLVK_IMAGE_LAYOUT_GENERAL },
-                                         { 0, g->efb_view[1], RLVK_IMAGE_LAYOUT_GENERAL } };
-    rlvk_write_descriptor_set w[2];
-    for (uint32_t k = 0; k < 2; k++)
-        w[k] = (rlvk_write_descriptor_set) { .sType = RLVK_ST_WRITE_DESCRIPTOR_SET,
-                                             .dstSet = g->clear_set,
-                                             .dstBinding = k,
-                                             .descriptorCount = 1,
-                                             .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
-                                             .pImageInfo = &im[k] };
-    d->vkUpdateDescriptorSets(d->device, 2, w, 0, NULL);
+    efb_bind(g, g->clear_set, g->efb_view[1]);
     return true;
 }
 
@@ -2233,8 +2467,9 @@ static bool setup(rl_gxvk *g)
 
 rl_gxvk *rl_gxvk_create(void)
 {
+    rl_vkdev_reap();
     const rlvk_dev *d = rl_vkdev();
-    if (!d)
+    if (!d || rl_vkdev_lost())
         return NULL;
     rl_gxvk *g = calloc(1, sizeof *g);
     if (!g)
@@ -2253,17 +2488,46 @@ rl_gxvk *rl_gxvk_create(void)
     return g;
 }
 
+static void destroy_retired(rlvk_retired *entry);
+
 void rl_gxvk_destroy(rl_gxvk *g)
 {
     if (!g)
         return;
+    rl_vkdev_reap();
     const rlvk_dev *d = g->d;
+    if (g->recording)
+        flush(g);
+    rlvk_result idle = rl_vkdev_wait_idle(d);
+    ok(idle, "vkDeviceWaitIdle");
+    /* Vulkan treats DEVICE_LOST as success only for determining whether
+     * resources are in use, not for reading back data or recycling them.
+     * Other errors establish nothing: try our own fence, if still pending. */
+    if (idle != RLVK_SUCCESS && !rl_vkdev_lost() && g->fence_pending) {
+        idle = rl_vkdev_result(d->checked_WaitForFences(d->device, 1, &g->fence, 1, UINT64_MAX));
+        ok(idle, "vkWaitForFences during teardown");
+    }
+    if (idle == RLVK_SUCCESS || rl_vkdev_lost())
+        g->fence_pending = false;
 #if defined(__linux__)
     finish_copies(g);
 #endif
-    if (g->recording)
-        flush(g);
-    rl_vkdev_wait_idle(d);
+    if (g->fence_pending) {
+        rl_log(RL_LOG_ERROR, "gc-gx", "Vulkan completion is unknown; deferring destruction to the device reaper");
+        rl_vkdev_retire(&g->retired, destroy_retired);
+        return;
+    }
+    destroy_retired(&g->retired);
+}
+
+static void destroy_retired(rlvk_retired *entry)
+{
+    rl_gxvk *g = (rl_gxvk *)entry;
+    const rlvk_dev *d = g->d;
+#if defined(__linux__)
+    g->fence_pending = false;
+    finish_copies(g); /* Already stopped; free any snapshots that were still in flight. */
+#endif
     for (size_t i = 0; i < g->cappipe; i++)
         if (g->pipes[i].pipe)
             d->vkDestroyPipeline(d->device, g->pipes[i].pipe, NULL);
@@ -2287,6 +2551,8 @@ void rl_gxvk_destroy(rl_gxvk *g)
     if (g->cpool)
         d->vkDestroyCommandPool(d->device, g->cpool, NULL);
     arena_free(d, &g->sets);
+    if (g->copy_pipe)
+        d->vkDestroyPipeline(d->device, g->copy_pipe, NULL);
     if (g->clear_pipe)
         d->vkDestroyPipeline(d->device, g->clear_pipe, NULL);
     if (g->clear_pool)
@@ -2309,6 +2575,8 @@ void rl_gxvk_destroy(rl_gxvk *g)
         for (int k = 0; k < 2; k++)
             image_free(g, &g->efb[k], &g->efb_mem[k], &g->efb_view[k]);
     }
+    free(g->sync_rows.data);
+    free(g->worker_rows.data);
     free(g->frame);
     free(g->last_regs);
     pthread_mutex_destroy(&g->lock);

@@ -314,7 +314,7 @@ static rlvk_result empty_submit(uint32_t nwait, const rlvk_handle *wait, rlvk_ha
                             .pWaitDstStageMask = stages,
                             .signalSemaphoreCount = signal ? 1u : 0u,
                             .pSignalSemaphores = &signal };
-    return V.d->vkQueueSubmit(V.d->queue, 1, &si, fence);
+    return rl_vkdev_result(V.d->checked_QueueSubmit(V.d->queue, 1, &si, fence));
 }
 
 static rlvk_result RLVK_CALL v_acquire(rlvk_handle device, rlvk_handle sc, uint64_t timeout, rlvk_handle sem,

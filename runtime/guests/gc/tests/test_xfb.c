@@ -30,7 +30,7 @@ TEST(gx_half_tiles_average_before_packing_and_repeat_the_last_row)
         c.pixel_format = z ? 3 : 0;
         uint8_t out[128];
         memset(out, 0xcd, sizeof out);
-        gx_texture_copy((gx_memory){out, sizeof out, NULL, NULL, 0}, &s);
+        gx_texture_copy((gx_memory){out, sizeof out, NULL, NULL, 0, NULL}, &s);
         for (unsigned y = 0; y < 4; y++) {
             for (unsigned x = 0; x < 16; x++) {
                 unsigned p[3] = {0};
@@ -65,7 +65,7 @@ TEST(gx_full_tiles_match_filtered_rows_including_partial_height)
         c.pixel_format = z ? 3 : 1;
         uint8_t out[144];
         memset(out, 0xcd, sizeof out);
-        gx_texture_copy((gx_memory){out, sizeof out, NULL, NULL, 0}, &s);
+        gx_texture_copy((gx_memory){out, sizeof out, NULL, NULL, 0, NULL}, &s);
         for (unsigned y = 0; y < 8; y++) {
             uint8_t p[8][4];
             gx_filter_row(&s, y, p);

@@ -673,7 +673,9 @@ static void save(replay *r, dslot *s, const rl_trigger_hit *hit)
         VkBufferCopy c = { .srcOffset = at, .dstOffset = 0, .size = n };
         VK(vkCmdCopyBuffer)(g.cb, s->buf, st.buf, 1, &c);
         nvn_vk_barrier(g.cb);
-        ok = nvn_vk_flush(r) && fwrite(st.map, 1, n, f) == n;
+        uint8_t *part = nvn_vk_flush(r) ? nvn_vk_snapshot(st.map, n) : NULL;
+        ok = part && fwrite(part, 1, n, f) == n;
+        free(part);
     }
     if (f)
         ok &= fclose(f) == 0;
@@ -780,7 +782,8 @@ void nvn_diff_presented(replay *r, uint64_t frame)
     if (df.look_recorded) {
         df.look_recorded = false;
         uint32_t k = (uint32_t)(frame % 2);
-        memcpy(df.pic[k], df.look_buf.map, (size_t)NVN_DIFF_W * NVN_DIFF_H * 4);
+        if (!nvn_vk_read_bytes(df.pic[k], df.look_buf.map, (size_t)NVN_DIFF_W * NVN_DIFF_H * 4))
+            return;
         df.pic_frame[k] = frame;
         uint32_t o = k ^ 1u;
         if (df.zband && df.pic_frame[o] + 1 == frame) {

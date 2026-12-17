@@ -366,7 +366,9 @@ static bool save_png(replay *r, const fimg *img, uint32_t rows, const char *path
     VkBufferImageCopy bic = { .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, .imageExtent = { img->w, rows, 1 } };
     VK(vkCmdCopyImageToBuffer)(g.cb, img->image, VK_IMAGE_LAYOUT_GENERAL, s.buf, 1, &bic);
     nvn_vk_barrier(g.cb);
-    bool ok = nvn_vk_flush(r) && rl_png_write_rgb(path, img->w, rows, s.map, (size_t)img->w * 4, false);
+    uint8_t *pixels = nvn_vk_flush(r) ? nvn_vk_snapshot(s.map, bytes) : NULL;
+    bool ok = pixels && rl_png_write_rgb(path, img->w, rows, pixels, (size_t)img->w * 4, false);
+    free(pixels);
     nvn_vk_staging_free(&s);
     return ok;
 }
@@ -444,7 +446,10 @@ void nvn_flash_presented(replay *r, uint64_t frame)
     if (!nvn_vk_flush(r))
         return;
     uint8_t sig[RL_JUMP_SIG];
-    rl_jump_sig_rgba(fl.sig_buf.map, RL_JUMP_SIG_W, RL_JUMP_SIG_H, (size_t)RL_JUMP_SIG_W * 4, false, sig);
+    uint8_t samples[RL_JUMP_SIG * 4];
+    if (!nvn_vk_read_bytes(samples, fl.sig_buf.map, sizeof samples))
+        return;
+    rl_jump_sig_rgba(samples, RL_JUMP_SIG_W, RL_JUMP_SIG_H, (size_t)RL_JUMP_SIG_W * 4, false, sig);
     {
         /* A burst of strong green or magenta (both color differences low, or both high) over 2% of the points more
          * than the present before: logged and saved even when it lasts several presents, which the neighbour rule

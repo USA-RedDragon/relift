@@ -26,12 +26,13 @@ typedef int32_t rlvk_result;
 typedef uint32_t rlvk_flags;
 typedef uint64_t rlvk_size;
 
-/** @brief VkResult values post.c tells apart. */
+/** @brief VkResult values the runtime tells apart. */
 enum {
     RLVK_SUCCESS = 0,
     RLVK_NOT_READY = 1,
     RLVK_TIMEOUT = 2,
     RLVK_INCOMPLETE = 5,
+    RLVK_ERROR_DEVICE_LOST = -4,
     RLVK_ERROR_EXTENSION_NOT_PRESENT = -7,
     RLVK_ERROR_SURFACE_LOST_KHR = -1000000000,
     RLVK_SUBOPTIMAL_KHR = 1000001003,
@@ -736,12 +737,9 @@ typedef struct rlvk_semaphore_create_info {
     X(vkCmdPipelineBarrier, void,                                                                                   \
       (rlvk_handle, rlvk_flags, rlvk_flags, rlvk_flags, uint32_t, const rlvk_memory_barrier *, uint32_t,           \
        const void *, uint32_t, const void *))                                                                       \
-    X(vkQueueSubmit, rlvk_result, (rlvk_handle, uint32_t, const rlvk_submit_info *, rlvk_handle))                   \
     X(vkCreateFence, rlvk_result, (rlvk_handle, const rlvk_fence_create_info *, const void *, rlvk_handle *))       \
     X(vkDestroyFence, void, (rlvk_handle, rlvk_handle, const void *))                                               \
-    X(vkWaitForFences, rlvk_result, (rlvk_handle, uint32_t, const rlvk_handle *, uint32_t, uint64_t))               \
     X(vkResetFences, rlvk_result, (rlvk_handle, uint32_t, const rlvk_handle *))                                   \
-    X(vkDeviceWaitIdle, rlvk_result, (rlvk_handle))                                                                 \
     X(vkCreateImage, rlvk_result, (rlvk_handle, const rlvk_image_create_info *, const void *, rlvk_handle *))       \
     X(vkDestroyImage, void, (rlvk_handle, rlvk_handle, const void *))                                               \
     X(vkGetImageMemoryRequirements, void, (rlvk_handle, rlvk_handle, rlvk_memory_requirements *))                   \

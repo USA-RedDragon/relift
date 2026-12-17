@@ -7,6 +7,7 @@
 #include "driver_cache.h"
 #include "gpu_driver.h"
 #include "vkacct.h"
+#include "vkdev.h"
 
 #include <relift/settings.h>
 
@@ -268,9 +269,12 @@ static void *real_vulkan_gipa(void)
     return rl_hostlib_sym(lib, "vkGetInstanceProcAddr");
 }
 
-/* Every Vulkan entry point relift calls, on every host (the linked loader too), comes from here: dev builds hand out
- * the object accounting's wrapper (vkacct.h), which counts creations by call site on every device. */
-void *rl_hostlib_vulkan_gipa(void) { return rl_vkacct_wrap_gipa(real_vulkan_gipa()); }
+/* Keep object accounting inside the checked loader. In particular, the
+ * public proc address must still be the singleton's checked trampoline. */
+void *rl_hostlib_vulkan_gipa(void)
+{
+    return rl_vkdev_wrap_loader(rl_vkacct_wrap_gipa(real_vulkan_gipa()));
+}
 
 #if defined(__ANDROID__)
 #include <vulkan/vulkan.h>

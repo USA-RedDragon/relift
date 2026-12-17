@@ -28,7 +28,7 @@ RL_RUNTIME_API void *rl_hostlib_sym(void *lib, const char *name);
 #define RL_VULKAN_LIBRARY_ENV "RELIFT_VULKAN_LIBRARY"
 
 /**
- * @brief The host Vulkan loader's vkGetInstanceProcAddr, or NULL when no
+ * @brief The checked host Vulkan vkGetInstanceProcAddr, or NULL when no
  * loader is installed. On Android, in a build with libadrenotools
  * (RL_ADRENOTOOLS), video.gpu_driver may name an installed driver package
  * (gpu_driver.h): the first call that sees one loads it once, through a
@@ -41,6 +41,8 @@ RL_RUNTIME_API void *rl_hostlib_sym(void *lib, const char *name);
  * Windows). The library stays loaded.
  */
 RL_RUNTIME_API void *rl_hostlib_vulkan_gipa(void);
+/** @brief Loader bootstrap: consumes the native resolver and returns only the checked resolver. */
+void *rl_vkdev_wrap_loader(void *raw);
 
 /** @brief The driver rl_hostlib_vulkan_gipa loaded: "system", the package name, or NULL before the first call. */
 RL_RUNTIME_API const char *rl_hostlib_gpu_driver_loaded(void);

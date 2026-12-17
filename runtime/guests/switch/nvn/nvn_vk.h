@@ -1258,6 +1258,10 @@ void nvn_vk_demoted_stats(uint64_t *images, uint64_t *bytes);
 bool nvn_vk_staging_new(staging *s, uint64_t size);
 /** @brief A staging buffer the CPU reads after the device writes it: host-cached memory where the device has it. */
 bool nvn_vk_readback_new(staging *s, uint64_t size);
+/** @brief Copy completed coherent device bytes to private CPU storage. Never pass a faultable guest destination. */
+bool nvn_vk_read_bytes(void *dst, const void *map, size_t size);
+/** @brief Owned snapshot of completed coherent device bytes, NULL on loss or allocation failure. */
+void *nvn_vk_snapshot(const void *map, size_t size);
 /**
  * @brief A staging buffer the CPU writes and the device reads, made apart from the staging pool: in device-local
  * memory the host maps where the device has a large one (resizable BAR), else as nvn_vk_staging_new. The upload arena

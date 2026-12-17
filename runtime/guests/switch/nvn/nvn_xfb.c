@@ -317,9 +317,12 @@ static int stop(replay *r, uint64_t control)
         return RL_OK;
     }
     rc = settle(r);
+    uint32_t counters[NVN_XFB_BUFFERS];
+    if (rc == RL_OK && !nvn_vk_read_bytes(counters, st->xfb.counters.map, sizeof counters))
+        return nvn_vk_stop(r, "transform feedback counters unavailable");
     for (uint32_t i = 0; rc == RL_OK && i < NVN_XFB_BUFFERS; i++) {
         if ((rc = control_word(r, control, 1 + i, &at)) == RL_OK)
-            put_word(r, at, rl_ld32(st->xfb.counters.map, 4u * i));
+            put_word(r, at, counters[i]);
     }
     return rc;
 }
@@ -565,8 +568,13 @@ static bool pack_tracked(replay *r, const nvn_xfb_draw *x, uint32_t count[NVN_XF
             segs[i] = malloc(sizeof *segs[i] * runs * verts);
         ok = ok && one[i] && (!runs || !verts || segs[i]);
     }
-    if (ok)
-        nvn_xfb_pack(m, st->xfb.scratch.map, x->slots, one, room, got);
+    if (ok) {
+        void *scratch = nvn_vk_snapshot(st->xfb.scratch.map, st->xfb.scratch.size);
+        ok = scratch != NULL;
+        if (ok)
+            nvn_xfb_pack(m, scratch, x->slots, one, room, got);
+        free(scratch);
+    }
     for (uint32_t i = 0; ok && i < NVN_XFB_BUFFERS; i++) {
         uint32_t stride = m->xfb_stride[i], n = 0;
         uint64_t base = nvn_gpu_guest(st->xfb.addr[i]) + count[i];
@@ -619,13 +627,19 @@ int nvn_xfb_draw_finish(replay *r, const nvn_xfb_draw *x)
         return rc;
     uint8_t *dst[NVN_XFB_BUFFERS] = { NULL };
     uint32_t count[NVN_XFB_BUFFERS], before[NVN_XFB_BUFFERS];
+    if (!nvn_vk_read_bytes(before, st->xfb.counters.map, sizeof before))
+        return nvn_vk_stop(r, "transform feedback counters unavailable");
     for (uint32_t i = 0; i < NVN_XFB_BUFFERS; i++) {
-        count[i] = before[i] = rl_ld32(st->xfb.counters.map, 4u * i);
+        count[i] = before[i];
         if (x->mem->xfb_mask & 1u << i)
             dst[i] = r->mem + nvn_gpu_guest(st->xfb.addr[i]);
     }
     if (!nvn_replay_writes_on()) {
-        nvn_xfb_pack(x->mem, st->xfb.scratch.map, x->slots, dst, st->xfb.size, count);
+        void *scratch = nvn_vk_snapshot(st->xfb.scratch.map, st->xfb.scratch.size);
+        if (!scratch)
+            return nvn_vk_stop(r, "transform feedback records unavailable");
+        nvn_xfb_pack(x->mem, scratch, x->slots, dst, st->xfb.size, count);
+        free(scratch);
         for (uint32_t i = 0; i < NVN_XFB_BUFFERS; i++)
             if (dst[i] && count[i] > before[i])
                 nvn_wrote(r->mem, nvn_gpu_guest(st->xfb.addr[i]) + before[i], count[i] - before[i]);

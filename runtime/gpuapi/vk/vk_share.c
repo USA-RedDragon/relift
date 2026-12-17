@@ -235,7 +235,7 @@ static const rlvk_dev *core_for_sharing(void)
     const rlvk_dev *d = rl_vkdev();
     void *gipa;
     memcpy(&gipa, &vkf.gipa, sizeof gipa);
-    if (!d || !g_hook_ran || (void *)(uintptr_t)d->gipa != gipa)
+    if (!d || !g_hook_ran || !rl_vkdev_same_loader(gipa))
         return NULL;
     return d;
 }
@@ -522,5 +522,5 @@ VkResult VKAPI_PTR vkf_share_device_wait_idle(VkDevice dev)
     (void)dev;
     const rlvk_dev *d = rl_vkdev();
     PFN_vkQueueWaitIdle wait = (PFN_vkQueueWaitIdle)(uintptr_t)d->gipa(d->instance, "vkQueueWaitIdle");
-    return wait((VkQueue)(uintptr_t)d->guest_queue);
+    return rl_vkdev_result(wait((VkQueue)(uintptr_t)d->guest_queue));
 }

@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "tests/texture_views.rs"]
+mod texture_views;
+
 /// Frame 1 of devkitPro's neheGX lesson 8 as its CPU wrote the gather pipe.
 const LESSON8: &[u8] = include_bytes!("../../flipper/src/testdata/lesson08-frame1.fifo");
 
@@ -97,6 +100,31 @@ fn cpu_efb_access_sees_complete_bp_writes_without_a_draw() {
 }
 
 #[test]
+fn empty_display_lists_still_require_a_valid_ram_address_without_views() {
+    let mem1 = [0u8; 64];
+    let mem2 = [0u8; 64];
+    // SAFETY: both banks remain live until the front end is freed.
+    unsafe {
+        let g = rlfl_new(mem1.as_ptr(), mem1.len(), std::ptr::null());
+        assert!(!g.is_null());
+        let call = |addr: u32| {
+            let mut packet = [0u8; 9];
+            packet[0] = 0x40;
+            packet[1..5].copy_from_slice(&addr.to_be_bytes());
+            rlfl_write(g, packet.as_ptr(), packet.len())
+        };
+        assert_eq!(call(0x8000_0020), 0, "inside MEM1");
+        assert_eq!(call(0x8000_0040), 0, "exactly at MEM1 end");
+        assert_eq!(call(0x8000_0060), -1, "past MEM1 end");
+        assert_eq!(call(0x9000_0000), -1, "unbound MEM2");
+        assert_eq!(rlfl_set_mem2(g, mem2.as_ptr(), mem2.len()), 0);
+        assert_eq!(call(0x9000_0040), 0, "exactly at MEM2 end");
+        assert_eq!(call(0x9000_0060), -1, "past MEM2 end");
+        rlfl_free(g);
+    }
+}
+
+#[test]
 fn a_wii_front_end_reads_display_lists_from_mem2() {
     unsafe extern "C" fn finish(user: *mut c_void) {
         // SAFETY: the test supplies a live counter through the sink.
@@ -184,6 +212,59 @@ fn a_sink_can_rewrite_either_ram_bank_before_the_next_list_read() {
             assert_eq!(writer.finishes, 2);
             rlfl_free(g);
         }
+    }
+}
+
+#[test]
+fn rebinding_mem2_invalidates_stamped_texture_bytes() {
+    unsafe extern "C" fn clean_stamp(_: *mut c_void, _: u32, _: u32) -> u64 {
+        0 // A different untouched mapping may start at the same stamp.
+    }
+
+    // Move the existing RGB565 fixture's IMAGE3 address from MEM1 to MEM2.
+    let mut fifo = LESSON8.to_vec();
+    let at = fifo
+        .windows(5)
+        .position(|bytes| bytes == [0x61, 0x94, 0x00, 0x0e, 0x86])
+        .expect("the fixture programs map 0's image address");
+    fifo[at + 2] = 0x80; // IMAGE3 units of 32 bytes: 0x800000 << 5 = MEM2.
+    let tex = 0xe86 << 5;
+    let size = tex + 128 * 128 * 2;
+    let mut bank = vec![0; size];
+    let mut replacement = vec![0; size];
+    bank[tex..].as_chunks_mut::<2>().0.fill([0xf8, 0x00]); // Red.
+    replacement[tex..].as_chunks_mut::<2>().0.fill([0x00, 0x1f]); // Blue.
+    let seen = std::cell::UnsafeCell::new(Seen::default());
+    let sink = RlflSink {
+        user: seen.get().cast(),
+        draw: Some(on_draw),
+        copy: None,
+        finish: None,
+        token: None,
+        feedback: None,
+    };
+    let bindings = [
+        (bank.as_ptr(), size, [255, 0, 0, 255]),
+        (replacement.as_ptr(), size, [0, 0, 255, 255]),
+        (std::ptr::null(), 0, [0, 0, 0, 255]),
+        (replacement.as_ptr(), size, [0, 0, 255, 255]),
+        // Same pointer, but the new length no longer contains the image.
+        (replacement.as_ptr(), tex, [0, 0, 0, 255]),
+    ];
+    // SAFETY: both allocations, the FIFO and the sink outlive the frontend.
+    unsafe {
+        let g = rlfl_new(std::ptr::null(), 0, &sink);
+        assert_eq!(
+            rlfl_set_stamps(g, Some(clean_stamp), std::ptr::null_mut()),
+            0
+        );
+        for (ptr, len, expected) in bindings {
+            assert_eq!(rlfl_set_mem2(g, ptr, len), 0);
+            assert_eq!(rlfl_write(g, fifo.as_ptr(), fifo.len()), 0);
+            let draw = (*seen.get()).draw.take().expect("one legacy draw");
+            assert_eq!(draw.9.to_ne_bytes(), expected);
+        }
+        rlfl_free(g);
     }
 }
 
@@ -318,6 +399,8 @@ fn the_structs_have_the_headers_layout() {
     // C runner (tests/c/rlfl_run.c) asserts the same numbers.
     // rlfl_map 40 bytes; rlfl_draw: vertices at 48, regs at 64, maps at 80.
     assert_eq!(size_of::<RlflMap>(), 40);
+    assert_eq!(size_of::<RlflDraw>(), 440);
+    assert_eq!(size_of::<RlflSink>(), 48);
     assert_eq!(offset_of!(RlflMap, rgba), 24);
     assert_eq!(offset_of!(RlflDraw, prim), 40);
     assert_eq!(offset_of!(RlflDraw, vertices), 48);

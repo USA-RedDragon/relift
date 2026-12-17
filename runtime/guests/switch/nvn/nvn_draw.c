@@ -42,6 +42,7 @@
 #include "nvn_crumb.h"
 #include "nvn_gs_table.h"
 #include "nvn_module.h"
+#include "vkdev.h"
 #include "nvn_pipe.h"
 #include <relift/progconst.h>
 #include "gpumem.h"
@@ -941,14 +942,15 @@ static bool mesh_layouts(void)
 /** @brief Reads what the draws of the batch that just finished left in their status words: a mesh buffer that overflowed. */
 static void mesh_flushed(uint32_t slot)
 {
-    const uint32_t *w = (const uint32_t *)(const void *)d.mstatus_of[slot].map;
     uint32_t n = slot == d.slot ? d.mstatus_n : d.mstatus_n_of[slot];
+    uint32_t *w = n && d.mstatus_of[slot].map ? nvn_vk_snapshot(d.mstatus_of[slot].map, (size_t)n * 16) : NULL;
     for (uint32_t i = 0; w && i < n; i++)
         if (w[4 * i + 2]) {
             rl_log(RL_LOG_ERROR, "nvn", "a mesh draw made %u mesh workgroups, more than the %llu MiB mesh buffer holds",
                    w[4 * i], (unsigned long long)(MESH_BUFFER_BYTES >> 20));
             d.moverflow = true;
         }
+    free(w);
     if (slot == d.slot)
         d.mstatus_n = 0;
     else
@@ -6123,6 +6125,8 @@ static void trace_ids_take(void)
         tid.any = false;
     }
     tid.at = g.presents;
+    if (rl_vkdev_read_begin(NULL, NULL) != RLVK_SUCCESS)
+        return;
     uint32_t *b = (uint32_t *)(void *)d.tbuf.map + TRACE_IDS_AT;
     for (uint32_t i = 0; i < TRACE_IDS_WORDS; i++) {
         uint32_t w = b[i];
@@ -6134,6 +6138,7 @@ static void trace_ids_take(void)
         tid.fresh[i] |= w & ~tid.run[i];
         tid.run[i] |= w;
     }
+    rl_vkdev_read_end();
 }
 
 /** @brief A word name for a trace source or destination: R<n>, UR<n> or c<bank>[0x<offset>]. */
@@ -6162,10 +6167,14 @@ static void trace_report(const replay *r, const char *key, uint32_t stage, uint3
     trace_ids_take();
     if (trace_ids_only())
         return;
-    const uint32_t *t = (const uint32_t *)(const void *)d.tbuf.map + stage * TRACE_STAGE_WORDS;
     if (words < stage * TRACE_STAGE_WORDS + 32u)
         return;
     words -= stage * TRACE_STAGE_WORDS;
+    if (words > TRACE_STAGE_WORDS)
+        words = TRACE_STAGE_WORDS;
+    uint32_t *t = nvn_vk_snapshot(d.tbuf.map + 4ull * stage * TRACE_STAGE_WORDS, 4ull * words);
+    if (!t)
+        return;
     uint32_t slots = (words - 16u) / 16u - 1u, shown = 0, first = UINT32_MAX, first_seq = UINT32_MAX;
     for (uint32_t k = 0; k < slots; k++) {
         const uint32_t *s = t + 16 + 16 * k;
@@ -6175,6 +6184,7 @@ static void trace_report(const replay *r, const char *key, uint32_t stage, uint3
         }
     }
     if (first == UINT32_MAX) {
+        free(t);
         rl_log(RL_LOG_INFO, "gpu-trace", "present %llu command %llu program %.8s: no hits",
                (unsigned long long)d.cmd_present, (unsigned long long)d.cmd_index, key);
         return;
@@ -6232,6 +6242,7 @@ static void trace_report(const replay *r, const char *key, uint32_t stage, uint3
         }
         shown++;
     }
+    free(t);
 }
 
 const char *nvn_draw_last(void) { return last_text(); }

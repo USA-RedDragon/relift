@@ -2138,8 +2138,9 @@ static uint64_t vkt_vkDeviceWaitIdle(rl_ctx *restrict c, uint8_t *mem)
         return vkf_no_fn(&k, VKG_vkDeviceWaitIdle);
     vkf_queue_wait_enter(&k);
     VkResult r = fn(a0);
-    vkf_queue_wait_return(&k);
-    c->x[0] = (uint32_t)vkf_result(&k, VKG_vkDeviceWaitIdle, r);
+    r = vkf_result(&k, VKG_vkDeviceWaitIdle, r);
+    vkf_queue_wait_return(&k, r);
+    c->x[0] = (uint32_t)r;
     return vkf_end(&k);
 }
 
@@ -2396,8 +2397,9 @@ static uint64_t vkt_vkGetFenceStatus(rl_ctx *restrict c, uint8_t *mem)
     if (!fn)
         return vkf_no_fn(&k, VKG_vkGetFenceStatus);
     VkResult r = fn(a0, a1);
-    vkf_shadow_pull(&k);
-    c->x[0] = (uint32_t)vkf_result(&k, VKG_vkGetFenceStatus, r);
+    r = vkf_result(&k, VKG_vkGetFenceStatus, r);
+    vkf_status_return(&k, r);
+    c->x[0] = (uint32_t)r;
     return vkf_end(&k);
 }
 
@@ -2832,8 +2834,9 @@ static uint64_t vkt_vkQueueWaitIdle(rl_ctx *restrict c, uint8_t *mem)
         return vkf_no_fn(&k, VKG_vkQueueWaitIdle);
     vkf_queue_wait_enter(&k);
     VkResult r = fn(a0);
-    vkf_queue_wait_return(&k);
-    c->x[0] = (uint32_t)vkf_result(&k, VKG_vkQueueWaitIdle, r);
+    r = vkf_result(&k, VKG_vkQueueWaitIdle, r);
+    vkf_queue_wait_return(&k, r);
+    c->x[0] = (uint32_t)r;
     return vkf_end(&k);
 }
 
@@ -3106,8 +3109,9 @@ static uint64_t vkt_vkWaitForFences(rl_ctx *restrict c, uint8_t *mem)
         return vkf_no_fn(&k, VKG_vkWaitForFences);
     vkf_fences_wait_enter(&k);
     VkResult r = fn(a0, a1, a2, a3, a4);
-    vkf_wait_pull_return(&k);
-    c->x[0] = (uint32_t)vkf_result(&k, VKG_vkWaitForFences, r);
+    r = vkf_result(&k, VKG_vkWaitForFences, r);
+    vkf_wait_pull_return(&k, r);
+    c->x[0] = (uint32_t)r;
     return vkf_end(&k);
 }
 
@@ -3125,8 +3129,9 @@ static uint64_t vkt_vkWaitSemaphores(rl_ctx *restrict c, uint8_t *mem)
         return vkf_no_fn(&k, VKG_vkWaitSemaphores);
     vkf_semaphores_wait_enter(&k);
     VkResult r = fn(a0, a1, a2);
-    vkf_wait_pull_return(&k);
-    c->x[0] = (uint32_t)vkf_result(&k, VKG_vkWaitSemaphores, r);
+    r = vkf_result(&k, VKG_vkWaitSemaphores, r);
+    vkf_wait_pull_return(&k, r);
+    c->x[0] = (uint32_t)r;
     return vkf_end(&k);
 }
 

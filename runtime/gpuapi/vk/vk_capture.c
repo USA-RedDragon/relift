@@ -8,6 +8,7 @@
  * takes the capture does not wait for either.
  */
 #include "vkf.h"
+#include "vkdev.h"
 #include "hostio_win.h"
 #include "png.h"
 
@@ -82,6 +83,72 @@ static vkf_capture_job g_q[QUEUE_MAX];
 static uint32_t g_q_head, g_q_count, g_q_busy;
 static bool g_q_started;
 
+/* Intrusive list: failure to wait can itself be due to allocation failure.
+ * Detach under the lock; never run Vulkan or staging callbacks under it. */
+static vkf_capture_job *pending;
+static pthread_mutex_t pending_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void defer_job(const vkf_capture_job *job)
+{
+    vkf_capture_job *node = job->deferred;
+    if (!node)
+        return; /* Swap owns a fixed slot and checks cap_busy after flush. */
+    *node = *job;
+    pthread_mutex_lock(&pending_lock);
+    node->deferred = pending;
+    pending = node;
+    pthread_mutex_unlock(&pending_lock);
+}
+
+static void retry_jobs(void)
+{
+    pthread_mutex_lock(&pending_lock);
+    vkf_capture_job *list = pending;
+    pending = NULL;
+    pthread_mutex_unlock(&pending_lock);
+    while (list) {
+        vkf_capture_job job = *list;
+        job.deferred = list;
+        list = list->deferred;
+        if (job.poll(job.arg))
+            job.done(job.arg);
+        else
+            defer_job(&job);
+    }
+}
+
+/* Both the worker and synchronous fallback must drop a failed copy. A
+ * cropped NVN surface need not own the last row's trailing stride bytes. */
+static void write_job(const vkf_capture_job *job)
+{
+    uint8_t *copy = NULL;
+    const uint8_t *px = job->px;
+    size_t stride = job->stride;
+    retry_jobs();
+    if (job->ready && !job->ready(job->arg)) {
+        defer_job(job);
+        return;
+    }
+    if (job->shared) {
+        size_t row = (size_t)job->w * 4;
+        if (!row || row > stride || job->h > SIZE_MAX / row)
+            goto done;
+        copy = malloc(row * job->h);
+        if (!copy || rl_vkdev_read_begin(NULL, NULL) != RLVK_SUCCESS)
+            goto done;
+        for (uint32_t y = 0; y < job->h; y++)
+            memcpy(copy + y * row, px + y * stride, row);
+        rl_vkdev_read_end();
+        px = copy;
+        stride = row;
+    }
+    vkf_capture_write(job->frame, job->guest_ns, job->w, job->h, px, stride, job->bgra);
+done:
+    free(copy);
+    if (job->done)
+        job->done(job->arg);
+}
+
 static void *writer_main(void *arg)
 {
     rl_thread_name("relift-capture");
@@ -95,11 +162,7 @@ static void *writer_main(void *arg)
         g_q_count--;
         g_q_busy++;
         pthread_mutex_unlock(&g_q_lock);
-        if (j.ready)
-            j.ready(j.arg);
-        vkf_capture_write(j.frame, j.guest_ns, j.w, j.h, j.px, j.stride, j.bgra);
-        if (j.done)
-            j.done(j.arg);
+        write_job(&j);
         pthread_mutex_lock(&g_q_lock);
         g_q_busy--;
         pthread_cond_broadcast(&g_q_room);
@@ -118,11 +181,7 @@ void vkf_capture_queue(const vkf_capture_job *job)
     }
     if (!g_q_started) {
         pthread_mutex_unlock(&g_q_lock);
-        if (job->ready)
-            job->ready(job->arg);
-        vkf_capture_write(job->frame, job->guest_ns, job->w, job->h, job->px, job->stride, job->bgra);
-        if (job->done)
-            job->done(job->arg);
+        write_job(job);
         return;
     }
     while (g_q_count == QUEUE_MAX)
@@ -139,6 +198,7 @@ void vkf_capture_flush(void)
     while (g_q_count || g_q_busy)
         pthread_cond_wait(&g_q_room, &g_q_lock);
     pthread_mutex_unlock(&g_q_lock);
+    retry_jobs();
 }
 
 void rl_vk_capture(const char *spec)

@@ -32,6 +32,7 @@
 #include <relift/thread_name.h>
 #include "nvn_capture.h"
 #include "nvn_vk.h"
+#include "vkdev.h"
 
 #include <pthread.h>
 #include <stdlib.h>
@@ -370,7 +371,7 @@ static void *reports_main(void *arg)
                                    .semaphoreCount = 1,
                                    .pSemaphores = &g.timeline,
                                    .pValues = &value };
-        VkResult vr = VK(vkWaitSemaphores)(g.dev, &wi, UINT64_MAX);
+        VkResult vr = rl_vkdev_result(VK(vkWaitSemaphores)(g.dev, &wi, UINT64_MAX));
         pthread_mutex_lock(&rq.mu);
         if (vr == VK_SUCCESS && rps[s].queued && rps[s].value == value)
             claim_or_wait((uint32_t)s);
@@ -1329,7 +1330,11 @@ int nvn_counters_cond_mem_check(uint8_t *mem, uint64_t at)
     return rc;
 }
 
-uint32_t nvn_counters_cond_word(uint64_t off) { return cdev.map ? rl_ld32(cdev.map, off) : UINT32_MAX; }
+uint32_t nvn_counters_cond_word(uint64_t off)
+{
+    uint32_t word;
+    return cdev.map && nvn_vk_read_bytes(&word, (const uint8_t *)cdev.map + off, sizeof word) ? word : UINT32_MAX;
+}
 
 int nvn_counters_cond_gpu_check(replay *r, const uint64_t *values, uint32_t n, uint64_t other, bool equal,
                                 uint32_t *pred)
@@ -1349,7 +1354,7 @@ int nvn_counters_cond_gpu_check(replay *r, const uint64_t *values, uint32_t n, u
     cdev.last.valid = false;
     if (!nvn_vk_flush(r))
         return 4;
-    *pred = rl_ld32(cdev.map, (uint64_t)e * COND_BYTES);
+    *pred = nvn_counters_cond_word((uint64_t)e * COND_BYTES);
     return 0;
 }
 

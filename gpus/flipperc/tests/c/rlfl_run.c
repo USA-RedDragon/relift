@@ -16,9 +16,14 @@
 
 #include "rlfl.h"
 
+#ifdef RL_TEST_OPTIONAL_PROVIDER
+int rl_test_provider_disabled(rlfl *g);
+#endif
+
 /* The layout the Rust side's the_structs_have_the_headers_layout test pins, on a 64-bit host. */
 #if UINTPTR_MAX == 0xFFFFFFFFFFFFFFFFu
 _Static_assert(sizeof(rlfl_map) == 40 && offsetof(rlfl_map, rgba) == 24, "rlfl_map");
+_Static_assert(sizeof(rlfl_draw) == 440 && sizeof(rlfl_sink) == 48, "legacy ABI4 sizes");
 _Static_assert(offsetof(rlfl_draw, prim) == 40 && offsetof(rlfl_draw, vertices) == 48, "rlfl_draw");
 _Static_assert(offsetof(rlfl_draw, regs) == 64 && offsetof(rlfl_draw, maps) == 80, "rlfl_draw maps");
 _Static_assert(offsetof(rlfl_draw, scissor) == 80 + 8 * 40 + 24, "rlfl_draw scissor");
@@ -85,8 +90,11 @@ static void on_draw(void *user, const rlfl_draw *d)
     CHECK(d->maps[0].wrap_s == 1 && d->maps[0].wrap_t == 1 && d->maps[0].mag_linear == 1);
     for (int i = 1; i < RLFL_MAPS; i++)
         CHECK(!d->maps[i].used);
-    const uint8_t *px = d->maps[0].rgba + (9 * 128 + 5) * 4; /* tile 65: blue 1, green 2 */
-    CHECK(px[0] == 0 && px[1] == 8 && px[2] == 8 && px[3] == 255);
+    CHECK(d->maps[0].rgba != NULL);
+    if (d->maps[0].rgba) {
+        const uint8_t *px = d->maps[0].rgba + (9 * 128 + 5) * 4; /* tile 65: blue 1, green 2 */
+        CHECK(px[0] == 0 && px[1] == 8 && px[2] == 8 && px[3] == 255);
+    }
     CHECK(d->vp_x == -2048.0f && d->vp_y == -2048.0f && d->vp_w == 4096.0f && d->vp_h == 4096.0f);
     CHECK(d->vp_near == 0.0f && d->vp_far == 1.0f);
     CHECK(d->scissor[0] == 0 && d->scissor[1] == 0 && d->scissor[2] == 640 && d->scissor[3] == 480);
@@ -145,6 +153,9 @@ int main(int argc, char **argv)
     CHECK(g != NULL);
     if (!g)
         return 1;
+#ifdef RL_TEST_OPTIONAL_PROVIDER
+    CHECK(rl_test_provider_disabled(g) == 0);
+#endif
     for (size_t at = 0; at < n; at += 32) {
         size_t k = n - at < 32 ? n - at : 32;
         if (rlfl_write(g, stream + at, k) != 0) {

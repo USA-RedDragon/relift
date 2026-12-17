@@ -2673,6 +2673,82 @@ static const char *flag_value(int argc, char *const *argv, int *i, const char *n
     return argv[++*i];
 }
 
+static void argv_game_id(int argc, char *const *argv, char id[128])
+{
+    const char *base = argc > 0 && argv[0] ? argv[0] : "";
+    for (const char *c = base; *c; c++)
+        if (*c == '/' || *c == '\\')
+            base = c + 1;
+    snprintf(id, 128, "%s", base);
+    char *dot = strrchr(id, '.');
+    if (dot && dot != id)
+        *dot = 0;
+    if (!strcmp(id, ".") || !strcmp(id, ".."))
+        *id = 0;
+}
+
+static void read_file_bool(const char *path, const char *key, bool *enabled)
+{
+    char *text = read_text(path);
+    entry *e;
+    size_t n;
+    if (text && entries_parse(text, &e, &n)) {
+        for (size_t i = 0; i < n; i++) {
+            const char *raw = e[i].raw;
+            if (!raw || strcmp(e[i].key, key))
+                continue;
+            if (*raw == '"') {
+                jp j = { raw };
+                char *s = jstring(&j);
+                if (s)
+                    parse_bool(s, enabled);
+                free(s);
+            } else {
+                parse_bool(raw, enabled);
+            }
+        }
+        entries_free(e, n);
+    }
+    free(text);
+}
+
+bool rl_settings_read_start_bool(const char *key, int argc, char *const *argv, bool fallback)
+{
+    bool enabled = fallback, file_flag = false;
+    for (int i = 1; i < argc; i++) {
+        bool missing = false;
+        const char *v = flag_value(argc, argv, &i, "--relift-settings", &missing);
+        if (v) {
+            file_flag = true;
+            read_file_bool(v, key, &enabled);
+        }
+    }
+    if (!file_flag) {
+        char id[128], path[4096], dir[4096];
+        argv_game_id(argc, argv, id);
+        const char *game = g_game ? g_game : *id ? id : NULL;
+        const char *app = g_app ? g_app : game ? "relift" : NULL;
+        if (app && rl_settings_user_dir(dir, sizeof dir, app)) {
+            int n = snprintf(path, sizeof path, "%s/settings.json", dir);
+            if (n > 0 && (size_t)n < sizeof path)
+                read_file_bool(path, key, &enabled);
+            if (game && has_all_layer()) {
+                n = snprintf(path, sizeof path, "%s/games/%s/settings.json", dir, game);
+                if (n > 0 && (size_t)n < sizeof path)
+                    read_file_bool(path, key, &enabled);
+            }
+        }
+    }
+    size_t n = strlen(key);
+    for (int i = 1; i < argc; i++) {
+        bool missing = false;
+        const char *v = flag_value(argc, argv, &i, "--relift-set", &missing);
+        if (v && !strncmp(v, key, n) && v[n] == '=')
+            parse_bool(v + n + 1, &enabled);
+    }
+    return enabled;
+}
+
 static int g_argc;
 static char *const *g_argv;
 
@@ -2691,15 +2767,8 @@ int rl_settings_args(int argc, char *const *argv)
     bool file_flag = false;
     if (!g_game && argc > 0 && argv[0] && *argv[0]) {
         /* A guest whose header names no game id keeps its own settings by its program's name. */
-        const char *base = argv[0];
-        for (const char *c = argv[0]; *c; c++)
-            if (*c == '/' || *c == '\\')
-                base = c + 1;
         char id[128];
-        snprintf(id, sizeof id, "%s", base);
-        char *dot = strrchr(id, '.');
-        if (dot && dot != id)
-            *dot = 0;
+        argv_game_id(argc, argv, id);
         rl_settings_set_game(id);
         g_game_from_argv = true;
         rl_log(RL_LOG_INFO, "settings", "the game names no id: its settings are kept as %s", g_game ? g_game : "?");

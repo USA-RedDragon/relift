@@ -501,11 +501,21 @@ static void fault_report(const vkf_dev *d)
     free(v);
 }
 
+VkResult vkf_device_result(const vkf_dev *d, VkResult r)
+{
+    return d && d->shared ? rl_vkdev_result(r) : r;
+}
+
 VkResult vkf_result(vkf_call *k, int cmd, VkResult r)
 {
     if (r < 0 && rl_once(0x766b720000000000ull | ((uint64_t)(uint32_t)cmd << 31) | (uint64_t)(uint32_t)-r))
         rl_log(RL_LOG_WARN, "vk", "%s: %s (%d), called from 0x%llx", vkg_cmds[cmd].name, result_name(r), (int)r,
                (unsigned long long)(k->c ? k->c->x[30] : 0));
+    /* Generated waits dispatch through local function pointers. Hand-written
+     * submits report at dispatch, before dropping their queue lock. */
+    if (k->obj && (r == VK_ERROR_DEVICE_LOST || cmd == VKG_vkWaitForFences || cmd == VKG_vkWaitSemaphores ||
+                   cmd == VKG_vkQueueWaitIdle || cmd == VKG_vkDeviceWaitIdle))
+        vkf_device_result(k->obj->dev, r);
     if (r == VK_ERROR_DEVICE_LOST && k->obj)
         fault_report(k->obj->dev);
     return r;
@@ -998,7 +1008,15 @@ uint64_t vkh_vkCreateInstance(rl_ctx *restrict c, uint8_t *mem)
     st->shared = shared;
     st->vi_surface = vi;
     st->nn_layer = nn;
-    vkf_load_instance(&st->fns, inst);
+    if (shared) {
+        const rlvk_dev *core = rl_vkdev();
+        void *(*get)(void *, const char *);
+        memcpy(&get, &core->gipa, sizeof get);
+        for (int i = 0; i < VKG_COUNT; i++)
+            st->fns.f[i] = load_one(get, inst, i);
+    } else {
+        vkf_load_instance(&st->fns, inst);
+    }
     vkf_obj *o = vkf_obj_add(VKG_KIND_VkInstance, inst, NULL, &st->fns);
     o->inst = st;
     vkf_cb_adopt((uint64_t)(uintptr_t)inst);

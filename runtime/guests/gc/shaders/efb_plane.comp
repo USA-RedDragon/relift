@@ -1,0 +1,55 @@
+#version 450
+// Identity vertical taps. Mirror gxcopy.c and Flipper's texture decoder in
+// integer space; only normalize once the decoded bytes are final.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0, r32ui) readonly uniform uimage2D efb;
+layout(set = 0, binding = 1, rgba8) writeonly uniform image2D plane;
+layout(push_constant) uniform P {
+    uvec4 rect; // source origin and destination extent
+    uint source, format, scale, intensity;
+} p;
+
+uint expand5(uint v) { return (v << 3) | (v >> 2); }
+uint expand6(uint v) { return (v << 2) | (v >> 4); }
+
+uvec4 unpackEfb(ivec2 pos)
+{
+    uint c = imageLoad(efb, pos).r;
+    if (p.source == 1u) {
+        uvec4 v = (uvec4(c) >> uvec4(18, 12, 6, 0)) & 63u;
+        return (v << 2) | (v >> 4);
+    }
+    if (p.source == 2u)
+        return uvec4(expand5((c >> 11) & 31u), expand6((c >> 5) & 63u), expand5(c & 31u), 255u);
+    return uvec4((c >> 16) & 255u, (c >> 8) & 255u, c & 255u, 255u);
+}
+
+uvec4 decoded(uvec4 c)
+{
+    if (p.format == 1u || p.format == 3u) { // I8 / IA8
+        uint i = p.intensity != 0u ? 16u + ((66u*c.r + 129u*c.g + 25u*c.b) >> 8) : c.r;
+        return uvec4(i, i, i, p.format == 1u ? i : c.a);
+    }
+    if (p.format == 4u) // RGB565
+        return uvec4(expand5(c.r >> 3), expand6(c.g >> 2), expand5(c.b >> 3), 255u);
+    if (p.format == 5u) { // RGB5A3
+        if (c.a >= 224u)
+            return uvec4(expand5(c.r >> 3), expand5(c.g >> 3), expand5(c.b >> 3), 255u);
+        uint a = c.a >> 5;
+        return uvec4((c.rgb >> 4) * 17u, (a << 5) | (a << 2) | (a >> 1));
+    }
+    return c; // RGBA8
+}
+
+void main()
+{
+    uvec2 q = gl_GlobalInvocationID.xy;
+    if (any(greaterThanEqual(q, p.rect.zw)))
+        return;
+    ivec2 pos = ivec2(p.rect.xy + q * p.scale);
+    uvec4 c = unpackEfb(pos);
+    if (p.scale == 2u)
+        c = (c + unpackEfb(pos + ivec2(1, 0)) + unpackEfb(pos + ivec2(0, 1)) +
+             unpackEfb(pos + ivec2(1, 1))) >> 2;
+    imageStore(plane, ivec2(q), vec4(decoded(c)) / 255.0);
+}

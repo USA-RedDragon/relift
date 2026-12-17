@@ -9,6 +9,7 @@
 
 use alloc::{boxed::Box, format, sync::Arc, vec, vec::Vec};
 use core::hash::{Hash, Hasher};
+use core::num::NonZeroU64;
 
 #[cfg(feature = "std")]
 type CacheState = std::hash::RandomState;
@@ -67,6 +68,56 @@ pub struct Draw {
     pub viewport: [f32; 6],
     /// See [`scissor`].
     pub scissor: [u32; 4],
+}
+
+/// An exact tiled texture view of tracked MEM1, with a tight tile-row stride.
+#[derive(Clone, Copy, Debug)]
+pub struct TextureView {
+    /// Canonical physical address, not a bank-local offset.
+    pub address: u32,
+    /// Full tiled byte span.
+    pub byte_len: u32,
+    /// Width in texels.
+    pub width: u32,
+    /// Height in texels.
+    pub height: u32,
+    /// Bytes per row of tiles (four scanlines).
+    pub stride: u32,
+    /// GX texture format.
+    pub format: u32,
+    /// Current host write generation, possibly zero.
+    pub generation: u64,
+}
+
+/// An opaque provider token and the corresponding map's sampler state.
+#[derive(Clone, Copy, Debug)]
+pub struct ResidentMap {
+    /// Valid only for the corresponding typed draw attempt.
+    pub token: NonZeroU64,
+    /// The map's registers.
+    pub map: TexMap,
+}
+
+/// The disposition of a typed draw attempt.
+pub enum TypedDrawResult {
+    /// The sink owns this draw.
+    Accepted,
+    /// No draw was recorded; retry with CPU texels instead of tokens.
+    NeedCpu,
+    /// An invalid status from the sink.
+    Unknown(i32),
+}
+
+/// Optional exact-view provider. Calls are synchronous and never hold a RAM
+/// guard. Query must not change RAM, allocate backing, or evict still-valid tokens.
+pub trait TextureViews {
+    /// Actual bound length of MEM1.
+    fn mem1_len(&self) -> usize;
+    /// Borrow a token for this draw, or request the ordinary CPU path.
+    fn query(&mut self, view: TextureView) -> Option<NonZeroU64>;
+    /// Draw with CPU maps in `draw.maps` and separate resident maps. A retry
+    /// receives the same prepared geometry and only CPU maps.
+    fn draw(&mut self, draw: &Draw, resident: &[Option<ResidentMap>; 8]) -> TypedDrawResult;
 }
 
 /// An EFB copy (BP 0x52).
@@ -231,27 +282,32 @@ pub fn copy(st: &State, v: u32, frame: u64) -> Copy {
 /// Main memory as the GPU reads it, by physical address (a cached or
 /// uncached virtual address works too).
 pub trait Memory {
-    /// The bytes from `addr` to the end of the memory holding it; empty
-    /// outside memory.
-    fn tail(&self, addr: u32) -> &[u8];
+    /// The bytes from `addr` to its bank's end. The bank's exact end is
+    /// an empty slice; addresses beyond it or in an unbound bank are `None`.
+    fn checked_tail(&self, addr: u32) -> Option<&[u8]>;
+
+    /// The bytes from `addr` to its bank's end, or empty outside memory.
+    fn tail(&self, addr: u32) -> &[u8] {
+        self.checked_tail(addr).unwrap_or(&[])
+    }
 }
 
 /// A GameCube's memory, or a Wii's MEM1 alone: physical addresses from 0.
 impl Memory for [u8] {
-    fn tail(&self, addr: u32) -> &[u8] {
-        self.get((addr & 0x3FFF_FFFF) as usize..).unwrap_or(&[])
+    fn checked_tail(&self, addr: u32) -> Option<&[u8]> {
+        self.get((addr & 0x3FFF_FFFF) as usize..)
     }
 }
 
 impl<const N: usize> Memory for [u8; N] {
-    fn tail(&self, addr: u32) -> &[u8] {
-        self.as_slice().tail(addr)
+    fn checked_tail(&self, addr: u32) -> Option<&[u8]> {
+        self.as_slice().checked_tail(addr)
     }
 }
 
 impl Memory for Vec<u8> {
-    fn tail(&self, addr: u32) -> &[u8] {
-        self.as_slice().tail(addr)
+    fn checked_tail(&self, addr: u32) -> Option<&[u8]> {
+        self.as_slice().checked_tail(addr)
     }
 }
 
@@ -267,11 +323,12 @@ pub struct Ram<'a> {
 }
 
 impl Memory for Ram<'_> {
-    fn tail(&self, addr: u32) -> &[u8] {
+    fn checked_tail(&self, addr: u32) -> Option<&[u8]> {
         let a = addr & 0x3FFF_FFFF;
         match a.checked_sub(MEM2) {
-            Some(off) => self.mem2.get(off as usize..).unwrap_or(&[]),
-            None => self.mem1.tail(a),
+            Some(_) if self.mem2.is_empty() => None,
+            Some(off) => self.mem2.get(off as usize..),
+            None => self.mem1.checked_tail(a),
         }
     }
 }
@@ -439,6 +496,12 @@ impl Gpu {
         self.textures.last = Default::default();
     }
 
+    /// Discard address-based texture hits when a RAM bank is rebound. An
+    /// unchanged stamp does not identify bytes across different bindings.
+    pub fn invalidate_ram_textures(&mut self) {
+        self.textures.invalidate_ram();
+    }
+
     /// Texture image bytes compared with a map's last draw so far.
     pub fn texture_bytes_compared(&self) -> u64 {
         self.textures.compared
@@ -489,7 +552,20 @@ impl Gpu {
         &mut self,
         bytes: &[u8],
         mem: impl Fn() -> M,
+        empty: Option<&mut dyn FnMut(u32, u32)>,
+        sink: &mut dyn FnMut(Event),
+    ) -> Result<(), Fault> {
+        self.write_scoped_views(bytes, mem, empty, None, sink)
+    }
+
+    /// As [`Self::write_scoped_empty`], with an optional typed draw sink. It
+    /// receives all non-compact draws in place of the ordinary draw event.
+    pub fn write_scoped_views<R: Memory + ?Sized, M: core::ops::Deref<Target = R>>(
+        &mut self,
+        bytes: &[u8],
+        mem: impl Fn() -> M,
         mut empty: Option<&mut dyn FnMut(u32, u32)>,
+        mut views: Option<&mut dyn TextureViews>,
         sink: &mut dyn FnMut(Event),
     ) -> Result<(), Fault> {
         let mut first = None;
@@ -507,7 +583,9 @@ impl Gpu {
         } = self;
         let err = dec.walk(bytes, |dec, cmd| {
             if let Command::CallList { addr, size } = cmd
-                && (mem().tail(addr).len() as u64) < u64::from(size)
+                && mem()
+                    .checked_tail(addr)
+                    .is_none_or(|tail| (tail.len() as u64) < u64::from(size))
             {
                 first.get_or_insert(Fault::Stream(Error::ListRange { addr, size }));
                 return;
@@ -521,24 +599,26 @@ impl Gpu {
                 } => {
                     let ram = mem();
                     let verts = loader.unpack(&s.cp, *vat, usize::from(*count), data, &*ram);
+                    drop(ram);
                     vertex::latch_normal(s.cp[crate::CP_VCD_LO as usize], verts, normal);
                     let r = config.get(s, *vat).and_then(|c| {
-                        draw(
-                            s,
-                            *pe,
-                            *prim,
-                            c,
-                            verts,
-                            &*ram,
-                            programs,
-                            textures,
-                            depth,
-                            empty.is_some(),
-                        )
+                        prepare_draw(s, *pe, *prim, c, verts, programs, depth, empty.is_some())
                     });
-                    drop(ram);
                     match r {
-                        Ok(Some(d)) => sink(Event::Draw(&d)),
+                        Ok(Some((mut d, requests))) => {
+                            if let Some(views) = views.as_deref_mut() {
+                                if let Err(u) =
+                                    draw_with_views(s, &mut d, &requests, textures, &mem, views)
+                                {
+                                    first.get_or_insert(Fault::Draw(u));
+                                }
+                            } else {
+                                for &(i, request) in requests.iter().flatten() {
+                                    d.maps[i] = Some(textures.materialize(s, i, request, &mem));
+                                }
+                                sink(Event::Draw(&d));
+                            }
+                        }
                         Ok(None) => {
                             empty.as_mut().expect("empty sink requested")(s.bp[0], s.bp[0x43])
                         }
@@ -605,34 +685,174 @@ fn key(c: &Config) -> u64 {
     h.finish()
 }
 
+#[derive(Clone, Copy)]
+struct MapRequest {
+    map: TexMap,
+    size: usize,
+    manual: Option<[usize; 2]>,
+}
+
+type MapRequests = [Option<(usize, MapRequest)>; 8];
+
+impl MapRequest {
+    fn exact_view(self, mem1_len: usize) -> Option<TextureView> {
+        let Self { map, size, manual } = self;
+        let address = map.addr & 0x3fff_ffff;
+        let byte_len = u32::try_from(size).ok()?;
+        use crate::texture::{TF_I8, TF_IA8, TF_RGB5A3, TF_RGB565, TF_RGBA8};
+        let (tile_width, tile_bytes) = match map.format {
+            TF_I8 => (8, 32),
+            TF_IA8 | TF_RGB565 | TF_RGB5A3 => (4, 32),
+            TF_RGBA8 => (4, 64),
+            _ => return None,
+        };
+        if manual.is_some()
+            || map.mip_filter != 0
+            || map.width == 0
+            || map.height == 0
+            || !map.width.is_multiple_of(tile_width)
+            || !map.height.is_multiple_of(4)
+            || !address.is_multiple_of(32)
+            || address.checked_add(byte_len)? as usize > mem1_len.min(24 << 20)
+        {
+            return None;
+        }
+        Some(TextureView {
+            address,
+            byte_len,
+            width: map.width,
+            height: map.height,
+            stride: map.width / tile_width * tile_bytes,
+            format: map.format,
+            generation: 0,
+        })
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
-fn draw<R: Memory + ?Sized>(
+fn prepare_draw(
     s: &State,
     pe: shader::Pe,
     prim: crate::Primitive,
     c: &Config,
     verts: &[f32],
-    mem: &R,
     programs: &mut ProgramCache,
-    textures: &mut Textures,
     depth: &mut setup::DepthPlane,
     compact: bool,
-) -> Result<Option<Draw>, Unsupported> {
+) -> Result<Option<(Draw, MapRequests)>, Unsupported> {
     let p = programs.get(c, pe)?;
     let set = setup::setup_with_depth(s, c, prim, verts, depth)?;
     if compact && set.vertices.is_empty() {
         return Ok(None);
     }
-    let mut maps: [Option<Map>; 8] = Default::default();
+    let mut requests = [None; 8];
+    let mut seen = 0u8;
     for m in c.maps() {
-        if maps[usize::from(m)].is_some() {
+        let index = usize::from(m);
+        let bit = 1 << m;
+        if seen & bit != 0 {
             continue;
         }
-        let map = TexMap::of(&s.bp, usize::from(m));
+        let map = TexMap::of(&s.bp, index);
         let size = map
             .chain_size()
             .ok_or_else(|| Unsupported(format!("texture map {m}'s format {}", map.format)))?;
-        let manual = TexMap::manual_lines(&s.bp, usize::from(m));
+        requests[seen.count_ones() as usize] = Some((
+            index,
+            MapRequest {
+                map,
+                size,
+                manual: TexMap::manual_lines(&s.bp, index),
+            },
+        ));
+        seen |= bit;
+    }
+    Ok(Some((
+        Draw {
+            programs: p,
+            topology: Topology::Triangles,
+            vertices: set.vertices,
+            regs: s.regs_with_records(&set.records),
+            maps: Default::default(),
+            viewport: setup::VIEWPORT,
+            scissor: scissor(s),
+        },
+        requests,
+    )))
+}
+
+fn draw_with_views<R: Memory + ?Sized, M: core::ops::Deref<Target = R>>(
+    s: &State,
+    d: &mut Draw,
+    requests: &MapRequests,
+    textures: &mut Textures,
+    mem: &impl Fn() -> M,
+    views: &mut dyn TextureViews,
+) -> Result<(), Unsupported> {
+    let mut resident = [None; 8];
+    for &(i, request) in requests.iter().flatten() {
+        if let Some(stamp) = textures.stamps.as_mut()
+            && let Some(mut view) = request.exact_view(views.mem1_len())
+        {
+            view.generation = stamp(view.address, view.byte_len as usize);
+            resident[i] = views.query(view).map(|token| ResidentMap {
+                token,
+                map: request.map,
+            });
+        }
+    }
+    for &(i, request) in requests.iter().flatten() {
+        if resident[i].is_none() {
+            d.maps[i] = Some(textures.materialize(s, i, request, mem));
+        }
+    }
+    let result = views.draw(d, &resident);
+    match result {
+        TypedDrawResult::Accepted => return Ok(()),
+        TypedDrawResult::NeedCpu if resident.iter().any(Option::is_some) => {}
+        other => return typed_result(other),
+    }
+    // Landing resident bytes can change RAM without advancing its stamp.
+    // Even maps absent from this draw may have cached the same bytes.
+    textures.invalidate_ram();
+    for &(i, request) in requests.iter().flatten() {
+        if request.manual.is_none() {
+            d.maps[i] = Some(textures.materialize(s, i, request, mem));
+        }
+    }
+    typed_result(views.draw(d, &[None; 8]))
+}
+
+fn typed_result(result: TypedDrawResult) -> Result<(), Unsupported> {
+    match result {
+        TypedDrawResult::Accepted => Ok(()),
+        TypedDrawResult::NeedCpu => Err(Unsupported("typed draw rejected CPU maps".into())),
+        TypedDrawResult::Unknown(status) => {
+            Err(Unsupported(format!("unknown typed draw status {status}")))
+        }
+    }
+}
+
+impl Textures {
+    fn invalidate_ram(&mut self) {
+        for last in &mut self.last {
+            if last
+                .as_ref()
+                .is_some_and(|l| !matches!(l.stamp, Some(ImageStamp::Tmem(..))))
+            {
+                *last = None;
+            }
+        }
+    }
+
+    fn materialize<R: Memory + ?Sized, M: core::ops::Deref<Target = R>>(
+        &mut self,
+        s: &State,
+        index: usize,
+        request: MapRequest,
+        mem: &impl Fn() -> M,
+    ) -> Map {
+        let MapRequest { map, size, manual } = request;
         let pal: &[u8] = if (8..=10).contains(&map.format) {
             let n = match map.format {
                 8 => 32,
@@ -652,17 +872,19 @@ fn draw<R: Memory + ?Sized>(
         // to evict; BP 66 must not discard preloaded TMEM or its generations.
         let stamp = match manual {
             Some(lines) => Some(ImageStamp::Tmem(lines, s.tmem_generation)),
-            None => textures
+            None => self
                 .stamps
                 .as_mut()
                 .map(|f| ImageStamp::Ram(f(map.addr, size))),
         };
-        let last = &mut textures.last[usize::from(m)];
+        let ram = mem();
+        let mem = &*ram;
+        let last = &mut self.last[index];
         let same = match last {
             Some(l) if l.map == map && l.pal == pal => match (stamp, l.stamp) {
                 (None, None) => {
                     let bytes = view(mem, map.addr, size);
-                    textures.compared += bytes.len() as u64;
+                    self.compared += bytes.len() as u64;
                     *l.bytes == *bytes
                 }
                 _ => stamp == l.stamp,
@@ -679,8 +901,8 @@ fn draw<R: Memory + ?Sized>(
                 let mut hashed = bytes.to_vec();
                 hashed.extend_from_slice(pal);
                 let id = map.id(&hashed);
-                textures.hashed += hashed.len() as u64;
-                let by_id = &mut textures.by_id;
+                self.hashed += hashed.len() as u64;
+                let by_id = &mut self.by_id;
                 if by_id.len() >= TEXTURES_KEPT && !by_id.contains_key(&id) {
                     by_id.clear();
                 }
@@ -707,28 +929,99 @@ fn draw<R: Memory + ?Sized>(
                 (id, rgba)
             }
         };
-        maps[usize::from(m)] = Some(Map {
+        Map {
             map,
             id,
             rgba,
             levels: map.levels() as u8,
-        });
+        }
     }
-    let regs = s.regs_with_records(&set.records);
-    Ok(Some(Draw {
-        programs: p,
-        topology: Topology::Triangles,
-        vertices: set.vertices,
-        regs,
-        maps,
-        viewport: setup::VIEWPORT,
-        scissor: scissor(s),
-    }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exact_views_require_full_aligned_automatic_mem1_tiles() {
+        let mut bp = [0; 256];
+        bp[0x88] = (crate::texture::TF_RGB565 << 20) | (7 << 10) | 7;
+        let map = TexMap::of(&bp, 0);
+        let request = |map: TexMap, manual| MapRequest {
+            size: map.chain_size().unwrap(),
+            map,
+            manual,
+        };
+        let inside = 0x100;
+        for addr in [inside, 0x8000_0000 | inside, 0xc000_0000 | inside] {
+            let view = request(TexMap { addr, ..map }, None)
+                .exact_view(inside as usize + 128)
+                .unwrap();
+            assert_eq!(
+                (view.address, view.byte_len, view.stride),
+                (inside, 128, 64)
+            );
+        }
+        for (format, stride) in [(1, 32), (3, 64), (4, 64), (5, 64), (6, 128)] {
+            let view = request(TexMap { format, ..map }, None)
+                .exact_view(usize::MAX)
+                .unwrap();
+            assert_eq!((view.stride, view.byte_len), (stride, 2 * stride));
+        }
+        for addr in [0x1000_0000, 0x9000_0000, 0xd000_0000] {
+            assert!(
+                request(
+                    TexMap {
+                        addr: addr | inside,
+                        ..map
+                    },
+                    None
+                )
+                .exact_view(usize::MAX)
+                .is_none()
+            );
+        }
+        let map = TexMap {
+            addr: inside,
+            ..map
+        };
+        assert!(
+            request(map, None)
+                .exact_view(inside as usize + 127)
+                .is_none()
+        );
+        assert!(request(map, Some([1, 2])).exact_view(usize::MAX).is_none());
+        for map in [
+            TexMap { width: 7, ..map },
+            TexMap {
+                width: 4,
+                format: crate::texture::TF_I8,
+                ..map
+            },
+            TexMap { height: 7, ..map },
+            TexMap {
+                addr: inside + 2,
+                ..map
+            },
+            TexMap {
+                addr: (24 << 20) - 32,
+                ..map
+            },
+            TexMap {
+                mip_filter: 1,
+                ..map
+            },
+            TexMap {
+                format: crate::texture::TF_C8,
+                ..map
+            },
+        ] {
+            assert!(
+                request(map, None).exact_view(usize::MAX).is_none(),
+                "{map:?}"
+            );
+        }
+    }
 
     #[test]
     fn lesson8s_viewport_and_scissor() {

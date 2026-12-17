@@ -80,6 +80,8 @@ pub struct Config {
     /// Command name to a runtime function called after the host call and
     /// the copy of its results back to the guest.
     pub after: BTreeMap<String, String>,
+    /// Hook receiving the reported VkResult before the guest return register is overwritten.
+    pub result: BTreeMap<String, String>,
     /// Command name to a runtime function returning a `VkResult`, called
     /// before the host call: an error result ends the call with it.
     pub check: BTreeMap<String, String>,
@@ -230,6 +232,9 @@ impl Config {
         if let Some(h) = table(&t, "hooks")? {
             if let Some(b) = table(h, "before")? {
                 map(b, &mut self.before)?;
+            }
+            if let Some(b) = table(h, "result")? {
+                map(b, &mut self.result)?;
             }
             if let Some(b) = table(h, "after")? {
                 map(b, &mut self.after)?;
