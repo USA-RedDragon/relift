@@ -237,6 +237,8 @@ typedef struct ps1_sio_card {
     uint8_t pending[130];
     uint64_t dirty;
     uint64_t insertion;
+    /* Last dirty-counter value at a raw write to each 128-byte sector. */
+    uint64_t raw_modified[RL_PS1_CARD_SIZE / 128];
 } ps1_sio_card;
 
 /** @brief The MDEC: its FIFOs, the command being run, its tables and the decode state. */

@@ -386,10 +386,22 @@ fn bios_card_files_share_the_sio_image_and_persist() {
 /// erase, stale vblank latches, IRQ-context start, and same-buffer replacement.
 #[test]
 fn bios_card_rejects_stale_requests_and_preserves_console_fds() {
+    run_card_phases("bu-lifecycle", &["4", "5", "6", "7", "8"]);
+}
+
+/// Actual raw SIO writes cannot retarget active BIOS descriptors or be lost
+/// to a conflicting queued BIOS write. Nonoverlapping writes still both
+/// complete on the shared image, and overlong card names notify on failure.
+#[test]
+fn bios_card_raw_writes_cannot_retarget_or_race_a_bios_file() {
+    run_card_phases("bu-conflicts", &["9", "10", "11", "12", "13"]);
+}
+
+fn run_card_phases(name: &str, phases: &[&str]) {
     let exe = fixture_exe("bu");
-    let bin = build_runtime_harness("bu-lifecycle", &exe);
+    let bin = build_runtime_harness(name, &exe);
     let mut failures = Vec::new();
-    for phase in ["4", "5", "6", "7", "8"] {
+    for &phase in phases {
         let frame = if phase == "8" { "2" } else { "0" };
         let args = ["-", "-", "", "-", phase, frame].map(std::ffi::OsStr::new);
         let text = run_runtime_harness(&bin, &exe, &args);

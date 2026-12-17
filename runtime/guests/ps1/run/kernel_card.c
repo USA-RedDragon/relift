@@ -3,7 +3,10 @@
  * Layout: psx-spx, "Memory Card Data Format" and "BIOS File Functions".
  * Event timing follows the relift card4/card5 BIOS-oracle observations:
  * synchronous file completions are software events at the call; sector and
- * async file operations complete in the vblank service instead.
+ * async file operations complete in the vblank service instead. Mixed raw
+ * and BIOS writes are not specified by that oracle: reject stale metadata
+ * and overlapping pending writes with the BIOS's general I/O error event
+ * rather than applying a write to a different file or losing the raw write.
  */
 #include "ps1run.h"
 
@@ -182,7 +185,7 @@ static bool file_result(rl_ctx *c, uint8_t *mem, ps1_card_bios *bios, uint32_t r
         bios->error = (uint32_t)error;
     c->r[2] = ret;
     if (event)
-        signal_card(c, mem, error == BUSY ? CARD_ABSENT : CARD_DONE, false);
+        signal_card(c, mem, error == BUSY ? CARD_ABSENT : error == IOERR ? CARD_ERROR : CARD_DONE, false);
     return true;
 }
 
@@ -209,11 +212,13 @@ static int open_file(rl_ps1 *m, ps1_card_bios *bios, const uint8_t *image, const
     if (!chain_read(image, head, false, &chain))
         return -IOERR;
     bios->fd[fd] = (ps1_card_fd){.insertion = rl_ps1_card_insertion(m, path->slot),
+                                .opened_at_write = rl_ps1_card_writes(m, path->slot),
                                 .mode = mode, .slot = path->slot, .head = (uint8_t)head};
     return (int)fd;
 }
 
-static int transfer_file(rl_ps1 *m, ps1_card_fd *file, uint32_t addr, uint32_t len, bool write)
+static int transfer_file(rl_ps1 *m, ps1_card_fd *file, uint32_t addr, uint32_t len, bool write,
+                         const ps1_card_request *request)
 {
     if (!file->insertion || !(file->mode & (write ? F_WRITE : F_READ)))
         return -BADF;
@@ -223,6 +228,9 @@ static int transfer_file(rl_ps1 *m, ps1_card_fd *file, uint32_t addr, uint32_t l
     card_chain chain;
     if (!formatted(image) || !chain_read(image, file->head, false, &chain))
         return -IOERR;
+    for (unsigned i = 0; i < chain.count; ++i)
+        if (rl_ps1_card_raw_changed(m, file->slot, chain.block[i], 1, file->opened_at_write))
+            return -IOERR;
     if (file->pos % SECTOR_BYTES || len % SECTOR_BYTES || file->pos > chain.size)
         return -INVAL;
     if (len > chain.size - file->pos)
@@ -232,6 +240,10 @@ static int transfer_file(rl_ps1 *m, ps1_card_fd *file, uint32_t addr, uint32_t l
     uint8_t *buf = guest_ram(m, addr, len);
     if (!buf)
         return -INVAL;
+    /* Validate every extent before touching any sector: even a conflict in
+     * the last block rejects the entire pending write. */
+    struct { uint32_t offset, size; } extents[BLOCKS];
+    unsigned count = 0;
     for (uint32_t n = 0; n < len;) {
         uint32_t pos = file->pos + n;
         uint32_t within = pos % BLOCK_BYTES;
@@ -239,11 +251,19 @@ static int transfer_file(rl_ps1 *m, ps1_card_fd *file, uint32_t addr, uint32_t l
         if (bytes > len - n)
             bytes = len - n;
         uint32_t offset = chain.block[pos / BLOCK_BYTES] * BLOCK_BYTES + within;
-        if (write)
-            rl_ps1_card_write_bytes(m, file->slot, offset, buf + n, bytes);
-        else
-            memcpy(buf + n, image + offset, bytes);
+        if (write && request && rl_ps1_card_raw_changed(m, file->slot, offset / SECTOR_BYTES,
+                (bytes + SECTOR_BYTES - 1) / SECTOR_BYTES, request->submitted_at_write))
+            return -IOERR;
+        extents[count].offset = offset;
+        extents[count++].size = bytes;
         n += bytes;
+    }
+    for (unsigned i = 0; i < count; ++i) {
+        if (write)
+            rl_ps1_card_write_bytes(m, file->slot, extents[i].offset, buf, extents[i].size);
+        else
+            memcpy(buf, image + extents[i].offset, extents[i].size);
+        buf += extents[i].size;
     }
     file->pos += len;
     return (int)len;
@@ -356,7 +376,7 @@ static bool files(rl_ctx *c, uint8_t *mem, ps1_card_bios *bios, uint32_t fn)
         card_path path;
         int err = path_read(m, a, &path);
         if (err)
-            return file_result(c, mem, bios, fail, err, err == BUSY);
+            return file_result(c, mem, bios, fail, err, err != NODEV);
         const uint8_t *image = rl_ps1_card_image(m, path.slot);
         if (fn == 0x41) { /* format */
             if (path.name[0])
@@ -424,10 +444,11 @@ static bool files(rl_ctx *c, uint8_t *mem, ps1_card_bios *bios, uint32_t fn)
                 return file_result(c, mem, bios, UINT32_MAX, BUSY, false);
             bios->pending = (ps1_card_request){.op = write ? REQ_WRITE : REQ_READ, .slot = f->slot,
                                                 .fd = fd, .addr = b, .size = d, .insertion = f->insertion,
-                                                .submitted_vblank = rl_ps1_vblanks(m)};
+                                                .submitted_vblank = rl_ps1_vblanks(m),
+                                                .submitted_at_write = rl_ps1_card_writes(m, f->slot)};
             return file_result(c, mem, bios, 0, 0, false);
         }
-        int got = transfer_file(m, f, b, d, write);
+        int got = transfer_file(m, f, b, d, write, NULL);
         return file_result(c, mem, bios, got < 0 ? UINT32_MAX : (uint32_t)got, got < 0 ? -got : 0, true);
     }
     default:
@@ -493,7 +514,8 @@ bool ps1_kernel_card_call(rl_ctx *c, uint8_t *mem, char vector, uint32_t fn)
     bios->pending = (ps1_card_request){.op = vector == 'A' ? REQ_INFO : fn == 0x4E ? REQ_SECTOR_WRITE : REQ_SECTOR_READ,
                                        .slot = slot, .addr = c->r[6], .sector = c->r[5],
                                        .insertion = port == slot * 16u ? rl_ps1_card_insertion(c->machine, slot) : 0,
-                                       .submitted_vblank = rl_ps1_vblanks(c->machine)};
+                                       .submitted_vblank = rl_ps1_vblanks(c->machine),
+                                       .submitted_at_write = rl_ps1_card_writes(c->machine, slot)};
     c->r[2] = 1;
     return true;
 }
@@ -513,7 +535,7 @@ void ps1_kernel_card_vblank(rl_ctx *c, uint8_t *mem)
         if (p.op == REQ_INFO) {
             spec = formatted(image) ? CARD_DONE : CARD_NEW;
         } else if (p.op == REQ_READ || p.op == REQ_WRITE) {
-            int got = p.fd < FD_END ? transfer_file(m, &bios->fd[p.fd], p.addr, p.size, p.op == REQ_WRITE) : -BADF;
+            int got = p.fd < FD_END ? transfer_file(m, &bios->fd[p.fd], p.addr, p.size, p.op == REQ_WRITE, &p) : -BADF;
             if (got < 0) {
                 bios->error = (uint32_t)-got;
                 spec = CARD_ERROR;
@@ -521,12 +543,14 @@ void ps1_kernel_card_vblank(rl_ctx *c, uint8_t *mem)
         } else {
             uint8_t *ram = guest_ram(m, p.addr, SECTOR_BYTES);
             uint32_t offset = p.sector * SECTOR_BYTES;
-            if (!ram)
+            if (!ram || (p.op == REQ_SECTOR_WRITE && rl_ps1_card_raw_changed(m, p.slot, p.sector, 1, p.submitted_at_write))) {
+                bios->error = ram ? IOERR : INVAL;
                 spec = CARD_ERROR;
-            else if (p.op == REQ_SECTOR_WRITE)
-                rl_ps1_card_write_bytes(m, p.slot, offset, ram, SECTOR_BYTES);
-            else
+            } else if (p.op == REQ_SECTOR_WRITE) {
+                rl_ps1_card_write_sector(m, p.slot, p.sector, ram);
+            } else {
                 memcpy(ram, image + offset, SECTOR_BYTES);
+            }
         }
     } else {
         bios->error = BUSY;

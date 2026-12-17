@@ -321,6 +321,10 @@ RL_RUNTIME_API const uint8_t *rl_ps1_card_image(rl_ps1 *m, uint32_t slot);
 RL_RUNTIME_API uint64_t rl_ps1_card_insertion(const rl_ps1 *m, uint32_t slot);
 /** @brief Write bytes to the inserted image, using the same write counter as SIO. */
 RL_RUNTIME_API bool rl_ps1_card_write_bytes(rl_ps1 *m, uint32_t slot, uint32_t offset, const uint8_t *src, uint32_t size);
+/** @brief Bypasses file operations and updates the raw-sector conflict stamp. */
+RL_RUNTIME_API bool rl_ps1_card_write_sector(rl_ps1 *m, uint32_t slot, uint32_t sector, const uint8_t *src);
+/** @brief Whether raw I/O changed the sector range after the given card write count. */
+RL_RUNTIME_API bool rl_ps1_card_raw_changed(const rl_ps1 *m, uint32_t slot, uint32_t sector, uint32_t count, uint64_t since);
 /** @brief Format the inserted image and mark it for the usual card flush. */
 RL_RUNTIME_API bool rl_ps1_card_format_inserted(rl_ps1 *m, uint32_t slot);
 /** @brief Number of card image changes tracked for persistence in this slot. */

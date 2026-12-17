@@ -86,20 +86,27 @@ static int name_is(const char *name)
     return name[sizeof dir.name] == 0;
 }
 
-/* Actual SIO0 serial exchange; bytes 10..137 are the 128-byte payload. */
-static u8 raw[140];
-static int raw_sector(u32 port, u32 sector)
+/* Actual SIO0 exchanges. Read bytes 10..137 are the 128-byte payload. */
+static u8 raw[140], raw_data[128];
+static int sio_sector(u32 port, u32 sector, const u8 *src)
 {
     volatile u8 *const txrx = (volatile u8 *)0x1F801040;
     volatile u16 *const control = (volatile u16 *)0x1F80104A;
     volatile u32 *const stat = (volatile u32 *)0x1F801044;
-    static const u8 cmd[] = {0x81, 'R', 0, 0};
+    u8 checksum = (u8)(sector ^ (sector >> 8));
     *control = 0x40;
     *(volatile u16 *)0x1F801048 = 0x000D;
     *(volatile u16 *)0x1F80104E = 0x0088;
     *control = 3 | (port << 13);
-    for (u32 i = 0; i < sizeof raw; ++i) {
-        *txrx = i < sizeof cmd ? cmd[i] : i == 4 ? sector >> 8 : i == 5 ? sector : 0;
+    for (u32 i = 0; i < (src ? 138u : 140u); ++i) {
+        u8 tx = i == 0 ? 0x81 : i == 1 ? (src ? 'W' : 'R') : i == 4 ? sector >> 8 : i == 5 ? sector : 0;
+        if (src && i >= 6 && i < 134) {
+            tx = src[i - 6];
+            checksum ^= tx;
+        }
+        if (src && i == 134)
+            tx = checksum;
+        *txrx = tx;
         while (!(*stat & 2)) {
         }
         raw[i] = *txrx;
@@ -108,11 +115,14 @@ static int raw_sector(u32 port, u32 sector)
         }
     }
     *control = 0;
-    u8 checksum = (u8)(sector ^ (sector >> 8));
+    if (src)
+        return raw[137] == 'G';
     for (u32 i = 10; i < 138; ++i)
         checksum ^= raw[i];
     return raw[8] == (sector >> 8) && raw[9] == (sector & 255) && raw[138] == checksum && raw[139] == 'G';
 }
+
+static int raw_sector(u32 port, u32 sector) { return sio_sector(port, sector, 0); }
 
 static int create_saves(void)
 {
@@ -290,6 +300,64 @@ static int reinsert(void)
     return 0;
 }
 
+static int raw_directory_conflict(int async)
+{
+    raw_data[0] = 0x39;
+    CHECK(100, sio_sector(0, 64, raw_data));
+    int fd = CALL(open, "bu00:OLD", CREATE(1) | (async ? 0x8000 : 0), 0);
+    CHECK(101, fd >= 3 && poll() == 1 && raw_sector(0, 1) && raw[20] == 'O');
+    u8 checksum = 0;
+    for (u32 i = 0; i < 127; ++i) {
+        raw_data[i] = i >= 10 && i < 13 ? "NEW"[i - 10] : raw[10 + i];
+        checksum ^= raw_data[i];
+    }
+    raw_data[127] = checksum;
+    tick(); /* Discard any ready edge from preparing the raw sectors. */
+    tick();
+    data[0] = 0x7A;
+    if (async)
+        CHECK(102, CALL(write, fd, data, 128) == 0 && !poll());
+    CHECK(103, sio_sector(0, 1, raw_data) && !poll());
+    if (async) {
+        tick();
+        CHECK(104, poll() == 0x88);
+    } else {
+        CHECK(105, CALL(write, fd, data, 128) == -1 && poll() == 8);
+    }
+    CHECK(106, CALL(get_errno, 0, 0, 0) == 5);
+    CHECK(107, CALL(close, fd, 0, 0) == fd && !poll());
+    fd = CALL(open, "bu00:NEW", 1, 0);
+    CHECK(108, fd >= 3 && poll() == 1 && CALL(read, fd, data, 128) == 128 && poll() == 1 && data[0] == 0x39);
+    return 0;
+}
+
+static int raw_data_conflict(int overlap)
+{
+    int fd = CALL(open, "bu00:FILE", CREATE(1) | 0x8000, 0);
+    CHECK(110, fd >= 3 && poll() == 1);
+    tick();
+    data[0] = 0x7A;
+    data[128] = 0x7B;
+    CHECK(111, CALL(write, fd, data, 256) == 0 && !poll());
+    raw_data[0] = 0x8C;
+    CHECK(112, sio_sector(0, overlap ? 65 : 66, raw_data) && !poll());
+    tick();
+    CHECK(113, poll() == (overlap ? 0x88 : 0x11));
+    if (overlap)
+        CHECK(114, CALL(get_errno, 0, 0, 0) == 5);
+    CHECK(115, raw_sector(0, 64) && raw[10] == (overlap ? 0 : 0x7A));
+    CHECK(116, raw_sector(0, overlap ? 65 : 66) && raw[10] == 0x8C);
+    return 0;
+}
+
+static int long_name_event(void)
+{
+    CHECK(117, CALL(open, "bu00:123456789012345678901", CREATE(1), 0) == -1 && CALL(get_errno, 0, 0, 0) == 0x16);
+    CHECK(118, poll() == 1 && !poll());
+    CHECK(119, CALL(first, "bu00:*", &dir, 0) == 0 && poll() == 1);
+    return 0;
+}
+
 __attribute__((used)) static void run(u32 phase)
 {
     static const u32 spec[] = {4, 0x100, 0x2000, 0x8000};
@@ -319,6 +387,9 @@ __attribute__((used)) static void run(u32 phase)
             else if (phase == 6) err = old_irq();
             else if (phase == 7) err = irq_start();
             else if (phase == 8) err = reinsert();
+            else if (phase == 9 || phase == 10) err = raw_directory_conflict(phase == 10);
+            else if (phase == 11 || phase == 12) err = raw_data_conflict(phase == 11);
+            else if (phase == 13) err = long_name_event();
         }
         if (!err && phase == 1)
             err = sector_events();
