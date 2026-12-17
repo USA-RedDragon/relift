@@ -301,17 +301,17 @@ static const rl_window_backend *wanted(void)
     return b;
 }
 
-typedef struct body_run {
+typedef struct window_session {
     int (*body)(void *);
     void *arg;
     int result;
     bool done;
-} body_run;
+} window_session;
 
-static void *body_main(void *p)
+static void *session_body(void *p)
 {
     rl_thread_name("relift-body");
-    body_run *r = p;
+    window_session *r = p;
     int result = r->body(r->arg);
     r->result = result;
     __atomic_store_n(&r->done, true, __ATOMIC_RELEASE);
@@ -319,7 +319,42 @@ static void *body_main(void *p)
     return NULL;
 }
 
-static bool body_done(void *p) { return __atomic_load_n(&((body_run *)p)->done, __ATOMIC_ACQUIRE); }
+static bool session_done(void *p) { return __atomic_load_n(&((window_session *)p)->done, __ATOMIC_ACQUIRE); }
+
+static int window_session_run(int (*body)(void *), void *arg, uintptr_t code)
+{
+    rl_prefetch prefetch = { 0 };
+    if (code)
+        rl_prefetch_start(&prefetch, code);
+    const rl_window_backend *b = wanted();
+    if (b && b->init() != 0) {
+        rl_log(RL_LOG_INFO, "window", "%s has no display; running headless", b->name);
+        b = NULL;
+    }
+    if (!b) {
+        int rc = body(arg);
+        rl_prefetch_stop(&prefetch);
+        return rc;
+    }
+    __atomic_store_n(&g_up, b, __ATOMIC_RELEASE);
+    window_session r = { .body = body, .arg = arg };
+    pthread_attr_t attr;
+    pthread_t t;
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, BODY_STACK);
+    int rc = pthread_create(&t, &attr, session_body, &r);
+    pthread_attr_destroy(&attr);
+    if (rc != 0) {
+        rl_prefetch_stop(&prefetch);
+        rl_log(RL_LOG_ERROR, "window", "cannot start the program thread");
+        return 1;
+    }
+    b->run(session_done, &r);
+    rl_prefetch_stop(&prefetch);
+    pthread_join(t, NULL);
+    __atomic_store_n(&g_up, NULL, __ATOMIC_RELEASE);
+    return r.result;
+}
 
 int rl_window_main(int (*body)(void *arg), void *arg)
 {
@@ -335,35 +370,5 @@ int rl_window_main_with_code(int (*body)(void *arg), void *arg, uintptr_t code)
         rl_log(RL_LOG_ERROR, "window", "%s", verr);
         return 64;
     }
-    rl_prefetch prefetch = { 0 };
-    if (code)
-        rl_prefetch_start(&prefetch, code);
-    const rl_window_backend *b = wanted();
-    if (b && b->init() != 0) {
-        rl_log(RL_LOG_INFO, "window", "%s has no display; running headless", b->name);
-        b = NULL;
-    }
-    if (!b) {
-        int rc = body(arg);
-        rl_prefetch_stop(&prefetch);
-        return rc;
-    }
-    __atomic_store_n(&g_up, b, __ATOMIC_RELEASE);
-    body_run r = { .body = body, .arg = arg };
-    pthread_attr_t attr;
-    pthread_t t;
-    pthread_attr_init(&attr);
-    pthread_attr_setstacksize(&attr, BODY_STACK);
-    int rc = pthread_create(&t, &attr, body_main, &r);
-    pthread_attr_destroy(&attr);
-    if (rc != 0) {
-        rl_prefetch_stop(&prefetch);
-        rl_log(RL_LOG_ERROR, "window", "cannot start the program thread");
-        return 1;
-    }
-    b->run(body_done, &r);
-    rl_prefetch_stop(&prefetch);
-    pthread_join(t, NULL);
-    __atomic_store_n(&g_up, NULL, __ATOMIC_RELEASE);
-    return r.result;
+    return window_session_run(body, arg, code);
 }
