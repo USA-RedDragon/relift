@@ -342,15 +342,30 @@ static int ondemand_env = -1;
 
 void nvn_mirror_on_demand_force(int on) { ondemand_env = on; }
 
+static pthread_once_t at_invalidate_once = PTHREAD_ONCE_INIT;
+static bool at_invalidate;
+
+static void read_at_invalidate(void)
+{
+    const char *e = getenv("RELIFT_NVN_LAND_AT_INVALIDATE");
+    at_invalidate = e && *e == '1';
+}
+
+bool nvn_mirror_land_at_invalidate(void)
+{
+    pthread_once(&at_invalidate_once, read_at_invalidate);
+    return at_invalidate;
+}
+
 /** @brief Whether the setting is on; off (logged) on hosts that cannot land a page aside (no mremap). */
 static bool ondemand_wanted(void)
 {
     if (ondemand_env < 0) {
         const char *e = getenv("RELIFT_NVN_MIRROR_ON_DEMAND");
 #if defined(__linux__)
-        ondemand_env = !e || *e != '0';
+        ondemand_env = !e || *e != '0' || nvn_mirror_land_at_invalidate();
 #else
-        ondemand_env = e && *e == '1';
+        ondemand_env = (e && *e == '1') || nvn_mirror_land_at_invalidate();
 #endif
     }
 #if !defined(__linux__)
@@ -2466,7 +2481,8 @@ static void apply_segments(uint32_t count)
                 land_now(s->m, off, n, dst + done, src + done, mi.banks[mi.rec_bank].base + s->rb + done,
                          k == BASE_CHAINED ? BASE_NONE : k);
             }
-            if (pended)
+            /* Debug/compatibility mode: leave committed guest bytes readable until explicit invalidation. */
+            if (pended && !nvn_mirror_land_at_invalidate())
                 nvn_track_pend_protect(s->m->guest + s->off, s->len);
             continue;
         }
@@ -2734,6 +2750,12 @@ void nvn_mirror_resolve(uint64_t guest, uint64_t size)
 }
 
 bool nvn_mirror_on_demand(void) { return mi.ondemand; }
+
+void nvn_mirror_invalidate(uint64_t guest, uint64_t size)
+{
+    if (size && nvn_mirror_land_at_invalidate())
+        nvn_mirror_resolve(guest, size);
+}
 
 void nvn_mirror_check_bind(const void *buf, uint64_t guest, uint64_t size)
 {

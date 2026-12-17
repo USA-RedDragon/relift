@@ -5049,6 +5049,79 @@ static void od_end(void)
     rl_settings_set("nvn.memory", "auto");
 }
 
+static uint64_t invalidate_buffer_getter(rl_ctx *c, uint8_t *mem)
+{
+    c->x[0] = rl_ld64(mem, c->x[0] + 8 * (c->pc == t_code(2) ? 1 : c->pc == t_code(3) ? 2 : 0));
+    return c->x[30];
+}
+
+static uint64_t invalidate_buffer_loader(rl_ctx *c, uint8_t *mem)
+{
+    const char *name = (const char *)(mem + c->x[0]);
+    c->x[0] = !strcmp(name, "nvnBufferBuilderGetMemoryPool") ? t_code(1)
+        : !strcmp(name, "nvnBufferBuilderGetMemoryOffset") ? t_code(2)
+        : !strcmp(name, "nvnBufferBuilderGetSize") ? t_code(3) : 0;
+    return c->x[30];
+}
+
+TEST(nvn_mirror_invalidate_lands_only_the_ordered_overlapping_pages)
+{
+    CHECK_EQ(setenv("RELIFT_NVN_LAND_AT_INVALIDATE", "1", 1), 0);
+    od_env e;
+    od_boot(&e);
+    if (!e.up) {
+        od_end();
+        return;
+    }
+    uint64_t buf = e.pool + 0x100, builder = e.pool + 0x200, code_free = 0x9000000ull;
+    uint64_t addrs[] = { t_code(0), t_code(1), t_code(2), t_code(3) };
+    rl_fn fns[] = { invalidate_buffer_loader, invalidate_buffer_getter, invalidate_buffer_getter,
+                    invalidate_buffer_getter };
+    t_guest_fns(addrs, fns, 4);
+    const rl_switch_hook *h = rl_nvn_switch_hook();
+    CHECK_EQ(h->start(h->user, &code_free), 0);
+    rl_dispatch_view(e.c);
+    h->defined(h->user, "nvnBootstrapLoaderInternal", t_code(0));
+    e.c->sp = e.at + 40 * e.hp;
+    rl_st64(e.m, builder, e.pool);
+    rl_st64(e.m, builder + 8, 10 * e.hp);
+    rl_st64(e.m, builder + 16, 32);
+    uint64_t initialized = 0;
+    CHECK_EQ(nvn_proc_call(e.c, e.m, "nvnBufferInitialize", (uint64_t[]){buf, builder}, 2, &initialized), RL_OK);
+    CHECK(initialized);
+
+    uint64_t p8 = e.at + 8 * e.hp, p10 = e.at + 10 * e.hp, p11 = e.at + 11 * e.hp;
+    CHECK(run_copy(&e.r, e.gpu, e.gpu + 8 * e.hp, 64));
+    CHECK(run_copy(&e.r, e.gpu, e.gpu + 10 * e.hp, 64));
+    CHECK(run_copy(&e.r, e.gpu, e.gpu + 11 * e.hp, 64));
+    for (unsigned i = 0; i < 64; i++)
+        rl_st32(e.m, e.at + 4 * i, 200 + i);
+    CHECK(run_copy(&e.r, e.gpu, e.gpu + 8 * e.hp, 64)); /* newer overlapping write */
+    CHECK(nvn_track_pend_any(p8, 4) && nvn_track_pend_any(p10, 4) && nvn_track_pend_any(p11, 4));
+
+    const char *inval = "nvnMemoryPoolInvalidateMappedRange";
+    CHECK_EQ(nvn_proc_call(e.c, e.m, inval, (uint64_t[]){e.pool, 8 * e.hp + 20, 0}, 3, NULL), RL_OK);
+    CHECK(nvn_track_pend_any(p8, 4));
+    CHECK_EQ(nvn_proc_call(e.c, e.m, inval, (uint64_t[]){e.pool, 8 * e.hp + 20, 4}, 3, NULL), RL_OK);
+    /* Inspect pending state before any CPU read that could otherwise trigger a page-fault landing. */
+    CHECK(!nvn_track_pend_any(p8, 4));
+    CHECK(nvn_track_pend_any(p10, 4) && nvn_track_pend_any(p11, 4));
+    CHECK_EQ(rl_ld32(e.m, p8 + 20), 206u);
+    CHECK_EQ(rl_ld32(e.m, p8 + 252), 264u);
+    CHECK_EQ(rl_ld32(e.m, p10 + 20), 0u);
+    CHECK(nvn_track_pend_any(p10, 4));
+
+    /* The buffer range is relative to page 10; a too-large size is clipped before page 11. */
+    CHECK_EQ(nvn_proc_call(e.c, e.m, "nvnBufferInvalidateMappedRange", (uint64_t[]){buf, 20, 2 * e.hp}, 3, NULL), RL_OK);
+    CHECK(!nvn_track_pend_any(p10, 4) && nvn_track_pend_any(p11, 4));
+    CHECK_EQ(rl_ld32(e.m, p10 + 20), 106u);
+    CHECK_EQ(rl_ld32(e.m, p11 + 20), 0u);
+    CHECK(nvn_track_pend_any(p11, 4));
+    nvn_mirror_resolve(p11, e.hp);
+    CHECK_EQ(rl_ld32(e.m, p11 + 20), 106u);
+    od_end();
+}
+
 /** A device-written texture stays in the mirror for the GPU's read; a following CPU read still lands it. */
 TEST(nvn_mirror_on_demand_texture_upload_keeps_the_gpu_write_pending)
 {
