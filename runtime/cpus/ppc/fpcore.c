@@ -2,10 +2,9 @@
  * @file fpcore.c
  * @brief The PowerPC FP core in C: the pure intrinsic ppc.pure_fcore that
  * lifted floating-point instructions call (relift/ppc/abi.h
- * rl_ppc_fcore). It is the C form of relift-cpu-ppc's src/fpcore.rs, the
- * same algorithm step for step, and relift/tests/ppc_fcore.rs checks the two
- * agree bit for bit over edge and random operands of every operation. A
- * change to one is a change to both.
+ * rl_ppc_fcore). It implements the same rounding rules as relift-cpu-ppc's
+ * src/fpcore.rs, and relift/tests/ppc_fcore.rs checks the two agree bit for
+ * bit over edge and random operands of every operation.
  */
 #include <relift/ppc/abi.h>
 
@@ -186,7 +185,24 @@ static u128 round_to(const exact *x, mode m)
     if (x->sig == 0 && !x->sticky)
         return sign;
     int exp = x->exp;
-    int top = exp + bitlen(x->sig ? x->sig : 1) - 1;
+    int len = bitlen(x->sig ? x->sig : 1);
+    int top = exp + len - 1;
+    int discard = len - p;
+    if (discard > 64 && m.rn == 0 && top >= emin && top < emax) {
+        /* Retained bits and guard fit in the high word; the low word
+         * contributes only sticky. Even a carry stays in normal range. */
+        unsigned sh = (unsigned)(discard - 64);
+        uint64_t hi = (uint64_t)(x->sig >> 64);
+        uint64_t keep = hi >> sh;
+        uint64_t guard = UINT64_C(1) << (sh - 1);
+        bool half = (hi & guard) != 0;
+        bool rest = (hi & (guard - 1)) != 0 || (uint64_t)x->sig != 0 || x->sticky;
+        bool up = half && (rest || (keep & 1));
+        /* keep includes the implicit bit, so start one exponent lower.
+         * Adding the rounded significand also handles an exponent carry. */
+        uint64_t bits = ((uint64_t)(top + 1022) << 52) + ((keep + up) << (53 - p));
+        return sign | bits | (half || rest ? FI : 0) | (up ? FR : 0);
+    }
     u128 flags = 0;
     if (top < emin) {
         if (m.ue) {
