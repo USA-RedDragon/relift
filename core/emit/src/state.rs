@@ -268,8 +268,9 @@ pub(crate) fn plan(env: &Env<'_>, pcs: &[u64], clock: bool, lp_reg: Option<Reg>)
     // its continuation starts clean.
     let jumps: Vec<Vec<usize>> = blocks
         .iter()
-        .map(|b| match b {
-            Some(b) => targets(env, b)
+        .zip(pcs)
+        .map(|(b, &pc)| match b {
+            Some(b) => targets(env, b, pc)
                 .into_iter()
                 .filter_map(|t| p.local(t))
                 .collect(),
@@ -374,7 +375,7 @@ pub(crate) fn plan(env: &Env<'_>, pcs: &[u64], clock: bool, lp_reg: Option<Reg>)
             (p.dirty_in[k].clone(), p.empty.clone())
         } else {
             let out = p.dirty_after(k);
-            let exit = exit_live(env, &p, k, blocks[k].expect("block"), &out);
+            let exit = exit_live(env, &p, k, pcs[k], blocks[k].expect("block"), &out);
             let end = if s.sync {
                 exit.with(&out)
             } else {
@@ -422,7 +423,7 @@ pub(crate) fn plan(env: &Env<'_>, pcs: &[u64], clock: bool, lp_reg: Option<Reg>)
             if let Some(b) = b
                 && p.shapes[k].guard
             {
-                let to = crate::func::cont(env.alts, pcs[k], b.pc + u64::from(b.len));
+                let to = crate::func::guard_resume(env.links, env.alts, pcs[k], b);
                 let r = p.live_at(to).clone();
                 out[p.class[k]].1.union(&r);
             }
@@ -455,7 +456,7 @@ fn single_writes(
             };
             edges.extend(continuation.and_then(|t| p.local(t)));
             if p.shapes[k].guard {
-                let t = crate::func::cont(env.alts, pcs[k], b.pc + u64::from(b.len));
+                let t = crate::func::guard_resume(env.links, env.alts, pcs[k], b);
                 edges.extend(p.local(t));
             }
         }
@@ -520,7 +521,17 @@ fn single_writes(
 /// The constant targets the exit of `b` jumps to without a call between,
 /// the fall-through of a conditional return or computed jump
 /// ([`Block::fall_through`]) included.
-fn targets(env: &Env<'_>, b: &Block) -> Vec<u64> {
+fn targets(env: &Env<'_>, b: &Block, pc: u64) -> Vec<u64> {
+    if env.links.external.contains(&pc) {
+        return Vec::new();
+    }
+    let mut out = exit_targets(env, b);
+    out.extend(env.links.returns.get(&pc).map(|&(ret, _)| ret));
+    out.extend(env.links.guesses.get(&pc));
+    out
+}
+
+fn exit_targets(env: &Env<'_>, b: &Block) -> Vec<u64> {
     match (b.exit.flow, b.exit.next) {
         (Flow::Jump, Next::Const(t)) => vec![t],
         (Flow::Call { .. }, Next::Const(t)) if env.transfers(b) => vec![t],
@@ -546,7 +557,7 @@ fn targets(env: &Env<'_>, b: &Block) -> Vec<u64> {
 
 /// The registers live where `b` leaves, after its writes, with `out` the
 /// registers that may be dirty there.
-fn exit_live(env: &Env<'_>, p: &Plan, k: usize, b: &Block, out: &Regs) -> Regs {
+fn exit_live(env: &Env<'_>, p: &Plan, k: usize, pcs_key: u64, b: &Block, out: &Regs) -> Regs {
     let side = |t: u64| match p.local(t) {
         Some(k) => p.live_in[k].clone(),
         None => out.clone(),
@@ -554,7 +565,7 @@ fn exit_live(env: &Env<'_>, p: &Plan, k: usize, b: &Block, out: &Regs) -> Regs {
     match (b.exit.flow, b.exit.next) {
         (Flow::Return, _) => {
             let mut s = out.clone();
-            for t in targets(env, b) {
+            for t in targets(env, b, pcs_key) {
                 s.union(&side(t));
             }
             s
@@ -568,8 +579,12 @@ fn exit_live(env: &Env<'_>, p: &Plan, k: usize, b: &Block, out: &Regs) -> Regs {
             if let Some((ret, kept)) = p.kept[k].as_ref() {
                 s.union(&side_kept(p, *ret, kept));
             }
+            if let Some(&edge) = env.links.guesses.get(&pcs_key) {
+                s.union(&side(edge));
+            }
             s
         }
+        (Flow::Jump, Next::Const(_)) if env.links.external.contains(&pcs_key) => out.clone(),
         (Flow::Jump, Next::Const(t)) => side(t),
         (
             Flow::Jump,
@@ -579,7 +594,7 @@ fn exit_live(env: &Env<'_>, p: &Plan, k: usize, b: &Block, out: &Regs) -> Regs {
         ) => side(taken).with(&side(not_taken)),
         (Flow::Jump, Next::Dynamic(_)) => {
             let mut s = out.clone();
-            for t in targets(env, b) {
+            for t in targets(env, b, pcs_key) {
                 s.union(&side(t));
             }
             s

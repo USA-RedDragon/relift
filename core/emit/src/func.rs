@@ -121,6 +121,7 @@ struct Ctx<'a> {
     link: Option<ReturnLink>,
     /// Where guesses may go.
     ranges: &'a [GuessRange],
+    links: &'a crate::region::Links,
     /// Trampoline mode: calls and returns leave by tail calls.
     trampoline: bool,
     /// Trampoline mode with host calls ([`relift_guest::ReturnLink::host_deep`]):
@@ -269,6 +270,10 @@ impl Ctx<'_> {
             }
             return format!("goto {};", label(t));
         }
+        self.jump_external(t)
+    }
+
+    fn jump_external(&mut self, t: u64) -> String {
         if let Some(target) = self.targets.get(&t) {
             self.callees.insert(t);
             let name = target.name.clone();
@@ -298,18 +303,50 @@ impl Ctx<'_> {
     /// the target, the C function it names and the condition under which
     /// it may be taken. Only a target outside the function, in one of
     /// [`Options::guess_ranges`], called by name and not a resume point.
-    fn guess(&self, pc: u64) -> Option<(u64, String, String)> {
-        let &t = self.f.guesses.get(&pc)?;
-        if self.inside(t) {
+    fn guess(&mut self, pc: u64, key: u64) -> Option<(u64, String, String)> {
+        let &t = self
+            .f
+            .guesses
+            .get(if self.links.active { &key } else { &pc })?;
+        let local = if self.links.active && key & crate::ALT_KEY != 0 && t < 1 << 40 {
+            (key ^ pc) | t
+        } else {
+            t
+        };
+        if self.inside(local) {
             return None;
         }
         let range = self.ranges.iter().find(|g| (g.lo..g.hi).contains(&t))?;
         let target = self.targets.get(&t).filter(|t| !t.resume_point)?;
+        if range.cond.contains("$function") {
+            self.callees.insert(t);
+        }
         let cond = range
             .cond
             .replace("$target", &format!("UINT64_C({t:#x})"))
             .replace("$function", &target.name);
         Some((t, target.name.clone(), cond))
+    }
+
+    /// Skip the ABI spill/reload on a local region edge, but reset any
+    /// frontend clock temporaries that would have been reset at a call.
+    fn region_jump(&mut self, t: u64) -> String {
+        let jump = self.jump(t);
+        if let Some((_, reset)) = self.clock.and_then(|_| self.fe.clock_locals()) {
+            format!("{reset} {jump}")
+        } else {
+            jump
+        }
+    }
+
+    fn guessed_jump(&mut self, key: u64, t: u64) -> String {
+        if let Some(&edge) = self.links.guesses.get(&key) {
+            self.region_jump(edge)
+        } else if self.links.active && key & crate::ALT_KEY != 0 {
+            self.jump_external(t)
+        } else {
+            self.jump(t)
+        }
     }
 
     /// Whether `t` is the entry of a lifted function that leaves only by
@@ -361,6 +398,7 @@ fn live_out(
     blocks: &BTreeMap<u64, Block>,
     regs: usize,
     alts: Option<&Expanded>,
+    links: &crate::region::Links,
 ) -> BTreeMap<u64, Vec<u64>> {
     let words = regs.div_ceil(64);
     let mut all = vec![u64::MAX; words];
@@ -402,6 +440,10 @@ fn live_out(
             u.copy_from_slice(&all);
         }
         let local = |t: u64| if inside(f, targets, t) { at(t) } else { None };
+        if links.external.contains(pc) {
+            succs.push(None);
+            continue;
+        }
         succs.push(match (b.exit.flow, b.exit.next) {
             (Flow::Jump, Next::Const(t)) => local(t).map(|t| vec![t]),
             (
@@ -476,9 +518,10 @@ fn drop_dead_sets(
     targets: &Targets<'_>,
     blocks: BTreeMap<u64, Block>,
     alts: Option<&Expanded>,
+    links: &crate::region::Links,
 ) -> BTreeMap<u64, Block> {
     let regs = fe.regs();
-    let live = live_out(f, targets, &blocks, regs.len(), alts);
+    let live = live_out(f, targets, &blocks, regs.len(), alts, links);
     blocks
         .into_iter()
         .map(|(pc, mut b)| {
@@ -740,6 +783,16 @@ pub(crate) fn emit_function(
     targets: &Targets<'_>,
     opts: &Options,
 ) -> Emitted1 {
+    emit_linked(fe, f, targets, opts, &crate::region::Links::default())
+}
+
+pub(crate) fn emit_linked(
+    fe: &dyn Frontend,
+    f: &Function<'_>,
+    targets: &Targets<'_>,
+    opts: &Options,
+    links: &crate::region::Links,
+) -> Emitted1 {
     let exp;
     let copies;
     let wide;
@@ -827,7 +880,7 @@ pub(crate) fn emit_function(
         crate::ranges::cut(fe, &order, &mut blocks, &start, &hot);
     }
     let alts = exp.as_ref();
-    let blocks = drop_dead_sets(fe, f, targets, blocks, alts);
+    let blocks = drop_dead_sets(fe, f, targets, blocks, alts, links);
     let all: Vec<u64> = f.insts.keys().copied().collect();
     let shape = Shape::of(fe);
     let extras = if opts.trampoline {
@@ -847,6 +900,7 @@ pub(crate) fn emit_function(
         in_context: opts.regs_in_context,
         shape: &shape,
         ranges: &opts.guess_ranges,
+        links,
         trampoline: opts.trampoline,
         host_calls: opts.trampoline && fe.return_link().is_some_and(|l| l.host_deep.is_some()),
         resume: opts.trampoline && opts.preempt_resume,
@@ -1000,6 +1054,7 @@ pub(crate) struct Env<'a> {
     in_context: bool,
     pub(crate) shape: &'a Shape,
     ranges: &'a [GuessRange],
+    pub(crate) links: &'a crate::region::Links,
     /// Trampoline mode.
     pub(crate) trampoline: bool,
     /// Trampoline mode with host calls ([`Ctx::host_calls`]).
@@ -1025,6 +1080,20 @@ impl Env<'_> {
     }
 }
 
+/// The continuation of a returning guard slow path, including a region copy.
+pub(crate) fn guard_resume(
+    links: &crate::region::Links,
+    alts: Option<&Expanded>,
+    key: u64,
+    b: &Block,
+) -> u64 {
+    links
+        .guard_resume
+        .get(&key)
+        .copied()
+        .unwrap_or_else(|| cont(alts, key, b.pc + u64::from(b.len)))
+}
+
 /// One emitted C function over the instructions `pcs` of `f`.
 struct Written {
     text: String,
@@ -1047,6 +1116,7 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
         continuation,
         in_context,
         ranges,
+        links,
         trampoline,
         host_calls,
         resume,
@@ -1230,6 +1300,7 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
         site: 0,
         link: fe.return_link(),
         ranges,
+        links,
         trampoline,
         host_calls,
         resume,
@@ -1456,7 +1527,10 @@ fn select(c: &Choice, pc: u64, cond: &[String], t: &mut String, used_o: &mut boo
 /// Whether the exit of `b` may jump back to its own or an earlier address
 /// in the function: every loop has such an edge, and its fence makes the C
 /// reload guest memory on each turn (docs/abi.md section 9).
-fn loops_back(cx: &Ctx<'_>, b: &Block) -> bool {
+fn loops_back(cx: &Ctx<'_>, b: &Block, key: u64) -> bool {
+    if cx.links.original.contains_key(&key) {
+        return false;
+    }
     let back = |t: u64| crate::key_pc(t) <= b.pc && cx.inside(t);
     match (b.exit.flow, b.exit.next) {
         (Flow::Jump, Next::Const(t)) => back(t),
@@ -1482,6 +1556,10 @@ fn loops_back(cx: &Ctx<'_>, b: &Block) -> bool {
 /// `view` gives the key of the instruction run at each address of the
 /// loop ([`crate::Alternatives`]).
 fn preempts(cx: &Ctx<'_>, b: &Block, view: &dyn Fn(u64) -> u64) -> bool {
+    preempts_in(cx, b, 0, view)
+}
+
+fn preempts_in(cx: &Ctx<'_>, b: &Block, bias: u64, view: &dyn Fn(u64) -> u64) -> bool {
     let back = |t: u64| crate::key_pc(t) <= b.pc;
     if cx.resume {
         return resume_check(b);
@@ -1490,8 +1568,8 @@ fn preempts(cx: &Ctx<'_>, b: &Block, view: &dyn Fn(u64) -> u64) -> bool {
         let t = crate::key_pc(t);
         if !back(t) {
             false
-        } else if cx.inside(t) {
-            loop_has_work(cx, t, b.pc, view) || waits(cx, t, b, view)
+        } else if cx.inside(bias | t) {
+            loop_has_work(cx, t, b.pc, bias, view) || waits(cx, t, b, bias, view)
         } else {
             !cx.leaf(t)
         }
@@ -1547,7 +1625,19 @@ const MAX_TERMS: usize = 64;
 fn preempts_at(cx: &Ctx<'_>, b: &Block, key: u64) -> Need {
     let plain = |v: bool| if v { Need::Always } else { Need::No };
     let Some(a) = cx.alts else {
-        return plain(preempts(cx, b, &|pc| pc));
+        if let Some(ex) = cx.links.original.get(&key) {
+            return plain(match (ex.flow, ex.next) {
+                (Flow::Call { .. } | Flow::Jump, Next::Const(t)) => t <= b.pc && !cx.leaf(t),
+                (Flow::Jump, Next::Dynamic(_)) => true,
+                _ => false,
+            });
+        }
+        let bias = if cx.links.active && key & crate::ALT_KEY != 0 {
+            key ^ b.pc
+        } else {
+            0
+        };
+        return plain(preempts_in(cx, b, bias, &|pc| pc));
     };
     let v = crate::key_version(key) as usize;
     if v > 0 {
@@ -1663,7 +1753,7 @@ fn resume_check(b: &Block) -> bool {
 /// Such a loop may wait for a thread that needs its core (a spin-wait). A
 /// loop that leaves on a value it loads from moving addresses (a compare,
 /// a search) does not wait.
-fn waits(cx: &Ctx<'_>, from: u64, b: &Block, view: &dyn Fn(u64) -> u64) -> bool {
+fn waits(cx: &Ctx<'_>, from: u64, b: &Block, bias: u64, view: &dyn Fn(u64) -> u64) -> bool {
     let regs = |blk: &Block, set: bool| -> BTreeSet<Reg> {
         blk.insts
             .iter()
@@ -1675,8 +1765,12 @@ fn waits(cx: &Ctx<'_>, from: u64, b: &Block, view: &dyn Fn(u64) -> u64) -> bool 
             .collect()
     };
     let mut written = BTreeSet::new();
-    let at = |pc: u64| &cx.f.insts[&view(pc)];
-    for &pc in cx.f.insts.range(from..=b.pc).map(|(pc, _)| pc) {
+    let at = |pc: u64| &cx.f.insts[&view(bias | pc)];
+    for pc in
+        cx.f.insts
+            .range((bias | from)..=(bias | b.pc))
+            .map(|(&pc, _)| pc & !bias)
+    {
         match at(pc) {
             Insn::Lifted { block: p, .. } => {
                 written.extend(regs(if pc == b.pc { b } else { p }, true))
@@ -1685,7 +1779,12 @@ fn waits(cx: &Ctx<'_>, from: u64, b: &Block, view: &dyn Fn(u64) -> u64) -> bool 
         }
     }
     let mut needed = BTreeSet::new();
-    for &pc in cx.f.insts.range(from..=b.pc).map(|(pc, _)| pc).rev() {
+    for pc in
+        cx.f.insts
+            .range((bias | from)..=(bias | b.pc))
+            .map(|(&pc, _)| pc & !bias)
+            .rev()
+    {
         let Insn::Lifted { block: p, .. } = at(pc) else {
             return true;
         };
@@ -1718,25 +1817,30 @@ fn waits(cx: &Ctx<'_>, from: u64, b: &Block, view: &dyn Fn(u64) -> u64) -> bool 
 
 /// Whether the instructions from `from` to the jump back at `to` hold a
 /// call, a trap, a computed jump or another jump back.
-fn loop_has_work(cx: &Ctx<'_>, from: u64, to: u64, view: &dyn Fn(u64) -> u64) -> bool {
-    cx.f.insts.range(from..=to).any(|(&pc, _)| {
-        let Insn::Lifted { block: b, .. } = &cx.f.insts[&view(pc)] else {
-            return true;
-        };
-        let back = |t: u64| crate::key_pc(t) <= pc && cx.inside(t);
-        match (b.exit.flow, b.exit.next) {
-            (Flow::Call { .. } | Flow::Trap(_), _) | (_, Next::Dynamic(_)) => true,
-            (Flow::Return, _) => false,
-            _ if pc == to => false,
-            (Flow::Jump, Next::Const(t)) => back(t),
-            (
-                Flow::Jump,
-                Next::Select {
-                    taken, not_taken, ..
-                },
-            ) => back(taken) || back(not_taken),
-        }
-    })
+fn loop_has_work(cx: &Ctx<'_>, from: u64, to: u64, bias: u64, view: &dyn Fn(u64) -> u64) -> bool {
+    cx.f.insts
+        .range((bias | from)..=(bias | to))
+        .any(|(&key, _)| {
+            let pc = key & !bias;
+            let key = view(key);
+            let Insn::Lifted { block: b, .. } = &cx.f.insts[&key] else {
+                return true;
+            };
+            let back = |t: u64| crate::key_pc(t) <= pc && cx.inside(t);
+            let exit = cx.links.original.get(&key).copied().unwrap_or(b.exit);
+            match (exit.flow, exit.next) {
+                (Flow::Call { .. } | Flow::Trap(_), _) | (_, Next::Dynamic(_)) => true,
+                (Flow::Return, _) => false,
+                _ if pc == to => false,
+                (Flow::Jump, Next::Const(t)) => back(t),
+                (
+                    Flow::Jump,
+                    Next::Select {
+                        taken, not_taken, ..
+                    },
+                ) => back(taken) || back(not_taken),
+            }
+        })
 }
 
 /// The body of one instruction, or the raw word and reason it cannot be
@@ -1845,7 +1949,7 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
                     );
                     continue;
                 }
-                let to = cont(cx.alts, key, b.pc + u64::from(b.len));
+                let to = guard_resume(cx.links, cx.alts, key, b);
                 if cx.plan.shared().is_some() {
                     let k = cx.slow.len();
                     let class = cx.plan.class(key);
@@ -1916,25 +2020,27 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
     let out_store = cx.store(&cx.dirty);
     let (link, lp_sp) = (cx.link, cx.lp_sp.clone());
     let fe = cx.fe;
+    let tail_site = cx.links.tail_calls.get(&key).copied();
+    let site = tail_site.unwrap_or(b.pc);
     let returned = |ret: u64| match (link, &lp_sp) {
         (Some(l), Some(sp)) => format!(
             "    if (RL_UNLIKELY(rc != {})) {{\n        {}(c, rc, {});\n        if (c->pend.sp == {sp})\n            goto lp_dispatch;\n        return RL_PENDING;\n    }}",
             guest_pc(fe, crate::key_pc(ret)),
             l.elsewhere,
-            guest_pc(fe, b.pc)
+            guest_pc(fe, site)
         ),
         (Some(l), None) => format!(
             "    if (RL_UNLIKELY(rc != {}))\n        return {}(c, rc, {});",
             guest_pc(fe, crate::key_pc(ret)),
             l.elsewhere,
-            guest_pc(fe, b.pc)
+            guest_pc(fe, site)
         ),
         (None, _) => check.clone(),
     };
     let after = |cx: &mut Ctx<'_>, s: &mut String, call: String, to: u64, check: &str| {
         let rl = cx.reload(&cx.plan.live_at(to).without(cx.plan.kept(key)));
-        let statement = match (b.exit.flow, b.exit.next) {
-            (Flow::Call { .. }, Next::Const(target)) => cx.fe.call_statement(target),
+        let statement = match (tail_site, b.exit.flow, b.exit.next) {
+            (None, Flow::Call { .. }, Next::Const(target)) => cx.fe.call_statement(target),
             _ => None,
         }
         .unwrap_or_else(|| format!("    rc = {call};"));
@@ -1950,6 +2056,13 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
         cx.dirty = cx.plan.none().clone();
     };
     if cx.clock.is_some() && matches!(b.insts.last().map(|i| &i.op), Some(Op::Sync)) {
+        let original;
+        let guest = if let Some(&exit) = cx.links.original.get(&key) {
+            original = Block { exit, ..b.clone() };
+            &original
+        } else {
+            b
+        };
         if cx.plan.sync_shared_at(key)
             && let Next::Const(t) = b.exit.next
             && !cx.resume
@@ -1963,10 +2076,10 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
             // instruction would after its sync point.
             // The next pc as the inline sync point passes it (the exit's
             // target, sign-extended on 32-bit MIPS), not the local key.
-            let next = next_expr(cx.fe, b, &val);
+            let next = next_expr(cx.fe, guest, &val);
             let call = cx
                 .fe
-                .sync_call(b, &next)
+                .sync_call(guest, &next)
                 .unwrap_or_else(|| format!("rl_sync(c, mem, {next})"));
             let saved = std::mem::replace(&mut cx.dirty, cx.plan.none().clone());
             let mut tail = String::new();
@@ -1975,10 +2088,15 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
             {
                 tail.push_str(&time::preempt(clk));
             }
-            if loops_back(cx, b) {
+            if loops_back(cx, b, key) {
                 tail.push_str("    RL_LOOP_FENCE();\n");
             }
-            let _ = write!(tail, "    {}", cx.jump(t));
+            let after_sync = if cx.links.original.contains_key(&key) {
+                cx.region_jump(t)
+            } else {
+                cx.jump(t)
+            };
+            let _ = write!(tail, "    {after_sync}");
             cx.dirty = saved;
             // A debugger breakpoint is checked at every sync point, as on
             // the inline path (RL_E_BP): dev builds also enter the slow
@@ -1999,8 +2117,8 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
             let rl = cx.reload(cx.plan.exit_live(key));
             s.push_str(&time::sync(
                 cx.fe,
-                b,
-                &next_expr(cx.fe, b, &val),
+                guest,
+                &next_expr(cx.fe, guest, &val),
                 &out_store,
                 &rl,
             ));
@@ -2013,12 +2131,14 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
         Flow::Call { .. } | Flow::Return if cx.transfers(b) => Flow::Jump,
         f => f,
     };
-    if let (Flow::Jump, Next::Dynamic(v)) = (flow, b.exit.next)
-        && let Some((t, _, cond)) = cx.guess(b.pc)
+    if let Next::Dynamic(v) = b.exit.next
+        && (matches!(flow, Flow::Jump) || tail_site.is_some())
+        && let Some((t, _, cond)) = cx.guess(b.pc, key)
+        && (tail_site.is_none() || cx.links.guesses.contains_key(&key))
         && (t > b.pc || cx.leaf(t))
     {
         let cond = format!("{} == UINT64_C({t:#x}) && {cond}", val(v));
-        let j = cx.jump(t);
+        let j = cx.guessed_jump(key, t);
         let _ = writeln!(s, "    if ({cond}) {{ {j} }}");
         guessed = true;
     }
@@ -2046,7 +2166,7 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
             s.push_str(&time::preempt(clk));
         }
     }
-    if loops_back(cx, b) {
+    if loops_back(cx, b, key) {
         s.push_str("    RL_LOOP_FENCE();\n");
     }
     if matches!(flow, Flow::Return | Flow::Jump)
@@ -2058,6 +2178,21 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
         let _ = writeln!(s, "    if ({test}) {{ {} }}", cx.jump(ft.addr));
     }
     match flow {
+        Flow::Return if let Some(&(ret, site)) = cx.links.returns.get(&key) => {
+            let link = cx
+                .link
+                .expect("a checked region return requires a return link");
+            let to = next_expr(fe, b, &val);
+            let _ = writeln!(
+                s,
+                "    if (RL_UNLIKELY({to} != {})) {{\n{}        return {}(c, {to}, {});\n    }}",
+                guest_pc(fe, crate::key_pc(ret)),
+                Ctx::line(&out_store, "        "),
+                link.elsewhere,
+                guest_pc(fe, site),
+            );
+            let _ = writeln!(s, "    {}", cx.region_jump(ret));
+        }
         Flow::Return => {
             s.push_str(&Ctx::line(&cx.store_return(&cx.dirty), "    "));
             let _ = match cx.link {
@@ -2083,21 +2218,44 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
                         format!("{}(c, mem)", target.name),
                     )
                 }
+                Next::Const(t) if tail_site.is_some() => {
+                    tail_dispatch(&guest_pc(fe, t), &guest_pc(fe, b.pc))
+                }
                 Next::Const(t) => format!("rl_indirect(c, {})(c, mem)", guest_pc(fe, t)),
-                Next::Dynamic(v) => match cx.guess(b.pc) {
-                    Some((t, name, cond)) => {
-                        let x = val(v);
-                        let call = format!(
-                            "{x} == UINT64_C({t:#x}) && {cond} ? {} : rl_indirect(c, {x})(c, mem)",
-                            pc(&x, format!("{name}(c, mem)"))
-                        );
-                        cx.callees.insert(t);
-                        call
+                Next::Dynamic(v) => {
+                    let x = val(v);
+                    let fallback = if tail_site.is_some() {
+                        tail_dispatch(&x, &guest_pc(fe, b.pc))
+                    } else {
+                        format!("rl_indirect(c, {x})(c, mem)")
+                    };
+                    match cx.guess(b.pc, key) {
+                        Some((t, _, cond)) if let Some(&edge) = cx.links.guesses.get(&key) => {
+                            if !guessed {
+                                let _ = writeln!(
+                                    s,
+                                    "    if ({x} == UINT64_C({t:#x}) && {cond}) {{ {} }}",
+                                    cx.region_jump(edge)
+                                );
+                            }
+                            fallback
+                        }
+                        Some((t, name, cond)) => {
+                            let call = format!(
+                                "{x} == UINT64_C({t:#x}) && {cond} ? {} : {fallback}",
+                                pc(&x, format!("{name}(c, mem)"))
+                            );
+                            cx.callees.insert(t);
+                            call
+                        }
+                        None => fallback,
                     }
-                    None => format!("rl_indirect(c, {})(c, mem)", val(v)),
-                },
+                }
                 Next::Select { .. } => return Err((raw, "a conditional call".into())),
             };
+            if tail_site.is_some() {
+                s.push_str("    rl_fn rl_j_;\n");
+            }
             after(cx, &mut s, call, ret, &returned(ret));
             let _ = writeln!(s, "    {}", cx.jump(ret));
         }
@@ -2111,7 +2269,14 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
         }
         Flow::Jump => match b.exit.next {
             Next::Const(t) => {
-                let _ = writeln!(s, "    {}", cx.jump(t));
+                let j = if cx.links.external.contains(&key) {
+                    cx.jump_external(t)
+                } else if cx.links.original.contains_key(&key) {
+                    cx.region_jump(t)
+                } else {
+                    cx.jump(t)
+                };
+                let _ = writeln!(s, "    {j}");
             }
             Next::Select {
                 cond,
@@ -2134,9 +2299,9 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
                     }
                     s.push_str("    default: break;\n    }\n");
                 }
-                if let Some((t, _, cond)) = cx.guess(b.pc).filter(|_| !guessed) {
+                if let Some((t, _, cond)) = cx.guess(b.pc, key).filter(|_| !guessed) {
                     let cond = format!("{} == UINT64_C({t:#x}) && {cond}", val(v));
-                    let j = cx.jump(t);
+                    let j = cx.guessed_jump(key, t);
                     let _ = writeln!(s, "    if ({cond}) {{ {j} }}");
                 }
                 let _ = writeln!(
@@ -2155,6 +2320,14 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
         },
     }
     Ok(s)
+}
+
+/// The non-tail equivalent of `RL_JUMP`, so a region can return to its
+/// in-piece continuation. The context is stored before this expression.
+fn tail_dispatch(to: &str, site: &str) -> String {
+    format!(
+        "((rl_j_ = rl_jump_find(c, {to})) ? rl_j_(c, mem) : (c->pend.pc = {site}, rl_dispatch_jump_miss(c, mem)))"
+    )
 }
 
 // Label keys and static maps stay relative. Only materialized addresses

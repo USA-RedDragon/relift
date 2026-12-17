@@ -193,6 +193,8 @@ pub struct Options {
     /// C declarations every shard needs for the conditions of
     /// [`Options::guess_ranges`].
     pub guess_decl: String,
+    /// Merge small callees into bounded local regions, keeping their dispatch entries.
+    pub regions: bool,
     /// Trampoline mode (`docs/abi.md` section 5.5): a call and a return
     /// leave the C function by a tail call, so the host stack never mirrors
     /// the guest stack. The address after every call, every landing pad
@@ -440,6 +442,7 @@ impl Default for Options {
             piece_syms: true,
             guess_ranges: Vec::new(),
             guess_decl: String::new(),
+            regions: false,
             trampoline: false,
             preempt_resume: false,
             count_insns: false,
@@ -524,6 +527,8 @@ pub(crate) struct Target {
     /// Whether it leaves only by returning ([`callee::Prog::leaf`]): no
     /// cycle of transfers passes through it.
     pub(crate) leaf: bool,
+    /// Whether this lifted body is a candidate for a region copy.
+    pub(crate) merge: bool,
 }
 
 /// Emits the functions `fns` and the overrides `overrides` with frontend `fe`.
@@ -545,46 +550,12 @@ pub fn emit_with(
     opts: &Options,
     on: &mut dyn FnMut(usize, usize),
 ) -> Output {
-    emit_buffered(fe, fns, overrides, opts, on, false)
-}
-
-/// Experimental in-memory emit of bounded, direct-call regions for the
-/// plain lifted ABI. Frontends with a preemption clock and other unsupported
-/// forms fall back to regular emission.
-pub fn emit_direct_regions(
-    fe: &dyn Frontend,
-    fns: &[Function<'_>],
-    overrides: &[Override],
-    opts: &Options,
-) -> Output {
-    emit_buffered(fe, fns, overrides, opts, &mut |_, _| {}, true)
-}
-
-fn emit_buffered(
-    fe: &dyn Frontend,
-    fns: &[Function<'_>],
-    overrides: &[Override],
-    opts: &Options,
-    on: &mut dyn FnMut(usize, usize),
-    regions: bool,
-) -> Output {
-    let regions = regions
-        && fe.return_link().is_none()
-        && fe.clock().is_none()
-        // Region copies do not preserve the original loop analysis for preemption.
-        && fe.preempt_clock().is_none()
-        && !opts.trampoline
-        && !opts.entry_guard
-        && !opts.regs_in_context
-        && !opts.cold_unit
-        && opts.enter_anywhere.is_none()
-        && opts.hooks.is_empty()
-        && opts.alternatives.is_empty();
-    let index: BTreeMap<u64, &Function<'_>> = if regions {
+    let index: BTreeMap<u64, &Function<'_>> = if regions_enabled(opts) {
         fns.iter().map(|f| (f.entry, f)).collect()
     } else {
         BTreeMap::new()
     };
+    let solve = callee::Shape::of(fe).any() && !opts.trampoline;
     let heads: Vec<Head> = fns.iter().map(Head::of).collect();
     let mut out = Output::default();
     out.undefined = emit_core(
@@ -598,16 +569,7 @@ fn emit_buffered(
                 ks.iter()
                     .map(|&k| {
                         let f = &fns[k];
-                        let fault = opts.test_fault == Some(f.entry);
-                        (
-                            f.entry,
-                            callee::program(
-                                fe,
-                                f,
-                                targets,
-                                fault || opts.alternatives.contains_key(&f.entry),
-                            ),
-                        )
+                        (f.entry, program(fe, f, targets, opts, solve))
                     })
                     .collect()
             },
@@ -615,26 +577,98 @@ fn emit_buffered(
                 for &k in ks {
                     let f = &fns[k];
                     let targets = Targets::new(targets);
-                    let excluded = |entry| {
-                        opts.test_fault == Some(entry) || overrides.iter().any(|o| o.entry == entry)
-                    };
-                    if regions
-                        && !excluded(f.entry)
-                        && let Some(r) = region::build(fe, f, &index, &targets, &excluded)
-                    {
-                        let emitted = func::emit_function(fe, &r.function(f), &targets, opts);
-                        if emitted.pieces.len() == 1 {
-                            take(emitted);
-                            continue;
-                        }
-                    }
-                    take(func::emit_function(fe, f, &targets, opts));
+                    let r = merged(fe, f, &targets, opts, &mut |t| {
+                        region::Owned::of(fe, index.get(&t)?)
+                    });
+                    take(emit_one(fe, f, &targets, opts, r.as_ref()));
                 }
             },
         ),
         &mut |f| out.files.push(f),
     );
     out
+}
+
+/// As [`emit`], with bounded call regions requested for this emit.
+pub fn emit_direct_regions(
+    fe: &dyn Frontend,
+    fns: &[Function<'_>],
+    overrides: &[Override],
+    opts: &Options,
+) -> Output {
+    emit(
+        fe,
+        fns,
+        overrides,
+        &Options {
+            regions: true,
+            ..opts.clone()
+        },
+    )
+}
+
+fn regions_enabled(opts: &Options) -> bool {
+    opts.regions
+        && !opts.trampoline
+        && !opts.entry_guard
+        && !opts.regs_in_context
+        && !opts.cold_unit
+        && opts.enter_anywhere.is_none()
+        && opts.hooks.is_empty()
+        && opts.alternatives.is_empty()
+}
+
+fn program(
+    fe: &dyn Frontend,
+    f: &Function<'_>,
+    targets: &BTreeMap<u64, Target>,
+    opts: &Options,
+    solve: bool,
+) -> callee::Prog {
+    let fault = opts.test_fault == Some(f.entry) || opts.alternatives.contains_key(&f.entry);
+    let mut prog = if solve {
+        callee::program(fe, f, targets, fault)
+    } else {
+        callee::Prog::default()
+    };
+    prog.merge = regions_enabled(opts) && !fault && region::mergeable(fe, f);
+    prog
+}
+
+fn merged(
+    fe: &dyn Frontend,
+    f: &Function<'_>,
+    targets: &Targets<'_>,
+    opts: &Options,
+    get: &mut dyn FnMut(u64) -> Option<region::Owned>,
+) -> Option<region::Region> {
+    if !regions_enabled(opts) {
+        return None;
+    }
+    region::build(
+        fe,
+        f,
+        targets,
+        &|entry| opts.test_fault == Some(entry),
+        &opts.guess_ranges,
+        get,
+    )
+}
+
+fn emit_one(
+    fe: &dyn Frontend,
+    f: &Function<'_>,
+    targets: &Targets<'_>,
+    opts: &Options,
+    region: Option<&region::Region>,
+) -> func::Emitted1 {
+    if let Some(r) = region {
+        let emitted = func::emit_linked(fe, &r.function(f), targets, opts, &r.links);
+        if emitted.pieces.len() == 1 && emitted.undefined == 0 {
+            return emitted;
+        }
+    }
+    func::emit_function(fe, f, targets, opts)
 }
 
 /// One function as [`emit_streamed`] takes it before its code: what the
@@ -669,7 +703,9 @@ impl Head {
 /// Lends functions to [`emit_streamed`]: called with indices into its
 /// heads, in order, it calls the sink with each index and that function,
 /// whose head must be the one at the index. The emitter lends each
-/// function more than once (the callee analysis, then the C).
+/// function more than once (the callee analysis, then the C). With
+/// [`Options::regions`], a root's emission can reenter the lender to
+/// borrow a small callee; the outer borrow must remain valid.
 pub type Lend<'l> = dyn Fn(&[usize], &mut dyn FnMut(usize, &Function<'_>)) + Sync + 'l;
 
 /// How many neighboring functions one thread takes at a time.
@@ -746,6 +782,16 @@ pub fn emit_reusing_grouped(
 ) -> usize {
     let Stream { heads, lend, store } = *from;
     let salt = reuse::salt(fe, opts);
+    let solve = callee::Shape::of(fe).any() && !opts.trampoline;
+    let index: std::collections::HashMap<u64, usize> = if regions_enabled(opts) {
+        heads
+            .iter()
+            .enumerate()
+            .map(|(k, h)| (h.entry, k))
+            .collect()
+    } else {
+        Default::default()
+    };
     emit_core(
         fe,
         (heads, groups),
@@ -758,16 +804,7 @@ pub fn emit_reusing_grouped(
                 parallel(&groups, |g| {
                     let mut out = Vec::with_capacity(g.len());
                     lend(g, &mut |_, f| {
-                        let fault = opts.test_fault == Some(f.entry);
-                        out.push((
-                            f.entry,
-                            callee::program(
-                                fe,
-                                f,
-                                targets,
-                                fault || opts.alternatives.contains_key(&f.entry),
-                            ),
-                        ));
+                        out.push((f.entry, program(fe, f, targets, opts, solve)));
                     });
                     out
                 })
@@ -782,20 +819,30 @@ pub fn emit_reusing_grouped(
                     let mut out = Vec::with_capacity(g.len());
                     lend(g, &mut |_, f| {
                         let fault = opts.test_fault == Some(f.entry);
-                        let emit = |seen: &Targets<'_>| func::emit_function(fe, f, seen, opts);
+                        let seen = Targets::new(targets);
+                        let region = merged(fe, f, &seen, opts, &mut |t| {
+                            let k = *index.get(&t)?;
+                            let mut member = None;
+                            lend(&[k], &mut |_, f| member = region::Owned::of(fe, f));
+                            member
+                        });
+                        let emit = || emit_one(fe, f, &seen, opts, region.as_ref());
                         let Some(store) = store else {
-                            out.push((emit(&Targets::new(targets)), None));
+                            out.push((emit(), None));
                             return;
                         };
-                        let key = store.key(&reuse::input(fe, &salt, f, fault));
+                        let mut input = reuse::input(fe, &salt, f, fault);
+                        for member in region.iter().flat_map(|r| &r.members) {
+                            reuse::put_member(&mut input, fe, member);
+                        }
+                        let key = store.key(&input);
                         if let Some(bytes) = store.get(&key)
                             && let Some(e) = reuse::reuse(&bytes, targets)
                         {
                             out.push((e, Some((f.entry, key, bytes, true))));
                             return;
                         }
-                        let seen = Targets::new(targets);
-                        let e = emit(&seen);
+                        let e = emit();
                         let kept = reuse::output(&e, &seen).map(|b| (f.entry, key, b, false));
                         out.push((e, kept));
                     });
@@ -862,6 +909,7 @@ fn emit_core(
                     declare: true,
                     keeps: 0,
                     leaf: false,
+                    merge: false,
                 },
             )
         })
@@ -876,6 +924,7 @@ fn emit_core(
                 declare: o.declare,
                 keeps: 0,
                 leaf: false,
+                merge: false,
             },
         );
     }
@@ -893,17 +942,26 @@ fn emit_core(
                     declare: o.declare,
                     keeps: 0,
                     leaf: false,
+                    merge: false,
                 },
             );
         }
     }
     let shape = callee::Shape::of(fe);
-    if shape.any() && !opts.trampoline {
+    let solve = shape.any() && !opts.trampoline;
+    if solve || regions_enabled(opts) {
         let progs: BTreeMap<u64, callee::Prog> = programs(&kept, &targets).into_iter().collect();
-        for (e, k) in callee::solve(&shape, &progs) {
+        if solve {
+            for (e, k) in callee::solve(&shape, &progs) {
+                if let Some(t) = targets.get_mut(&e).filter(|t| t.lifted) {
+                    t.keeps = k;
+                    t.leaf = progs[&e].leaf;
+                }
+            }
+        }
+        for (e, prog) in progs {
             if let Some(t) = targets.get_mut(&e).filter(|t| t.lifted) {
-                t.keeps = k;
-                t.leaf = progs[&e].leaf;
+                t.merge = prog.merge;
             }
         }
     }

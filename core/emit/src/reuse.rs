@@ -94,6 +94,7 @@ pub(crate) fn salt(fe: &dyn Frontend, opts: &Options) -> Vec<u8> {
         put_str(&mut out, &g.cond);
     }
     put_str(&mut out, &opts.guess_decl);
+    out.push(u8::from(opts.regions));
     out
 }
 
@@ -146,6 +147,23 @@ pub(crate) fn input(fe: &dyn Frontend, salt: &[u8], f: &Function<'_>, test_fault
     out
 }
 
+/// Append the original code and guesses of one member, in copy order.
+pub(crate) fn put_member(out: &mut Vec<u8>, fe: &dyn Frontend, m: &crate::region::Owned) {
+    let files = [fe.regs()];
+    put_uvar(out, m.entry);
+    put_uvar(out, m.insts.len() as u64);
+    for (&pc, (block, raw)) in &m.insts {
+        put_uvar(out, pc);
+        put_uvar(out, *raw);
+        write_block(out, block, &files);
+    }
+    put_uvar(out, m.guesses.len() as u64);
+    for (&pc, &target) in &m.guesses {
+        put_uvar(out, pc);
+        put_uvar(out, target);
+    }
+}
+
 const FLAGS: [&str; 2] = ["RL_FN_MAY_UNWIND", "RL_FN_MAY_UNWIND | RL_FN_LANDING_PADS"];
 
 fn put_target(out: &mut Vec<u8>, t: Option<&Target>) {
@@ -158,7 +176,8 @@ fn put_target(out: &mut Vec<u8>, t: Option<&Target>) {
                 u8::from(t.lifted)
                     | u8::from(t.resume_point) << 1
                     | u8::from(t.declare) << 2
-                    | u8::from(t.leaf) << 3,
+                    | u8::from(t.leaf) << 3
+                    | u8::from(t.merge) << 4,
             );
             put_uvar(out, t.keeps);
         }
@@ -179,6 +198,7 @@ fn target(r: &mut Reader<'_>) -> Result<Option<Target>, BinError> {
                 declare: b & 4 != 0,
                 keeps,
                 leaf: b & 8 != 0,
+                merge: b & 16 != 0,
             })
         }
         _ => return Err(BinError("bad target")),

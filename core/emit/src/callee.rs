@@ -86,6 +86,7 @@ pub(crate) struct Prog {
     /// Whether it leaves only by returning: no call, tail call or computed
     /// jump, and every instruction lifted.
     pub(crate) leaf: bool,
+    pub(crate) merge: bool,
 }
 
 impl Prog {

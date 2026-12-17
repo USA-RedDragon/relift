@@ -777,6 +777,7 @@ fn emit_modules(
                     calls: calls.clone(),
                     guess_ranges: guess_ranges.clone(),
                     guess_decl: GUESS_DECL.into(),
+                    regions: true,
                     trampoline: settings.emit.trampoline,
                     write_marks: relift_switch::WRITE_MARKS,
                     entry_guard: guard.is_some(),
