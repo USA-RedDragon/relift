@@ -4,10 +4,54 @@
  * (nvn_prim_expand): the triangles or lines the console's GPU makes of each, in the winding it gives them, with the
  * provoking vertex of the GL rules in the host's provoking slot, split at primitive restart.
  */
+#include "nvn/nvn_index.h"
 #include "nvn/nvn_vk.h"
 #include "tc.h"
 
 #include <string.h>
+#include <sys/mman.h>
+
+/* Reserve address space, not 4 GiB of physical pages. The wrapped low offset is deliberately
+ * readable and different, so truncation fails on the value, not on a page fault. */
+static void index_past_4g(uint32_t type)
+{
+    uint64_t boundary = 1ull << 32;
+    uint32_t width = 1u << type, i = (uint32_t)(boundary / width);
+    uint64_t size = boundary + width;
+    uint8_t *p = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    CHECK(p != MAP_FAILED);
+    p[0] = 0xff;
+    p[boundary] = 0x12;
+    p[size - 1] = 0x34;
+    uint32_t x;
+    CHECK(nvn_index_read(p, size, type, i, &x));
+    CHECK_EQ(x, type == 1 ? 0x3412u : 0x34000012u);
+    CHECK(!nvn_index_read(p, size - 1, type, i, &x));
+    CHECK(!nvn_index_read(p, size, type, i + 1, &x));
+    CHECK_EQ(munmap(p, size), 0);
+}
+
+TEST(nvn_index_read_halfwords_past_4g) { index_past_4g(1); }
+TEST(nvn_index_read_words_past_4g) { index_past_4g(2); }
+
+TEST(nvn_index_read_rejects_short_and_invalid_spans)
+{
+    const uint8_t bytes[] = { 1, 2, 3, 4, 5 };
+    uint32_t x;
+    CHECK(nvn_index_read(bytes + 1, 4, 2, 0, &x));
+    CHECK_EQ(x, 0x05040302u);
+    CHECK(!nvn_index_read(bytes, 3, 2, 0, &x));
+    CHECK(!nvn_index_read(bytes, 0, 0, 0, &x));
+    CHECK(!nvn_index_read(bytes, sizeof bytes, 3, 0, &x));
+}
+
+TEST(nvn_index_read_object_motion_uses_the_declared_width)
+{
+    const uint8_t raw[] = { 0xff, 1, 0, 0, 0, 2, 0, 0, 1 };
+    CHECK_EQ(nvn_objmotion_span(raw + 1, 1, 4, false), 257u);
+    CHECK_EQ(nvn_objmotion_span(raw + 1, 2, 2, false), 0x01000003u);
+    CHECK_EQ(nvn_objmotion_span(raw + 1, 3, 2, false), 0u);
+}
 
 static uint32_t expand(uint32_t mode, const void *idx, uint32_t itype, uint32_t count, bool restart, bool guest_last,
                        bool host_last, uint32_t *out)

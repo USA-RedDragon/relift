@@ -286,7 +286,7 @@ TEST(nvn_xfb_restarted_quads_complete_each_instance_before_the_next)
         CHECK_EQ(rl_ld32(t_mem(), f.at + 4 * i), 200 + 100 * (i / 16) + 10 * (i / 8 % 2) + quad[i % 8]);
 }
 
-TEST(nvn_xfb_expanded_quads_skip_large_restart_in_integer_stream)
+static void expanded_integer_restart(uint32_t type)
 {
     capture f = { 0 };
     setup(&f);
@@ -305,11 +305,12 @@ TEST(nvn_xfb_expanded_quads_skip_large_restart_in_integer_stream)
     for (uint32_t i = 0; i < 8; i++)
         rl_st32(t_mem(), f.at + 640 + 4 * i, 0x41200000 + i);
     const uint32_t indices[] = { 0, 1, 2, 3, 0xfffffffe, 4, 5, 6, 7 };
-    memcpy(t_mem() + f.at + 512, indices, sizeof indices);
+    for (uint32_t i = 0; i < 9; i++)
+        memcpy(t_mem() + f.at + 512 + (i << type), &indices[i], 1u << type);
     const nvn_cmd cmds[] = {
         { .op = NVN_CMD_SET_PRIMITIVE_RESTART, .x = { 0, 1, 0xfffffffe } },
         { .op = NVN_CMD_BEGIN_TRANSFORM_FEEDBACK },
-        { .op = NVN_CMD_DRAW_ELEMENTS, .x = { 0, 7, 2, 9, f.gpu + 512 } },
+        { .op = NVN_CMD_DRAW_ELEMENTS, .x = { 0, 7, type, 9, f.gpu + 512 } },
         { .op = NVN_CMD_END_TRANSFORM_FEEDBACK, .x = { 0, f.gpu + 576 } },
     };
     for (uint32_t i = 0; i < sizeof cmds / sizeof cmds[0]; i++)
@@ -320,6 +321,9 @@ TEST(nvn_xfb_expanded_quads_skip_large_restart_in_integer_stream)
     for (uint32_t i = 0; i < 16; i++)
         CHECK_EQ(rl_ld32(t_mem(), f.at + 4 * i), 0x41200000 + 4 * (i / 8) + quad[i % 8]);
 }
+
+TEST(nvn_xfb_expanded_quads_skip_large_restart_in_integer_stream) { expanded_integer_restart(2); }
+TEST(nvn_xfb_expanded_quads_scan_halfword_indices_in_integer_stream) { expanded_integer_restart(1); }
 
 static void instance_range(bool compute)
 {
