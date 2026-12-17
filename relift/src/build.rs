@@ -834,11 +834,7 @@ fn emit_modules(
         summaries.sort_unstable_by_key(|s| s.0);
         fpsr.end_module(flags, summaries.into_iter().map(|s| s.1).collect());
         let out = relift_emit::Output { files, undefined };
-        let shards = out
-            .files
-            .iter()
-            .filter(|f| f.name.starts_with("shard"))
-            .count();
+        let shards = out.files.iter().filter(|f| is_shard(&f.name)).count();
         fpsr.add_files(&dir, &out.files);
         for f in &out.files {
             let path = dir.join(&f.name);
@@ -1198,7 +1194,7 @@ fn emit_cold(
         .map(|f| dir.join(&f.name))
         .collect();
     out.push(map_c);
-    let shards = files.iter().filter(|f| f.name.starts_with("shard")).count();
+    let shards = files.iter().filter(|f| is_shard(&f.name)).count();
     ui.done(
         row,
         Line::new().text(format!(
@@ -1283,16 +1279,55 @@ type Write<'w> = dyn FnMut(PathBuf, String) + 'w;
 /// How many threads write emitted files.
 const WRITERS: usize = 4;
 
+fn is_shard(name: &str) -> bool {
+    name.ends_with(".c") && (name.starts_with("shard") || name.starts_with("hot"))
+}
+
 /// Removes the shards of `dir` that the emit just done did not write.
 fn remove_stale_shards(dir: &Path, files: &[relift_emit::File]) -> Result<(), BoxError> {
     let kept: BTreeSet<&str> = files.iter().map(|f| f.name.as_str()).collect();
     for e in std::fs::read_dir(dir)?.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
-        if name.starts_with("shard") && name.ends_with(".c") && !kept.contains(name.as_str()) {
+        if is_shard(&name) && !kept.contains(name.as_str()) {
             std::fs::remove_file(e.path())?;
         }
     }
     Ok(())
+}
+
+#[test]
+fn stale_shards_include_hot_groups_and_their_overflow_files() {
+    let dir = std::env::temp_dir().join(format!("relift-shards-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let file = |name: &str| relift_emit::File {
+        name: name.into(),
+        text: String::new(),
+        fns: Vec::new(),
+    };
+    let kept = [file("hot0000.c"), file("shard0001.c")];
+    let stale = ["hot0000_1.c", "hot0001.c", "shard0002.c"];
+    let untouched = ["unit.c", "hot0000.h", "shard0002.o"];
+    for name in stale
+        .into_iter()
+        .chain(untouched)
+        .chain(kept.iter().map(|f| f.name.as_str()))
+    {
+        std::fs::write(dir.join(name), "").unwrap();
+    }
+    remove_stale_shards(&dir, &kept).unwrap();
+    let remaining: BTreeSet<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(
+        remaining,
+        untouched
+            .into_iter()
+            .map(String::from)
+            .chain(kept.map(|f| f.name))
+            .collect()
+    );
 }
 
 /// The guest address in `RELIFT_EMIT_TEST_FAULT`, the emitter's test hook.

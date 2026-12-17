@@ -548,7 +548,7 @@ pub fn emit_with(
     let mut out = Output::default();
     out.undefined = emit_core(
         fe,
-        &heads,
+        (&heads, &[]),
         overrides,
         opts,
         on,
@@ -673,11 +673,31 @@ pub fn emit_reusing(
     on: &mut dyn FnMut(usize, usize),
     sink: &mut dyn FnMut(File),
 ) -> usize {
+    emit_reusing_grouped(fe, from, overrides, opts, &[], on, sink)
+}
+
+/// As [`emit_reusing`], with explicit groups of guest entry addresses.
+///
+/// The first group naming a lifted entry owns it; duplicates and unknown
+/// entries are ignored. Ordinary shards retain their window names. Nonempty
+/// groups follow them as `hotNNNN[_k].c`, in guest order within each group and
+/// subject to the same size and splitting rules. Grouping changes placement,
+/// not the function-store keys or write order. Only the selected functions
+/// are held until ordinary shards have streamed out.
+pub fn emit_reusing_grouped(
+    fe: &(dyn Frontend + Sync),
+    from: &Stream<'_>,
+    overrides: &[Override],
+    opts: &Options,
+    groups: &[&[u64]],
+    on: &mut dyn FnMut(usize, usize),
+    sink: &mut dyn FnMut(File),
+) -> usize {
     let Stream { heads, lend, store } = *from;
     let salt = reuse::salt(fe, opts);
     emit_core(
         fe,
-        heads,
+        (heads, groups),
         overrides,
         opts,
         on,
@@ -770,13 +790,14 @@ type Programs<'c> = dyn FnMut(&[usize], &BTreeMap<u64, Target>) -> Vec<(u64, cal
 /// run of indices into them, and gives each file to `sink`.
 fn emit_core(
     fe: &dyn Frontend,
-    heads: &[Head],
+    layout: (&[Head], &[&[u64]]),
     overrides: &[Override],
     opts: &Options,
     on: &mut dyn FnMut(usize, usize),
     code: (&mut Programs<'_>, &mut Compute<'_>),
     sink: &mut dyn FnMut(File),
 ) -> usize {
+    let (heads, groups) = layout;
     let (programs, compute) = code;
     let mut targets: BTreeMap<u64, Target> = heads
         .iter()
@@ -836,6 +857,7 @@ fn emit_core(
         }
     }
     let fns: Vec<&Head> = kept.iter().map(|&k| &heads[k]).collect();
+    let hot = hot_groups(&fns, groups);
     let mut undefined = 0;
     sink(File {
         name: PRELUDE_NAME.into(),
@@ -853,30 +875,31 @@ fn emit_core(
         maps: Vec::new(),
         sink,
         cur: Shard::default(),
-        window: None,
+        window: ShardWindow::Sequential,
         last: None,
     };
-    let mut flags: Vec<&'static str> = Vec::with_capacity(fns.len());
+    let mut flags = Vec::with_capacity(fns.len());
     let mut inner: BTreeMap<u64, String> = BTreeMap::new();
     let budget = opts.shard_bytes.max(1);
     let mut next = 0;
-    // Each function's C goes into its shard as soon as it is emitted.
-    compute(&kept, &targets, &mut |e| {
-        let k = next;
+    let mut pack = |k: usize, e: func::Emitted1| {
+        let done = next;
         next += 1;
         let f = fns[k];
-        let window =
-            (opts.window > 0).then(|| f.entry.saturating_sub(opts.module_base) / opts.window);
+        let window = if let Some(&group) = hot.get(&k) {
+            ShardWindow::Hot(group)
+        } else {
+            f.entry
+                .saturating_sub(opts.module_base)
+                .checked_div(opts.window)
+                .map_or(ShardWindow::Sequential, ShardWindow::Regular)
+        };
         if window != w.window && !w.cur.fns.is_empty() {
             w.flush();
-            on(k, fns.len());
+            on(done, fns.len());
         }
         w.window = window;
         undefined += e.undefined;
-        flags.push(e.flags);
-        for (pc, piece) in &e.inner {
-            inner.entry(*pc).or_insert_with(|| piece.clone());
-        }
         // A shard map's range stops at the next function of the module, so
         // maps of different shards never overlap either.
         let span = fns
@@ -895,7 +918,7 @@ fn emit_core(
         if e.pieces.len() == 1 {
             if !w.cur.fns.is_empty() && w.cur.body.len() + e.len() > budget {
                 w.flush();
-                on(k, fns.len());
+                on(done, fns.len());
             }
             w.cur.callees.extend(e.callees);
             let p = e
@@ -921,7 +944,7 @@ fn emit_core(
         let shared = (opts.enter_anywhere.is_some() || entered) && e.len() <= budget;
         if !w.cur.fns.is_empty() && (!shared || w.cur.body.len() + e.len() > budget) {
             w.flush();
-            on(k, fns.len());
+            on(done, fns.len());
         }
         let names: Vec<String> = e.pieces.iter().map(|p| p.name.clone()).collect();
         let callees = e.callees;
@@ -930,17 +953,19 @@ fn emit_core(
             w.cur.declared.extend(names.iter().cloned());
         }
         let end = f.entry.saturating_add(span);
-        let starts: Vec<u64> = e.pieces.iter().filter_map(|p| p.first_pc).collect();
-        let lo = if shared {
-            f.entry
-        } else {
-            starts.first().map_or(f.entry, |&s| s.min(f.entry))
-        };
-        let starts: Vec<u64> = if shared {
-            starts.iter().map(|&s| s.clamp(lo, end)).collect()
-        } else {
-            starts
-        };
+        // A below-entry tail may extend into an unclaimed gap, but not
+        // into the previous function's clipped span. Use guest neighbors
+        // even when either function moves to another shard or group.
+        let floor = fns[..k]
+            .last()
+            .map_or(0, |prev| prev.entry.saturating_add(prev.span).min(f.entry));
+        let starts: Vec<u64> = e
+            .pieces
+            .iter()
+            .filter_map(|p| p.first_pc)
+            .map(|pc| pc.clamp(floor, end))
+            .collect();
+        let lo = starts.first().map_or(f.entry, |&pc| pc.min(f.entry));
         let mut pieces = e.pieces;
         pieces.sort_by_key(|p| p.first_pc.is_some());
         let mut held = 0;
@@ -966,7 +991,7 @@ fn emit_core(
                 }
             };
             w.push(&f.name, &p.text);
-            w.cur.fns.push(MapEntry {
+            let mut row = MapEntry {
                 entry: start,
                 span: size,
                 host: p.name.clone(),
@@ -976,14 +1001,45 @@ fn emit_core(
                     f.name.clone()
                 },
                 ..entry.clone()
-            });
+            };
+            // A piece can hold both a below-entry tail and the entry itself.
+            // GDB needs a row starting at the entry, and the tail can be
+            // wider than the map's 32-bit size. Split before narrowing it.
+            if start < f.entry && size > f.entry - start {
+                let tail = f.entry - start;
+                w.cur.fns.push(MapEntry {
+                    span: tail,
+                    ..row.clone()
+                });
+                row.entry = f.entry;
+                row.span -= tail;
+            }
+            w.cur.fns.push(row);
             w.cur.defined.push(p.name);
         }
         if !shared {
             w.flush();
-            on(k + 1, fns.len());
+            on(next, fns.len());
+        }
+    };
+    // Keep store writes and metadata in guest order. Defer placement only
+    // for explicitly grouped bodies, never the intervening ordinary ones.
+    let mut deferred = BTreeMap::new();
+    compute(&kept, &targets, &mut |e| {
+        let k = flags.len();
+        flags.push(e.flags);
+        for (pc, piece) in &e.inner {
+            inner.entry(*pc).or_insert_with(|| piece.clone());
+        }
+        if let Some(&group) = hot.get(&k) {
+            deferred.insert((group, k), e);
+        } else {
+            pack(k, e);
         }
     });
+    for ((_, k), e) in deferred {
+        pack(k, e);
+    }
     if !w.cur.fns.is_empty() {
         w.flush();
         on(fns.len(), fns.len());
@@ -995,6 +1051,26 @@ fn emit_core(
         fns: inner.iter().map(|(pc, f)| (*pc, f.clone())).collect(),
     });
     undefined
+}
+
+/// Map original function indices to compact, first-claim group numbers.
+fn hot_groups(fns: &[&Head], groups: &[&[u64]]) -> BTreeMap<usize, usize> {
+    let mut placement = BTreeMap::new();
+    if groups.is_empty() {
+        return placement;
+    }
+    let mut eligible: BTreeMap<_, _> = fns.iter().enumerate().map(|(k, f)| (f.entry, k)).collect();
+    let mut group = 0;
+    for entries in groups {
+        let before = placement.len();
+        for entry in *entries {
+            if let Some(k) = eligible.remove(entry) {
+                placement.insert(k, group);
+            }
+        }
+        group += usize::from(placement.len() != before);
+    }
+    placement
 }
 
 /// One function-map entry of a shard.
@@ -1027,6 +1103,13 @@ struct Shard {
     fns: Vec<MapEntry>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ShardWindow {
+    Sequential,
+    Regular(u64),
+    Hot(usize),
+}
+
 /// The shards written so far.
 struct Shards<'a> {
     header: String,
@@ -1037,9 +1120,9 @@ struct Shards<'a> {
     sink: &'a mut dyn FnMut(File),
     cur: Shard,
     /// The window of the shard being filled, with [`Options::window`].
-    window: Option<u64>,
+    window: ShardWindow,
     /// The window and number in it of the last shard written.
-    last: Option<(u64, u32)>,
+    last: Option<(ShardWindow, u32)>,
 }
 
 impl Shards<'_> {
@@ -1109,23 +1192,22 @@ impl Shards<'_> {
                 infos.push_str("#endif\n");
             }
         }
-        let (n, sub) = match self.window {
-            None => (i as u64, 0),
-            Some(w) => match self.last {
-                Some((l, s)) if l == w => (w, s + 1),
-                _ => (w, 0),
-            },
+        let sub = match self.last {
+            Some((last, sub)) if last == self.window && last != ShardWindow::Sequential => sub + 1,
+            _ => 0,
         };
-        if let Some(w) = self.window {
-            self.last = Some((w, sub));
-        }
+        self.last = Some((self.window, sub));
         let suffix = if sub == 0 {
             String::new()
         } else {
             format!("_{sub}")
         };
-        let shard = format!("shard{n:04}{suffix}");
-        let map = format!("{}_map{n}{suffix}", opts.unit_symbol);
+        let (shard, map) = match self.window {
+            ShardWindow::Sequential => (format!("shard{i:04}{suffix}"), format!("map{i}{suffix}")),
+            ShardWindow::Regular(n) => (format!("shard{n:04}{suffix}"), format!("map{n}{suffix}")),
+            ShardWindow::Hot(n) => (format!("hot{n:04}{suffix}"), format!("hot_map{n}{suffix}")),
+        };
+        let map = format!("{}_{map}", opts.unit_symbol);
         let mut owners: Vec<(u64, String)> = Vec::new();
         for f in &sh.fns {
             let o = (f.fn_addr, f.part.clone());
