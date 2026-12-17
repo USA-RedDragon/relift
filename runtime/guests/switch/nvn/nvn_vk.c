@@ -16163,9 +16163,19 @@ static par_result par_try(vk_run *u, uint32_t pos)
     if (rl_gpumem_on() || nvn_diff_on() || nvn_mirror_check_on() || nvn_gpucount_on() || nvn_pool_use_on() || nvn_rd_stats_flag > 0 || kind_on() || nvn_draw_owner_stats() || u->r.st->xfb.on || nvn_draw_tracing() || nvn_label_on() || nvn_flash_on() || nvn_gpuprof_on() ||
         nvn_crumb_active() || nvn_scene_asked() || nvn_motion_active())
         return PAR_REFUSED;
-    /* the batch the range records into is begun now, as the range's first recording command would begin it */
-    if (!g_recording && !nvn_vk_begin(&u->r))
-        return PAR_REFUSED;
+    /* A draw may be disabled or may stage descriptor writes before beginning
+     * its batch. Never open a speculative batch for those commands: even a
+     * refusal would move those writes onto the recorder or add an empty split. */
+    if (!g_recording) {
+        uint32_t first = pos;
+        while (first < end && nvn_op_store_only(u->items[first].e->op))
+            first++;
+        if (first == end || (u->items[first].e->op != NVN_CMD_CLEAR_BUFFER &&
+                             u->items[first].e->op != NVN_CMD_CLEAR_COLOR))
+            return PAR_REFUSED;
+        if (!nvn_vk_begin(&u->r))
+            return PAR_REFUSED;
+    }
     if (!nvn_rec_seg_ready())
         return PAR_REFUSED;
     if (!par.started && !par.failed_start) {
