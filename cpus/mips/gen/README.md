@@ -62,11 +62,13 @@ second multiply/divide pipeline (HI1, LO1) and SA. The general registers
 are 128 bits: its cuts `rGPRq` and `wGPRq` read and write all of one,
 while `rGPR` and `wGPR` keep their 64-bit meaning on the low half.
 `r5900-fpu.sail` is the R5900 FPU, also our own: single precision without
-infinities, NaNs or denormals, results out of range clamped to +-Fmax or
-+-0 with the O and U flags, and the circuits that decide a result's last
-place (the adder's alignment, the multiplier's Booth tree with its dropped
-carries, the divider's and the root's SRT recurrences) written as integer
-Sail, so the templates are integer IR and exact on every host. It keeps
+infinities, NaNs or denormals. It clamps out-of-range results to +-Fmax or
++-0. The flag pairs are O/U for multiplication and I/D for division and
+roots. Multiplication scans packed column counts to recover the low-bit
+residue that determines rounding; the operand order matters. Division and
+square root share a signed-digit prefix calculation. The exact residual
+and a carry annotation determine each digit. These operations use only
+integer Sail, so the templates need no host FP operations. The model keeps
 the FPU registers in the low half of `rFPR` and `wFPR`. Its `branch` (BC1x)
 and `ldst` (LWC1, SWC1) clauses wait for those classes.
 `vu.sail` is the vector units' instruction set, our own as well, here as
@@ -93,18 +95,18 @@ The staged evaluator writes every Sail function inline, so the FPU's
 circuits were written again for each FPU operation and for each VU lane
 of each VU operation (`cop2.rs` was 6.3 MB). The R5900 profile names the
 `r5900-fpu.sail` circuits (`OUTLINED` in `src/cut.rs`; the adder, the
-multiplier and its Booth tree, the multiply-add, the divider, the root,
-the conversions, max and min) as shared helpers
+multiplier, multiply-add, quotient and root operations, their shared
+prefix engine, the conversions, max and min) as shared helpers
 (`relift_sail::outline`): each is one `oh_*` function at the end of the
 class file, called from every template that uses it, and inside a helper
 a `foreach` whose iterations make the same builder calls stays a Rust
-loop (the SRT divider's and root's 25 steps). The builder calls and their
+loop (for example, the shared prefix engine). The builder calls and their
 order are those of the inline code, so the lifted IR is the same;
 `tests/r5900_sweep.rs` checks every template's results on random words
 and states against digests recorded with the inline templates. No other
 profile or generator names a function, so their output is unchanged.
-`cop2.rs` is 0.93 MB and `cop1.rs` 0.10 MB; a clean dev build of the
-crate went from 30 s to 8 s.
+At the time of the outlining change, `cop2.rs` shrank to 0.93 MB and
+`cop1.rs` to 0.10 MB; a clean dev build went from 30 s to 8 s.
 
 The R3000A GTE's `Cop2` template still expands to one large sequence. After
 flattening its bindings into slot arrays, the generator emits that sequence

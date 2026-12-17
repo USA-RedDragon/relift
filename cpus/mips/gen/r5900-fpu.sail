@@ -124,6 +124,188 @@ function fp_add (a, b) =
     }
   }
 
+/* A symbol summary is a nibble per column. Its low bit records the
+ * distinguished member of a quartet, and its other bits count the
+ * remaining members. The intervening space keeps sums column-local. */
+val fp_ee_spread : bits(16) -> bits(64)
+function fp_ee_spread (v) = {
+    let word : bits(64) = zero_extend(v);
+    let bytes : bits(64) = (word | sail_shiftleft(word, 24)) & 0x000000ff000000ff;
+    let quads : bits(64) = (bytes | sail_shiftleft(bytes, 12)) & 0x000f000f000f000f;
+    let pairs : bits(64) = (quads | sail_shiftleft(quads, 6)) & 0x0303030303030303;
+    (pairs | sail_shiftleft(pairs, 3)) & 0x1111111111111111
+}
+
+/* A five-bit window contains the current signed digit and the sign
+ * information for the preceding digit. The initial window is padded
+ * on the right by three zeros. */
+val fp_ee_weighted_digit : (bits(32), bits(5), bits(32)) -> bits(64)
+function fp_ee_weighted_digit (x, window, weight) = {
+    let magnitude : bits(32) = if window[3] != window[2] then x else if window[4] != window[3] then sail_shiftleft(x, 1) else 0x00000000;
+    let encoded : bits(32) = if (window[4] == bitone) & (window[3 .. 2] != 0b11) then ~magnitude else magnitude;
+    let deferred : bits(32) = if (window[2] == bitone) & (window[1 .. 0] != 0b11) then sail_shiftright(weight, 2) else 0x00000000;
+    let residue : bits(32) = mult_bits(encoded, weight) + deferred;
+    fp_ee_spread(residue[15 .. 0])
+}
+
+val fp_ee_symbols : (bits(32), bits(32), bits(32)) -> bits(64)
+function fp_ee_symbols (x, history, unit_weight) = {
+    var symbols : bits(64) = fp_ee_weighted_digit(x, history[4 .. 0], unit_weight);
+    foreach (i from 1 to 3) {
+        let suffix : bits(32) = sail_shiftright(history, 2 * i);
+        let weight : bits(32) = sail_shiftleft(unit_weight, 2 * i);
+        let member : bits(64) = fp_ee_weighted_digit(x, suffix[4 .. 0], weight);
+        symbols = symbols + sail_shiftleft(member, 1)
+    };
+    symbols
+}
+
+/* Each quartet consumes its pending bit and supplies a parity
+ * bit plus a new two-bit state. The count of the ordinary members is
+ * at most three, so its high bit is the first outgoing state bit. */
+val fp_ee_quartet : (bits(4), bits(1)) -> bits(3)
+function fp_ee_quartet (symbol, pending) = {
+    let ordinary : bits(4) = sail_shiftright(symbol, 1);
+    let distinguished : bits(4) = 0b000 @ symbol[0 .. 0];
+    let count : bits(4) = ordinary + distinguished + (0b000 @ pending);
+    let rest : bits(2) = count[2 .. 1] - (0b0 @ symbol[2 .. 2]);
+    count[0 .. 0] @ rest[0 .. 0] @ symbol[2 .. 2]
+}
+
+/* Advance the five-bit transducer, emitting one bit above the state. */
+val fp_ee_column : (bits(5), bits(4), bits(4)) -> bits(6)
+function fp_ee_column (state, lo, hi) = {
+    let left : bits(3) = fp_ee_quartet(lo, state[0 .. 0]);
+    let right : bits(3) = fp_ee_quartet(hi, state[2 .. 2]);
+    let shared : bits(2) = (0b0 @ state[1 .. 1]) + (0b0 @ state[3 .. 3]) + (0b0 @ right[2 .. 2]);
+    let emitted : bits(1) = shared[0 .. 0] ^ left[2 .. 2] ^ state[4 .. 4];
+    emitted @ shared[1 .. 1] @ right[1 .. 0] @ left[1 .. 0]
+}
+
+val fp_ee_residue : (bits(15), bits(16)) -> bits(15)
+function fp_ee_residue (u, v) = {
+    let x : bits(32) = zero_extend(u);
+    let history : bits(32) = sail_zeros(13) @ v @ 0b000;
+    let low_group : bits(64) = fp_ee_symbols(x, history, 0x00000001);
+    let high_group : bits(64) = fp_ee_symbols(x, sail_shiftright(history, 8), 0x00000100);
+    var state : bits(5) = 0b00000;
+    var emitted : bits(15) = sail_zeros(15);
+    foreach (j from 0 to 14) {
+        let lo : bits(64) = sail_shiftright(low_group, 4 * j);
+        let hi : bits(64) = sail_shiftright(high_group, 4 * j);
+        let transition : bits(6) = fp_ee_column(state, lo[3 .. 0], hi[3 .. 0]);
+        state = transition[4 .. 0];
+        emitted = transition[5 .. 5] @ emitted[14 .. 1]
+    };
+    emitted
+}
+
+val fp_mul : (bits(32), bits(32)) -> bits(34)
+function fp_mul (a, b) = {
+    let polarity : bits(1) = a[31 .. 31] ^ b[31 .. 31];
+    let ea : bits(12) = zero_extend(a[30 .. 23]);
+    let eb : bits(12) = zero_extend(b[30 .. 23]);
+    if (ea == 0x000) | (eb == 0x000) then 0b00 @ polarity @ sail_zeros(31)
+    else {
+        /* Subtracting the parity residue borrows exactly when the low
+         * product residue is smaller. Bits below that borrow disappear
+         * in either normalization, so no conditional fixup is needed. */
+        let debit : bits(48) = zero_extend(fp_ee_residue(a[14 .. 0], b[15 .. 0]));
+        let x : bits(24) = 0b1 @ a[22 .. 0];
+        let y : bits(24) = 0b1 @ b[22 .. 0];
+        let adjusted : bits(48) = mult_vec(x, y) - debit;
+        let bias : bits(12) = if adjusted[47] == bitone then 0x07e else 0x07f;
+        let biased : bits(12) = (ea + eb) - bias;
+        let fraction : bits(23) = if adjusted[47] == bitone then adjusted[46 .. 24] else adjusted[45 .. 23];
+        if signed(biased) <= 0 then 0b01 @ polarity @ sail_zeros(31)
+        else if unsigned(biased) > 255 then 0b10 @ polarity @ 0b111 @ 0xfffffff
+        else 0b00 @ polarity @ biased[7 .. 0] @ fraction
+    }
+}
+
+/* Carry annotation for a non-stationary or stationary prefix extension.
+ * The subtraction uses one's complement only in the parity expression:
+ * the numerical residual always uses the full trial distance. */
+val fp_ee_extend_mask : (bits(32), bits(32), bits(32)) -> bits(32)
+function fp_ee_extend_mask (parity, tagged_delta, updated) = {
+    let stripe : bits(32) = sail_shiftleft(parity ^ tagged_delta, 1);
+    updated ^ stripe ^ (updated - stripe)
+}
+
+/* The prefix is measured in half units. A nonzero digit chooses one of
+ * two trial distances, on opposite sides of the prefix for a root and
+ * identical for a ratio. */
+val fp_ee_digits : (bits(32), bits(32), bits(1)) -> bits(32)
+function fp_ee_digits (seed, divisor, radical) = {
+    var residual : bits(32) = seed;
+    var carries : bits(32) = 0x00000000;
+    var taps : bits(2) = 0b00;
+    var prefix : bits(32) = 0x00000000;
+    foreach (i from 0 to 24) {
+        let step_size : bits(32) = sail_shiftright(0x01000000, i);
+        let upper : bits(32) = if taps[0] == bitone then 0x01000000 else 0x00800000;
+        let lower : bits(32) = if taps[1] == bitone then 0x00000000 else 0xff000000;
+        let up = signed(residual) >= signed(upper);
+        let down = signed(residual) < signed(lower);
+        let center : bits(32) = if radical == 0b1 then prefix else divisor;
+        let offset_trial : bits(32) = if radical == 0b1 then sail_shiftright(step_size, 1) else 0x00000000;
+        let forward : bits(32) = center + offset_trial;
+        let backward : bits(32) = center - offset_trial;
+        let trial : bits(32) = if up then residual - forward else if down then residual + backward else residual;
+        let updated : bits(32) = sail_shiftleft(trial, 1);
+        let tag : bits(32) = if up then ~forward else if down then backward else 0x00000000;
+        let mask_next : bits(32) = fp_ee_extend_mask(residual ^ carries, tag, updated);
+        /* A stationary prefix keeps its old decision columns, rescaled. */
+        taps = if up then mask_next[24 .. 23] else if down then mask_next[24 .. 23] else carries[23 .. 22];
+        carries = mask_next;
+        residual = updated;
+        prefix = if up then prefix + step_size else if down then prefix - step_size else prefix
+    };
+    prefix
+}
+
+val fp_div : (bits(32), bits(32)) -> bits(34)
+function fp_div (a, b) = {
+    let polarity : bits(1) = a[31 .. 31] ^ b[31 .. 31];
+    let ea : bits(12) = zero_extend(a[30 .. 23]);
+    let eb : bits(12) = zero_extend(b[30 .. 23]);
+    if eb == 0x000 then {
+        let cause : bits(2) = if ea == 0x000 then 0b10 else 0b01;
+        cause @ polarity @ 0b111 @ 0xfffffff
+    } else if ea == 0x000 then 0b00 @ polarity @ sail_zeros(31)
+    else {
+        let x : bits(32) = 0x01 @ a[22 .. 0] @ 0b0;
+        let y : bits(32) = 0x01 @ b[22 .. 0] @ 0b0;
+        let q : bits(32) = fp_ee_digits(x, y, 0b0);
+        let bias : bits(12) = if q[24] == bitone then 0x07f else 0x07e;
+        let exponent_q : bits(12) = (ea + bias) - eb;
+        let fraction_q : bits(23) = if q[24] == bitone then q[23 .. 1] else q[22 .. 0];
+        if signed(exponent_q) <= 0 then 0b00 @ polarity @ sail_zeros(31)
+        else if unsigned(exponent_q) > 255 then 0b00 @ polarity @ 0b111 @ 0xfffffff
+        else 0b00 @ polarity @ exponent_q[7 .. 0] @ fraction_q
+    }
+}
+
+val fp_sqrt : bits(32) -> bits(34)
+function fp_sqrt (b) = {
+    let header : bits(3) = b[31 .. 31] @ 0b00;
+    let eb : bits(12) = zero_extend(b[30 .. 23]);
+    if eb == 0x000 then header @ sail_zeros(31)
+    else {
+        let base : bits(32) = 0x00 @ 0b1 @ b[22 .. 0];
+        let seed : bits(32) = if eb[0] == bitzero then sail_shiftleft(base, 1) else base;
+        let q : bits(32) = fp_ee_digits(seed, 0x00000000, 0b1);
+        let biased : bits(12) = eb + 0x07f;
+        header @ biased[8 .. 1] @ q[23 .. 1]
+    }
+}
+
+val fp_rsqrt : (bits(32), bits(32)) -> bits(34)
+function fp_rsqrt (a, b) = {
+    let root_word : bits(34) = fp_sqrt(b);
+    let ratio : bits(34) = fp_div(a, root_word[31 .. 0]);
+    if b[30 .. 23] == 0x00 then ratio else root_word[33 .. 32] @ ratio[31 .. 0]
+}
 
 /* ---- conversions */
 /* CVT.W.S: toward zero, saturating at 0x7FFFFFFF and 0x80000000 */
