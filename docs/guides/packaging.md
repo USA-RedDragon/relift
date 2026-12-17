@@ -52,10 +52,10 @@ and runs silently. It does not build other guests or produce an installable
 application. The generic TEV shader does not implement indirect texturing,
 multisample passes, pixel engine counters or bounding-box feedback.
 
-A hardware prototype of a retail GameCube title (paired arithmetic at `af7443d28`)
-measured **3.90 fields/s** in the foyer and **10.92 fields/s** in attract
-mode. All 21 sampled foyer frames and all 51 sampled attract frames matched
-their references pixel for pixel, with no fields skipped. Those are video
+A hardware prototype (paired arithmetic at `af7443d28`) measured **3.90
+fields/s** and **10.92 fields/s** in two scenes of a GameCube program. All 21
+and all 51 sampled frames matched their references pixel for pixel, with no
+fields skipped. Those are video
 fields per second, not frames per second or real-time playback. The prototype
 used game-specific shaders. The public build includes only the generic
 shaders and has not been measured on hardware.
