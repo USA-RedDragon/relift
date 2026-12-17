@@ -600,8 +600,8 @@ mod tests {
         let mut gb = [0; 0x150];
         gb[0x101] = 0xc3;
         for (field, title) in [
-            // Chamber of Secrets (UE): BH6E is the manufacturer code.
-            (b"HPCOSECRETSBH6E\xc0", "HPCOSECRETS"),
+            // The four-character manufacturer code is not part of the title.
+            (b"LANTERN LABTQ7E\xc0", "LANTERN LAB"),
             (b"ABCDEFGHIJK XYZ\x80", "ABCDEFGHIJK XYZ"),
             (b"ABCDEFGHIJKLMNOP", "ABCDEFGHIJKLMNOP"),
             (b"SHORT TITLE  \0\0\0", "SHORT TITLE"),
@@ -616,31 +616,31 @@ mod tests {
     fn titles_come_from_cartridge_headers() {
         let mut gb = [0; 0x150];
         gb[0x101] = 0xc3;
-        gb[0x134..0x13f].copy_from_slice(b"HARRYPOTTER");
+        gb[0x134..0x13f].copy_from_slice(b"LANTERN LAB");
         gb[0x143] = 0x80;
         gb[0x14d] = complement(&gb[0x134..0x14d]);
-        assert_eq!(identify(&gb).title().as_deref(), Some("HARRYPOTTER"));
+        assert_eq!(identify(&gb).title().as_deref(), Some("LANTERN LAB"));
         let mut gba = [0; 0xc0];
         gba[3] = 0xea;
         gba[0xb2] = 0x96;
-        gba[0xa0..0xac].copy_from_slice(b"GBAZELDA MC\0");
+        gba[0xa0..0xac].copy_from_slice(b"LANTERN LAB\0");
         gba[0xbd] = complement(&gba[0xa0..0xbd]);
-        assert_eq!(identify(&gba).title().as_deref(), Some("GBAZELDA MC"));
+        assert_eq!(identify(&gba).title().as_deref(), Some("LANTERN LAB"));
         let mut n64 = [0; 0x40];
         n64[..4].copy_from_slice(&[0x80, 0x37, 0x12, 0x40]);
-        n64[0x20..0x34].copy_from_slice(b"POKEMON STADIUM 2   ");
-        assert_eq!(identify(&n64).title().as_deref(), Some("POKEMON STADIUM 2"));
+        n64[0x20..0x34].copy_from_slice(b"CLOCKWORK HARBOR    ");
+        assert_eq!(identify(&n64).title().as_deref(), Some("CLOCKWORK HARBOR"));
         for pair in n64.chunks_mut(2) {
             pair.swap(0, 1);
         }
-        assert_eq!(identify(&n64).title().as_deref(), Some("POKEMON STADIUM 2"));
+        assert_eq!(identify(&n64).title().as_deref(), Some("CLOCKWORK HARBOR"));
         let mut nds = [0; 0x160];
-        nds[..10].copy_from_slice(b"POKEMON PL");
+        nds[..10].copy_from_slice(b"LANTERNLAB");
         let crc = crc16(&nds[0xc0..0x15c]);
         nds[0x15c..0x15e].copy_from_slice(&crc);
         let crc = crc16(&nds[..0x15e]);
         nds[0x15e..0x160].copy_from_slice(&crc);
-        assert_eq!(identify(&nds).title().as_deref(), Some("POKEMON PL"));
+        assert_eq!(identify(&nds).title().as_deref(), Some("LANTERNLAB"));
     }
 
     #[test]
@@ -659,38 +659,37 @@ mod tests {
         let mut nup = vec![0u8; 0x200];
         nup[..4].copy_from_slice(b"NUP\x01");
         nup[4..6].copy_from_slice(&0x80u16.to_le_bytes());
-        nup[0xb0..0xb8].copy_from_slice(&0x0100_f2c0_115b_6000u64.to_le_bytes());
-        assert_eq!(nup_title(&nup, None).as_deref(), Some("0100F2C0115B6000"));
-        let meta = [&[5u8, 0, 0, 0, 7, 0, 0, 0][..], b"Ocarina"].concat();
-        assert_eq!(nup_title(&nup, Some(&meta)).as_deref(), Some("Ocarina"));
+        nup[0xb0..0xb8].copy_from_slice(&0x0100_FEED_CAFE_0000u64.to_le_bytes());
+        assert_eq!(nup_title(&nup, None).as_deref(), Some("0100FEEDCAFE0000"));
+        let meta = [&[5u8, 0, 0, 0, 15, 0, 0, 0][..], b"Moonlit Foundry"].concat();
+        assert_eq!(
+            nup_title(&nup, Some(&meta)).as_deref(),
+            Some("Moonlit Foundry")
+        );
     }
 
-    /// Real dumps on the developer machine; skipped where they are absent.
+    /// Opt in with explicit local ROM paths; supplied missing paths are errors.
     #[test]
     fn real_local_roms_have_their_header_titles() {
-        let home = std::env::var_os("HOME")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_default();
-        for (rel, guest) in [
-            ("ROMs/N64/Pokemon Stadium 2 (U) [!].z64", "n64"),
-            (
-                "ROMs/GBA/1865 - The Legend of Zelda - The Minish Cap (U)(DCS).gba",
-                "gba",
-            ),
-            (
-                "ROMs/Switch 2/Yoshi and the Mysterious Book [0400245021D2C000].nup",
-                "switch",
-            ),
-            ("ROMs/Switch 2/Mario Kart World.nup", "switch"),
+        let mut checked = 0;
+        for (variable, guest) in [
+            ("RELIFT_TEST_N64_ROM", "n64"),
+            ("RELIFT_TEST_GBA_ROM", "gba"),
+            ("RELIFT_TEST_SWITCH_NUP", "switch"),
+            ("RELIFT_TEST_SWITCH2_NUP", "switch"),
         ] {
-            let path = home.join(rel);
-            if !path.is_file() {
+            let Some(path) = std::env::var_os(variable) else {
                 continue;
-            }
+            };
+            let path = std::path::PathBuf::from(path);
+            assert!(path.is_file(), "{variable}: expected an existing ROM file");
             let info = inspect_source(&path).unwrap();
             assert_eq!(info.detected, Some(guest));
-            eprintln!("{rel}: {:?}", info.title());
-            assert!(info.title().is_some_and(|t| !t.is_empty()));
+            assert!(info.title().is_some_and(|title| !title.is_empty()));
+            checked += 1;
+        }
+        if checked == 0 {
+            eprintln!("No local ROM checks requested; set RELIFT_TEST_N64_ROM, RELIFT_TEST_GBA_ROM, RELIFT_TEST_SWITCH_NUP or RELIFT_TEST_SWITCH2_NUP to opt in.");
         }
     }
 

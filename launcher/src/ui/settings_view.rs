@@ -1161,7 +1161,7 @@ mod tests {
     #[test]
     fn project_dir_name_is_sanitized() {
         assert_eq!(project_dir_name("0100ABCD12345000"), "0100ABCD12345000");
-        assert_eq!(project_dir_name("HARRY POTTER/2"), "HARRY_POTTER_2");
+        assert_eq!(project_dir_name("LANTERN LAB/2"), "LANTERN_LAB_2");
         assert_eq!(project_dir_name(".."), "_");
         assert_eq!(project_dir_name(""), "_");
     }
@@ -1173,8 +1173,8 @@ mod tests {
         let mut v = BTreeMap::new();
         v.insert("color".to_string(), toml::Value::String("auto".into()));
         v.insert("jobs".to_string(), toml::Value::Integer(4));
-        let dir = create_project(&lib, "HP COS", &f, &v).unwrap();
-        assert_eq!(dir, lib.join("HP_COS"));
+        let dir = create_project(&lib, "Lantern Lab", &f, &v).unwrap();
+        assert_eq!(dir, lib.join("Lantern_Lab"));
         let t: toml::Table = std::fs::read_to_string(dir.join("relift.toml"))
             .unwrap()
             .parse()
@@ -1182,7 +1182,7 @@ mod tests {
         assert_eq!(t.len(), 1, "{t}");
         assert_eq!(t["jobs"].as_integer(), Some(4));
         assert!(
-            create_project(&lib, "HP COS", &f, &v).is_err(),
+            create_project(&lib, "Lantern Lab", &f, &v).is_err(),
             "existing folder"
         );
         std::fs::remove_dir_all(&lib).unwrap();
