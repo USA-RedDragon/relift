@@ -42,3 +42,15 @@ test('no notices is distinct from a malformed file', () => {
     assert.throws(() => parse(versioned), /could not be read/);
     assert.equal(parse(versioned + '\n---- End of relift runtime notices ----\n')[0].body.trim(), 'A complete line.');
 });
+
+const crlfFramed = 'Relift runtime source-component notices\r\nRuntime notice format: 1\r\n\r\n'
+    + '===== Fixture =====\r\nLicense: MIT\r\n\r\nFirst line.\r\nSecond line.\r\n';
+
+test('complete CRLF framing is stripped and the body is normalized', () => {
+    const notices = parser()(crlfFramed + '---- End of relift runtime notices ----\r\n');
+    assert.equal(notices[0].body.trim(), 'First line.\nSecond line.');
+});
+
+test('cut-off CRLF framing is rejected even after a complete line', () => {
+    assert.throws(() => parser()(crlfFramed), /could not be read/);
+});

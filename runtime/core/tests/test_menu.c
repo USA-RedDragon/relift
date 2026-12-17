@@ -286,6 +286,29 @@ TEST(menu_licenses_rejects_a_truncated_versioned_notice_file)
     cleanup();
 }
 
+static const char crlf_framed[] = "Relift runtime source-component notices\r\nRuntime notice format: 1\r\n\r\n"
+                                  "===== Fixture =====\r\nLicense: MIT\r\n\r\nFirst line.\r\nSecond line.\r\n"
+                                  "---- End of relift runtime notices ----\r\n";
+
+TEST(menu_licenses_strips_framing_and_normalizes_the_body_of_complete_crlf)
+{
+    rl_notices notices = { 0 };
+    CHECK(rl_notices_parse(&notices, crlf_framed, sizeof crlf_framed - 1));
+    const char expected[] = "First line.\nSecond line.\n";
+    CHECK_EQ(notices.items[0].body_len, sizeof expected - 1);
+    CHECK(!memcmp(notices.items[0].body, expected, sizeof expected - 1));
+    rl_notices_parse(&notices, NULL, 0);
+}
+
+TEST(menu_licenses_rejects_crlf_cut_off_at_a_complete_line)
+{
+    rl_notices notices = { 0 };
+    size_t len = (size_t)(strstr(crlf_framed, "---- End") - crlf_framed);
+    bool valid = rl_notices_parse(&notices, crlf_framed, len);
+    rl_notices_parse(&notices, NULL, 0);
+    CHECK(!valid);
+}
+
 static void check_notice_repeat_stops_on_pointer_exit(bool sidebar)
 {
     fresh(false, sidebar ? "licenses_repeat_sidebar" : "licenses_repeat_arrow");

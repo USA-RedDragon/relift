@@ -67,6 +67,7 @@ function parseRuntimeNotices(bytes) {
     if (bytes === null) return null;
     const invalid = () => { throw Error('The bundled license notices could not be read.'); };
     if (!bytes || bytes.length > 16 * 1024 * 1024 || !bytes.endsWith('\n') || bytes.includes('\0')) invalid();
+    bytes = bytes.replace(/\r\n/g, '\n');
     if (bytes.startsWith('Relift runtime source-component notices\nRuntime notice format: 1\n')) {
         const end = '---- End of relift runtime notices ----\n';
         if (!bytes.endsWith(end)) invalid();
