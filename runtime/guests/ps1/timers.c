@@ -132,18 +132,13 @@ static void count(rl_ps1 *m, uint32_t n, uint64_t k)
         if (step == to_wrap)
             now = 0;
         t->counter = (uint16_t)now;
-        if (now == t->target && step) {
+        bool target = now == t->target, overflow = c + step == 0xFFFFu;
+        if (target)
             t->mode |= MODE_REACHED_TARGET;
-            if (t->mode & MODE_IRQ_TARGET)
-                irq(m, n);
-        }
-        if (c + step == 0xFFFFu) {
+        if (overflow)
             t->mode |= MODE_REACHED_FFFF;
-            if (t->mode & MODE_IRQ_FFFF)
-                irq(m, n);
-        }
-        if (!step)
-            break;
+        if ((target && (t->mode & MODE_IRQ_TARGET)) || (overflow && (t->mode & MODE_IRQ_FFFF)))
+            irq(m, n);
     }
 }
 
