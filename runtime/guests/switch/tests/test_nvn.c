@@ -1961,6 +1961,24 @@ TEST(nvn_texels_land_in_gobs)
     CHECK(!nvn_tex_copy(&d, storage, 0, 0, &outside, small, false));
 }
 
+/** @brief A texel write that the guest VM rejects must not report a successful copy. */
+TEST(nvn_texel_writeback_reports_an_out_of_range_destination)
+{
+    static uint8_t mem[512];
+    hos.vm.base = mem;
+    hos.vm.size = sizeof mem - 1;
+    nvn_region one = { 0, 0, 0, 1, 1, 1 };
+    uint8_t red[2] = { 0, 0xf8 };
+    for (unsigned tiled = 0; tiled < 2; tiled++) {
+        nvn_tex_desc d = { .format = 0x95, .width = 1, .height = 1, .depth = 1,
+                           .block_h = tiled, .block_d = tiled, .stride = 2 };
+        CHECK(nvn_tex_guest_copy(&d, mem, 0, 0, 0, &one, red, true));
+        CHECK_EQ(mem[1], 0xf8);
+        CHECK(!nvn_tex_guest_copy(&d, mem, sizeof mem - sizeof red, 0, 0, &one, red, true));
+        CHECK_EQ(mem[sizeof mem - 1], 0);
+    }
+}
+
 /** @brief Where the driver's viewport puts clip-space y, as a memory row: rows counted from the bottom in lower-left mode. */
 static float driver_row(uint32_t origin, float rows, const float v[4], float ndc_y)
 {

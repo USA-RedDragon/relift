@@ -70,13 +70,13 @@ void nvn_tex_level_blocks(const nvn_tex_desc *d, uint32_t level, uint32_t *gbh, 
     *gbd = d->target == 2 ? level_block_d(d, depth) : 1;
 }
 
-static inline void texel_span(const uint8_t *dst, const uint8_t *src, size_t n,
+static inline bool texel_span(const uint8_t *dst, const uint8_t *src, size_t n,
                               const uint8_t *origin, uint8_t *host)
 {
-    if (host)
-        memcpy(host + (dst - origin), src, n);
-    else
-        nvn_notify_write(nvn_guest(dst).offset, n, NVN_WRITE_TRACKED, src);
+    if (!host)
+        return nvn_notify_write(nvn_guest(dst).offset, n, NVN_WRITE_TRACKED, src);
+    memcpy(host + (dst - origin), src, n);
+    return true;
 }
 
 static bool copy_region(const nvn_tex_desc *d, const uint8_t *storage, uint32_t level, uint32_t layer,
@@ -96,6 +96,8 @@ static bool copy_region(const nvn_tex_desc *d, const uint8_t *storage, uint32_t 
     uint32_t z0 = (uint32_t)r->z, nz = (uint32_t)r->depth;
     if (x0 + cw > wb || y0 + ch > hb || (d->target == 2 && z0 + nz > depth))
         return false;
+    if (!cw || !ch || !nz)
+        return true;
     uint64_t row = (uint64_t)cw * bpb;
     const uint8_t *base = storage + d->layer_stride * layer + d->level_offset[level];
     if (!d->block_h) {
@@ -104,7 +106,8 @@ static bool copy_region(const nvn_tex_desc *d, const uint8_t *storage, uint32_t 
             for (uint32_t y = 0; y < ch; y++) {
                 const uint8_t *s = base + ((uint64_t)(z0 + z) * hb + y0 + y) * stride + (uint64_t)x0 * bpb;
                 const uint8_t *p = packed + ((uint64_t)z * ch + y) * row;
-                texel_span(to_storage ? s : p, to_storage ? p : s, row, origin, host);
+                if (!texel_span(to_storage ? s : p, to_storage ? p : s, row, origin, host))
+                    return false;
             }
         return true;
     }
@@ -124,10 +127,8 @@ static bool copy_region(const nvn_tex_desc *d, const uint8_t *storage, uint32_t 
                 uint32_t bx = x0 * bpb + xb;
                 uint32_t n = 16 - bx % 16 < row - xb ? 16 - bx % 16 : row - xb;
                 const uint8_t *s = base + yrow + (uint64_t)(bx / 64) * block_bytes + gob_offset(bx, yy);
-                if (to_storage)
-                    texel_span(s, p + xb, n, origin, host);
-                else
-                    texel_span(p + xb, s, n, origin, host);
+                if (!texel_span(to_storage ? s : p + xb, to_storage ? p + xb : s, n, origin, host))
+                    return false;
                 xb += n;
             }
         }

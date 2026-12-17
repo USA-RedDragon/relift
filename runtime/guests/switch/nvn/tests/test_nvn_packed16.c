@@ -7,6 +7,7 @@
  */
 #include "hos.h"
 #include "nvn_priv.h"
+#include "nvn_test_vm.h"
 #include "nvn_vk.h"
 #include "runner.h"
 
@@ -231,12 +232,9 @@ static void fetch_texels(uint32_t format, uint64_t pool, uint64_t tex, const voi
     CHECK(have_vk);
     if (!have_vk)
         return;
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = 0x10000;
-    }
     static rl_ctx c;
     static uint8_t mem[0x10000];
+    nvn_test_guest_memory(mem, sizeof mem);
     nvn_gfx st;
     memset(&st, 0, sizeof st);
     static replay r;
@@ -595,12 +593,9 @@ static void odd_rgb_rows(uint32_t format, uint32_t component_bytes)
     uint32_t texel_bytes = 3 * component_bytes;
     nvn_probes probes;
     CHECK(nvn_vk_probes(&probes));
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = 0x10000;
-    }
     static rl_ctx c;
     static uint8_t mem[0x10000];
+    nvn_test_guest_memory(mem, sizeof mem);
     static replay r;
     nvn_gfx st = { 0 };
     memset(&r, 0, sizeof r);
@@ -853,12 +848,9 @@ static void packed_attachment_round_trip(uint32_t format, bool restricted)
     VkImageAspectFlags aspect;
     CHECK_EQ(nvn_vk_format(format, &aspect), exact ? native : rgba4 ? VK_FORMAT_R4G4B4A4_UNORM_PACK16
                                                                   : VK_FORMAT_A1R5G5B5_UNORM_PACK16);
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = 0x10000;
-    }
     static rl_ctx c;
     static uint8_t mem[0x10000];
+    nvn_test_guest_memory(mem, sizeof mem);
     static replay r;
     nvn_gfx st = { 0 };
     memset(&r, 0, sizeof r);

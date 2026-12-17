@@ -2487,7 +2487,7 @@ typedef enum nvn_write_kind {
 } nvn_write_kind;
 /** @brief Notify a guest write. For an ordinary CPU copy, pass the source so the store itself
  * is ordered after any publication already in progress and before dirty-page callbacks. */
-void nvn_notify_write(uint64_t guest, uint64_t size, nvn_write_kind kind, const void *src);
+bool nvn_notify_write(uint64_t guest, uint64_t size, nvn_write_kind kind, const void *src);
 static inline void nvn_wrote(nvn_guest_view view, uint64_t addr, uint64_t size)
 {
     if (nvn_guest_range(view, addr, size, &addr))

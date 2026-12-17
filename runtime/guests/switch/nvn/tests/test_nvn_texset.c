@@ -6,6 +6,7 @@
  */
 #include "hos.h"
 #include "nvn_priv.h"
+#include "nvn_test_vm.h"
 #include "nvn_vk.h"
 #include "nvn_watch.h"
 #include "runner.h"
@@ -1786,12 +1787,9 @@ TEST(nvn_an_alias_sync_through_guest_bytes_fills_once_with_the_same_texels)
     nvn_probes probes;
     if (!nvn_vk_probes(&probes))
         return;
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = 0x10000;
-    }
     static rl_ctx c;
     static uint8_t mem[0x10000];
+    nvn_test_guest_memory(mem, sizeof mem);
     nvn_gfx st;
     memset(&st, 0, sizeof st);
     static replay r;
