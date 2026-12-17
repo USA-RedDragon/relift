@@ -13,6 +13,8 @@
  * asks for it, and that slot's function stops the game with the name.
  */
 #include "nvn_priv.h"
+
+#include <relift/hwprofile.h>
 #include "nvn_watch.h"
 #include "nvn_async.h"
 
@@ -592,6 +594,32 @@ uint64_t nvnh_nvnDeviceGetProcAddress(rl_ctx *c, const uint8_t *mem)
     return nvn_ret(c);
 }
 
+/** @brief Bytes of each replay worker's guest stack. */
+#define PAR_STACK (4 * HOS_PAGE)
+
+/** @brief The replay workers' guest stacks (hook_start): n stacks of PAR_STACK bytes from base. */
+static struct {
+    uint64_t base;
+    uint32_t n;
+} par_stacks;
+
+uint32_t nvn_par_stacks(void) { return par_stacks.n; }
+
+void nvn_par_stack_block(uint64_t *lo, uint64_t *hi)
+{
+    *lo = par_stacks.base;
+    *hi = par_stacks.base + (uint64_t)par_stacks.n * PAR_STACK;
+}
+
+bool nvn_par_ctx_init(rl_ctx *out, const rl_ctx *from, uint32_t i)
+{
+    if (i >= par_stacks.n)
+        return false;
+    *out = *from;
+    out->sp = par_stacks.base + (uint64_t)(i + 1) * PAR_STACK - 64;
+    return true;
+}
+
 static int hook_start(void *user, uint64_t *code_free)
 {
     (void)user;
@@ -662,6 +690,25 @@ static int hook_start(void *user, uint64_t *code_free)
         nvn_async_set_stack(*code_free + sbytes - 64);
         *code_free += sbytes;
     }
+    /* The guest stacks of the threads that prepare replay ranges (getter misses run guest code on them): one per host
+     * thread, the most workers the host can run, reserved whether or not the replay starts any, so the code region the
+     * game sees is the same with any number of workers; in the code region, which the game's allocators never hand
+     * out. */
+    rl_hw hw;
+    uint32_t nstacks = rl_hwprofile_get(&hw) && hw.threads ? hw.threads : 1;
+    uint64_t sbytes = (uint64_t)nstacks * PAR_STACK;
+    /* At the code region's top, not at code_free: what the loader places after the hooks (native banks, the modules'
+     * replaced exports) stays where it was. */
+    if (sbytes > NVN_VM_CODE_END)
+        return -1;
+    uint64_t at = (NVN_VM_CODE_END - sbytes) & ~(uint64_t)(HOS_PAGE - 1);
+    if (at < *code_free || rl_hos_reserve_at(at, sbytes) != KR_SUCCESS ||
+        rl_hos_reserved_set(at, sbytes, RL_VM_RW, RL_VM_FRESH) != 0) {
+        rl_log(RL_LOG_ERROR, "nvn", "no guest address space for the replay workers' stacks");
+        return -1;
+    }
+    par_stacks.base = at;
+    par_stacks.n = nstacks;
     const rl_unit *cu = &nvn.cb_unit;
     if (rl_units_register(&cu, 1) != 0)
         return -1;
