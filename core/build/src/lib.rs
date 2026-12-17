@@ -850,11 +850,22 @@ fn compile_parallel(
             if stop.load(Ordering::Relaxed) {
                 break;
             }
-            let mut cmd = driver.compile(c);
+            let (mut cmd, dep) = driver.compile(c);
             let r = forget_command(&c.obj)
+                .and_then(|()| dep.as_deref().map_or(Ok(()), remove_if_present))
                 .and_then(|()| cmd.stdin(std::process::Stdio::null()).output());
             let r = match r {
-                Ok(o) if o.status.success() => driver.record(&c.obj, &cmd, &[]).map(|()| i),
+                Ok(o) if o.status.success() => {
+                    // A tool that emitted no depfile may still have produced a
+                    // usable object. Leave it unstamped so we retry next time.
+                    match dep.map(std::fs::read).transpose() {
+                        Ok(Some(bytes)) => {
+                            driver.record(&c.obj, &cmd, &dep_key(&bytes)).map(|()| i)
+                        }
+                        Ok(None) => driver.record(&c.obj, &cmd, &[]).map(|()| i),
+                        Err(_) => Ok(i),
+                    }
+                }
                 Ok(o) => {
                     let mut msg = format!("cc {} failed ({})", c.src.display(), o.status);
                     for l in String::from_utf8_lossy(&o.stderr)
@@ -949,21 +960,26 @@ impl<'a> Direct<'a> {
         cmd
     }
 
-    fn compile(&self, c: &Compile) -> std::process::Command {
-        let mut cmd = match (self.asm, is_asm(&c.src)) {
+    fn compile(&self, c: &Compile) -> (std::process::Command, Option<PathBuf>) {
+        let (mut cmd, dep) = match (self.asm, is_asm(&c.src)) {
             (Some([prog, pre @ ..]), true) => {
                 let mut cmd = relift_proc::command(prog);
                 cmd.args(pre).args(&c.flags);
-                cmd
+                (cmd, None)
             }
             _ => {
+                let dep = depfile(&c.obj);
                 let mut cmd = self.cc();
-                cmd.args(&c.flags).arg("-c");
-                cmd
+                cmd.args(&c.flags)
+                    .args(["-MD", "-MF"])
+                    .arg(&dep)
+                    // Keep escaped paths and drive letters out of the target.
+                    .args(["-MT", "relift", "-c"]);
+                (cmd, Some(dep))
             }
         };
         cmd.arg(&c.src).arg("-o").arg(&c.obj);
-        cmd
+        (cmd, dep)
     }
 
     fn graph_link(&self, link: &Link) -> std::process::Command {
@@ -976,18 +992,29 @@ impl<'a> Direct<'a> {
     }
 
     fn compile_dirty(&self, c: &Compile) -> bool {
-        newer(&c.src, &c.obj) || !self.made_by(&c.obj, &self.compile(c), &[])
+        if newer(&c.src, &c.obj) {
+            return true;
+        }
+        let (cmd, dep) = self.compile(c);
+        let Some(dep) = dep else {
+            return !self.made_by(&c.obj, &cmd, &[]);
+        };
+        let Ok(deps) = std::fs::read_to_string(dep) else {
+            return true;
+        };
+        !self.made_by(&c.obj, &cmd, &dep_key(deps.as_bytes()))
+            || !dependencies_current(&deps, &c.obj)
     }
 
-    fn made_by(&self, out: &Path, cmd: &std::process::Command, rsp: &[u8]) -> bool {
+    fn made_by(&self, out: &Path, cmd: &std::process::Command, aux: &[u8]) -> bool {
         std::fs::read(command_path(out)).is_ok_and(|stamp| {
-            self.command_record(out, cmd, rsp)
+            self.command_record(out, cmd, aux)
                 .is_ok_and(|current| stamp == current)
         })
     }
 
-    fn record(&self, out: &Path, cmd: &std::process::Command, rsp: &[u8]) -> Result<(), Error> {
-        relift_cache::write_if_changed(&command_path(out), &self.command_record(out, cmd, rsp)?)?;
+    fn record(&self, out: &Path, cmd: &std::process::Command, aux: &[u8]) -> Result<(), Error> {
+        relift_cache::write_if_changed(&command_path(out), &self.command_record(out, cmd, aux)?)?;
         Ok(())
     }
 
@@ -998,7 +1025,7 @@ impl<'a> Direct<'a> {
         &self,
         out: &Path,
         cmd: &std::process::Command,
-        rsp: &[u8],
+        aux: &[u8],
     ) -> io::Result<Vec<u8>> {
         let artifact = std::fs::metadata(out)?;
         let mut bytes = format!(
@@ -1011,7 +1038,8 @@ impl<'a> Direct<'a> {
             bytes.extend_from_slice(&s.len().to_le_bytes());
             bytes.extend_from_slice(s);
         };
-        field(rsp);
+        // Compile depfile fingerprint or ordered link response bytes.
+        field(aux);
         field(self.cwd.as_os_str().as_encoded_bytes());
         field(cmd.get_program().as_encoded_bytes());
         for arg in cmd.get_args() {
@@ -1019,6 +1047,64 @@ impl<'a> Direct<'a> {
         }
         Ok(bytes)
     }
+}
+
+// A truncated rule can still parse successfully while omitting a header.
+fn dep_key(bytes: &[u8]) -> [u8; 8] {
+    use std::hash::{DefaultHasher, Hasher};
+    let mut hash = DefaultHasher::new();
+    hash.write(bytes);
+    hash.finish().to_le_bytes()
+}
+
+fn depfile(obj: &Path) -> PathBuf {
+    let mut path = obj.as_os_str().to_owned();
+    path.push(".d");
+    path.into()
+}
+
+// The compiler writes one Make rule, with wrapped lines and escaped path names.
+// Resolve relative paths from our cwd, just like the direct compiler invocation.
+fn dependencies_current(deps: &str, obj: &Path) -> bool {
+    let Some(rule) = deps.strip_prefix("relift:") else {
+        return false;
+    };
+    let Ok(built) = obj.metadata().and_then(|m| m.modified()) else {
+        return false;
+    };
+    let mut path = String::new();
+    let mut seen = false;
+    let mut chars = rule.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\\' if chars.next_if_eq(&'\n').is_some() => {}
+            '\\' if chars.next_if_eq(&'\r').is_some() => {
+                if chars.next_if_eq(&'\n').is_none() {
+                    return false;
+                }
+            }
+            '\\' => path.push(
+                chars
+                    .next_if(|c| matches!(c, ' ' | '\t' | '#'))
+                    .unwrap_or('\\'),
+            ),
+            '$' if chars.next_if_eq(&'$').is_some() => path.push('$'),
+            ' ' | '\t' | '\r' | '\n' => {
+                if !path.is_empty() {
+                    if !std::fs::metadata(&path)
+                        .and_then(|m| m.modified())
+                        .is_ok_and(|t| t <= built)
+                    {
+                        return false;
+                    }
+                    path.clear();
+                    seen = true;
+                }
+            }
+            _ => path.push(ch),
+        }
+    }
+    seen && path.is_empty() && deps.ends_with('\n')
 }
 
 fn command_path(out: &Path) -> PathBuf {
@@ -1029,7 +1115,11 @@ fn command_path(out: &Path) -> PathBuf {
 
 /// A failed or interrupted command may leave an output. Never mark it reusable.
 fn forget_command(out: &Path) -> io::Result<()> {
-    match std::fs::remove_file(command_path(out)) {
+    remove_if_present(&command_path(out))
+}
+
+fn remove_if_present(path: &Path) -> io::Result<()> {
+    match std::fs::remove_file(path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         result => result,
     }
