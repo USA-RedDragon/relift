@@ -2374,7 +2374,8 @@ mod runtime_dir_tests {
         let _ = std::fs::remove_dir_all(&cache);
         let gone = cache.join("no-source-tree").join("runtime");
         let rt = pick_runtime(Path::new(""), &gone, Some(&cache));
-        assert!(rt.starts_with(cache.join("runtime")), "{}", rt.display());
+        let packed_root = crate::paths::canonical(cache.join("runtime")).unwrap();
+        assert!(rt.starts_with(packed_root), "{}", rt.display());
         assert!(rt.join("core/include/relift/abi_core.h").is_file());
         assert!(rt.join("guests/windows/callbacks.txt").is_file());
         let manifest = rt.join("../cpus/rtcode/Cargo.toml");
