@@ -2,7 +2,7 @@
 # Linux syscall-order probe and cross-compiled Win32 import check.
 set -eu
 ulimit -c 0
-cd "$(dirname "$0")/../.."
+cd "$(dirname "$0")/.."
 work=$(mktemp -d "${TMPDIR:-$PWD}/filesave-durability.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT HUP INT TERM
 export TMPDIR=$work ZIG_LOCAL_CACHE_DIR=$work/zig-local ZIG_GLOBAL_CACHE_DIR=$work/zig-global
