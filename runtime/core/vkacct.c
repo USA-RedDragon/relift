@@ -52,6 +52,7 @@ static bool heavy(int k)
 }
 
 typedef struct site {
+    uint64_t device;
     uintptr_t at;
     int kind;
     uint64_t made, gone, bytes, steady_made;
@@ -187,15 +188,16 @@ static void_fn real_of(uint64_t dev, int c)
 
 /* ---- sites and live handles (under A.mu) ---- */
 
-static uint32_t site_of(int kind, uintptr_t at)
+static uint32_t site_of(uint64_t device, int kind, uintptr_t at)
 {
     for (uint32_t i = 0; i < A.nsites; i++)
-        if (A.sites[i].at == at && A.sites[i].kind == kind)
+        if (A.sites[i].device == device && A.sites[i].at == at && A.sites[i].kind == kind)
             return i;
     if (A.nsites == SITES)
         return SITES - 1; /* the last site takes the overflow */
     site *s = &A.sites[A.nsites];
     memset(s, 0, sizeof *s);
+    s->device = device;
     s->at = at;
     s->kind = kind;
     s->last_present = UINT64_MAX;
@@ -269,7 +271,7 @@ static void note_made(uint64_t device, int kind, uintptr_t at, const uint64_t *h
 {
     uint64_t p = atomic_load_explicit(&A.presents, memory_order_relaxed);
     pthread_mutex_lock(&A.mu);
-    uint32_t i = site_of(kind, at);
+    uint32_t i = site_of(device, kind, at);
     site *s = &A.sites[i];
     uint32_t got = 0;
     for (uint32_t k = 0; k < n; k++)
@@ -659,10 +661,10 @@ static void site_line(int level, const char *head, site *s, double w, uint64_t f
     const char *unit = s->kind == RL_VKACCT_IMAGE ? "texels" : "bytes";
     emit(level,
            "%s %s (%s) at %s (rlx+0x%llx): %s/present over presents %llu-%llu, in %.0f%% of presents, destroyed "
-           "%s/present, %.0f %s/present, %.3f ms/present in the calls; accounting cost %.1f us/present",
+           "%s/present, %.0f %s/present, %.3f ms/present in the calls; accounting cost %.1f us/present; device=0x%llx",
            head, kind_call[s->kind], kind_name[s->kind], name, (unsigned long long)(s->at - A.base), made,
            (unsigned long long)from, (unsigned long long)to - 1, 100.0 * (double)s->w_presents / w, gone,
-           (double)s->w_bytes / w, unit, (double)s->w_ns / w / 1e6, cost_us);
+           (double)s->w_bytes / w, unit, (double)s->w_ns / w / 1e6, cost_us, (unsigned long long)s->device);
 }
 
 static int by_ms(const void *a, const void *b)
@@ -746,7 +748,7 @@ bool rl_vkacct_site_get(uint32_t i, rl_vkacct_site_stats *out)
     if (ok) {
         const site *s = &A.sites[i];
         *out = (rl_vkacct_site_stats){ (rl_vkacct_kind)s->kind, s->at, s->made, s->gone, s->bytes, s->steady_made,
-                                       s->alarmed };
+                                       s->alarmed, s->device };
     }
     pthread_mutex_unlock(&A.mu);
     return ok;
