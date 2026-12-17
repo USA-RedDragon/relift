@@ -165,22 +165,26 @@ TEST(camfind_holds_a_small_move_over_a_steep_surface)
 }
 TEST(camfind_takes_a_view_projection_far_from_the_origin)
 {
-    /* Pokemon Scarlet's scene view-projection as its vertex bank 2 holds it (column major, a frame of the overworld):
-     * the camera is about 2,700 units from the world's origin, so the translation column is thousands of times longer
-     * than the others. A singularity bound on the largest element alone took it for singular. */
-    static const float scarlet[16] = { -1.19104f,  -0.10277f, 0.00002f,  -0.43622f, -0.0f,      2.34416f,
-                                       0.00001f,   -0.0995f,  -0.58095f, 0.21069f,  -0.00005f,  0.89432f,
-                                       -199.86775f, 148.33514f, 0.17697f, 2681.9312f };
-    CHECK(rl_camfind_perspective(scarlet, RL_CAMFIND_COLUMN_MAJOR));
-    /* An affine matrix far from the origin is still no perspective. */
-    float m[16];
-    translate(-2000, 150, 2700, m);
-    CHECK(!rl_camfind_perspective(m, 0));
+    float p[16], v[16], vp[16], cols[16];
+    perspective(1.2f, 2, 0.25f, 64, p);
+    CHECK(rl_camfind_perspective(p, 0));
+    /* Translating a nonsingular projection preserves its determinant, but not its largest element. */
+    translate(0, 0, -4096, v);
+    mul(p, v, vp);
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 4; c++)
+            cols[c * 4 + r] = vp[r * 4 + c];
+    CHECK(rl_camfind_perspective(cols, RL_CAMFIND_COLUMN_MAJOR));
+    CHECK(!rl_camfind_perspective(v, 0));
+    /* Duplicate the w row as depth: a large translation must not mask actual singularity. */
+    for (int c = 0; c < 4; c++)
+        cols[c * 4 + 2] = cols[c * 4 + 3];
+    CHECK(!rl_camfind_perspective(cols, RL_CAMFIND_COLUMN_MAJOR));
 }
 
 TEST(camfind_holds_reversed_depth_far_from_the_origin)
 {
-    /* A reversed, infinite projection (depth = near / distance: 1 near, 0 far, clip depth 0 to 1, Scarlet's) and a
+    /* A reversed, infinite projection (depth = near / distance: 1 near, 0 far, clip depth 0 to 1) and a
      * camera 2,600 units from the origin: the view-projection is found and a still camera is not. */
     static float d0[RL_CAMFIND_W * RL_CAMFIND_H], d1[RL_CAMFIND_W * RL_CAMFIND_H];
     float p[16], vp0[16], vp1[16];
@@ -239,9 +243,9 @@ static void bumps(const float p[16], float cx, float r, float *depth, float vp[1
 
 TEST(camfind_a_found_camera_holds_through_a_fast_pan_over_bumps)
 {
-    /* Pokemon Scarlet's full-speed pan: every sample lands a fraction of a spacing from the frame before's, over
+    /* In this pan every sample lands a fraction of a spacing from the frame before's, over
      * terrain whose depth curves between samples. Read bilinearly within the tolerance only about half the samples
-     * match (the camera was dropped at 0.47-0.58); within the range of the four samples around each landing point
+     * match; within the range of the four samples around each landing point
      * the camera holds, a still camera does not beat it, and a wrong move does not hold. */
     static float d0[RL_CAMFIND_W * RL_CAMFIND_H], d1[RL_CAMFIND_W * RL_CAMFIND_H];
     float p[16], vp0[16], vp1[16], wrong0[16], wrong1[16];
@@ -305,40 +309,55 @@ TEST(camfind_a_held_camera_is_dropped_after_a_cut)
                            rl_camfind_hold_score(NULL, NULL, f, d1, d1, 2e-5f)));
 }
 
-#include "camfind_walk.h"
-
-static void walk_m(const uint32_t w[16], float m[16]) { memcpy(m, w, 64); }
+/** @brief Store an authored reversed-depth camera, with yaw, motion, lens zoom and subpixel jitter. */
+static void camera_pose(float yaw, float x, float zoom, float jitter, float m[16])
+{
+    float p[16], t[16], v[16], vp[16];
+    float c = cosf(yaw), s = sinf(yaw);
+    const float r[16] = { c, 0, s, 0, 0, 1, 0, 0, -s, 0, c, 0, 0, 0, 0, 1 };
+    translate(-x, -2, -512, t);
+    mul(r, t, v);
+    perspective(1.1f, 1.75f, 0.5f, 1024, p);
+    p[0] *= zoom;
+    p[5] *= zoom;
+    p[2] = jitter;
+    p[6] = -jitter;
+    p[10] = 0;
+    p[11] = 0.5f;
+    mul(p, v, vp);
+    for (int row = 0; row < 4; row++)
+        for (int col = 0; col < 4; col++)
+            m[col * 4 + row] = vp[row * 4 + col];
+}
 
 TEST(camfind_a_found_camera_holds_while_its_slot_carries_the_same_kind)
 {
-    /* Pokemon Scarlet's walk (camfind_walk.h): the frames the whole-frame depth score dropped the camera on still
-     * carry the camera it was found as, and so does the battle intro's zoom. */
+    /* The held slot's projection shape survives translation, rotation, jitter and an equal-axis zoom. */
     const uint32_t f = RL_CAMFIND_Y_UP | RL_CAMFIND_COLUMN_MAJOR;
     float ref[16], m[16];
-    walk_m(w7_481, ref);
-    const uint32_t *held[] = { w7_1458, w7_1487, w8_1689, w10_1621, w7_1807 };
-    for (int i = 0; i < 5; i++) {
-        walk_m(held[i], m);
-        CHECK(rl_camfind_same_kind(m, ref, f));
-    }
-    /* a cut: another kind written into the slot. A model's own matrix (recorded in W8, an affine world transform) */
-    static const uint32_t model[16] = { 0x3f33e629, 0xb7e28a3b, 0x3e0be8f0, 0x00000000, 0x380f6090, 0x3f374491,
-                                        0xb80ff0c7, 0x00000000, 0xbe0be8f0, 0x3828a8a9, 0x3f33e629, 0x00000000,
-                                        0xc4844173, 0xc3110bb9, 0x44cb6d40, 0x3f800000 };
-    walk_m(model, m);
-    CHECK(!rl_camfind_same_kind(m, ref, f));
-    /* another projection: a 4:3 aspect (the x row scaled) */
-    walk_m(w7_1458, m);
+    camera_pose(0, 0, 1, 0, ref);
+    camera_pose(0, 7, 1, 0, m);
+    CHECK(rl_camfind_same_kind(m, ref, f));
+    camera_pose(0.4f, 0, 1, 0, m);
+    CHECK(rl_camfind_same_kind(m, ref, f));
+    camera_pose(0, 0, 1, 0.003f, m);
+    CHECK(rl_camfind_same_kind(m, ref, f));
+    camera_pose(-0.2f, -3, 3, -0.002f, m);
+    CHECK(rl_camfind_same_kind(m, ref, f));
+    const float affine[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 4, -3, 11, 1 };
+    CHECK(!rl_camfind_same_kind(affine, ref, f));
+    /* another aspect (the x row scaled) */
+    camera_pose(0.4f, 7, 1, 0, m);
     for (int c = 0; c < 4; c++)
         m[c * 4] *= 0.75f;
     CHECK(!rl_camfind_same_kind(m, ref, f));
     /* another depth range: the depth row's constant changed (a near plane 4 times as far) */
-    walk_m(w7_1458, m);
+    camera_pose(0.4f, 7, 1, 0, m);
     m[14] *= 4;
     CHECK(!rl_camfind_same_kind(m, ref, f));
     /* the camera stored in the other layout, and a non-finite write */
     float t[16];
-    walk_m(w7_1458, m);
+    camera_pose(0.4f, 7, 1, 0, m);
     for (int r = 0; r < 4; r++)
         for (int c = 0; c < 4; c++)
             t[r * 4 + c] = m[c * 4 + r];
@@ -351,16 +370,16 @@ TEST(camfind_names_why_a_slot_is_not_the_camera_it_was_found_as)
 {
     const uint32_t f = RL_CAMFIND_Y_UP | RL_CAMFIND_COLUMN_MAJOR;
     float ref[16], m[16];
-    walk_m(w7_481, ref);
-    walk_m(w7_1458, m);
+    camera_pose(0, 0, 1, 0, ref);
+    camera_pose(0.4f, 7, 1, 0, m);
     CHECK(rl_camfind_kind_why(m, ref, f) == NULL);
     for (int c = 0; c < 4; c++)
         m[c * 4] *= 0.75f;
     CHECK(!strcmp(rl_camfind_kind_why(m, ref, f), "aspect"));
-    walk_m(w7_1458, m);
+    camera_pose(0.4f, 7, 1, 0, m);
     m[14] *= 4;
     const char *why = rl_camfind_kind_why(m, ref, f);
-    CHECK(why && (!strcmp(why, "depth row") || !strcmp(why, "image centre")));
+    CHECK(why && !strcmp(why, "depth row"));
     m[5] = NAN;
     CHECK(!strcmp(rl_camfind_kind_why(m, ref, f), "not a finite perspective"));
     CHECK(rl_camfind_same_kind(ref, ref, f) == (rl_camfind_kind_why(ref, ref, f) == NULL));
@@ -368,13 +387,12 @@ TEST(camfind_names_why_a_slot_is_not_the_camera_it_was_found_as)
 
 TEST(camfind_a_view_matrix_with_unit_axes_is_no_camera_of_a_wide_scene)
 {
-    /* Scarlet P10: bank 2 +0x1e0 scored 1.000 on depth, but is a world-to-view matrix (unit x and y axes, depth row
-     * w - z = 6000), not the projection of the 1280x576 scene it was found in. */
-    static const uint32_t view[16] = { 0x3e66ce26, 0x3f6086d4, 0xbed93410, 0xc4b6203e, 0x3e0eca97, 0xbf746ece,
-                                       0xbe866058, 0xc4151b6d, 0x3eef0974, 0xbdcbc8a2, 0xbf60f32e, 0xc52435d5,
-                                       0xbeef0974, 0x3dcbc8a2, 0x3f60f32e, 0x4606cebe };
+    /* Give a rigid view a projective w row. Its unit x and y axes still cannot explain a wide scene. */
     float m[16];
-    memcpy(m, view, 64);
+    translate(8, -5, -32, m);
+    m[14] = -1;
+    m[15] = 48;
+    CHECK(rl_camfind_perspective(m, 0));
     CHECK(!rl_camfind_fits_image(m, 0, 1280, 576));
     CHECK(!rl_camfind_fits_image(m, 0, 1280, 720));
     /* a 16:9 projection fits; scaling the x row to 9/16 of y's is what a projection does */
@@ -387,13 +405,13 @@ TEST(camfind_a_view_matrix_with_unit_axes_is_no_camera_of_a_wide_scene)
 
 TEST(camfind_accepts_a_right_camera_in_a_busy_field_but_not_a_still_one)
 {
-    /* Scarlet P14-P16 field checks: the projection scores 0.50 to 0.75 against 0.06 to 0.10 for a still camera */
-    CHECK(rl_camfind_accepts(0.536, 0.104));
-    CHECK(rl_camfind_accepts(0.488, 0.063));
+    /* A partial scene match is enough when the still-camera baseline is poor. */
+    CHECK(rl_camfind_accepts(0.5, 0.125));
+    CHECK(rl_camfind_accepts(0.46875, 0.0625));
     CHECK(rl_camfind_accepts(0.9, 0.5));
     /* nothing moved: a still camera scores as well as the candidate */
     CHECK(!rl_camfind_accepts(0.45, 0.40));
     CHECK(!rl_camfind_accepts(0.82, 0.81));
-    CHECK(!rl_camfind_accepts(0.317, 0.044));
+    CHECK(!rl_camfind_accepts(0.3125, 0.03125));
     CHECK(!rl_camfind_accepts(0.7, -1));
 }

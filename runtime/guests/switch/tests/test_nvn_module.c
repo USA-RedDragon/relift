@@ -1162,15 +1162,35 @@ TEST(nvn_the_page_table_keeps_every_sparse_and_high_piece)
     free(pc);
 }
 
-#include "oot_house_pieces.h"
+enum { PT_FRAGMENT_BLOCKS = 3, PT_FRAGMENT_CLUSTERS = 256,
+       PT_FRAGMENT_PIECES = 2 * PT_FRAGMENT_BLOCKS * 3 * PT_FRAGMENT_CLUSTERS };
 
-/**
- * On the piece set of Ocarina's Link's house (dumped from a run with RELIFT_NVN_POOL_DUMP, oot_house_pieces.h), the
- * page table fits its room and answers exactly as the search does at every probed address (pt_probe).
- */
-TEST(nvn_the_page_table_answers_as_the_search_on_the_house_pieces)
+/** @brief Populate sorted, fragmented spans with page crossings, gaps and three runs sharing a page. */
+static void pt_fragmented_pieces(nvn_pool_piece pc[PT_FRAGMENT_PIECES])
 {
-    const uint32_t np = sizeof oot_house_pieces / sizeof *oot_house_pieces;
+    const uint64_t page = 1ull << NVN_POOL_PAGE_SHIFT;
+    uint32_t k = 0;
+    /* The same low address in two high words is not the same cache run. */
+    for (uint32_t hi = 0; hi < 2; hi++) {
+        for (uint32_t block = 0; block < PT_FRAGMENT_BLOCKS; block++) {
+            uint64_t base = ((uint64_t)hi << 32) + ((uint64_t)block << NVN_POOL_TOP_SHIFT);
+            for (uint32_t i = 0; i < PT_FRAGMENT_CLUSTERS; i++) {
+                uint64_t edge = base + (4 * i + 3) * page;
+                uint32_t skew = 32 * (i % 8);
+                pc[k] = (nvn_pool_piece){ edge - 0x700, 0x3800 + skew, 0, NULL, k };
+                k++;
+                pc[k] = (nvn_pool_piece){ edge + 0x3700 + skew, 0xc00, 0, NULL, k };
+                k++;
+                pc[k] = (nvn_pool_piece){ edge + 0x4300 + skew, page + 0x200, 0, NULL, k };
+                k++;
+            }
+        }
+    }
+}
+
+TEST(nvn_the_page_table_answers_as_the_search_on_fragmented_pieces)
+{
+    const uint32_t np = PT_FRAGMENT_PIECES;
     nvn_pool_piece *pc = calloc(np, sizeof *pc);
     uint32_t first = NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * np;
     uint32_t *w = calloc(first + NVN_POOL_INDEX_WORDS + NVN_POOL_PAGE_WORDS, 4);
@@ -1182,8 +1202,7 @@ TEST(nvn_the_page_table_answers_as_the_search_on_the_house_pieces)
         free(st);
         return;
     }
-    for (uint32_t k = 0; k < np; k++)
-        pc[k] = (nvn_pool_piece){ oot_house_pieces[k][0], oot_house_pieces[k][1], 0, NULL, k };
+    pt_fragmented_pieces(pc);
     nvn_pool_table_words(w, pc, np, np, NVN_POOL_INDEX_WORDS);
     uint64_t written = 0;
     CHECK(nvn_pool_pages_update(st, w, pc, np, first + NVN_POOL_INDEX_WORDS, NVN_POOL_PAGE_BLOCKS, &written) > 0);
@@ -1257,15 +1276,14 @@ static bool pt_cached_exact(pt_cache *c, const uint32_t *w, const nvn_pool_piece
 }
 
 /**
- * The translator's page cache answers as the search does on the house's piece set: accesses off one base (16-byte
+ * The translator's page cache answers as the search does on fragmented pieces: accesses off one base (16-byte
  * elements from each piece's start, from 64 bytes below it to past its end and across 64 KiB entry edges, as a mesh
  * program's matrix reads) take most answers from the cache, and every access past the cached run (a piece's end, an
- * entry's split or edge, a neighbour piece) walks and gets the search's answer; so does the probe pattern of pt_probe
- * through one shared cache.
+ * entry's split or edge, a neighbour piece) walks and gets the search's answer.
  */
-TEST(nvn_the_page_cache_answers_as_the_search_on_the_house_pieces)
+TEST(nvn_the_page_cache_answers_as_the_search_on_fragmented_pieces)
 {
-    const uint32_t np = sizeof oot_house_pieces / sizeof *oot_house_pieces;
+    const uint32_t np = PT_FRAGMENT_PIECES;
     nvn_pool_piece *pc = calloc(np, sizeof *pc);
     uint32_t first = NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * np;
     uint32_t *w = calloc(first + NVN_POOL_INDEX_WORDS + NVN_POOL_PAGE_WORDS, 4);
@@ -1277,13 +1295,15 @@ TEST(nvn_the_page_cache_answers_as_the_search_on_the_house_pieces)
         free(st);
         return;
     }
-    for (uint32_t k = 0; k < np; k++)
-        pc[k] = (nvn_pool_piece){ oot_house_pieces[k][0], oot_house_pieces[k][1], 0, NULL, k };
+    pt_fragmented_pieces(pc);
     nvn_pool_table_words(w, pc, np, np, NVN_POOL_INDEX_WORDS);
     uint64_t written = 0;
     CHECK(nvn_pool_pages_update(st, w, pc, np, first + NVN_POOL_INDEX_WORDS, NVN_POOL_PAGE_BLOCKS, &written) > 0);
     pt_cache c = { 0 };
     uint32_t bad = 0, cached = 0, steps = 0;
+    CHECK(pt_cached_exact(&c, w, pc, np, pc[0].gpu, &cached));
+    CHECK(pt_cached_exact(&c, w, pc, np, pc[np / 2].gpu, &cached));
+    CHECK_EQ(cached, 0u);
     for (uint32_t k = 0; k < np; k++) {
         uint64_t s0 = pc[k].gpu, z = s0 + pc[k].size;
         /* every 16 bytes near the start and end, and across each 64 KiB edge inside (bounded per piece) */

@@ -383,8 +383,7 @@ TEST(nvn_depth24_stencil8_takes_d32_where_the_device_has_no_d24s8)
 
 /**
  * A fragment program that computes alpha to coverage declares gl_SampleMask, which Vulkan leaves undefined where it is
- * not stored: on RADV Scarlet's deferred lighting drew no sample (a grey world). A draw without alpha to coverage
- * stores all ones on every host.
+ * not stored. An undefined mask can discard every sample on RADV. A draw without alpha to coverage stores all ones.
  */
 TEST(nvn_a2c_spec_stores_the_full_mask_without_alpha_to_coverage)
 {
@@ -414,7 +413,7 @@ TEST(nvn_spec_sort_orders_by_id_and_repacks_the_data)
 /**
  * A task program, and a mesh program without one, have the vertex type in their SPH, and only their GLSLC control
  * section's stage byte says otherwise: the warm-up took them for vertex programs and made pre-raster libraries the
- * driver refused (VkResult -13, Ocarina's 45 refusals; the validation layer names VUID-...-pName-00707).
+ * driver refused (VkResult -13; the validation layer names VUID-...-pName-00707).
  */
 TEST(nvn_program_stage_takes_task_and_mesh_from_the_control_section)
 {
@@ -1848,80 +1847,70 @@ static void keys_older_formats(const char *path)
         fclose(f);
 }
 
-/** @brief The non-zero bytes of a record: at offset, n bytes. */
-typedef struct keys_run {
-    uint32_t at, n;
-    const char *bytes;
-} keys_run;
-
-/*
- * Record 2815 of a real RLPLK001 file (Ocarina on the RTX 3090, written 2026-11-25 by a runtime before nvn_pipe_key
- * grew 24 bytes; 7080-byte records), and the same pipeline as a later runtime recorded it afresh (7104 bytes). Of
- * that file's 5230 records, 5112 converted are byte for byte records the later runtime wrote; the rest were not made
- * in its runs. A launch that dropped this file started cold (no recorded pipelines) and stretched a load by 950
- * presents.
- */
-static const keys_run keys_v1_real[] = {
-    { 0, 1, "\x02" },
-    { 329, 64, "5a258dca4682c036ca214c6cd8ab45671514c60fea6060a1de584904221036f1" },
-    { 1928, 1, "\x07" },     { 1968, 1, "\x04" }, { 1976, 1, "\x01" }, { 1980, 1, "\x04" }, { 1984, 1, "\x04" },
-    { 1992, 1, "\x02" },     { 1996, 1, "\x08" }, { 2000, 1, "\x04" }, { 2008, 1, "\x03" }, { 2012, 1, "\x0c" },
-    { 2016, 1, "\x04" },     { 2025, 1, "\x01" }, { 2028, 1, "\x10" }, { 2032, 1, "\x04" }, { 2041, 1, "\x05" },
-    { 2044, 1, "\x14" },     { 2048, 1, "\x04" }, { 2056, 2, "\x01\x05" }, { 2060, 1, "\x18" }, { 2064, 1, "\x04" },
-    { 6056, 1, "\x80" },     { 6060, 1, "\x01" }, { 6064, 1, "\x01" }, { 6068, 2, "\x80\x04" },
-};
-static const keys_run keys_v2_real[] = {
-    { 0, 1, "\x02" },
-    { 329, 64, "5a258dca4682c036ca214c6cd8ab45671514c60fea6060a1de584904221036f1" },
-    { 1952, 1, "\x07" },     { 1992, 1, "\x04" }, { 2000, 1, "\x01" }, { 2004, 1, "\x04" }, { 2008, 1, "\x04" },
-    { 2016, 1, "\x02" },     { 2020, 1, "\x08" }, { 2024, 1, "\x04" }, { 2032, 1, "\x03" }, { 2036, 1, "\x0c" },
-    { 2040, 1, "\x04" },     { 2049, 1, "\x01" }, { 2052, 1, "\x10" }, { 2056, 1, "\x04" }, { 2065, 1, "\x05" },
-    { 2068, 1, "\x14" },     { 2072, 1, "\x04" }, { 2080, 2, "\x01\x05" }, { 2084, 1, "\x18" }, { 2088, 1, "\x04" },
-    { 6080, 1, "\x80" },     { 6084, 1, "\x01" }, { 6088, 1, "\x01" }, { 6092, 2, "\x80\x04" },
-};
-
-static void keys_fill(uint8_t *to, const keys_run *r, size_t n)
+/** @brief Write a word to the little-endian legacy keys file. */
+static void keys_v1_word(uint8_t *p, uint32_t w)
 {
-    for (size_t i = 0; i < n; i++)
-        memcpy(to + r[i].at, r[i].bytes, r[i].n);
+    for (unsigned i = 0; i < 4; i++)
+        p[i] = (uint8_t)(w >> (8 * i));
 }
 
-TEST(nvn_pipe_a_real_older_keys_file_converts_to_what_this_runtime_records)
+TEST(nvn_pipe_legacy_keys_preserve_fields_across_inserted_and_appended_state)
 {
+    /* Fixed RLPLK001 disk offsets, independent of the current struct and the converter's offsets. */
+    enum { ID_BYTES = 112, V1_BYTES = 7080, KEY0 = 4, KEY5 = 4 + 5 * 65, COVERAGE_TO_COLOR = 1916,
+           ALPHA_TO_COVERAGE = 1920, SPEC_COUNT = 1928, SPEC_MAP = 1960, SPEC_VALUE = 6056 };
     CHECK_EQ(sizeof(nvn_pipe_rec), 7104u + 32u);
-    static uint8_t file[8 + 112 + 8 + 7080];
-    memset(file, 0, sizeof file);
+    uint8_t file[8 + ID_BYTES + 8 + 2 * V1_BYTES] = { 0 };
     memcpy(file, "RLPLK001", 8);
-    static const uint8_t identity[48] = { 0x79, 0x8c, 0xf5, 0xa8, 0x55, 0x6e, 0x93, 0xcb, 0x05, 0x3a, 0x87, 0x1d,
-                                          0x53, 0x29, 0xd8, 0xb5, 0xad, 0x63, 0x25, 0x10, 0x8a, 0x66, 0x58, 0xc8,
-                                          0xaa, 0x0c, 0x9f, 0xfd, 0x3f, 0x6f, 0x97, 0xfe, 0x00, 0x82, 0xd3, 0x99,
-                                          0xde, 0x10, 0x00, 0x00, 0x04, 0x22, 0x00, 0x00, 0x5f, 0x41, 0x40, 0x00 };
-    memcpy(file + 8, identity, sizeof identity);
-    uint32_t size = 7080, count = 1;
-    memcpy(file + 8 + 112, &size, 4);
-    memcpy(file + 8 + 112 + 4, &count, 4);
-    keys_fill(file + 8 + 112 + 8, keys_v1_real, sizeof keys_v1_real / sizeof keys_v1_real[0]);
-    static uint8_t want[sizeof(nvn_pipe_rec)];
-    keys_fill(want, keys_v2_real, sizeof keys_v2_real / sizeof keys_v2_real[0]);
-    char dir[] = "nvn_pipe_real_keys_XXXXXX";
+    keys_v1_word(file + 8 + ID_BYTES, V1_BYTES);
+    keys_v1_word(file + 8 + ID_BYTES + 4, 2);
+    uint8_t *graphics = file + 8 + ID_BYTES + 8;
+    uint8_t *compute = graphics + V1_BYTES;
+    keys_v1_word(graphics, NVN_REC_GRAPHICS);
+    memcpy(graphics + KEY0, "fixture-vertex", sizeof "fixture-vertex");
+    keys_v1_word(graphics + COVERAGE_TO_COLOR, 3);
+    keys_v1_word(graphics + ALPHA_TO_COVERAGE, 4);
+    keys_v1_word(compute, NVN_REC_COMPUTE);
+    memcpy(compute + KEY5, "fixture-compute", sizeof "fixture-compute");
+    keys_v1_word(compute + SPEC_COUNT, 3);
+    nvn_pipe_rec want[2];
+    memset(want, 0, sizeof want);
+    want[0].kind = NVN_REC_GRAPHICS;
+    memcpy(want[0].keys[0], "fixture-vertex", sizeof "fixture-vertex");
+    want[0].k.coverage_to_color = 3;
+    want[0].k.alpha_to_coverage = 4;
+    want[1].kind = NVN_REC_COMPUTE;
+    memcpy(want[1].keys[5], "fixture-compute", sizeof "fixture-compute");
+    want[1].k.nspec[0] = 3;
+    for (uint32_t i = 0; i < 3; i++) {
+        uint32_t id = 97 + 313 * i, offset = 4 * i, value = 0x12345678u + 17 * i;
+        uint8_t *entry = compute + SPEC_MAP + 16 * i;
+        keys_v1_word(entry, id);
+        keys_v1_word(entry + 4, offset);
+        keys_v1_word(entry + 8, 4);
+        keys_v1_word(compute + SPEC_VALUE + offset, value);
+        want[1].k.spec_map[0][i] = (VkSpecializationMapEntry){ id, offset, 4 };
+        want[1].k.spec[0][i] = value;
+    }
+    char dir[] = "nvn_pipe_v1_keys_XXXXXX";
     CHECK(mkdtemp(dir) != NULL);
     char path[300];
     snprintf(path, sizeof path, "%s/pipeline-keys.bin", dir);
     FILE *f = fopen(path, "wb");
-    CHECK(f && fwrite(file, 1, sizeof file, f) == sizeof file);
+    bool written = f && fwrite(file, 1, sizeof file, f) == sizeof file;
     if (f)
-        fclose(f);
+        written = fclose(f) == 0 && written;
     char why[300];
     uint32_t n = 0;
     nvn_pipe_rec *r = nvn_pipe_keys_read(path, &n, NULL, why, sizeof why);
-    CHECK(r != NULL);
-    CHECK_EQ(n, 1u);
-    CHECK(strstr(why, "converted") != NULL);
-    if (r)
-        CHECK(!memcmp(r, want, sizeof want));
+    bool matches = r && n == 2 && !memcmp(r, want, sizeof want);
     free(r);
     remove(path);
     rmdir(dir);
+    CHECK(written);
+    CHECK_EQ(n, 2u);
+    CHECK(strstr(why, "converted") != NULL);
+    CHECK(matches);
 }
 
 /** @brief Populate the libraries on a different thread, as a warm-up job does. */
