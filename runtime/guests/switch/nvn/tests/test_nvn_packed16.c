@@ -218,7 +218,7 @@ enum read_kind { READ_FLOAT, READ_UINT, READ_SINT };
  * that a program fetching them reads the channels in expect, which are what the guest's bytes mean.
  */
 static void fetch_texels(uint32_t format, uint64_t pool, uint64_t tex, const void *texels, uint32_t bpt,
-                         bool exact, enum read_kind kind, void *got, bool *done)
+                         bool exact, enum read_kind kind, const nvn_view *override, void *got, bool *done)
 {
     *done = false;
     VkImageAspectFlags aspect;
@@ -261,11 +261,13 @@ static void fetch_texels(uint32_t format, uint64_t pool, uint64_t tex, const voi
     /* Only a format in the guest's own bit order is a render target: an attachment view takes no swizzle. */
     CHECK_EQ(!!(v->usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT), exact);
     CHECK(nvn_vk_flush(&r));
-    VkImageView view = nvn_vk_view(v, VK_IMAGE_VIEW_TYPE_2D, NULL);
+    VkImageView view = nvn_vk_view(v, VK_IMAGE_VIEW_TYPE_2D, override);
     CHECK(view != NULL);
     const uint32_t *spv = kind == READ_UINT ? fetchrow_u_spv : kind == READ_SINT ? fetchrow_i_spv : fetchrow_spv;
     size_t size = kind == READ_UINT ? sizeof fetchrow_u_spv : kind == READ_SINT ? sizeof fetchrow_i_spv : sizeof fetchrow_spv;
     bool fetched = view && fetch_row_with(spv, size, view, 4, got);
+    if (override && view)
+        VK(vkDestroyImageView)(g.dev, view, NULL);
     CHECK(fetched);
     if (format >= 0x95 && format <= 0x9c) {
         /* An attachment clear of logical red must land in the guest's red bits, not its blue bits. */
@@ -295,7 +297,7 @@ static void texels_read_as_the_guest_means(uint32_t format, uint64_t pool, uint6
 {
     float got[4][4];
     bool done;
-    fetch_texels(format, pool, tex, texels, bpt, exact, READ_FLOAT, got, &done);
+    fetch_texels(format, pool, tex, texels, bpt, exact, READ_FLOAT, NULL, got, &done);
     if (!done)
         return;
     for (uint32_t t = 0; t < 4; t++)
@@ -312,7 +314,7 @@ static void texels_read_as_the_guest_integers(uint32_t format, uint64_t pool, ui
 {
     uint32_t got[4][4];
     bool done;
-    fetch_texels(format, pool, tex, texels, bpt, bpt != 3 && bpt != 6 && bpt != 12, kind, got, &done);
+    fetch_texels(format, pool, tex, texels, bpt, bpt != 3 && bpt != 6 && bpt != 12, kind, NULL, got, &done);
     if (!done)
         return;
     for (uint32_t t = 0; t < 4; t++)
@@ -664,3 +666,21 @@ static void odd_rgb_rows(uint32_t format, uint32_t component_bytes)
 TEST(nvn_rgb3_odd_rgb8_rows_have_exact_guest_writeback) { odd_rgb_rows(0x19, 1); }
 TEST(nvn_rgb3_odd_rgb16_rows_have_exact_guest_writeback) { odd_rgb_rows(0x1e, 2); }
 TEST(nvn_rgb3_odd_rgb32_rows_have_exact_guest_writeback) { odd_rgb_rows(0x22, 4); }
+
+TEST(nvn_rgba4_samples_asymmetric_nibbles_and_composes_the_guest_view)
+{
+    const uint16_t words[4] = { 3 | 6 << 4 | 9 << 8 | 12 << 12, 15 | 7 << 8 | 1 << 12, 15 << 12, 15 << 4 };
+    const float expect[4][4] = { { 3 / 15.f, 6 / 15.f, 9 / 15.f, 12 / 15.f }, { 1, 0, 7 / 15.f, 1 / 15.f },
+                                 { 0, 0, 0, 1 }, { 0, 1, 0, 0 } };
+    texels_read_as_the_guest_means(57, 0x1b0, 0x2b0, words, 2, false, expect);
+    const nvn_view rrr1 = { .has_swizzle = true, .swizzle = { 2, 2, 2, 1 } };
+    float got[4][4];
+    bool done;
+    fetch_texels(57, 0x1c0, 0x2c0, words, 2, false, READ_FLOAT, &rrr1, got, &done);
+    CHECK(done);
+    for (uint32_t i = 0; i < 4; i++) {
+        CHECK_EQ(got[i][3], 1);
+        for (uint32_t k = 0; k < 3; k++)
+            CHECK(fabsf(got[i][k] - expect[i][0]) <= 1e-3f);
+    }
+}

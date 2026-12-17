@@ -2488,6 +2488,8 @@ VkFormat nvn_vk_format(uint32_t f, VkImageAspectFlags *aspect)
     case 0x76: return VK_FORMAT_R32G32B32A32_SFLOAT;
     case 0x77: return VK_FORMAT_R32G32B32A32_UINT;
     case 0x78: return VK_FORMAT_R32G32B32A32_SINT;
+    /* Host R4G4B4A4 orders the same nibble bits in reverse; the sampled view restores the guest channels. */
+    case 57: return VK_FORMAT_R4G4B4A4_UNORM_PACK16;
     /* Guest red is in bits 0–4, so sampling swaps host red and blue. */
     case 58:
     case 59: return VK_FORMAT_A1R5G5B5_UNORM_PACK16;
@@ -10561,7 +10563,7 @@ static VkResult image_alloc(const VkMemoryRequirements *req, bool prefer_sysmem,
 /* Attachment views cannot swap the channels to match the guest. */
 static bool nvn_vk_format_renders_as_guest(uint32_t format)
 {
-    return format != 58 && format != 59 && !rgb_component_bytes(format);
+    return format != 57 && format != 58 && format != 59 && !rgb_component_bytes(format);
 }
 
 /**
@@ -11119,18 +11121,21 @@ VkFormat nvn_vk_view_format(const vimg *v, uint32_t format, VkImageAspectFlags *
 /* Compose the guest view's component selection with the packed host format's channel order. */
 static void nvn_vk_view_swizzle(uint32_t format, const uint32_t swz[4], VkComponentSwizzle out[4])
 {
+    bool reverse = format == 57;
     bool swap_rb = format == 58 || format == 59;
     bool alpha_one = format == 58 || format == 0x37 || (format >= 0x6d && format <= 0x78) ||
                      format == 0x96 || format == 0x99 || format == 0x9b;
     for (uint32_t i = 0; i < 4; i++) {
-        if (!swap_rb && !alpha_one && swz[i] > 5) {
+        if (!reverse && !swap_rb && !alpha_one && swz[i] > 5) {
             out[i] = VK_COMPONENT_SWIZZLE_IDENTITY;
             continue;
         }
         uint32_t s = swz[i] <= 5 ? swz[i] : i + 2;
         if (alpha_one && s == 5)
             s = 1;
-        if (swap_rb && (s == 2 || s == 4))
+        if (reverse && s >= 2)
+            s = 7 - s;
+        else if (swap_rb && (s == 2 || s == 4))
             s = 6 - s;
         out[i] = (VkComponentSwizzle)(s + 1);
     }
