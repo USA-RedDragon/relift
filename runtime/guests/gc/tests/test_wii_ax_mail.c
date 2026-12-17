@@ -184,6 +184,105 @@ TEST(wii_ax_mail_early_continue_and_resume_preserve_old_replies)
     rl_gc_destroy(m);
 }
 
+TEST(wii_ax_mail_unknown_task_keeps_waiting_and_task_prefix_is_not_significant)
+{
+    rl_gc *m = rl_gc_create_model(RL_GC_WII);
+    CHECK(m != NULL);
+    m->dsp_hash = 0x4cc52064;
+    ax_word(m, 0x10000000, 14);
+    rl_gc_write(m, AX_DSP, 4, 0xbabe0001);
+    rl_gc_write(m, AX_DSP, 4, 0x10000000);
+    rl_gc_write(m, AX_DSP, 4, 0xcdd1ffff);
+    CHECK(m->ax_yield);
+    CHECK_EQ(rl_gc_read(m, AX_DSP + 4, 4), 0xdcd10002);
+    rl_gc_write(m, AX_DSP, 4, 0x12340000); /* Low word RESUME. */
+    CHECK(!m->ax_yield);
+    CHECK_EQ(rl_gc_read(m, AX_DSP + 4, 4), 0xdcd10001);
+    rl_gc_destroy(m);
+}
+
+static void ax_upload_tuple(rl_gc *m, uint32_t address, unsigned count)
+{
+    const uint32_t fields[] = {0, 0, 0, address, 11, 0, 0, 0, 0, 0};
+    for (unsigned i = 0; i < count; i++)
+        rl_gc_write(m, AX_DSP, 4, fields[i]);
+}
+
+TEST(wii_ax_mail_new_ucode_commits_after_the_tuple_and_restores_the_old_task)
+{
+    rl_gc *m = rl_gc_create_model(RL_GC_WII);
+    CHECK(m != NULL);
+    /* Synthetic Ector preimages, not executable instruction images. */
+    const uint8_t original[] = {2, 1, 1, 4, 6, 1, 2, 2, 0, 1, 4};
+    const uint8_t replacement[] = {1, 0, 6, 4, 3, 4, 2, 1, 1, 2, 7};
+    memcpy(rl_gc_ram(m, 0x10000400, 11), original, 11);
+    memcpy(rl_gc_ram(m, 0x10000500, 11), replacement, 11);
+    m->dsp_hash = 0x4cc52064;
+    m->wii_ax.initialized = true;
+    m->wii_ax.bus[2][7] = 12345;
+    ax_word(m, 0x10000000, 14);
+    rl_gc_write(m, AX_DSP, 4, 0xbabe0001);
+    rl_gc_write(m, AX_DSP, 4, 0x10000000);
+    CHECK_EQ(rl_gc_read(m, AX_DSP + 4, 4), 0xdcd10002);
+    rl_gc_write(m, AX_DSP, 4, 0xcdd10001);
+    ax_upload_tuple(m, 0x10000500, 9);
+    CHECK_EQ(m->dsp_hash, 0x4cc52064);
+    CHECK_EQ(rl_gc_read(m, AX_DSP + 4, 4), 0);
+    rl_gc_write(m, AX_DSP, 4, 0);
+    CHECK_EQ(m->dsp_hash, 0x347112ba);
+    CHECK_EQ(rl_gc_read(m, AX_DSP + 4, 4), 0xdcd10000);
+    CHECK(!m->wii_ax.initialized);
+    CHECK_EQ(m->wii_ax.bus[2][7], 0);
+    rl_gc_write(m, AX_DSP + 10, 2, 0x80);
+    rl_gc_set_now(m, 209);
+    CHECK_EQ(m->dsp_control & 0x80, 0); /* Retired task's delayed IRQ was cancelled. */
+    m->wii_ax.bus[2][7] = -42;
+    rl_gc_write(m, AX_DSP, 4, 0xbabe0001);
+    rl_gc_write(m, AX_DSP, 4, 0x10000000);
+    CHECK_EQ(rl_gc_read(m, AX_DSP + 4, 4), 0xdcd10002);
+    rl_gc_write(m, AX_DSP, 4, 0xcdd10001);
+    ax_upload_tuple(m, 0x10000400, 10);
+    CHECK_EQ(m->dsp_hash, 0x4cc52064);
+    CHECK_EQ(rl_gc_read(m, AX_DSP + 4, 4), 0xdcd10001);
+    CHECK(m->wii_ax.initialized);
+    CHECK_EQ(m->wii_ax.bus[2][7], 12345);
+    rl_gc_destroy(m);
+}
+
+TEST(wii_ax_mail_rejected_upload_preserves_the_task_and_unread_mail)
+{
+    for (unsigned invalid = 0; invalid < 5; invalid++) {
+        rl_gc *m = rl_gc_create_model(RL_GC_WII);
+        CHECK(m != NULL);
+        const uint8_t image[] = {1, 0, 6, 4, 3, 4, 2, 1, 1, 2, 7};
+        memcpy(rl_gc_ram(m, 0x10000500, 11), image, 11);
+        m->dsp_hash = 0x4cc52064;
+        m->wii_ax.initialized = true;
+        m->wii_ax.bus[2][7] = 12345;
+        ax_word(m, 0x10000000, 14);
+        rl_gc_write(m, AX_DSP, 4, 0xbabe0001);
+        rl_gc_write(m, AX_DSP, 4, 0x10000000);
+        rl_gc_write(m, AX_DSP, 4, 0xcdd10001);
+        uint32_t fields[] = {0, 0, 0, 0x10000500, 11, 0, 0, 0, 0, 0};
+        if (invalid == 0) fields[1] = 32; /* Unsupported DSP-private download. */
+        if (invalid == 1) fields[8] = 32; /* Unsupported DSP-private upload. */
+        if (invalid == 2) fields[3] = 0x10000600; /* Unknown fingerprint. */
+        if (invalid == 3) fields[3] = 0xcdd10002; /* Data, never a RESET command. */
+        if (invalid == 4) fields[4] = 0;
+        for (unsigned i = 0; i < 10; i++)
+            rl_gc_write(m, AX_DSP, 4, fields[i]);
+        CHECK_EQ(m->dsp_hash, 0x4cc52064);
+        CHECK_EQ(m->dsp_suspended_hash, 0);
+        CHECK(m->ax_yield);
+        CHECK(m->wii_ax.initialized);
+        CHECK_EQ(m->wii_ax.bus[2][7], 12345);
+        CHECK_EQ(rl_gc_read(m, AX_DSP + 4, 4), 0xdcd10002);
+        rl_gc_write(m, AX_DSP, 4, 0xcdd10000);
+        CHECK_EQ(rl_gc_read(m, AX_DSP + 4, 4), 0xdcd10001);
+        rl_gc_destroy(m);
+    }
+}
+
 TEST(wii_ax_mail_reserves_list_replies_before_mixing)
 {
     rl_gc *m = rl_gc_create_model(RL_GC_WII);

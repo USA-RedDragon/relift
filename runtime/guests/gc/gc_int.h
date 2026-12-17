@@ -90,6 +90,11 @@ struct rl_gc {
     } hw;
     rl_gc_zelda zelda;
     rl_wii_ax wii_ax;
+    /* AX task uploads have ten fields. A single suspended AX context survives
+     * intervening tasks until its fingerprint is requested again. */
+    rl_wii_ax dsp_suspended_ax;
+    uint32_t dsp_suspended_hash, dsp_upload[10];
+    unsigned dsp_upload_step;
     rl_gc_di di;
     /** @brief SI channels and transfer RAM, host control indices and the next poll. */
     struct {
