@@ -1002,6 +1002,19 @@ pub unsafe extern "C" fn rlgbd_save_size(h: *mut Rlgbd) -> usize {
     me(h).save_size()
 }
 
+/// The raw battery RAM size, without a clock footer.
+///
+/// # Safety
+/// `h` is a live handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rlgbd_save_ram_size(h: *mut Rlgbd) -> usize {
+    me(h)
+        .gb
+        .cartridge()
+        .filter(|c| c.has_battery())
+        .map_or(0, |c| c.save_ram().len())
+}
+
 /// Copies the battery save into `out` (at most `cap` bytes); returns the bytes
 /// copied.
 ///
