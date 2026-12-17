@@ -220,12 +220,14 @@ void rl_ps1_gp1(rl_ps1 *m, uint32_t word)
         /* coverage: ps1/modes gp1.06 */
         ps1_timers_sync(m);
         g->hrange = word & 0xFFFFFFu;
+        g->hrange_written = true;
         ps1_timers_sync(m);
         break;
     case 0x07:
         /* coverage: ps1/modes gp1.07 */
         ps1_timers_sync(m);
         g->vrange = word & 0xFFFFFu;
+        g->vrange_written = true;
         ps1_timers_sync(m);
         break;
     case 0x08: {

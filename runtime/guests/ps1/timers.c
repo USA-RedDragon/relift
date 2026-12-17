@@ -38,7 +38,31 @@ enum {
     MODE_WRITABLE = 0x3FFu,
 };
 
-/** @brief How many source ticks timer n counts between cycles a and b: the system clock, or for timer 2 with source 2 or 3 the system clock divided by 8 (a free-running prescaler). 0 when its source is the GPU's (dot clock or hblank, not emulated yet) or timer 2 is stopped by its sync mode. */
+/** @brief Whole timer 0 dots per line; the PAL 320-wide mode rounds up the final dot. */
+static uint64_t dots_per_line(const rl_ps1 *m)
+{
+    uint32_t div = ps1_video_dot_div(m);
+    if ((m->gpu.stat & (1u << 20)) && div == 8u)
+        return 426u;
+    return ps1_video_line_cycles(m) / div;
+}
+
+static uint64_t dots_at(const rl_ps1 *m, uint64_t cycle)
+{
+    uint64_t line = ps1_video_line_cycles(m), video = ps1_video_cycles(m, cycle);
+    uint64_t dots = dots_per_line(m), partial = (video % line) / ps1_video_dot_div(m);
+    return (video / line) * dots + (partial < dots ? partial : dots);
+}
+
+/** @brief First CPU cycle at which the specified dot has completed. */
+static uint64_t dot_cycle(const rl_ps1 *m, uint64_t dot)
+{
+    uint64_t dots = dots_per_line(m), line = ps1_video_line_cycles(m);
+    uint64_t within = ((dot - 1) % dots + 1) * ps1_video_dot_div(m);
+    return ps1_video_to_cpu(m, ((dot - 1) / dots) * line + (within < line ? within : line));
+}
+
+/** @brief Source ticks before applying blank gating: CPU, CPU/8, whole GPU dots or lines. */
 /* coverage: ps1/modes tmr.sync.t2 tmr.src.t0 tmr.src.t1 */
 static uint64_t raw_ticks(const rl_ps1 *m, const ps1_timer *t, uint32_t n, uint64_t a, uint64_t b)
 {
@@ -52,8 +76,9 @@ static uint64_t raw_ticks(const rl_ps1 *m, const ps1_timer *t, uint32_t n, uint6
         return b - a;
     }
     if (src & 1u) {
-        /* timer 0: the dot clock; timer 1: hblank (each line). */
-        uint64_t unit = n == 0 ? ps1_video_dot_div(m) : ps1_video_line_cycles(m);
+        if (n == 0)
+            return dots_at(m, b) - dots_at(m, a);
+        uint64_t unit = ps1_video_line_cycles(m);
         return ps1_video_cycles(m, b) / unit - ps1_video_cycles(m, a) / unit;
     }
     return b - a;
@@ -151,7 +176,9 @@ static bool blank_at(const rl_ps1 *m, uint32_t n, uint64_t c, uint64_t *s, uint6
 {
     uint32_t lc = ps1_video_line_cycles(m);
     if (n == 0) {
-        uint32_t x1 = m->gpu.hrange & 0xFFFu, x2 = m->gpu.hrange >> 12 & 0xFFFu;
+        /* Reset display range for timing when no range is programmed. */
+        uint32_t h = m->gpu.hrange_written ? m->gpu.hrange : (0xC00u << 12 | 0x200u);
+        uint32_t x1 = h & 0xFFFu, x2 = h >> 12 & 0xFFFu;
         if (x2 <= x1 || x2 >= lc + x1) {
             *s = 0;
             *e = UINT64_MAX;
@@ -167,7 +194,8 @@ static bool blank_at(const rl_ps1 *m, uint32_t n, uint64_t c, uint64_t *s, uint6
         *e = ps1_video_to_cpu(m, (k + 1) * lc + x1);
         return v >= k * lc + x2;
     }
-    uint32_t y1 = m->gpu.vrange & 0x3FFu, y2 = m->gpu.vrange >> 10 & 0x3FFu;
+    uint32_t v = m->gpu.vrange_written ? m->gpu.vrange : (0x100u << 10 | 0x10u);
+    uint32_t y1 = v & 0x3FFu, y2 = v >> 10 & 0x3FFu;
     uint32_t shown = y2 > y1 ? y2 - y1 : 0, lines = ps1_video_lines(m);
     uint64_t st, nx;
     ps1_vblank_edges(m, c, &st, &nx);
@@ -202,6 +230,8 @@ static void count_gated(rl_ps1 *m, uint32_t n, uint64_t a, uint64_t b)
             pos = end;
             if (pos >= e) {
                 in = false;
+                if (g == 2)
+                    t->counter = 0; /* the console reads zero outside the blank in mode 2 */
                 blank_at(m, n, e, &s, &e);
             }
         } else {
@@ -260,9 +290,14 @@ static void post(rl_ps1 *m, uint32_t n)
         return;
     uint64_t cycles = k;
     if (n < 2 && (t->mode >> 8 & 1u)) {
-        uint64_t unit = n == 0 ? ps1_video_dot_div(m) : ps1_video_line_cycles(m);
-        uint64_t target = ps1_video_cycles(m, t->at) / unit + k;
-        uint64_t at = ps1_video_to_cpu(m, target * unit);
+        uint64_t at;
+        if (n == 0) {
+            at = dot_cycle(m, dots_at(m, t->at) + k);
+        } else {
+            uint64_t unit = ps1_video_line_cycles(m);
+            uint64_t target = ps1_video_cycles(m, t->at) / unit + k;
+            at = ps1_video_to_cpu(m, target * unit);
+        }
         e->fire = fire;
         e->opaque = m;
         rl_sched_post(m->s, e, at > t->at ? at : t->at + 1);

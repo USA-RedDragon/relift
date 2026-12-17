@@ -40,20 +40,38 @@ TEST(timer1_hblank_source_counts_pal_lines)
     rl_ps1_destroy(m);
 }
 
-TEST(timer0_dot_clock_follows_the_horizontal_resolution)
+TEST(timer0_dot_clock_counts_whole_dots_per_line)
 {
-    static const uint32_t hres[5] = {0x00, 0x01, 0x02, 0x03, 0x40}; /* 256, 320, 512, 640, 368 (bit 6) */
-    static const uint32_t div[5] = {10, 8, 5, 4, 7};
-    for (int i = 0; i < 5; i++) {
-        rl_ps1 *m = rl_ps1_create();
-        CHECK(m);
-        rl_ps1_set_now(m, 0);
-        rl_ps1_gp1(m, 0x08000000u | hres[i]);
-        rl_ps1_write(m, 0x1F801104u, 4, 0x0100u); /* source 1: dot clock */
-        rl_ps1_set_now(m, cpu_at(1000ull * div[i], 53693175ull));
-        CHECK_EQ(rl_ps1_timer_counter(m, 0), 1000u);
-        rl_ps1_destroy(m);
+    static const uint32_t hres[5] = {0x00, 0x01, 0x02, 0x03, 0x40};
+    static const uint32_t want[2][5] = {{341, 426, 682, 853, 487}, {340, 426, 681, 851, 486}};
+    for (uint32_t pal = 0; pal < 2; pal++) {
+        uint64_t line = pal ? 3406 : 3413;
+        uint64_t hz = pal ? 53203425 : 53693175;
+        for (uint32_t i = 0; i < 5; i++) {
+            rl_ps1 *m = rl_ps1_create();
+            CHECK(m);
+            rl_ps1_gp1(m, 0x08000000u | hres[i] | (pal << 3));
+            CHECK(rl_ps1_write(m, 0x1F801104u, 4, 0x0100u));
+            for (uint32_t n = 1; n <= 5; n++) {
+                rl_ps1_set_now(m, cpu_at(line * n, hz));
+                CHECK_EQ(rl_ps1_timer_counter(m, 0), n * want[pal][i]);
+            }
+            rl_ps1_destroy(m);
+        }
     }
+}
+
+/* ps1-tests timers/psx.log, 320-wide dot source: steady measurements 112025–112034
+ * near 263 whole lines of 426 dots, not the continuous-divider ~112200. */
+TEST(timer0_dot_clock_matches_console_frame_sample)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    rl_ps1_gp1(m, 0x08000001u);
+    CHECK(rl_ps1_write(m, 0x1F801104u, 4, 0x0100u));
+    rl_ps1_set_now(m, cpu_at(3413ull * 263, 53693175ull));
+    CHECK_EQ(rl_ps1_timer_counter(m, 0), (263u * 426u) & 0xffffu);
+    rl_ps1_destroy(m);
 }
 
 TEST(gpustat_field_bit_toggles_per_frame_in_interlace)
@@ -93,6 +111,45 @@ static rl_ps1 *vsync_machine(void)
     return m;
 }
 
+TEST(timer1_sync_vblank_uses_the_reset_vertical_range)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    CHECK(rl_ps1_write(m, 0x1F801114u, 4, 0x0001u));
+    rl_ps1_set_now(m, vblank_cpu() + 1000);
+    CHECK_EQ(rl_ps1_timer_counter(m, 1), 1000u);
+    rl_ps1_destroy(m);
+}
+
+TEST(timer0_sync_resets_at_the_default_hblank_start)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    CHECK(rl_ps1_write(m, 0x1F801104u, 4, 0x0003u));
+    uint64_t start = cpu_at(LINE_VIDEO + 0xC00u, 53693175ull);
+    rl_ps1_set_now(m, start - 1);
+    CHECK(rl_ps1_timer_counter(m, 0) > 1000u);
+    rl_ps1_set_now(m, start);
+    CHECK_EQ(rl_ps1_timer_counter(m, 0), 0u);
+    rl_ps1_set_now(m, start + 100);
+    CHECK_EQ(rl_ps1_timer_counter(m, 0), 100u);
+    rl_ps1_destroy(m);
+}
+
+TEST(timer_sync_explicit_zero_ranges_keep_the_entire_scan_blank)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    rl_ps1_gp1(m, 0x06000000u);
+    rl_ps1_gp1(m, 0x07000000u);
+    CHECK(rl_ps1_write(m, 0x1F801104u, 4, 0x0001u));
+    CHECK(rl_ps1_write(m, 0x1F801114u, 4, 0x0001u));
+    rl_ps1_set_now(m, 100000);
+    CHECK_EQ(rl_ps1_timer_counter(m, 0), 0u);
+    CHECK_EQ(rl_ps1_timer_counter(m, 1), 0u);
+    rl_ps1_destroy(m);
+}
+
 TEST(timer1_sync_mode0_pauses_during_vblank)
 {
     rl_ps1 *m = vsync_machine();
@@ -123,7 +180,7 @@ TEST(timer1_sync_mode2_counts_only_inside_vblank)
     rl_ps1_set_now(m, 700);
     CHECK_EQ(rl_ps1_timer_counter(m, 1), 700u); /* the write is inside the first vblank */
     rl_ps1_set_now(m, FRAME_CPU - 5);
-    CHECK_EQ(rl_ps1_timer_counter(m, 1), (uint32_t)vblank_cpu()); /* stopped after the blank ended */
+    CHECK_EQ(rl_ps1_timer_counter(m, 1), 0u); /* mode 2 reads zero outside the blank */
     rl_ps1_set_now(m, FRAME_CPU + 300);
     CHECK_EQ(rl_ps1_timer_counter(m, 1), 300u); /* reset at the next vblank */
     rl_ps1_destroy(m);
@@ -161,7 +218,7 @@ TEST(timer0_sync_modes_gate_across_both_hblank_edges)
     const uint64_t end = cpu_at(2 * LINE_VIDEO + 0x260u, 53693175ull);
     const uint64_t arm = start - 100;
     const uint32_t during[4] = {100, 50, 50, 50};
-    const uint32_t after[4] = {175, (uint32_t)(end - start + 75), (uint32_t)(end - start), (uint32_t)(end - start + 75)};
+    const uint32_t after[4] = {175, (uint32_t)(end - start + 75), 0, (uint32_t)(end - start + 75)};
     for (uint32_t mode = 0; mode < 4; mode++) {
         rl_ps1 *m = rl_ps1_create();
         CHECK(m);
