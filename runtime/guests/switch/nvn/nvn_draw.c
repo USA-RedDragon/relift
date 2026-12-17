@@ -42,6 +42,7 @@
 #include "nvn_capture.h"
 #include "nvn_crumb.h"
 #include "nvn_gs_table.h"
+#include "nvn_index.h"
 #include "nvn_module.h"
 #include "vkdev.h"
 #include "nvn_pipe.h"
@@ -3645,14 +3646,15 @@ static int stage_draw(replay *r, void *arg)
     if (kp->nint) {
         uint64_t nv = (uint64_t)first + count;
         if (indexed) {
-            if (!nvn_vk_reading_guest(nvn_gpu_guest(dd->iaddr), (uint64_t)count * isize[itype]))
+            uint64_t bytes = (uint64_t)count * isize[itype];
+            if (!nvn_vk_reading_guest(nvn_gpu_guest(dd->iaddr), bytes))
                 return nvn_vk_stop(r, "the host device failed a submit");
-            const uint8_t *ip = nvn_rd("indices scanned", r->mem, nvn_gpu_guest(dd->iaddr), (uint64_t)count * isize[itype]);
+            const uint8_t *ip = nvn_rd("indices scanned", r->mem, nvn_gpu_guest(dd->iaddr), bytes);
             int64_t hi = -1;
             for (uint32_t i = 0; i < count; i++) {
-                uint32_t x = itype == 0   ? ip[i]
-                             : itype == 1 ? (uint32_t)ip[2 * i] | (uint32_t)ip[2 * i + 1] << 8
-                                          : rl_ld32(ip, 4 * (uint64_t)i);
+                uint32_t x;
+                if (!nvn_index_read(ip, bytes, itype, i, &x))
+                    return nvn_vk_stop(r, "vertex input index %u exceeds the index buffer", i);
                 uint32_t last = st->restart_index & nvn_index_mask(itype);
                 /* The host list may already be split, but ip still holds guest indices. */
                 bool restart = st->primitive_restart && x == last;
@@ -4376,15 +4378,16 @@ static bool gs_buffer(staging *s, uint64_t *gpu, uint64_t bytes)
 }
 
 /** @brief The draw index value of vertex i of a draw (an index plus the base vertex, else the vertex number). */
-static int gs_index(replay *r, bool indexed, uint32_t itype, uint64_t iaddr, int32_t base, uint32_t first, uint32_t i,
-                    int64_t *v)
+static int gs_index(replay *r, const uint8_t *ip, uint64_t bytes, uint32_t itype, int32_t base, uint32_t first,
+                    uint32_t i, int64_t *v)
 {
-    if (!indexed) {
+    if (!ip) {
         *v = (int64_t)first + i;
         return RL_OK;
     }
-    const uint8_t *ip = r->mem + nvn_gpu_guest(iaddr);
-    uint32_t x = itype == 0 ? ip[i] : itype == 1 ? (uint32_t)ip[2 * i] | (uint32_t)ip[2 * i + 1] << 8 : rl_ld32(ip, 4ull * i);
+    uint32_t x;
+    if (!nvn_index_read(ip, bytes, itype, i, &x))
+        return nvn_vk_stop(r, "geometry index %u exceeds the index buffer", i);
     *v = (int64_t)x + base;
     return RL_OK;
 }
@@ -4404,12 +4407,14 @@ static int draw_gs_compute(replay *r, pipe_key *k, module **mods, uint32_t mode,
         return RL_PENDING;
     if (pass->other_sets || stash->other_sets)
         return nvn_vk_stop(r, "a helper of geometry program %s uses a set the layer does not bind", gs->key);
+    uint64_t index_bytes = indexed ? (uint64_t)count << itype : 0;
     if (k->primitive_restart && indexed) {
         /* the compute back end has no restart: draw each run of indices between markers as its own draw, which is
          * what the console's GPU does with the primitives (a primitive cut by a marker is not drawn) */
-        if (!nvn_vk_reading_guest(nvn_gpu_guest(iaddr), (uint64_t)count * (itype == 0 ? 1 : itype == 1 ? 2 : 4)))
+        if (!nvn_vk_reading_guest(nvn_gpu_guest(iaddr), index_bytes))
             return nvn_vk_stop(r, "the host device failed a submit");
-        const uint32_t sz = itype == 0 ? 1 : itype == 1 ? 2 : 4, m = st->restart_index & nvn_index_mask(itype);
+        const uint8_t *indices = r->mem + nvn_gpu_guest(iaddr);
+        const uint32_t sz = 1u << itype, m = st->restart_index & nvn_index_mask(itype);
         pipe_key plain = *k;
         plain.primitive_restart = 0;
         uint32_t from = 0;
@@ -4418,11 +4423,13 @@ static int draw_gs_compute(replay *r, pipe_key *k, module **mods, uint32_t mode,
 #ifdef NVN_INDEX_TEST
             nvn_test_restart_step(&i, &count, &at);
 #endif
-            int64_t v = 0;
-            if (i < count)
-                gs_index(r, true, itype, iaddr, 0, 0, at, &v);
-            if (i < count && (uint32_t)v != m)
-                continue;
+            if (i < count) {
+                uint32_t v;
+                if (!nvn_index_read(indices, index_bytes, itype, at, &v))
+                    return nvn_vk_stop(r, "restart index %u exceeds the index buffer", at);
+                if (v != m)
+                    continue;
+            }
             if (at > from) {
                 rc = draw_gs_compute(r, &plain, mods, mode, true, itype, iaddr + (uint64_t)from * sz, base, first, at - from, fp, instance);
                 if (rc != RL_OK)
@@ -4496,12 +4503,14 @@ static int draw_gs_compute(replay *r, pipe_key *k, module **mods, uint32_t mode,
      * and before staging: a flush releases that batch's descriptor sets and uploads. */
     if (!nvn_vk_flush(r))
         return nvn_vk_stop(r, "the host device failed a submit");
-    if (indexed && !nvn_vk_reading_guest(nvn_gpu_guest(iaddr), (uint64_t)count * (itype == 0 ? 1 : itype == 1 ? 2 : 4)))
+    if (indexed && !nvn_vk_reading_guest(nvn_gpu_guest(iaddr), index_bytes))
         return nvn_vk_stop(r, "the host device failed a submit");
+    const uint8_t *ip = indexed ? r->mem + nvn_gpu_guest(iaddr) : NULL;
     int64_t lo = INT64_MAX, hi = -1;
     for (uint32_t i = 0; i < count; i++) {
         int64_t v;
-        gs_index(r, indexed, itype, iaddr, base, first, i, &v);
+        if ((rc = gs_index(r, ip, index_bytes, itype, base, first, i, &v)) != RL_OK)
+            return rc;
         lo = v < lo ? v : lo;
         hi = v > hi ? v : hi;
     }
@@ -4517,7 +4526,9 @@ static int draw_gs_compute(replay *r, pipe_key *k, module **mods, uint32_t mode,
     for (uint32_t p = 0; p < nprims; p++)
         for (uint32_t c = 0; c < corners; c++) {
             int64_t v;
-            gs_index(r, indexed, itype, iaddr, base, first, nvn_gs_vertex_at(mode, p, c, count), &v);
+            uint32_t i = nvn_gs_vertex_at(mode, p, c, count);
+            if ((rc = gs_index(r, ip, index_bytes, itype, base, first, i, &v)) != RL_OK)
+                return rc;
             tab[p * corners + c] = (uint32_t)(v - lo);
         }
     nvn_xfb_draw xd;

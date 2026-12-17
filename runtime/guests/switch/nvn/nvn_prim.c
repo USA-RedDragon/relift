@@ -27,6 +27,7 @@
  * with the reason.
  */
 #include "nvn_vk.h"
+#include "nvn_index.h"
 
 bool nvn_prim_expands(uint32_t mode)
 {
@@ -35,20 +36,6 @@ bool nvn_prim_expands(uint32_t mode)
 }
 
 uint64_t nvn_prim_expand_max(uint32_t count) { return 3ull * count; }
-
-/** @brief Index i of the draw: from idx of type itype, or i itself without idx. */
-static uint32_t index_at(const void *idx, uint32_t itype, uint32_t i)
-{
-    if (!idx)
-        return i;
-    const uint8_t *b = idx;
-    if (itype == 0)
-        return b[i];
-    if (itype == 1)
-        return (uint32_t)b[2 * i] | (uint32_t)b[2 * i + 1] << 8;
-    return (uint32_t)b[4 * i] | (uint32_t)b[4 * i + 1] << 8 | (uint32_t)b[4 * i + 2] << 16 |
-           (uint32_t)b[4 * i + 3] << 24;
-}
 
 /** @brief Writes triangle (a, b, c) at out + n turned so that the vertex in slot p (0, 1, 2) lands in the host's slot. */
 static uint32_t tri(uint32_t *out, uint32_t n, uint32_t a, uint32_t b, uint32_t c, uint32_t p, bool host_last)
@@ -73,10 +60,15 @@ bool nvn_restart_rewrite(const void *idx, uint32_t itype, uint32_t count, uint32
 #ifdef NVN_INDEX_TEST
     nvn_test_restart_destination(itype, count, out);
 #endif
+    if (itype > 2)
+        return false;
+    uint64_t bytes = (uint64_t)count << itype;
     uint32_t all = nvn_index_mask(itype), m = marker & all;
     bool ok = true;
     for (uint32_t i = 0; i < count; i++) {
-        uint32_t x = index_at(idx, itype, i);
+        uint32_t x;
+        if (!nvn_index_read(idx, bytes, itype, i, &x))
+            return false;
         if (x == m)
             out[i] = 0xffffffffu;
         else {
@@ -91,8 +83,9 @@ bool nvn_restart_rewrite(const void *idx, uint32_t itype, uint32_t count, uint32
 uint32_t nvn_prim_expand_marker(uint32_t mode, const void *idx, uint32_t itype, uint32_t count, bool restart,
                                 uint32_t marker, bool guest_last, bool host_last, uint32_t *out)
 {
-    if (!nvn_prim_expands(mode))
+    if (!nvn_prim_expands(mode) || (idx && itype > 2))
         return 0;
+    uint64_t bytes = idx ? (uint64_t)count << itype : 0;
     uint32_t n = 0, all = marker & nvn_index_mask(itype);
     uint32_t w[4] = { 0 }, j = 0, first = 0;
     for (uint32_t i = 0;; i++) {
@@ -101,7 +94,9 @@ uint32_t nvn_prim_expand_marker(uint32_t mode, const void *idx, uint32_t itype, 
         nvn_test_restart_step(&i, &count, &at);
 #endif
         bool end = i == count;
-        uint32_t x = end ? 0 : index_at(idx, itype, at);
+        uint32_t x = at;
+        if (!end && idx && !nvn_index_read(idx, bytes, itype, at, &x))
+            return 0;
         if (end || (restart && idx && x == all)) {
             if (mode == NVN_DRAW_LINE_LOOP && j >= 2) {
                 out[n++] = w[(j - 1) & 3];

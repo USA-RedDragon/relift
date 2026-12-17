@@ -13,6 +13,7 @@
  */
 #include <relift/sceneup.h>
 #include "nvn_vk.h"
+#include "nvn_index.h"
 #include "nvn_module.h"
 #include "nvn_objmotion_spv.h"
 
@@ -250,12 +251,14 @@ static void hook(void *user, uint64_t cmd, uint64_t image, uint64_t view, uint32
 
 uint32_t nvn_objmotion_span(const uint8_t *p, uint32_t itype, uint32_t count, bool restart)
 {
-    uint32_t hi = 0, cut = itype == 0 ? 0xffu : itype == 1 ? 0xffffu : 0xffffffffu;
+    if (itype > 2)
+        return 0;
+    uint64_t bytes = (uint64_t)count << itype;
+    uint32_t hi = 0, cut = nvn_index_mask(itype);
     for (uint32_t i = 0; i < count; i++) {
-        uint32_t v = itype == 0   ? p[i]
-                     : itype == 1 ? (uint32_t)p[2 * i] | (uint32_t)p[2 * i + 1] << 8
-                                  : (uint32_t)p[4 * i] | (uint32_t)p[4 * i + 1] << 8 | (uint32_t)p[4 * i + 2] << 16 |
-                                        (uint32_t)p[4 * i + 3] << 24;
+        uint32_t v;
+        if (!nvn_index_read(p, bytes, itype, i, &v))
+            return 0;
         if (restart && v == cut)
             continue;
         if (v > hi)
