@@ -5,6 +5,7 @@
  * from the DOL's entry to its halt. No interrupts, video or audio yet.
  */
 #include "gcmain.h"
+#include "gxstamp.h"
 #include "ios.h"
 
 #include <stdlib.h>
@@ -35,19 +36,8 @@ static rlfl *g_fl;
 static rl_gxvk *g_vk;
 static uint64_t g_stop_frame;
 static FILE *g_log;
-/* Write stamps of MEM1's cached window, for the GPU's textures (rl_wstamp): lifted stores and the runtime's own writes
- * into MEM1 (uncached and physical accesses, DMA) all reach these host pages. */
-static rl_wstamp *g_stamps;
-
-/* The write stamp of physical MEM1 [addr, addr + len), the pages armed (rlfl_set_stamps). */
-static uint64_t mem1_stamp(void *user, uint32_t addr, uint32_t len)
-{
-    rl_wstamp *w = user;
-    uint64_t off = addr & 0x3FFFFFFFu;
-    if (off >= RL_GC_MEM1_SIZE)
-        return 0;
-    return rl_wstamp_arm(w, RL_GC_MEM1_CACHED + off, len);
-}
+/* Both cached banks: CPU stores through any bus alias reach these host pages. */
+static rl_gc_gx_stamps g_stamps;
 
 static void gx_bytes(void *user, const uint8_t *bytes, size_t n)
 {
@@ -108,7 +98,7 @@ static bool gx_attach(rl_gc *m, bool raw)
     g_vk = rl_gxvk_create();
     rlfl_sink sink = { 0 };
     if (g_vk) {
-        rl_gxvk_set_mem1(g_vk, rl_gc_mem1(m), RL_GC_MEM1_SIZE, g_stamps);
+        rl_gxvk_set_mem1(g_vk, rl_gc_mem1(m), RL_GC_MEM1_SIZE, g_stamps.mem1);
         rl_gxvk_set_mem2(g_vk, rl_gc_ram(m, RL_GC_MEM2_PHYS, 1), RL_GC_MEM2_SIZE);
         rl_gxvk_sink(g_vk, &sink);
         if (raw) {
@@ -138,8 +128,8 @@ static bool gx_attach(rl_gc *m, bool raw)
     if (rlfl_zcontrol)
         rl_gc_set_efb(m, gx_efb, g_vk);
     rl_gc_set_pe_feedback(m, rl_gxvk_pe_read, g_vk);
-    if (g_stamps && rlfl_set_stamps)
-        rlfl_set_stamps(g_fl, mem1_stamp, g_stamps);
+    if (g_stamps.mem1 && (!mem2 || g_stamps.mem2) && rlfl_set_stamps)
+        rlfl_set_stamps(g_fl, rl_gc_gx_stamp, &g_stamps);
     return true;
 }
 
@@ -185,12 +175,13 @@ int rl_gc_main(const rl_gc_program *p, int argc, char **argv)
         return 1;
     }
     rl_fault_install(&vm);
-    g_stamps = rl_wstamp_new(&vm, RL_GC_MEM1_CACHED, RL_GC_MEM1_SIZE);
+    g_stamps = (rl_gc_gx_stamps){rl_wstamp_new(&vm, RL_GC_MEM1_CACHED, RL_GC_MEM1_SIZE), NULL};
     uint8_t *mem2 = NULL;
     if (p->model == RL_GC_WII) {
         if (rl_vm_set(&vm, RL_GC_MEM2_CACHED, RL_GC_MEM2_SIZE, RL_VM_RW, 0, RL_VM_FRESH) != 0)
             return 1;
         mem2 = vm.base + RL_GC_MEM2_CACHED;
+        g_stamps.mem2 = rl_wstamp_new(&vm, RL_GC_MEM2_CACHED, RL_GC_MEM2_SIZE);
     }
     rl_gc *m = rl_gc_create_model_on(p->model, vm.base + RL_GC_MEM1_CACHED, mem2);
     if (!m) {
