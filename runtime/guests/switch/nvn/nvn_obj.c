@@ -11,6 +11,9 @@
  * getters.
  */
 #include "nvn_priv.h"
+#ifdef RL_NVN_OBJ_TEST_HOOK
+#include "tests/nvn_obj_test_hook.h"
+#endif
 #include <relift/finish.h>
 
 #include <pthread.h>
@@ -343,6 +346,9 @@ nvn_obj *nvn_obj_acquire(uint64_t addr, uint32_t kind)
             o = NULL;
             break;
         }
+#ifdef RL_NVN_OBJ_TEST_HOOK
+        nvn_obj_before_acquire_ref_for_test();
+#endif
         uint32_t n = __atomic_load_n(&o->refs, __ATOMIC_ACQUIRE);
         while (n && !__atomic_compare_exchange_n(&o->refs, &n, n + 1, true, __ATOMIC_ACQUIRE, __ATOMIC_ACQUIRE))
             ;

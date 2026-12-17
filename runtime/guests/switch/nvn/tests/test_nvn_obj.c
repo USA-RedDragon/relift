@@ -5,10 +5,10 @@
  * that finished before the lookup began, and every object is dropped exactly once.
  */
 #include "nvn_priv.h"
+#include "nvn_obj_test_hook.h"
 #include "runner.h"
 
 #include <pthread.h>
-#include <stdio.h>
 #include <string.h>
 
 #define OBJ_ADDRS 16u
@@ -107,36 +107,46 @@ TEST(nvn_objects_looked_up_while_finalized_and_made_again_are_found_whole_curren
     CHECK_EQ(drops, made);
 }
 
-static void *replace_reader(void *arg)
+static _Thread_local nvn_obj *pending_replacement;
+
+static void *publish_replacement(void *arg) { return nvn_obj_publish(arg); }
+
+void nvn_obj_before_acquire_ref_for_test(void)
 {
-    uint64_t *missing = arg;
-    while (!__atomic_load_n(&stop, __ATOMIC_RELAXED)) {
-        test_obj *t = (test_obj *)nvn_obj_acquire(addr_of(0), NVN_SYNC);
-        if (!t)
-            __atomic_add_fetch(missing, 1, __ATOMIC_RELAXED);
-        else
-            nvn_obj_release(&t->o);
-    }
-    return NULL;
+    nvn_obj *replacement = pending_replacement;
+    if (!replacement)
+        return;
+    pending_replacement = NULL;
+
+    /* Park this lookup until the writer has published and dropped the old table reference. */
+    pthread_t writer;
+    void *published;
+    CHECK_EQ(pthread_create(&writer, NULL, publish_replacement, replacement), 0);
+    CHECK_EQ(pthread_join(writer, &published), 0);
+    CHECK(published == replacement);
 }
 
 TEST(nvn_an_object_replaced_while_looked_up_is_found_as_its_replacement)
 {
-    drops = gens = 0;
-    stop = 0;
-    uint64_t missing = 0, made = make(0), r0 = nvn_obj_lookup_retries();
-    pthread_t th[OBJ_READERS];
-    for (uintptr_t i = 0; i < OBJ_READERS; i++)
-        pthread_create(&th[i], NULL, replace_reader, &missing);
-    for (uint32_t n = 0; n < 200000 && nvn_obj_lookup_retries() - r0 < 1000; n++)
-        made += make(0);
-    __atomic_store_n(&stop, 1, __ATOMIC_RELAXED);
-    for (int i = 0; i < OBJ_READERS; i++)
-        pthread_join(th[i], NULL);
-    uint64_t raced = nvn_obj_lookup_retries() - r0;
-    finalize(0);
-    printf("  %llu lookups met an object whose last reference went while they read it\n", (unsigned long long)raced);
-    CHECK(raced > 0);
-    CHECK_EQ(missing, 0);
-    CHECK_EQ(drops, made);
+    drops = 0;
+    uint64_t addr = addr_of(0);
+    test_obj *original = (test_obj *)nvn_obj_new(addr, NVN_SYNC, sizeof *original);
+    CHECK(original);
+    original->o.drop = count_drop;
+    CHECK(nvn_obj_publish(&original->o));
+
+    test_obj *replacement = (test_obj *)nvn_obj_new(addr, NVN_SYNC, sizeof *replacement);
+    CHECK(replacement);
+    replacement->o.drop = count_drop;
+    uint64_t retries = nvn_obj_lookup_retries();
+    pending_replacement = &replacement->o;
+    nvn_obj *found = nvn_obj_acquire(addr, NVN_SYNC);
+    pending_replacement = NULL;
+
+    CHECK(found == &replacement->o);
+    CHECK_EQ(nvn_obj_lookup_retries() - retries, 1);
+    CHECK_EQ(drops, 1);
+    nvn_obj_release(found);
+    nvn_obj_free(&replacement->o);
+    CHECK_EQ(drops, 2);
 }
