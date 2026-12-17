@@ -218,6 +218,13 @@ static entry *claim(table *t, const void *key, size_t len, bool *mine)
     pthread_mutex_lock(&P.lock);
     entry *e = find_locked(t, key, len, h);
     *mine = false;
+    /* a thread preparing a range takes only a made pipeline: it never claims, makes or waits for one, so a make it
+     * could not finish is never recorded as failed for the replay thread */
+    if (nvn_vk_range_worker() && (!e || e->state != 1)) {
+        pthread_mutex_unlock(&P.lock);
+        nvn_vk_range_fail("a pipeline to make");
+        return NULL;
+    }
     uint32_t held = 0;
     if (!e) {
         e = calloc(1, sizeof *e);
@@ -326,6 +333,53 @@ int nvn_pipe_claim_check(uint32_t limit_ms)
     return step == 4 ? 0 : 3;
 }
 
+/** @brief nvn_pipe_range_claim_check's range worker: claims key "w" (never made) and key "k" (being made). */
+static struct {
+    table t;
+    nvn_rctx *rc;
+    entry *absent, *making;
+    const char *why;
+} rcc;
+
+static void *rcc_worker(void *arg)
+{
+    (void)arg;
+    nvn_vk_rctx_use(rcc.rc);
+    bool mine;
+    rcc.absent = claim(&rcc.t, "w", 1, &mine);
+    rcc.making = claim(&rcc.t, "k", 1, &mine);
+    nvn_vk_rctx_use(NULL);
+    nvn_vk_rctx_failed(rcc.rc, &rcc.why);
+    return NULL;
+}
+
+int nvn_pipe_range_claim_check(void)
+{
+    memset(&rcc.t, 0, sizeof rcc.t);
+    bool mine;
+    entry *k = claim(&rcc.t, "k", 1, &mine);
+    if (!k || !mine)
+        return 1;
+    if (!(rcc.rc = nvn_vk_rctx_new()))
+        return 2;
+    nvn_vk_rctx_copy(rcc.rc, NULL);
+    pthread_t th;
+    if (pthread_create(&th, NULL, rcc_worker, NULL))
+        return 3;
+    pthread_join(th, NULL);
+    nvn_vk_rctx_free(rcc.rc);
+    /* the worker got neither (it did not wait for "k") and failed its range */
+    if (rcc.absent || rcc.making || !rcc.why)
+        return 4;
+    /* nothing was left claimed or failed for the replay thread: it makes "w" itself */
+    entry *w = claim(&rcc.t, "w", 1, &mine);
+    if (!w || !mine)
+        return 5;
+    finish(w, (VkPipeline)(uintptr_t)1);
+    finish(k, (VkPipeline)(uintptr_t)2);
+    return w->state == 1 && k->state == 1 ? 0 : 6;
+}
+
 /** @brief The calling thread makes the warm-up's own items, which the compile screen counts itself. */
 static _Thread_local bool t_quiet;
 /** @brief Whether the last create_graphics of this thread was a late compile (for stage_key_log). */
@@ -390,10 +444,6 @@ static VkResult create_graphics(VkGraphicsPipelineCreateInfo *ci, const char *wh
                                 VkPipelineCache cache)
 {
     nvn_vk_range_hazard(NVN_HZ_PIPELINE);
-    if (nvn_vk_range_worker()) {
-        nvn_vk_range_fail("a pipeline to make");
-        return VK_ERROR_INITIALIZATION_FAILED;
-    }
     bool probe = P.warmed && P.cache_ctl;
     uint64_t t0 = rl_clock_ns();
     VkPipelineCreateFlags flags = ci->flags;
