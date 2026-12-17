@@ -22,6 +22,7 @@ static void reply(rl_gc *m, uint32_t mail, bool irq)
 void rl_gc_dsp_reset(rl_gc *m)
 {
     memset(&m->zelda, 0, sizeof m->zelda);
+    memset(&m->wii_ax, 0, sizeof m->wii_ax);
     m->dsp_hash = m->dsp_command = m->dsp_len = 0;
     m->ax_irq = m->ax_words = m->ax_release = 0;
     m->ax_yield = false;
@@ -67,6 +68,12 @@ static void boot(rl_gc *m, uint32_t mail)
         case 0x07f88145:
         case 0xe2136399:
         case 0x3389a79e:
+        case 0xfa450138:
+        case 0x7699af32:
+        case 0xd9c4bf34:
+        case 0xadbc06bd:
+        case 0x347112ba:
+        case 0x4cc52064:
             break;
         default:
             /* Like Dolphin GC HLE, try the AX protocol for an unknown image.
@@ -178,6 +185,24 @@ static void aesnd(rl_gc *m, uint32_t mail)
     reply(m, 0xdcd10004, true);
 }
 
+/* Output SYNC mails precede the task YIELD. Reading the low half consumes
+ * one mail; never overwrite an unread SYNC with a later one. */
+void rl_gc_dsp_next(rl_gc *m)
+{
+    rl_wii_ax *ax = &m->wii_ax;
+    if (!ax->pending_yield)
+        return;
+    if (ax->syncs && --ax->syncs) {
+        reply(m, 0xdcd10004, true);
+        return;
+    }
+    ax->pending_yield = false;
+    bool due = m->now >= ax->yield_at;
+    reply(m, 0xdcd10002, due);
+    m->dsp_mail_at = ax->yield_at;
+    m->ax_irq = due ? 0 : ax->yield_at;
+}
+
 void rl_gc_dsp_mail(rl_gc *m, uint32_t value)
 {
     if (!m->dsp_hash)
@@ -193,7 +218,21 @@ void rl_gc_dsp_mail(rl_gc *m, uint32_t value)
             reply(m, 0xdcd10001, true);
         m->ax_yield = false;
     } else if (m->ax_words) {
-        if (rl_gc_ax_list(m, value, m->ax_words)) {
+        if (rl_wii_ax_known(m->dsp_hash)) {
+            rl_wii_ax *ax = &m->wii_ax;
+            ax->syncs = 0;
+            if (rl_wii_ax_list(m, ax, value, m->ax_words)) {
+                ax->pending_yield = true;
+                ax->yield_at = m->now + 209;
+                m->ax_yield = true;
+                if (ax->syncs)
+                    reply(m, 0xdcd10004, true);
+                else
+                    rl_gc_dsp_next(m);
+            } else {
+                rl_log(RL_LOG_ERROR, "gc-dsp", "invalid or unsupported Wii AX list at %08x (%u words)", value, m->ax_words);
+            }
+        } else if (rl_gc_ax_list(m, value, m->ax_words)) {
             /* HLE timing: Dolphin delays YIELD by 2500 CPU cycles. */
             reply(m, 0xdcd10002, false);
             m->dsp_mail_at = m->ax_irq = m->now + 209;

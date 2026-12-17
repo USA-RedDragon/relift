@@ -6,6 +6,7 @@
 #define RELIFT_GC_INT_H
 
 #include "hollywood.h"
+#include "wii_ax.h"
 #include <stdio.h>
 
 /** @brief One EXI channel's registers. */
@@ -88,6 +89,7 @@ struct rl_gc {
         void *next_user;
     } hw;
     rl_gc_zelda zelda;
+    rl_wii_ax wii_ax;
     rl_gc_di di;
     /** @brief SI channels and transfer RAM, host control indices and the next poll. */
     struct {
@@ -171,6 +173,7 @@ struct rl_gc {
 bool rl_gc_ax_list(rl_gc *m, uint32_t address, unsigned words);
 /** @brief Accept one complete CPU mailbox word. */
 void rl_gc_dsp_mail(rl_gc *m, uint32_t value);
+void rl_gc_dsp_next(rl_gc *m);
 /** @brief Return to the DSP boot ROM. */
 void rl_gc_dsp_reset(rl_gc *m);
 /** @brief Write the DSP control, RAM configuration or DMA registers. */

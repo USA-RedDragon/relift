@@ -14,6 +14,8 @@ typedef struct rl_wii_ax {
     uint16_t main_volume, aux_volume[3], release;
     unsigned syncs;
     bool initialized;
+    bool pending_yield;
+    uint64_t yield_at;
 } rl_wii_ax;
 
 /* Protocol owns hash variants and list bounds. No unknown-image fallback to

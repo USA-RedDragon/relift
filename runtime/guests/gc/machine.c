@@ -542,6 +542,8 @@ uint32_t rl_gc_read(rl_gc *m, uint32_t a, unsigned n)
         m->dsp_mail = false;
         if (m->zelda.count)
             rl_gc_zelda_next(m);
+        else if (m->wii_ax.pending_yield)
+            rl_gc_dsp_next(m);
         return low;
     }
     if (stored_regs(a, n)) {
