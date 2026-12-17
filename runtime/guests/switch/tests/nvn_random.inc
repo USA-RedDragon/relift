@@ -116,7 +116,9 @@ TEST(nvn_random_streams)
     const char *path = getenv("NVN_RANDOM_OUT");
     if (!path)
         return;
-    uint32_t seed, first, count, worker, mask, dump;
+    uint32_t seed, first, count, worker, mask, dump, scenario;
+    enum { MIXED, PREDICATE, INDEXED_COUNT, SHARED_QUEUES, FEEDBACK, POOLS, UNIFORM };
+    CHECK(random_option("NVN_RANDOM_SCENARIO", MIXED, &scenario) && scenario <= UNIFORM);
     CHECK(random_option("NVN_RANDOM_SEED", 0x4e564e31u, &seed));
     CHECK(random_option("NVN_RANDOM_FIRST", 0, &first));
     CHECK(random_option("NVN_RANDOM_COUNT", 10000, &count) && count && count - 1 <= UINT32_MAX - first);
@@ -163,6 +165,15 @@ TEST(nvn_random_streams)
     memcpy(t_mem() + region, &rg, sizeof rg);
     rl_st64(t_mem(), list, tex);
     CHECK(nvn_texture_record(tex, &d, NULL));
+    uint64_t textures = heap + 0x7000, samplers = heap + 0x7200;
+    if (scenario == POOLS) {
+        for (unsigned i = 0; i < 2; i++) {
+            CHECK_EQ(call(c, nvnh_nvnTexturePoolInitialize, textures + 256 * i, pool, 0x2000 + i * 0x1000, 64), RET);
+            CHECK_EQ(c->x[0], 1);
+            CHECK_EQ(call(c, nvnh_nvnSamplerPoolInitialize, samplers + 256 * i, pool, 0x4000 + i * 0x1000, 64), RET);
+            CHECK_EQ(c->x[0], 1);
+        }
+    }
     FILE *out = fopen(path, "wb");
     CHECK(out != NULL);
     nvn_vk_par_force((int)worker, 1);
@@ -199,7 +210,84 @@ TEST(nvn_random_streams)
         CHECK_EQ(call(c, nvnh_nvnCommandBufferSetRenderEnable, cb, 1, 0, 0), RET);
         CHECK_EQ(call(c, nvnh_nvnCommandBufferClearColor, cb, 0, color, 15), RET);
         uint32_t groups = 0, slots = 0, reports = 0;
-        for (unsigned i = 0; i < 16; i++) {
+        uint64_t queue = heap + 0x800;
+        if (scenario) {
+            CHECK_EQ(call(c, nvnh_nvnCommandBufferDrawArrays, cb, 4, 0, 3), RET);
+            if (scenario == PREDICATE || scenario == INDEXED_COUNT) {
+                /* Alternate CPU and ordered GPU writes, and exercise both values on each. */
+                uint32_t value = (index & 1) + (scenario == INDEXED_COUNT);
+                if (index & 2)
+                    rl_st32(t_mem(), mem + 32, value);
+                else
+                    CHECK_EQ(call(c, nvnh_nvnCommandBufferClearBuffer, cb, gpu + 32, 4, value), RET);
+            }
+            switch (scenario) {
+            case PREDICATE:
+                rl_st64(t_mem(), mem + 48, 1);
+                CHECK_EQ(call(c, nvnh_nvnCommandBufferSetRenderEnableConditional, cb, 0, gpu + 32, 0), RET);
+                CHECK_EQ(call(c, nvnh_nvnCommandBufferDrawArrays, cb, 4, 6, 6), RET);
+                CHECK_EQ(call(c, nvnh_nvnCommandBufferSetRenderEnable, cb, 1, 0, 0), RET);
+                break;
+            case INDEXED_COUNT:
+                for (unsigned j = 0; j < 12; ++j)
+                    rl_st32(t_mem(), mem + 128 + 4 * j, j);
+                memcpy(t_mem() + mem + 64, (uint32_t[]){ 6, 1, 0, 0, 0 }, 20);
+                memcpy(t_mem() + mem + 96, (uint32_t[]){ 6, 1, 6, 0, 0 }, 20);
+                c->x[4] = gpu + 64;
+                c->x[5] = gpu + 32;
+                c->x[6] = 2;
+                c->x[7] = 32;
+                CHECK_EQ(call(c, nvnh_nvnCommandBufferMultiDrawElementsIndirectCount, cb, 4, 2, gpu + 128), RET);
+                c->x[4] = gpu + 96;
+                CHECK_EQ(call(c, nvnh_nvnCommandBufferDrawElementsIndirect, cb, 4, 2, gpu + 128), RET);
+                break;
+            case SHARED_QUEUES:
+                queue += (index & 1) * 0x400;
+                c->x[4] = 8;
+                CHECK_EQ(call(c, nvnh_nvnCommandBufferSetScissor, cb, (index & 1) * 8, 0, 8), RET);
+                CHECK_EQ(call(c, nvnh_nvnCommandBufferDrawArraysIndirect, cb, 4, gpu + 16, 0), RET);
+                CHECK_EQ(call(c, nvnh_nvnCommandBufferDrawArrays, cb, 4, 6, 6), RET);
+                break;
+            case FEEDBACK:
+                /* Noncapturing shader: begin/end must still publish the control words. */
+                memset(t_mem() + mem + 64, 0xcd, 20);
+                CHECK_EQ(call(c, nvnh_nvnCommandBufferBindTransformFeedbackBuffer, cb, 0, gpu + 128, 96), RET);
+                CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginTransformFeedback, cb, gpu + 64, 0, 0), RET);
+                CHECK_EQ(call(c, nvnh_nvnCommandBufferDrawArrays, cb, 4, 6, 6), RET);
+                if (key & 8) {
+                    CHECK_EQ(call(c, nvnh_nvnCommandBufferPauseTransformFeedback, cb, gpu + 64, 0, 0), RET);
+                    CHECK_EQ(call(c, nvnh_nvnCommandBufferResumeTransformFeedback, cb, gpu + 64, 0, 0), RET);
+                }
+                CHECK_EQ(call(c, nvnh_nvnCommandBufferEndTransformFeedback, cb, gpu + 64, 0, 0), RET);
+                break;
+            case POOLS:
+                for (unsigned j = 0; j < 2; j++) {
+                    uint64_t tex_pool = textures + 256 * ((key ^ j) & 1);
+                    uint64_t smp_pool = samplers + 256 * (((key >> 1) ^ j) & 1);
+                    CHECK_EQ(call(c, nvnh_nvnCommandBufferSetTexturePool, cb, tex_pool, 0, 0), RET);
+                    CHECK_EQ(call(c, nvnh_nvnCommandBufferSetSamplerPool, cb, smp_pool, 0, 0), RET);
+                    CHECK_EQ(call(c, nvnh_nvnCommandBufferDrawArrays, cb, 4, 6 * j, 6), RET);
+                }
+                break;
+            case UNIFORM:
+                /* A halfword cannot use vkCmdUpdateBuffer. Consume the CPU write
+                 * as the following range's indirect vertex count. */
+                rl_st32(t_mem(), mem + 32, (key & 8) ? 6 : 3);
+                rl_st32(t_mem(), mem + 16, 0);
+                update_uniform_buffer(c, cb, gpu, 16, mem + 32, 2);
+                break;
+            }
+            if (scenario == FEEDBACK || scenario == POOLS || scenario == UNIFORM) {
+                /* These commands are owner-only. Cross an explicit range boundary
+                 * and exercise the resulting state on the worker, not a random tail. */
+                c->x[4] = c->x[5] = 0;
+                CHECK_EQ(call(c, nvnh_nvnCommandBufferSetRenderTargets, cb, 1, list, 0), RET);
+                CHECK_EQ(call(c, nvnh_nvnCommandBufferClearColor, cb, 0, color, 15), RET);
+                CHECK_EQ(call(c, nvnh_nvnCommandBufferDrawArraysIndirect, cb, 4, gpu + 16, 0), RET);
+            }
+            CHECK_EQ(call(c, nvnh_nvnCommandBufferDrawArrays, cb, 4, 0, 3), RET);
+        }
+        for (unsigned i = 0; !scenario && i < 16; i++) {
             uint32_t w = random_word(key + (i + 1) * 0x9e3779b9u), arg = w >> 8;
             /* Allocate before applying the deletion mask: a later report must
              * keep its original address even if an earlier report is cut. */
@@ -269,12 +357,12 @@ TEST(nvn_random_streams)
         uint64_t handle = c->x[0], t0, j0, sp0, t1, j1, sp1, deferred, made;
         nvn_vk_par_counts(&t0, &j0);
         nvn_vk_chunk_split_counts(&sp0, &deferred, &made);
-        CHECK_EQ(nvn_vk_run(c, t_mem(), heap + 0x800, s), RL_OK);
+        CHECK_EQ(nvn_vk_run(c, t_mem(), queue, s), RL_OK);
         CHECK(nvn_vk_settle());
         nvn_vk_par_counts(&t1, &j1);
         nvn_vk_chunk_split_counts(&sp1, &deferred, &made);
         nvn_cmdset_free(handle);
-        /* Native little-endian Linux: <IIII256s512s. Compare every deterministic
+        /* Native little-endian Linux: <IIII256s512sI. Compare every deterministic
          * byte; never modify guest memory to erase a report's timestamp. */
         uint32_t header[] = { index, (uint32_t)(t1 - t0), (uint32_t)(j1 - j0), (uint32_t)(sp1 - sp0) };
         uint8_t bytes[256];
@@ -286,7 +374,13 @@ TEST(nvn_random_streams)
         CHECK_EQ(fwrite(header, sizeof header, 1, out), 1);
         CHECK_EQ(fwrite(bytes, sizeof bytes, 1, out), 1);
         CHECK_EQ(fwrite(t_mem() + mem + 0x1000, 512, 1, out), 1);
+        CHECK_EQ(fwrite(&scenario, sizeof scenario, 1, out), 1);
         CHECK_EQ(fflush(out), 0);
+        if (scenario == UNIFORM)
+            CHECK_EQ(rl_ld32(bytes, 16), rl_ld32(bytes, 32));
+        if (scenario == FEEDBACK)
+            for (unsigned i = 0; i < 5; i++)
+                CHECK_EQ(rl_ld32(bytes, 64 + 4 * i), 0);
         CHECK_EQ(rl_ld32(bytes, 0), groups);
     }
     nvn_vk_chunk_force_due(0);
