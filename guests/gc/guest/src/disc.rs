@@ -16,7 +16,7 @@ const LOADER: u32 = 0x8120_0000;
 /// BS2 calls the entry with three out-pointers. Trace just that call at
 /// build time: the returned functions need not have a single direct caller.
 fn callbacks(entry: u32, payload: &[u8], header: &[u8; 32]) -> Result<[u32; 3], BoxError> {
-    use relift_analyze::trace::{BootMachine, boot_trace};
+    use relift_analyze::trace::{BootMachine, boot_trace_with_traps};
     use relift_cpu_ppc::regs;
     use relift_ir::interp::{FlatMemory, NoDevices, NoIntrinsics, State};
 
@@ -37,7 +37,7 @@ fn callbacks(entry: u32, payload: &[u8], header: &[u8; 32]) -> Result<[u32; 3], 
         state.regs[regs::gpr(3 + i).index()] =
             u128::from(mem.base) + TABLE as u128 + 4 * u128::from(i);
     }
-    boot_trace(
+    boot_trace_with_traps(
         &profile(header),
         u64::from(entry),
         BootMachine {
@@ -51,6 +51,10 @@ fn callbacks(entry: u32, payload: &[u8], header: &[u8; 32]) -> Result<[u32; 3], 
             block.exit.flow == relift_ir::Flow::Return && state.regs[regs::LR.index()] == 0
         },
         65536,
+        // A Wii apploader ends each cache flush in `sc`: the system's handler
+        // at 0xC00 syncs and returns to the next instruction, changing no
+        // register the apploader sees.
+        &mut |pc, code, _| (code == 0x100).then_some(pc + 4),
     )?;
     let mut result = [0; 3];
     for (pc, word) in result.iter_mut().zip(mem.bytes[TABLE..].as_chunks::<4>().0) {
@@ -356,6 +360,39 @@ mod tests {
     fn entry_supplies_all_three_callbacks() -> Result<(), BoxError> {
         assert_eq!(
             callbacks(LOADER + 12, &loader(), &[0; 32])?,
+            [LOADER + 8, LOADER + 4, LOADER]
+        );
+        Ok(())
+    }
+
+    /// A Wii apploader ends its cache flush in `sc`, which the system's
+    /// handler at 0xC00 answers with a sync and an rfi to the next
+    /// instruction: the entry goes on to store its callbacks.
+    #[test]
+    fn an_entry_that_flushes_through_sc_supplies_its_callbacks() -> Result<(), BoxError> {
+        let code: Vec<u8> = [
+            0x4e80_0020u32, // three callbacks
+            0x4e80_0020,
+            0x4e80_0020,
+            0x7c08_02a6, // entry: mflr r0
+            0x4800_0025, // bl flush (+36)
+            0x3cc0_8120,
+            0x38e6_0008,
+            0x90e3_0000,
+            0x38e6_0004,
+            0x90e4_0000,
+            0x90c5_0000,
+            0x7c08_03a6, // mtlr r0
+            0x4e80_0020,
+            0x7c00_186c, // flush: dcbst 0,r0
+            0x4400_0002, // sc
+            0x4e80_0020,
+        ]
+        .into_iter()
+        .flat_map(u32::to_be_bytes)
+        .collect();
+        assert_eq!(
+            callbacks(LOADER + 12, &code, &[0; 32])?,
             [LOADER + 8, LOADER + 4, LOADER]
         );
         Ok(())
