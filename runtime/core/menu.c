@@ -206,26 +206,30 @@ static int pages(const char *names[], int max)
         if (p && ns < 64 && !has_page(seen, ns, p))
             seen[ns++] = p;
     }
-    int k = 0;
-    for (size_t i = 0; i < sizeof k_order / sizeof k_order[0] && k < max; i++)
+    const char *ordered[PAGES_MAX];
+    bool advanced = has_page(seen, ns, "Advanced");
+    /* Built-in trailing pages remain reachable even if a mod registers many pages. */
+    int room = PAGES_MAX - 2 - advanced, k = 0;
+    for (size_t i = 0; i < sizeof k_order / sizeof k_order[0] && k < room; i++)
         if (has_page(seen, ns, k_order[i]))
-            names[k++] = k_order[i];
-    for (int i = 0; i < ns && k < max; i++) {
+            ordered[k++] = k_order[i];
+    for (int i = 0; i < ns && k < room; i++) {
         bool fixed = false;
         for (size_t j = 0; j < sizeof k_order / sizeof k_order[0]; j++)
             fixed |= !strcmp(seen[i], k_order[j]);
-        if (!fixed && strcmp(seen[i], "Advanced") && !parent_of(seen[i]))
-            names[k++] = seen[i];
+        if (!fixed && strcmp(seen[i], "Advanced") && strcmp(seen[i], "About") && strcmp(seen[i], "Licenses") &&
+            !parent_of(seen[i]))
+            ordered[k++] = seen[i];
     }
-    if (has_page(seen, ns, "Advanced") && k < max)
-        names[k++] = "Advanced";
-    if (k < max)
-        names[k++] = "About";
-    if (k < max)
-        names[k++] = "Licenses";
-    if (max == PAGES_MAX)
-        g.notice_page = k && !strcmp(names[k - 1], "Licenses") ? k - 1 : -1;
-    return k;
+    if (advanced)
+        ordered[k++] = "Advanced";
+    ordered[k++] = "About";
+    g.notice_page = k;
+    ordered[k++] = "Licenses";
+    int nshow = k < max ? k : max;
+    for (int i = 0; i < nshow; i++)
+        names[i] = ordered[i];
+    return nshow;
 }
 
 /** @brief The name a page shows: Android calls Storage Game data, as the approved Android pages do. */
@@ -1611,13 +1615,15 @@ bool rl_menu_load_notices(const char *path)
     return ok;
 }
 
-bool rl_menu_reading_notice(void)
+uint64_t rl_menu_notice_context(void)
 {
     pthread_mutex_lock(&g.lock);
-    bool reading = g.notice_reader && license_page();
+    uint64_t context = g.notice_reader && license_page() ? g.notice_epoch : 0;
     pthread_mutex_unlock(&g.lock);
-    return reading;
+    return context;
 }
+
+bool rl_menu_reading_notice(void) { return rl_menu_notice_context() != 0; }
 
 float rl_menu_test_notice_scroll(float *maximum)
 {
@@ -1806,6 +1812,8 @@ static void notice_open(int index)
         return;
     g.notice_focus = index;
     g.notice_reader = true;
+    if (++g.notice_epoch == 0)
+        g.notice_epoch = 1;
     g.notice_link = -1;
     g.notice_y = g.notice_max = 0;
 }

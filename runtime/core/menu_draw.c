@@ -1330,9 +1330,9 @@ static void notice_wrap_range(size_t p, size_t e, enum notice_style style)
         size_t best = p, space = p;
         for (size_t q = p; q < e;) {
             size_t z = q + 1;
-            while (z < e && ((unsigned char)s[z] & 0xc0) == 0x80)
+            while (z < e && z - q < 4 && ((unsigned char)s[z] & 0xc0) == 0x80)
                 z++;
-            if (q - p >= LINE_LEN * 2 - 5)
+            if (z - p >= LINE_LEN * 2)
                 break;
             char saved = s[z];
             s[z] = 0;
@@ -1501,7 +1501,8 @@ static int license_wrap(const char *s, float size, float width, bool bold, char 
         size_t best = 0, split = 0, consumed = 0;
         while (s[consumed] && consumed < LINE_LEN - 5) {
             size_t i = consumed++;
-            while (s[consumed] && ((unsigned char)s[consumed] & 0xc0) == 0x80)
+            while (consumed < LINE_LEN - 1 && consumed - i < 4 && s[consumed] &&
+                   ((unsigned char)s[consumed] & 0xc0) == 0x80)
                 consumed++;
             memcpy(out + i, s + i, consumed - i);
             out[consumed] = 0;
@@ -1739,8 +1740,9 @@ static void license_document(const dc *d, const rl_notice *doc, float x, float r
                 rect(d, x + pad, y + g_wrap.leading / 2, length, 1, 0, c->track, 1, 0, 0);
         } else if (line->style != N_GAP) {
             char s[LINE_LEN * 2 + 4];
-            memcpy(s, g_wrap.text + line->start, line->len);
-            s[line->len] = 0;
+            size_t len = line->len < sizeof s ? line->len : sizeof s - 1;
+            memcpy(s, g_wrap.text + line->start, len);
+            s[len] = 0;
             bool center = line->style == N_CENTER;
             text(d, x + pad + (center ? length / 2 : 0), y + g_wrap.leading / 2, s, size, c->body,
                  center ? AC : AL, line->style == N_BOLD);

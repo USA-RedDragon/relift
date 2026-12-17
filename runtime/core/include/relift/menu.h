@@ -99,6 +99,8 @@ RL_RUNTIME_API bool rl_menu_load_notices(const char *path);
 RL_RUNTIME_API bool rl_menu_set_notices(const char *text, size_t len);
 /** @brief Whether the menu is reading a notice, so the right stick can scroll only there. */
 RL_RUNTIME_API bool rl_menu_reading_notice(void);
+/** @brief Current reader visit (0 when browsing anything else). A held scroll may not cross visits. */
+RL_RUNTIME_API uint64_t rl_menu_notice_context(void);
 /** @brief Tests: read the current license scroll and its laid-out maximum, in layout units. */
 RL_RUNTIME_API float rl_menu_test_notice_scroll(float *maximum);
 

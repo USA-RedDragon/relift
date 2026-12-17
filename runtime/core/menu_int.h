@@ -170,6 +170,7 @@ struct rl_menu_model {
     rl_notices notices;
     int notice_page;
     int notice_focus, notice_link;
+    uint64_t notice_epoch; /* distinguishes repeats belonging to different reader visits */
     bool notice_reader, notice_follow, notice_drag, notice_dragged;
     float notice_list_y, notice_y, notice_max, notice_scale; /* layout units and pixels per unit */
     float notice_top, notice_bottom, notice_left, notice_right; /* pointer coordinates in pixels */

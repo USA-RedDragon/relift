@@ -113,12 +113,13 @@ static void license_fixture(void)
     CHECK(fd >= 0);
     FILE *f = fdopen(fd, "wb");
     CHECK(f != NULL);
-    fputs("Runtime notices\n\n"
+    fputs("Relift runtime source-component notices\nRuntime notice format: 1\n\n"
           "===== Custom font =====\nGroup: Game fonts\nLicense: OFL\n\nFull font notice.\n\n"
           "===== Custom shader =====\nGroup: Screen shaders\nLicense: MIT\n\n", f);
     for (int i = 0; i < 120; i++)
         fprintf(f, "Notice paragraph %d with the full conditions and copyright.\n\n", i);
-    fputs("===== Newly audited library =====\nSource in relift: example/NOTICE\n\nFull library notice.\n", f);
+    fputs("===== Newly audited library =====\nSource in relift: example/NOTICE\n\nFull library notice.\n"
+          "\n---- End of relift runtime notices ----\n", f);
     CHECK_EQ(fclose(f), 0);
     bool loaded = rl_menu_load_notices(path);
     unlink(path);
@@ -132,6 +133,25 @@ TEST(menu_licenses_is_a_settings_page)
     int n = rl_menu_pages(names, PAGES_MAX);
     CHECK(n > 0 && !strcmp(names[n - 1], "Licenses"));
     CHECK(rl_menu_show_page("Licenses"));
+    look();
+    CHECK(!strcmp(g_title, "Licenses"));
+    cleanup();
+}
+
+TEST(menu_licenses_keeps_its_sidebar_item_when_mods_add_pages)
+{
+    fresh(false, "licenses_sidebar_capacity");
+    enum { EXTRA_PAGES = 20 };
+    char keys[EXTRA_PAGES][24], titles[EXTRA_PAGES][24];
+    rl_setting_def defs[EXTRA_PAGES];
+    for (int i = 0; i < EXTRA_PAGES; i++) {
+        snprintf(keys[i], sizeof keys[i], "extra.%d", i);
+        snprintf(titles[i], sizeof titles[i], "Extra page %d", i);
+        defs[i] = (rl_setting_def){ .key = keys[i], .type = RL_SETTING_BOOL, .label = "Enabled", .page = titles[i] };
+    }
+    CHECK_EQ(rl_settings_declare(defs, EXTRA_PAGES), EXTRA_PAGES);
+    CHECK(rl_menu_show_page("Licenses"));
+    CHECK(!strcmp(rl_menu_page_title("Licenses"), "Licenses"));
     look();
     CHECK(!strcmp(g_title, "Licenses"));
     cleanup();
@@ -189,6 +209,113 @@ TEST(menu_licenses_explains_a_missing_notice_file)
     CHECK(rl_menu_show_page("Licenses"));
     CHECK(find("The bundled license notices file is missing.") >= 0);
     cleanup();
+}
+
+TEST(menu_licenses_rejects_non_utf8_before_drawing)
+{
+    fresh(false, "licenses_invalid");
+    const char malformed[] = "===== Local notice =====\n\nText \x80\x80\x80\x80\x80\n";
+    CHECK(!rl_menu_set_notices(malformed, sizeof malformed - 1));
+    CHECK(rl_menu_show_page("Licenses"));
+    CHECK(find("The bundled license notices could not be read.") >= 0);
+    cleanup();
+}
+
+static void check_long_invalid_notice(const char *prefix)
+{
+    fresh(false, "licenses_invalid_run");
+    char text[4096];
+    size_t n = strlen(prefix);
+    memcpy(text, prefix, n);
+    memset(text + n, 0x80, sizeof text - n - 1);
+    text[sizeof text - 1] = '\n';
+    CHECK(!rl_menu_set_notices(text, sizeof text));
+    cleanup();
+}
+
+TEST(menu_licenses_rejects_a_long_non_utf8_run_in_metadata)
+{
+    check_long_invalid_notice("===== Fixture =====\nLicense: MIT ");
+}
+
+TEST(menu_licenses_rejects_a_long_non_utf8_run_in_body)
+{
+    check_long_invalid_notice("===== Fixture =====\n\nNotice body ");
+}
+
+TEST(menu_licenses_rejects_a_header_without_any_body)
+{
+    fresh(false, "licenses_header_only");
+    const char text[] = "===== Header without body =====\n";
+    CHECK(!rl_menu_set_notices(text, sizeof text - 1));
+    cleanup();
+}
+
+TEST(menu_licenses_rejects_a_truncated_legacy_body_line)
+{
+    fresh(false, "licenses_legacy_truncation");
+    const char text[] = "===== Notice =====\n\nExpected more tex";
+    CHECK(!rl_menu_set_notices(text, sizeof text - 1));
+    cleanup();
+}
+
+TEST(menu_licenses_rejects_an_empty_section)
+{
+    fresh(false, "licenses_empty");
+    const char text[] = "===== No notice here =====\nGroup: Game fonts\n\n";
+    CHECK(!rl_menu_set_notices(text, sizeof text - 1));
+    CHECK(rl_menu_show_page("Licenses"));
+    CHECK(find("The bundled license notices could not be read.") >= 0);
+    cleanup();
+}
+
+TEST(menu_licenses_rejects_back_to_back_headers)
+{
+    fresh(false, "licenses_adjacent");
+    const char text[] = "===== Empty =====\n===== Has a body =====\n\nContents.\n";
+    CHECK(!rl_menu_set_notices(text, sizeof text - 1));
+    cleanup();
+}
+
+TEST(menu_licenses_rejects_a_truncated_versioned_notice_file)
+{
+    fresh(false, "licenses_truncated");
+    const char text[] = "Relift runtime source-component notices\nRuntime notice format: 1\n\n"
+                        "===== First =====\n\nA complete body line with more text to follow.\n";
+    CHECK(!rl_menu_set_notices(text, sizeof text - 1));
+    cleanup();
+}
+
+static void check_notice_repeat_stops_on_pointer_exit(bool sidebar)
+{
+    fresh(false, sidebar ? "licenses_repeat_sidebar" : "licenses_repeat_arrow");
+    license_fixture();
+    CHECK(rl_menu_show_page("Licenses"));
+    if (!sidebar)
+        rl_menu_view(390, 844, 0);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    uint32_t w, h;
+    int32_t dirty[4];
+    CHECK(rl_menu_pixels(&w, &h, dirty));
+    CHECK(rl_menu_reading_notice());
+    rl_menu_repeat repeat = { 0 };
+    CHECK_EQ(rl_menu_notice_stick(&repeat, 42, 32000, 100), RL_MENU_DOWN);
+    float x = sidebar ? 31 : 24, y = sidebar ? 112 : 35;
+    rl_menu_pointer(0, x, y);
+    rl_menu_pointer(2, x, y);
+    CHECK(!rl_menu_reading_notice());
+    CHECK(rl_menu_tick(&repeat, 600) < 0 && repeat.deadline == 0);
+    cleanup();
+}
+
+TEST(menu_licenses_right_stick_stops_repeating_after_the_back_arrow)
+{
+    check_notice_repeat_stops_on_pointer_exit(false);
+}
+
+TEST(menu_licenses_right_stick_stops_repeating_after_a_sidebar_click)
+{
+    check_notice_repeat_stops_on_pointer_exit(true);
 }
 
 TEST(menu_pause_sheet_and_its_console_mode_switch_only_for_a_game_with_one)
