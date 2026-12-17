@@ -7,6 +7,7 @@
 #include "runner.h"
 
 #include <relift/appinfo.h>
+#include <relift/audio.h>
 #include <relift/frame.h>
 #include <relift/menu.h>
 #include <relift/scene_upscale.h>
@@ -1311,6 +1312,81 @@ TEST(menu_a_locked_row_shows_its_note_takes_no_input_and_formats_its_number)
     CHECK(strcmp(v, "Using preset") == 0);
     CHECK_EQ(rl_settings_set("area_state", "edited"), RL_SETTING_OK);
     CHECK_EQ(rl_menu_test_row_value("Reset", v, sizeof v), 0);
+    cleanup();
+}
+
+static unsigned output_count;
+
+static uint32_t fixture_outputs(char (*names)[128], uint32_t max)
+{
+    static const char *const devices[] = { "Speakers", "Headphones" };
+    uint32_t n = output_count < max ? output_count : max;
+    for (uint32_t i = 0; i < n; i++)
+        snprintf(names[i], 128, "%s", devices[i]);
+    return n;
+}
+
+static const rl_audio_backend output_backend = { .name = "fixture", .outputs = fixture_outputs };
+
+static void open_output(void)
+{
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    CHECK(rl_menu_show_page("Sound"));
+    int out = find("Output");
+    CHECK(out >= 0);
+    for (int i = 0; i < 30 && rl_menu_test_focus() != out; i++)
+        rl_menu_nav(RL_MENU_DOWN);
+    CHECK_EQ(rl_menu_test_focus(), out);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    look();
+}
+
+TEST(menu_output_capability_options_and_selection)
+{
+    fresh(false, "output_snapshot");
+    output_count = 2;
+    rl_audio_set_backend(&output_backend);
+    open_output();
+    int a = find("System default"), b = find("Speakers"), c = find("Headphones");
+    CHECK(a >= 0 && b == a + 1 && c == b + 1);
+    char why[256];
+    CHECK_EQ(rl_menu_test_row_value("System default", why, sizeof why), 0);
+    CHECK(!*why);
+    CHECK_EQ(rl_menu_test_row_value("Speakers", why, sizeof why), 0);
+    CHECK(!*why);
+    CHECK_EQ(rl_menu_test_row_value("Headphones", why, sizeof why), 0);
+    CHECK(!*why);
+    for (int i = 0; i < 30 && rl_menu_test_focus() != c; i++)
+        rl_menu_nav(RL_MENU_DOWN);
+    CHECK_EQ(rl_menu_test_focus(), c);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    char selected[128];
+    rl_setting_text("audio.output", RL_SOURCE_ENV, selected, sizeof selected);
+    CHECK(!strcmp(selected, "Headphones"));
+    rl_audio_set_backend(NULL);
+    cleanup();
+}
+
+TEST(menu_output_empty_capability_image)
+{
+    fresh(false, "output_empty_snapshot");
+    output_count = 0;
+    rl_audio_set_backend(&output_backend);
+    rl_menu_view(390, 844, 0);
+    open_output();
+    CHECK(find("System default") >= 0);
+    CHECK(find("Speakers") < 0 && find("Headphones") < 0);
+    uint32_t w, h;
+    int32_t dirty[4];
+    const uint8_t *pixels = rl_menu_pixels(&w, &h, dirty);
+    CHECK(pixels);
+    uint64_t hash = 14695981039346656037ull;
+    for (size_t i = 0; i < (size_t)w * h * 4; i++)
+        hash = (hash ^ pixels[i]) * 1099511628211ull;
+    CHECK_EQ(w, 390);
+    CHECK_EQ(h, 844);
+    CHECK_EQ(hash, 13636133895081392881ull);
+    rl_audio_set_backend(NULL);
     cleanup();
 }
 
