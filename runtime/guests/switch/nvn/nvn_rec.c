@@ -110,7 +110,7 @@ static struct {
 uint32_t nvn_rec_busy;
 
 /**
- * @brief Per-draw descriptor sets made on the recorder (RELIFT_NVN_SPLIT, the render split's first stage, see
+ * @brief Per-draw descriptor sets made on the recorder (the render split's first stage, on 64-bit hosts, see
  * .work/design/render-split.md). The replay keeps deciding which sets a draw needs (constant_sets' memo); on a miss it
  * hands the recorder one record with the two layouts and the writes, and binds two virtual sets: VSET_TAG with the
  * set's number in the batch. The recorder allocates the real sets from its own pools for the batch's slot, writes
@@ -1692,16 +1692,16 @@ static void x_sets(const void *p)
     update_buffers(g.dev, s, a->n, writes);
 }
 
+/**
+ * @brief Whether the recorder makes the draws' descriptor sets: always, on hosts whose handles hold the virtual sets'
+ * 64-bit ids. On 32-bit hosts the batch makes them itself (the path tests force with nvn_rec_split_test_mode).
+ */
 static int split_mode(void)
 {
-#if defined(RL_NO_DEBUG_STUB) || UINTPTR_MAX != UINT64_MAX
-    return 0; /* off in player packages until it is proven; needs 64-bit handles for the virtual sets */
+#if UINTPTR_MAX != UINT64_MAX
+    return 0;
 #else
-    if (V.force >= 0)
-        return V.force;
-    static int cache = -1;
-    static int8_t is_ab = -1;
-    return nvn_flag("RELIFT_NVN_SPLIT", &cache, &is_ab);
+    return V.force >= 0 ? V.force : 1;
 #endif
 }
 

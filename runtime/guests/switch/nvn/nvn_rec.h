@@ -65,7 +65,7 @@ void nvn_rec_buffers(VkDevice dev, const VkDescriptorSet sets[2], uint32_t n, co
  * room for more virtual sets (the caller ends the batch and stages again), or the recorder failed (the caller stops). */
 enum { NVN_REC_SETS_OK, NVN_REC_SETS_NO, NVN_REC_SETS_FULL, NVN_REC_SETS_FAILED };
 /**
- * @brief RELIFT_NVN_SPLIT: hands the recorder a draw's two descriptor sets of layouts (allocated from its pools for
+ * @brief On 64-bit hosts: hands the recorder a draw's two descriptor sets of layouts (allocated from its pools for
  * batch slot slot) and their n buffer writes (writes[i].set selects the set), and gives the two virtual sets the
  * batch binds them as (nvn_rec.c, V).
  */
@@ -75,7 +75,7 @@ int nvn_rec_sets(uint32_t slot, const VkDescriptorSetLayout layouts[2], uint32_t
 void nvn_rec_sets_reset(uint32_t slot);
 /** @brief Records of sets handed to the recorder since the start. */
 uint64_t nvn_rec_sets_made(void);
-/** @brief Test hook: RELIFT_NVN_SPLIT forced on (1), off (0) or read (-1). */
+/** @brief Test hook: the recorder's sets forced on (1), off (0, the 32-bit hosts' path) or back to the host's (-1). */
 void nvn_rec_split_test_mode(int on);
 /** @brief Makes a descriptor pool of a batch slot's size for the draws' sets (nvn_draw.c); false when refused. */
 bool nvn_draw_set_pool_new(VkDescriptorPool *out);
@@ -112,7 +112,7 @@ nvn_rec_seg *nvn_rec_seg_new(void);
 void nvn_rec_seg_free(nvn_rec_seg *s);
 /**
  * @brief On the thread that records the batch: whether segments can be joined into the batch now (it is recorded with
- * the recorder); when false, ranges are replayed in place, serially. With RELIFT_NVN_SPLIT a segment's descriptor sets
+ * the recorder); when false, ranges are replayed in place, serially. On 64-bit hosts a segment's descriptor sets
  * take ids in the segment's own map; the recorder allocates the real sets when it makes the segment's calls, in the
  * order a serial replay would.
  */

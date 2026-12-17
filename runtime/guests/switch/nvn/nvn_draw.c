@@ -2209,7 +2209,7 @@ static int constant_sets(replay *r, const VkDescriptorSetLayout *layouts_in, con
         return RL_OK;
     }
     set_stat[3]++;
-    /* RELIFT_NVN_SPLIT: the recorder allocates and writes the sets; the batch binds the virtual sets it gives. */
+    /* The recorder allocates and writes the sets; the batch binds the virtual sets it gives (64-bit hosts). */
     int vs = nvn_rec_sets(d.slot, layouts_in, n, key, sets);
     if (vs == NVN_REC_SETS_FULL) {
         if (!nvn_vk_flush(r))
