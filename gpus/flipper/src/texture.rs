@@ -207,6 +207,17 @@ impl TexMap {
         let (tw, th, tb) = self.tile()?;
         let (w, h) = (self.width as usize, self.height as usize);
         let mut out = vec![0u8; w * h * 4];
+        if self.format == TF_RGB565
+            && w != 0
+            && h != 0
+            && w.is_multiple_of(4)
+            && h.is_multiple_of(4)
+            && let Some(rgba_len) = w.checked_mul(h).and_then(|n| n.checked_mul(4))
+            && let Some(full) = bytes.get(..rgba_len / 2)
+        {
+            decode_rgb565_tiles(full, &mut out, w);
+            return Some(out);
+        }
         let tiles_x = self.width.div_ceil(tw) as usize;
         let (tw, th) = (tw as usize, th as usize);
         let mut put = |x: usize, y: usize, px: [u8; 4]| {
@@ -253,6 +264,35 @@ impl TexMap {
             }
         }
         Some(out)
+    }
+}
+
+/// Decode complete 4x4 tiles directly into consecutive groups of four row texels.
+/// The generic decoder still handles cropped edges and incomplete tile data.
+fn decode_rgb565_tiles(bytes: &[u8], out: &mut [u8], width: usize) {
+    let stride = width * 4;
+    for (band, rows) in bytes
+        .chunks_exact(width * 8)
+        .zip(out.chunks_exact_mut(stride * 4))
+    {
+        let tiles = band.as_chunks::<32>().0;
+        for (r, row) in rows.chunks_exact_mut(stride).enumerate() {
+            for (tile, pixels) in tiles.iter().zip(row.as_chunks_mut::<16>().0) {
+                let words = tile.as_chunks::<8>().0[r].as_chunks::<2>().0;
+                for (word, pixel) in words.iter().zip(pixels.as_chunks_mut::<4>().0) {
+                    let v = u32::from(u16::from_be_bytes(*word));
+                    let (r, g, b) = (v >> 11, v >> 5 & 63, v & 31);
+                    let rgba = 0xff00_0000
+                        | (r << 3)
+                        | (r >> 2)
+                        | (g << 10)
+                        | ((g >> 4) << 8)
+                        | (b << 19)
+                        | ((b >> 2) << 16);
+                    *pixel = rgba.to_le_bytes();
+                }
+            }
+        }
     }
 }
 
