@@ -8,10 +8,10 @@
 #include "ps1run.h"
 
 #include <pthread.h>
+#include <stdlib.h>
 #ifdef RL_PS1_TEST_WRAP_SAVE
 #include "quit.h"
 #include <stdio.h>
-#include <stdlib.h>
 #include <unistd.h>
 #endif
 #include <relift/audio.h>
@@ -273,6 +273,14 @@ static int run_fixture_with_options(bool pause, bool bios, const char *save_dir,
     const rl_ps1_program p = {.exe = exe, .exe_len = sizeof exe, .units = units, .unit_count = 1,
                               .title = "PS1 test", .id = save_dir ? "ps1-test" : NULL};
     char *argv[] = {"ps1-test", "--no-save", NULL};
+    /* make test selects headless by default, but these cases exercise the
+     * explicitly installed test window, including its close callback. */
+    const char *video = getenv(RL_WINDOW_ENV);
+    char *saved_video = video ? strdup(video) : NULL;
+    if ((video && !saved_video) || setenv(RL_WINDOW_ENV, "sdl3", 1) != 0) {
+        free(saved_video);
+        return 1;
+    }
     rl_settings_reset();
     rl_ports_reset();
     rl_window_set_backend(&window);
@@ -282,6 +290,9 @@ static int run_fixture_with_options(bool pause, bool bios, const char *save_dir,
         rl_settings_set("save.dir", save_dir);
     }
     int status = rl_ps1_main(&p, save_dir ? 1 : 2, argv);
+    if ((saved_video ? setenv(RL_WINDOW_ENV, saved_video, 1) : unsetenv(RL_WINDOW_ENV)) != 0)
+        status = 1;
+    free(saved_video);
     rl_window_set_backend(NULL);
     rl_audio_set_backend(NULL);
     rl_input_publish(&(rl_input_snapshot){0});
@@ -310,16 +321,14 @@ rl_file_save_result __wrap_rl_file_save_end(rl_file_save *save, bool ok)
 
 TEST(ps1_main_quit_during_close_commits_both_cards)
 {
-    char dir[4096], game[4096], path[4096];
-    const char *tmp = getenv("TMPDIR");
-    int len = snprintf(dir, sizeof dir, "%s/ps1-close-XXXXXX", tmp ? tmp : ".");
-    CHECK(len > 0 && (size_t)len < sizeof dir);
-    CHECK(mkdtemp(dir) != NULL);
+    T_SCOPED_DIR(dir);
+    char game[4096], path[4096];
+    CHECK(t_scoped_dir_make(&dir, "ps1-close-XXXXXX"));
     interrupted_saves = 0;
-    CHECK_EQ(run_fixture_with_options(false, false, dir, false, 0, 0, 0), 0);
+    CHECK_EQ(run_fixture_with_options(false, false, dir.path, false, 0, 0, 0), 0);
     CHECK_EQ(f.closes, 1u);
     CHECK_EQ(interrupted_saves, 2u);
-    len = snprintf(game, sizeof game, "%s/ps1-test", dir);
+    int len = snprintf(game, sizeof game, "%s/ps1-test", dir.path);
     CHECK(len > 0 && (size_t)len < sizeof game);
     for (unsigned slot = 0; slot < 2; slot++) {
         len = snprintf(path, sizeof path, "%s/card%u.mcr", game, slot + 1);
@@ -336,7 +345,7 @@ TEST(ps1_main_quit_during_close_commits_both_cards)
     }
     /* Removing the directory proves that no abandoned atomic-save temp remains. */
     CHECK_EQ(rmdir(game), 0);
-    CHECK_EQ(rmdir(dir), 0);
+
 }
 #endif
 
