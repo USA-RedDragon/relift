@@ -26,26 +26,31 @@ TEST(pacing_audio_wait_has_a_strict_three_frame_boundary)
 
 TEST(pacing_deadline_uses_the_current_interval)
 {
-    uint64_t deadline = 0;
-    CHECK_EQ(rl_pacing_frame_wait_ns(&deadline, 100, 10), 10);
-    CHECK_EQ(deadline, 110);
-    CHECK_EQ(rl_pacing_frame_wait_ns(&deadline, 130, 5), 0);
-    CHECK_EQ(deadline, 115);
-    CHECK_EQ(rl_pacing_frame_wait_ns(&deadline, 136, 5), 5);
-    CHECK_EQ(deadline, 141);
-    CHECK_EQ(rl_pacing_frame_wait_ns(&deadline, 133, 3), 11);
-    CHECK_EQ(deadline, 144);
-    CHECK_EQ(rl_pacing_frame_wait_ns(&deadline, 160, 0), 0);
-    CHECK_EQ(deadline, 160);
+    rl_pacing_frame_clock clock = {0};
+    CHECK_EQ(rl_pacing_frame_wait_ratio_ns(&clock, 100, 10, 1), 10);
+    CHECK_EQ(clock.deadline_ns, 110);
+    CHECK_EQ(rl_pacing_frame_wait_ratio_ns(&clock, 130, 5, 1), 0);
+    CHECK_EQ(clock.deadline_ns, 115);
+    CHECK_EQ(rl_pacing_frame_wait_ratio_ns(&clock, 136, 5, 1), 5);
+    CHECK_EQ(clock.deadline_ns, 141);
+    CHECK_EQ(rl_pacing_frame_wait_ratio_ns(&clock, 133, 3, 1), 11);
+    CHECK_EQ(clock.deadline_ns, 144);
+    CHECK_EQ(rl_pacing_frame_wait_ratio_ns(&clock, 160, 0, 1), 0);
+    CHECK_EQ(clock.deadline_ns, 160);
 }
 
-TEST(pacing_period_boundary_uses_the_epoch_grid)
+TEST(pacing_period_grid_indexes_a_boundary_rounded_down_to_its_nanosecond)
 {
-    CHECK_EQ(rl_pacing_period_boundary_ns(100, 100, 10, false), 100);
-    CHECK_EQ(rl_pacing_period_boundary_ns(100, 109, 10, false), 100);
-    CHECK_EQ(rl_pacing_period_boundary_ns(100, 110, 10, false), 110);
-    CHECK_EQ(rl_pacing_period_boundary_ns(100, 109, 10, true), 110);
-    CHECK_EQ(rl_pacing_period_boundary_ns(100, 110, 10, true), 120);
+    /* Boundaries of a 10/3 ns grid are 0, 3, 6, 10, ... */
+    CHECK_EQ(rl_pacing_period_index_ns(0, 10, 3), 0);
+    CHECK_EQ(rl_pacing_period_index_ns(2, 10, 3), 0);
+    CHECK_EQ(rl_pacing_period_index_ns(3, 10, 3), 1);
+    CHECK_EQ(rl_pacing_period_index_ns(6, 10, 3), 2);
+    CHECK_EQ(rl_pacing_period_index_ns(9, 10, 3), 2);
+    CHECK_EQ(rl_pacing_period_index_ns(10, 10, 3), 3);
+    CHECK_EQ(rl_pacing_period_elapsed_ns(1, 10, 3), 3);
+    CHECK_EQ(rl_pacing_period_elapsed_ns(2, 10, 3), 6);
+    CHECK_EQ(rl_pacing_period_elapsed_ns(3, 10, 3), 10);
 }
 
 static void sleep_ms(long ms)
