@@ -63,7 +63,7 @@ void nvn_stats_print(FILE *f);
 bool nvn_stats_write(void);
 /** @brief A command op's count of ev. */
 uint64_t nvn_stats_count(uint32_t op, nvn_stats_event ev);
-/** @brief The game set primitive restart with index (counted per distinct value, 32 values; later ones fold into the last). */
+/** @brief The game set primitive restart with index (counted per distinct value, 32 values; later ones count as other). */
 void nvn_stats_restart(uint32_t index);
 /** @brief How many times the game set primitive restart with index. */
 uint64_t nvn_stats_restart_count(uint32_t index);

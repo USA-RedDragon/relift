@@ -34,7 +34,7 @@ static struct {
     uint64_t driver_lookups[MAX_DRIVER];
     uint32_t nrestart;
     uint32_t restart_index[32];
-    uint64_t restart_n[32];
+    uint64_t restart_n[32], restart_other;
 } st = { .on = -1, .lock = PTHREAD_MUTEX_INITIALIZER };
 
 /** @brief The mark of the command this thread replays now (nvn_stats_mark). */
@@ -82,6 +82,7 @@ void nvn_stats_reset(const char *path, bool on)
     memset(st.ops, 0, sizeof st.ops);
     memset(st.driver_lookups, 0, sizeof st.driver_lookups);
     st.nrestart = 0;
+    st.restart_other = 0;
     memset(st.restart_n, 0, sizeof st.restart_n);
     hook();
     __atomic_store_n(&st.on, on, __ATOMIC_RELEASE);
@@ -121,10 +122,11 @@ void nvn_stats_restart(uint32_t index)
     if (i == st.nrestart && i < 32) {
         st.restart_index[i] = index;
         st.nrestart++;
-    } else if (i == st.nrestart) {
-        i = 31;
     }
-    st.restart_n[i]++;
+    if (i < st.nrestart)
+        st.restart_n[i]++;
+    else
+        st.restart_other++;
     pthread_mutex_unlock(&st.lock);
 }
 
@@ -196,6 +198,8 @@ void nvn_stats_print(FILE *f)
         fprintf(f, "proc\t%s\tdriver\t%llu\t-\t\n", st.driver[i], (unsigned long long)st.driver_lookups[i]);
     for (uint32_t i = 0; i < st.nrestart; i++)
         fprintf(f, "restart\t0x%x\t%llu\n", st.restart_index[i], (unsigned long long)st.restart_n[i]);
+    if (st.restart_other)
+        fprintf(f, "restart\tother\t%llu\n", (unsigned long long)st.restart_other);
     pthread_mutex_unlock(&st.lock);
     for (uint32_t op = 0; op < OPS; op++) {
         uint64_t n[NVN_STATS_EVENTS], any = 0;
