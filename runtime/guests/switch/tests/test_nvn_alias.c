@@ -233,7 +233,7 @@ static void bind_rt_view(bool matching_size)
 }
 
 TEST(nvn_rt_view_same_texel_size_renders_through_the_view) { bind_rt_view(true); }
-TEST(nvn_rt_view_different_texel_size_is_rejected) { bind_rt_view(false); }
+TEST(nvn_rt_view_unchanged_control_different_texel_size_is_rejected) { bind_rt_view(false); }
 
 static void draw_targetless_scissor(replay *r, VkRect2D *area)
 {

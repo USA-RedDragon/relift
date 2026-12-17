@@ -632,7 +632,7 @@ static void resolve_sample_edge(bool custom)
 }
 
 TEST(nvn_sample_locations_resolve_the_recorded_custom_edge) { resolve_sample_edge(true); }
-TEST(nvn_sample_locations_resolve_standard_edge_without_extension) { resolve_sample_edge(false); }
+TEST(nvn_sample_locations_unchanged_control_resolve_standard_edge_without_extension) { resolve_sample_edge(false); }
 
 TEST(nvn_conservative_masks_include_edge_contact_but_not_degenerates)
 {
