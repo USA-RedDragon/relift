@@ -117,12 +117,27 @@ try {
         await pick('#file', join(folder, 'program.wasm'));
         await value('loaded.then(() => true)');
     };
+    const regressions = [];
+    function check(checkAssertion) {
+        // Report all browser regressions from the same run.
+        try { checkAssertion(); } catch (error) {
+            if (!(error instanceof assert.AssertionError)) throw error;
+            regressions.push(error.message);
+        }
+    }
     await navigate(pathToFileURL(html).href, 390, 844);
     assert.equal(await value('crossOriginIsolated'), false);
     await pick('#file', join(folder, 'program.wasm'));
     await value('loaded.then(() => true)');
     assert.equal(await value('document.querySelector("canvas").hidden'), true);
     const status = await value('document.querySelector("output").textContent');
+    const backgrounds = JSON.parse(await value(`JSON.stringify([
+        getComputedStyle(settingsButton).backgroundColor,
+        getComputedStyle(document.querySelector('#file'), '::file-selector-button').backgroundColor,
+        getComputedStyle(noticePicker, '::file-selector-button').backgroundColor,
+    ])`));
+    check(() => assert.deepEqual(backgrounds, Array(3).fill('rgb(138, 180, 255)'),
+        'the picker buttons use the existing viewer accent button style'));
     await pick('#notices-file', join(folder, 'licenses', 'runtime-NOTICES'));
     await shot('file-status-390x844');
     await openNotices();
@@ -148,14 +163,71 @@ try {
         await chooseGame();
         await waitFrames();
         assert.equal(await value('document.querySelector("canvas").hidden'), false);
+        const keyState = JSON.parse(await value(`(() => {
+            const dispatch = (type, code, key) => window.dispatchEvent(new KeyboardEvent(type, {code, key}));
+            dispatch('keydown', 'KeyZ', 'z');
+            const held = pad;
+            dispatch('keydown', 'F1', 'F1');
+            const opened = gameMenu.open, onOpen = pad;
+            dispatch('keyup', 'KeyZ', 'z');
+            dispatch('keydown', 'F1', 'F1');
+            // A later probe could miss stale input cleared by the queued close event.
+            return JSON.stringify({held, opened, onOpen, closed: !gameMenu.open, resumed: pad});
+        })()`));
+        assert.deepEqual({held: keyState.held, opened: keyState.opened, closed: keyState.closed},
+            {held: 1, opened: true, closed: true}, 'Z must reach the pad and F1 must toggle Settings');
+        check(() => assert.equal(keyState.onOpen, 0, `${w}x${h}: opening Settings must clear held Z`));
+        check(() => assert.equal(keyState.resumed, 0, `${w}x${h}: Z remains pressed after F1 closes Settings (pad=${keyState.resumed})`));
+        await click('#game-settings');
+        await shot(`settings-${w}x${h}`);
+        const box = JSON.parse(await value(`(() => {
+            const {left, right, top, bottom, width, height} = licenseButton.getBoundingClientRect();
+            return JSON.stringify({left, right, top, bottom, width, height, viewportWidth: innerWidth,
+                viewportHeight: innerHeight, scrollWidth: gameMenu.scrollWidth, clientWidth: gameMenu.clientWidth});
+        })()`));
+        assert.deepEqual([box.viewportWidth, box.viewportHeight], [w, h]);
+        check(() => assert.ok(box.scrollWidth <= box.clientWidth,
+            `${w}x${h}: Settings scrollWidth ${box.scrollWidth} exceeds clientWidth ${box.clientWidth}`));
+        check(() => assert.ok(box.width > 0 && box.height > 0 && box.left >= 0 && box.right <= w && box.top >= 0 && box.bottom <= h,
+            `${w}x${h}: visible Licenses button is outside the viewport: ${JSON.stringify(box)}`));
+        await click('#notice-back');
         await openNotices();
+        const listStyle = JSON.parse(await value(`JSON.stringify({
+            hasRightChevron: !!noticeList.querySelector('button svg[aria-hidden="true"]'),
+            subtitleIndent: parseFloat(getComputedStyle(noticeSub).marginLeft),
+            keycaps: [...noticeHint.querySelectorAll('kbd')].filter(el => el.getClientRects().length &&
+                parseFloat(getComputedStyle(el).borderTopWidth) > 0).length,
+            visibleGroups: [...noticeHint.children].filter(el => el.getClientRects().length).length,
+        })`));
+        check(() => assert.deepEqual(listStyle, {
+            hasRightChevron: true, subtitleIndent: w === 390 ? 40 : 0,
+            keycaps: w === 390 ? 3 : 6, visibleGroups: w === 390 ? 1 : 3,
+        }, `${w}x${h}: the list shows chevrons, subtitle alignment and responsive footer keycaps`));
         await shot(`list-${w}x${h}`);
         await click('#notice-list button');
+        const titleLayout = JSON.parse(await value(`(() => {
+            const range = document.createRange();
+            range.selectNodeContents(noticeHeading);
+            return JSON.stringify({display: getComputedStyle(noticeHeading.parentElement).display,
+                leftEdges: [...range.getClientRects()].map(rect => rect.left)});
+        })()`));
+        check(() => assert.equal(titleLayout.display, 'flex', `${w}x${h}: back button and reader title use a flex row`));
+        if (w === 390) check(() => assert.ok(titleLayout.leftEdges.length >= 2 &&
+            titleLayout.leftEdges.every(left => left === titleLayout.leftEdges[0]),
+        'the wrapped portrait reader title is aligned on the left'));
         await assertHiddenControls();
         assert.match(await value('document.querySelector("#notice-text").textContent'), /Mozilla Public License Version 2\.0/);
         await shot(`reader-${w}x${h}`);
+        assert.equal(await value(`(async () => {
+            const before = noticeReader.scrollTop;
+            window.dispatchEvent(new KeyboardEvent('keydown', {code: 'PageDown', key: 'PageDown', cancelable: true}));
+            await new Promise(requestAnimationFrame);
+            return noticeReader.scrollTop > before;
+        })()`), true, 'PageDown scrolls the notice reader');
+        await shot(`scroll-${w}x${h}`);
         await click('#notice-back');
         assert.equal(await value('document.activeElement === document.querySelector("#notice-list button")'), true);
+        await shot(`back-${w}x${h}`);
         assert.equal(await value(`(async () => {
             // Drain any frame in flight when opening the modal, then check the paused frame count.
             for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
@@ -167,11 +239,20 @@ try {
         await click('#notice-back');
         await waitFrames();
         console.log(`Firefox HTTP picker ${w}x${h}: frames run, pause in the menu, and resume; hidden controls have no boxes`);
+        await navigate(`${origin}/index.html`, w, h);
+        await pick('#file', join(folder, 'program.wasm'));
+        await waitFrames();
+        await click('#game-settings');
+        await click('#game-licenses');
+        assert.match(await value('noticeList.textContent'), /license notices file is missing/i);
+        await assertHiddenControls();
+        await shot(`missing-${w}x${h}`);
     }
     await navigate(`${origin}/index.html?module=program.wasm`, 1280, 800);
     await waitFrames();
     await openNotices();
     console.log('Firefox HTTP URL: the packaged program and sibling notice also load without a picker');
+    assert.deepEqual(regressions, [], `Browser regressions:\n${regressions.join('\n')}`);
 } finally {
     ws?.close();
     for (const p of processes.reverse()) {
