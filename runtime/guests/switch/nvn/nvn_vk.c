@@ -3560,24 +3560,34 @@ static void bar_note(void *at);
 
 uint64_t nvn_vk_call_seq;
 
+/* A producer can defer guest compute ordering only inside its uninterrupted recording slice. */
+static _Thread_local VkCommandBuffer cs_recording_cb, cs_clean_cb;
+static _Thread_local bool cs_guest_debt, cs_guest_next;
+
 /** @brief The command buffer and call count right after the last full barrier recorded (nvn_vk_barrier). */
 static VkCommandBuffer bar_cb;
 static uint64_t bar_seq;
 
 void nvn_vk_barrier(VkCommandBuffer cb)
 {
+    bool own_batch = cb && cb == cs_recording_cb;
+    if (own_batch)
+        cs_guest_debt = cs_guest_next = false;
     /* A full barrier right after another in the same command buffer, with nothing recorded between them, orders
      * nothing the first did not: it is left out. */
     if (cb == bar_cb && __atomic_load_n(&nvn_vk_call_seq, __ATOMIC_RELAXED) == bar_seq) {
-
+        if (own_batch)
+            cs_clean_cb = cb;
         return;
     }
     bar_note(__builtin_return_address(0));
     VkMemoryBarrier b = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
                           .srcAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
                           .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT };
-    VK(vkCmdPipelineBarrier)(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &b, 0, NULL,
-                             0, NULL);
+    VK(vkCmdPipelineBarrier)(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &b,
+                             0, NULL, 0, NULL);
+    if (own_batch)
+        cs_clean_cb = cb;
     bar_cb = cb;
     bar_seq = __atomic_load_n(&nvn_vk_call_seq, __ATOMIC_RELAXED);
 }
@@ -3798,6 +3808,22 @@ static void cs_close(void)
     nvn_gpuprof_mark_kinds();
 }
 
+void nvn_vk_before_cmd(unsigned cmd)
+{
+    if (cmd == VKG_vkCmdDispatch && !cs_guest_next)
+        return;
+    if (cs_guest_debt)
+        cs_close();
+    cs_clean_cb = NULL;
+}
+
+static void cs_guest_handoff(void)
+{
+    if (cs_guest_debt)
+        cs_close();
+    cs_recording_cb = cs_clean_cb = NULL;
+}
+
 /** @brief RELIFT_NVN_CS_BARRIER=narrow (default off): a dispatch that follows a dispatch waits with a compute-to-compute shader barrier instead of the all-commands one. */
 static bool cs_narrow_barrier(void)
 {
@@ -3809,8 +3835,28 @@ static bool cs_narrow_barrier(void)
     return on != 0;
 }
 
+static bool ubo_pending(void);
+
 bool nvn_vk_begin_dispatch(replay *r)
 {
+    if (g_recording && open_cs.open && cs_guest_next) {
+        if (ubo_pending())
+            return nvn_vk_begin(r);
+        VkMemoryBarrier b = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+                              .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
+                              .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT |
+                                               VK_ACCESS_UNIFORM_READ_BIT };
+        /* The narrow barrier is not itself mixed work. Keep the broad dependency owed until mixed work or submit. */
+        cs_guest_debt = cs_guest_next = false;
+        VK(vkCmdPipelineBarrier)(g.cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &b,
+                                 0, NULL, 0, NULL);
+        cs_clean_cb = g.cb;
+        cs_guest_debt = true;
+        open_cs.done.n = 0;
+        open_cs.done.full = false;
+        nvn_gpuprof_mark_kinds();
+        return true;
+    }
     if (g_recording && open_cs.open && r->st->compute_overlap && cs_independent())
         return true;
     if (g_recording && open_cs.open && !open_pass.open && cs_narrow_barrier()) {
@@ -3902,6 +3948,10 @@ void nvn_vk_game_barrier_bits(replay *r, uint32_t bits)
 {
     if (gbar_bound(bits)) {
         __atomic_fetch_add(&nvn_ab_engaged, 1, __ATOMIC_RELAXED);
+        return;
+    }
+    if (bits == 0x20 && g_recording && open_cs.open && !open_pass.open && g.cb && cs_clean_cb == g.cb) {
+        cs_guest_debt = cs_guest_next = true;
         return;
     }
     nvn_vk_game_barrier(r);
@@ -4135,6 +4185,8 @@ static struct {
 } ubo_owed;
 static bool ubo_in_update;
 
+static bool ubo_pending(void) { return ubo_owed.owed; }
+
 /** @brief Records the barrier owed after uniform buffer updates, if any. */
 static void ubo_pay(void)
 {
@@ -4163,6 +4215,7 @@ bool nvn_vk_begin(replay *r)
         return false;
     nvn_rec_start(g.cb);
     nvn_counters_batch_begin(g.cb);
+    cs_recording_cb = cs_clean_cb = g.cb;
     g_recording = true;
     g_batch_t0 = now_ns();
     g_batch_work = 0;
@@ -4968,6 +5021,7 @@ static bool submit_recorded(replay *r)
     cs_close();
     ubo_pay();
     nvn_label_close();
+    cs_recording_cb = cs_clean_cb = NULL;
     g_recording = false;
     nvn_counters_close(g.cb);
     nvn_gpuprof_note("batch end");
@@ -5348,6 +5402,7 @@ static bool wait_slot(uint32_t s)
     nvn_core_leave();
     bool drop = t_pump.depth && lock_held_here() && !nvn_async_on_worker() && lock_poll_on();
     if (drop) {
+        cs_guest_handoff();
         lp.on = true;
         lp.c = t_pump.c;
         lp.mem = t_pump.mem;
@@ -14242,6 +14297,7 @@ void nvn_vk_replay_yield(void)
         return;
     /* Between two commands: what the replay recorded is in the open batch, and a present appends after it (closing an
      * open pass as an upload does), so the frame it shows has every command recorded before it. */
+    cs_guest_handoff();
     park.parked = true;
     park.yields++;
     while (__atomic_load_n(&park.want, __ATOMIC_ACQUIRE) || park.active)
@@ -14325,6 +14381,7 @@ void nvn_lock_at(const char *where)
 
 void nvn_unlock(void)
 {
+    cs_guest_handoff();
     int64_t held = now_ns() - lock_since;
     const char *slow = !core_left && held > HOLD_WARN_NS ? g_holder : NULL;
     nvn_watch_internal(false);
