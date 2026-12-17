@@ -240,6 +240,41 @@ TEST(vkacct_counts_are_exact_and_each_device_calls_its_own_functions)
     CHECK(find(RL_VKACCT_BUFFER, &st) && st.made == 111 && st.gone == 111 && st.bytes == 11100 && st.steady_made == 81);
 }
 
+TEST(vkacct_equal_handles_retire_on_the_creating_device)
+{
+    setup(1, 1);
+    rlvk_gipa_fn gipa = (rlvk_gipa_fn)rl_vkacct_wrap_gipa((void *)(uintptr_t)f_gipa);
+    void_fn (RLVK_CALL *gdpa)(rlvk_handle, const char *);
+    void *raw = gipa(0, "vkGetDeviceProcAddr");
+    memcpy(&gdpa, &raw, sizeof gdpa);
+    create_fn make2 = (create_fn)gdpa(2, "vkCreateBuffer");
+    destroy_fn drop2 = (destroy_fn)gdpa(2, "vkDestroyBuffer");
+    rlvk_buffer_create_info bi = { .size = 64 };
+    rlvk_handle a, b;
+    uint64_t seed = next_handle;
+    rl_vkacct_from(0xaa);
+    CHECK_EQ(V.cbuf(1, &bi, NULL, &a), RLVK_SUCCESS);
+    next_handle = seed; /* Device 2 can issue the same non-dispatchable handle. */
+    bi.size = 256;
+    rl_vkacct_from(0xbb);
+    CHECK_EQ(make2(2, &bi, NULL, &b), RLVK_SUCCESS);
+    CHECK_EQ(a, b);
+    drop2(2, b, NULL);
+    rl_vkacct_site_stats first, second;
+    CHECK_EQ(rl_vkacct_sites(), 2);
+    CHECK(rl_vkacct_site_get(0, &first) && rl_vkacct_site_get(1, &second));
+    CHECK(first.at == 0xaa && first.made == 1 && first.bytes == 64);
+    CHECK(second.at == 0xbb && second.made == 1 && second.bytes == 256);
+    CHECK_EQ(first.gone, 0);
+    CHECK_EQ(second.gone, 1);
+    rl_vkacct_present();
+    V.dbuf(1, a, NULL);
+    CHECK(rl_vkacct_site_get(0, &first) && rl_vkacct_site_get(1, &second));
+    CHECK_EQ(first.gone, 1);
+    CHECK_EQ(second.gone, 1);
+    done();
+}
+
 TEST(vkacct_a_wrapper_above_names_its_own_caller)
 {
     setup(10, 1);
