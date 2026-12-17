@@ -16,6 +16,10 @@
 # whole address space, fastmem reservation included, to / before compressing it (it filled / on 2026-12-07). At the
 # time limit it gets SIGTERM, its own clean shutdown; SIGKILL follows only if it still runs 30 s later.
 # DOLPHIN_USER: the Dolphin user folder (default: dolphin-sw beside the folder holding this script, as in a lane).
+if [ -n "${TMPDIR:-}" ] && [ -z "${RELIFT_TEST_TMP_MOUNT:-}" ]; then
+    root=$(cd "$(dirname "$0")/../../../../.." && pwd)
+    exec sh "$root/runtime/tools/test-tmp-mount.sh" rw sh "$0" "$@"
+fi
 u=${DOLPHIN_USER:-$(cd "$(dirname "$0")/.." && pwd)/dolphin-sw}
 log="$u/Logs/dolphin.log"
 if ! grep -qx 'ImmediateXFBEnable = True' "$u/Config/GFX.ini" 2>/dev/null; then

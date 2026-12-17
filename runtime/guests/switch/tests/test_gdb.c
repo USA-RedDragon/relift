@@ -12,6 +12,8 @@
 
 #if defined(RL_DEBUG_STUB)
 
+#include "temp_posix.h"
+
 #include <relift/settings.h>
 
 #include <arpa/inet.h>
@@ -373,9 +375,10 @@ TEST(trace_fn_logs_each_entry_of_a_function_named_by_address)
     const rl_fn_map *maps[] = { &map };
     CHECK_EQ(rl_fn_maps_register(maps, 1), 0);
     CHECK_EQ(rl_settings_set("debug.trace_fn", "fn_00001000"), RL_SETTING_OK);
-    char path[] = "/tmp/rl_trace_fn_XXXXXX";
-    int fd = mkstemp(path);
+    char path[4096];
+    int fd = rl_posix_mkstemp(path, sizeof path, "rl_trace_fn_XXXXXX");
     CHECK(fd >= 0);
+    unlink(path);
     fflush(stderr);
     int saved = dup(2);
     dup2(fd, 2);
@@ -397,7 +400,6 @@ TEST(trace_fn_logs_each_entry_of_a_function_named_by_address)
     ssize_t n = pread(fd, text, sizeof text - 1, 0);
     CHECK(n > 0);
     close(fd);
-    unlink(path);
     int lines = 0;
     for (const char *p = text; (p = strstr(p, "main+0x1000 fake_lifted (abc,")); p++)
         lines++;

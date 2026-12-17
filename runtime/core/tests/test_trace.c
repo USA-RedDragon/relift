@@ -4,6 +4,7 @@
  * kinds it lists, each line naming the guest thread the hook gives.
  */
 #include "runner.h"
+#include "temp_posix.h"
 
 #include <relift/settings.h>
 #include <relift/trace.h>
@@ -22,9 +23,7 @@ TEST(trace_kinds_filter_lines_and_name_the_guest_thread)
     CHECK(!rl_trace_kind_listed("VP", 0));
 
     static char path[512];
-    const char *tmp = getenv("TMPDIR");
-    snprintf(path, sizeof path, "%s/rl_trace_XXXXXX", tmp && *tmp ? tmp : "/tmp");
-    int fd = mkstemp(path);
+    int fd = rl_posix_mkstemp(path, sizeof path, "rl_trace_XXXXXX");
     CHECK(fd >= 0);
     close(fd);
     char spec[600];

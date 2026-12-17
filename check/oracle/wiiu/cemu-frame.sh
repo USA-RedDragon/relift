@@ -5,6 +5,10 @@
 # not the window, so the PNGs compare pixel for pixel with relift's RELIFT_WIIU_DUMP frames. Copies the
 # PNGs, log.txt and a picture of the whole screen (root.png, for a look only) to OUTDIR.
 set -u
+if [ -n "${TMPDIR:-}" ] && [ -z "${RELIFT_TEST_TMP_MOUNT:-}" ]; then
+    root=$(cd "$(dirname "$0")/../../.." && pwd)
+    exec sh "$root/runtime/tools/test-tmp-mount.sh" rw bash "$0" "$@"
+fi
 E=${RELIFT_WIIU_EXT:-$(cd "$(dirname "$0")" && pwd)}/cemu
 RPX=$(realpath "$1"); OUT=$(realpath -m "$2"); T=${3:-20}; N=${4:-1}
 mkdir -p "$OUT"

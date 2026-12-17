@@ -63,6 +63,9 @@ if [ -z "${XVFB_INNER:-}" ]; then
   icd=$(lavapipe_icd)
   export VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd"
   export XVFB_INNER=1
+  if [ -n "${TMPDIR:-}" ] && [ -z "${RELIFT_TEST_TMP_MOUNT:-}" ]; then
+    exec sh "$ROOT/runtime/tools/test-tmp-mount.sh" rw xvfb-run -a -s "-screen 0 1280x1024x24 +extension GLX" "$0" "$@"
+  fi
   exec xvfb-run -a -s "-screen 0 1280x1024x24 +extension GLX" "$0" "$@"
 fi
 
