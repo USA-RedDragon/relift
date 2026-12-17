@@ -2248,6 +2248,7 @@ uint64_t nvn_pool_gpu(uint64_t pool);
 /** @brief Forget Begin strides in a finalized pool, even if its host buffer is kept. */
 void nvn_xfb_stride_release(uint64_t gpu, uint64_t size);
 /** @brief Forget Begin strides whose word 0 overlaps a CPU flush or device write in guest memory. */
+bool nvn_xfb_strides_active(void);
 void nvn_xfb_stride_written(uint64_t guest, uint64_t size);
 
 /** @brief Device, queue, memory and object procs (nvn_dev.c). */

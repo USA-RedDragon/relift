@@ -22,6 +22,7 @@ nvn_vkdev g;
 _Thread_local const char *nvn_wait_site;
 bool (nvn_vk_submit)(replay *r) { abort(); }
 int nvn_vk_range_fail(const char *why) { abort(); }
+bool nvn_spec_guard(nvn_effect effect) { assert(!t_cc); return false; }
 int nvn_flag(const char *name, int *cache, int8_t *ab) { return 0; }
 int nvn_flag_on(const char *name, int *cache, int8_t *ab) { return 1; }
 static unsigned stride, dirty, superseded;

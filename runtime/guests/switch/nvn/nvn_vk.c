@@ -5022,7 +5022,9 @@ static bool worker_read_safe(uint64_t guest, uint64_t size)
 bool nvn_vk_unsettled_ranged(uint64_t guest, uint64_t size)
 {
     uint64_t lo = guest, hi = guest + (size ? size : 1);
-    if (!nvn_worker_read(guest, size) || (g_recording && writes_into_ranged(&g_writes, lo, hi, false)))
+    if (rc_cur)
+        return !nvn_worker_read(guest, size);
+    if (g_recording && writes_into_ranged(&g_writes, lo, hi, false))
         return true;
     for (uint32_t s = 0; s < NVN_SLOTS; s++)
         if (pending[s].on && writes_into_ranged(&pending[s].w, lo, hi, true))
@@ -5227,7 +5229,12 @@ static bool marks_prepare(mark_plan *p, const nvn_rctx *c)
             off += sizeof p->key;
             continue;
         }
-        if (m.kind != MARK_RANGE || nvn_wwatch_active())
+        /* A set swap must have exactly the effects of nvn_notify_write. A definite
+         * fill also masks older reports; leave that case to the owner. No report
+         * can be enqueued between preparation and publication on this thread. */
+        if (m.kind != MARK_RANGE || m.size > UINT64_MAX - m.guest || nvn_wwatch_active() ||
+            nvn_xfb_strides_active() ||
+            (m.n != NVN_WRITE_BOUND && (m.n != NVN_WRITE_DEVICE || nvn_counters_have_reports())))
             return false;
         if (!m.size || g_writes.all)
             continue;
@@ -6743,7 +6750,9 @@ static void event_wait_report(double frames)
 
 bool nvn_vk_recording_writes(uint64_t guest, uint64_t size)
 {
-    return !nvn_worker_read(guest, size) || (g_recording && writes_into(&g_writes, guest, guest + (size ? size : 1)));
+    if (rc_cur)
+        return !nvn_worker_read(guest, size);
+    return g_recording && writes_into(&g_writes, guest, guest + (size ? size : 1));
 }
 
 bool nvn_vk_unsettled(uint64_t guest, uint64_t size)
@@ -16030,8 +16039,28 @@ static struct {
 } par = { .mu = PTHREAD_MUTEX_INITIALIZER, .go = PTHREAD_COND_INITIALIZER, .done = PTHREAD_COND_INITIALIZER,
           .min_draws = 1, .force = -1 };
 
+#ifdef RL_CHECKS
+static nvn_test_ranges *test_ranges;
+void nvn_vk_test_ranges(nvn_test_ranges *ranges)
+{
+    test_ranges = ranges;
+}
+
+static uint32_t test_positions(uint32_t begin, uint32_t end)
+{
+    uint32_t bits = 0;
+    for (uint32_t i = begin; i < end && i < 32; i++)
+        bits |= 1u << i;
+    return bits;
+}
+#endif
+
 static void par_why(const char *why)
 {
+#ifdef RL_CHECKS
+    if (test_ranges && !strcmp(why, "an image alias to sync"))
+        test_ranges->alias_sync |= test_positions(par.pos, par.end);
+#endif
     for (uint32_t i = 0; i < 8; i++)
         if (par.why[i] == why || !par.why[i]) {
             par.why[i] = why;
@@ -16379,8 +16408,13 @@ static par_result par_try(vk_run *u, uint32_t pos)
         return PAR_REFUSED;
     uint32_t end = pos, draws = 0;
     while (end < u->nitems && !range_ender(u->items[end].e->op)) {
-        if (!par_recordable(u->items[end].e))
+        if (!par_recordable(u->items[end].e)) {
+#ifdef RL_CHECKS
+            if (test_ranges)
+                test_ranges->owner_only |= test_positions(end, end + 1);
+#endif
             return PAR_REFUSED;
+        }
         draws += kind_of(u->items[end].e->op) == KIND_DRAW;
         end++;
     }
@@ -16436,6 +16470,10 @@ static par_result par_try(vk_run *u, uint32_t pos)
     par.u = u;
     par.pos = pos;
     par.end = end;
+#ifdef RL_CHECKS
+    if (test_ranges)
+        test_ranges->attempted |= test_positions(pos, end);
+#endif
     int64_t h0 = now_ns();
     nvn_texset_group_begin();
     pthread_mutex_lock(&par.mu);
@@ -16550,6 +16588,8 @@ static int sched_exec(void *user, const nvn_cmd *e, const nvn_cmdset *s)
         if (par_try(u, pos) == PAR_ACCEPTED) {
             nvn_rec_kick();
 #ifdef RL_CHECKS
+            if (test_ranges)
+                test_ranges->joined |= test_positions(pos, u->skip_to);
             /* Exercise an unrelated scheduler stop after a complete transaction.
              * Neither this pump nor a subsequent pump may replay the item. */
             if (fail_published_join) {
@@ -17182,7 +17222,7 @@ bool nvn_vk_packet_observed(void) { return packet_observed(); }
 static int sched_packet(nvn_sched_run *run)
 {
     /* Joined commands must traverse the scheduler skip, never the owner store packet. */
-    if (par.skip_user == run->user && run->pos < par.skip_to)
+    if (run->pos < ((vk_run *)run->user)->skip_to)
         return RL_OK;
     if (!pump_gate.run || pump_gate.run >= NVN_STORE_FAST_RUN_MAX || !op_store_only(run->items[run->pos + 1].e->op))
         return RL_OK;
@@ -17193,6 +17233,13 @@ static int sched_packet(nvn_sched_run *run)
     replay *r = &((vk_run *)run->user)->r;
     int rc;
     uint32_t count = nvn_state_packet(r, run->items + run->pos + 1, left < room ? left : room, &rc);
+    /* Packet stores are consecutive state commands, not a range boundary.
+     * Otherwise the next draw sees a false gap and closes the open query
+     * only in serial replay (a joined range visits every scheduler item). */
+    if (rng.in && rng.user == run->user && rng.pos == run->pos) {
+        rng.pos += count;
+        rng.cmds += count;
+    }
     run->pos += count;
     pump_gate.run += count;
     srun.cur += count;

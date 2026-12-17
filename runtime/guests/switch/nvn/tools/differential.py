@@ -46,7 +46,7 @@ def regressions():
         raise SystemExit('differential regressions: ' + ', '.join(failures))
 
 
-ROW = struct.Struct('<IIII256s512sI')
+ROW = struct.Struct('<IIII256s512s7I')
 SCENARIOS = ('predicate', 'indexed-count', 'shared-queues', 'feedback', 'pools', 'uniform', 'nested', 'events')
 MAGIC = b'NVN_DIFF_STREAM!'
 
@@ -102,11 +102,28 @@ def pair(root, seed, first, count, sync, mask, dump=False, scenario=0):
             raise ValueError('missing trace')
         traces.append(raw)
     attempts = joins = splits = 0
+    target_attempts = target_joins = alias_sync = capture_refusals = 0
     for i, (a, b) in enumerate(zip(*outputs), first):
         if a[-1] != scenario or b[-1] != scenario:
             raise ValueError(f'missing scenario {scenario} at {i}')
         if a[0] != i or b[0] != i or a[1] or a[2] or (sync and (b[1] or b[2])):
             return i, f'policy {a[:4]} {b[:4]}', None
+        target, tried, joined, alias, capture, serial = b[6:12]
+        if a[6] != target or a[10] != capture or any((a[7], a[8], a[9], a[11])):
+            return i, 'inconsistent serial positions', None
+        if scenario:
+            if (target <= 1 << 9 or target.bit_count() != 1 or joined & ~tried or alias & ~tried or
+                    bool(tried) != bool(b[1]) or bool(joined) != bool(b[2])):
+                return i, f'inconsistent worker positions {b[6:]}', None
+            if ENV.get('NVN_RANDOM_PREFIX_ONLY') and (joined | tried) & ~(1 << 9):
+                return i, 'prefix range includes another command', None
+            target_attempts += bool(tried & target)
+            target_joins += bool(joined & target)
+            # Require a named refusal on the original, load-preserving path,
+            # not a refusal on an unrelated draw or on the full-clear variant.
+            if not i & 8:
+                alias_sync += bool(alias & target)
+            capture_refusals += bool(serial & capture)
         attempts += b[1]
         joins += b[2]
         splits += b[3]
@@ -116,7 +133,10 @@ def pair(root, seed, first, count, sync, mask, dump=False, scenario=0):
     if traces[0] != traces[1]:
         i, why = first_difference(*traces)
         return i, why, None
-    return None, None, (attempts, joins, splits)
+    stats = (attempts, joins, splits)
+    if scenario:
+        stats += (target_attempts, target_joins, alias_sync, capture_refusals)
+    return None, None, stats
 
 
 def scenario_gate(root, args):
@@ -129,15 +149,22 @@ def scenario_gate(root, args):
         at, why, stats = pair(root, args.seed, 0, 64, sync, 0xffff, scenario=number)
         if why:
             raise SystemExit(f'{name} at {at}: {why}; --scenario {name} --seed {args.seed:#x} --sync {sync}')
-        attempts, joins, splits = stats
-        print('scenario', name, 'sync', sync, 'attempts/joins/splits', stats, flush=True)
-        if not sync and (not attempts or (not args.forced and not joins)):
+        _, joins, _, tried, accepted, alias, capture = stats
+        print('scenario', name, 'sync', sync, 'attempts/joins/splits', stats[:3],
+              'target attempts/joins/alias-sync/capture-owner', stats[3:], flush=True)
+        if ENV.get('NVN_RANDOM_PREFIX_ONLY') and not joins:
+            raise SystemExit(f'{name}: missing prefix join')
+        if not sync and (not tried or (not args.forced and not accepted)):
             raise SystemExit(f'{name}: vacuous worker coverage')
+        if not sync and not args.forced and name in ('nested', 'events') and not alias:
+            raise SystemExit(f'{name}: missing pending image alias refusal')
+        if not sync and name == 'feedback' and not capture:
+            raise SystemExit(f'{name}: capture must stay on the owner')
         if args.forced and joins:
             raise SystemExit(f'{name}: forced refusal joined work')
 
 
-def prefix_control(root, args):
+def prefix_control():
     # Run the actual gate with the reviewer's mutation. A mismatch, crash or
     # missing prefix is not evidence that the coverage assertion works.
     escaped = []
@@ -160,6 +187,15 @@ def random_gate(root, args):
         at, why, _ = pair(root, 0x4e564e31, 9500, 3, False, 0x8000)
         if why:
             raise SystemExit(f'pool descriptor insertion at {at}: {why}')
+        # Two adjacent render-enable stores are a packet on the owner. The
+        # indirect draw after them must not start a new occlusion query.
+        at, why, _ = pair(root, 0x4e564e31, 46, 1, False, 0x2e28)
+        if why:
+            raise SystemExit(f'packet query continuity at {at}: {why}')
+        # A recorder-side pool allocation must not separate producer barriers.
+        at, why, _ = pair(root, 0x4e564e31, 3250, 3, False, 0xffef)
+        if why:
+            raise SystemExit(f'recorder barrier continuity at {at}: {why}')
     total = [0, 0, 0]
     for start in range(0, args.count, 250):
         n = min(250, args.count - start)
@@ -294,5 +330,5 @@ if __name__ == '__main__':
             if args.count >= 10000:
                 scenario_gate(root, args)
                 if not args.forced and not args.sync:
-                    prefix_control(root, args)
+                    prefix_control()
             random_gate(root, args)

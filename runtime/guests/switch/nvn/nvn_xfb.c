@@ -140,6 +140,11 @@ void nvn_xfb_stride_release(uint64_t gpu, uint64_t size)
     pthread_mutex_unlock(&strides_mu);
 }
 
+bool nvn_xfb_strides_active(void)
+{
+    return __atomic_load_n(&have_strides, __ATOMIC_ACQUIRE);
+}
+
 /* The GPU consumes word 1 in order but the draw bakes word 0 into the command. Invalidate by guest bytes
  * (including aliases and partial writes), not by batch: Begin itself is a write and seeds the cache afterwards. */
 void nvn_xfb_stride_written(uint64_t guest, uint64_t size)

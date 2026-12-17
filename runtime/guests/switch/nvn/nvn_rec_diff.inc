@@ -136,12 +136,12 @@ void nvn_diff_readback(const uint8_t *mem)
         diff_require(fwrite(where, sizeof where, 1, file) == 1, "guest span");
         /* The mirror tests can revoke pages before landing. Record the
          * holes as well as the bytes, without faulting pages back in. */
-        uint64_t hp = hos.vm.host_page;
+        uint64_t hp = NVN_VM_HOST_PAGE;
         for (uint64_t at = where[0], end = at + where[1]; at < end;) {
             uint64_t next = (at / hp + 1) * hp;
             if (next > end)
                 next = end;
-            int readable = (rl_vm_host_prot(&hos.vm, at) & 1) != 0; /* PROT_READ */
+            int readable = (nvn_vm_host_prot(at) & 1) != 0; /* PROT_READ */
             diff_require(fputc(readable, file) != EOF, "page state");
             if (readable)
                 diff_require(fwrite(mem + at, 1, next - at, file) == next - at, "guest memory");

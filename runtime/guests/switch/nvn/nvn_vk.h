@@ -737,6 +737,11 @@ void nvn_vk_par_force(int on, uint32_t min_draws);
 unsigned nvn_vk_test_join_failure(bool enable);
 /** Negative control for scenario coverage: only allow ranges starting at item 9. */
 void nvn_vk_test_prefix_only(bool enable);
+/** Flattened scheduler positions in a single short fixture submit. */
+typedef struct {
+    uint32_t attempted, joined, alias_sync, owner_only;
+} nvn_test_ranges;
+void nvn_vk_test_ranges(nvn_test_ranges *ranges);
 #endif
 /** @brief Replay ranges handed to the worker thread, and joined, since the start. */
 void nvn_vk_par_counts(uint64_t *tried, uint64_t *joined);
