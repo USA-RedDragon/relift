@@ -48,6 +48,8 @@ pub(crate) struct Layers {
     pub(crate) release_lifted_opt: Option<&'static str>,
     /// Compiler flags specific to this guest's lifted code.
     pub(crate) lifted_extra_flags: &'static [&'static str],
+    /// Whether release lifted code omits line tables even when the host setting is on.
+    pub(crate) omit_release_line_tables: bool,
     pub(crate) cache: &'static str,
     /// Whether the layers include the A64 header, which needs 16-byte
     /// compare-and-swap on an x86-64 host.
@@ -138,6 +140,7 @@ impl Layers {
         lifted_opt: "-O1",
         release_lifted_opt: None,
         lifted_extra_flags: &[],
+        omit_release_line_tables: false,
         cache: "",
         cx16: false,
         share_lifted: false,
@@ -168,6 +171,7 @@ impl Layers {
         line_tables: bool,
     ) -> Vec<String> {
         let opt = self.lifted_opt(release);
+        let line_tables = line_tables && !(release && self.omit_release_line_tables);
         base.iter()
             .map(|f| if f == "-O2" { opt.into() } else { f.clone() })
             .chain(self.lifted_extra_flags.iter().copied().map(String::from))
