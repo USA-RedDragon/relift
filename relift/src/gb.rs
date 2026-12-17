@@ -674,6 +674,7 @@ const GB_LAYERS: Layers = Layers {
     lifted_opt: LIFTED_OPT,
     release_lifted_opt: Some(LIFTED_OPT),
     lifted_extra_flags: &["-mllvm", "-enable-machine-outliner=always"],
+    omit_release_line_tables: true,
     cache: "gb-runtime",
     rt_defines: lifted_only,
     libraries: Some(devices),
@@ -760,6 +761,41 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn gb_lifted_c_omits_release_line_tables() {
+        let base = ["-O2".to_string()];
+        let flags = |release, cross, line_tables| {
+            GB_LAYERS.lifted_flags(&base, release, cross, line_tables)
+        };
+        for line_tables in [false, true] {
+            assert!(flags(true, false, line_tables).iter().any(|f| f == "-g0"));
+            assert!(
+                !flags(true, false, line_tables)
+                    .iter()
+                    .any(|f| f == "-gline-tables-only")
+            );
+        }
+        assert!(
+            flags(false, false, true)
+                .iter()
+                .any(|f| f == "-gline-tables-only")
+        );
+        assert!(flags(false, false, false).iter().any(|f| f == "-g0"));
+        for release in [false, true] {
+            assert!(
+                !flags(release, true, true)
+                    .iter()
+                    .any(|f| f.starts_with("-g"))
+            );
+        }
+        assert!(
+            Layers::BASE
+                .lifted_flags(&base, true, false, true)
+                .iter()
+                .any(|f| f == "-gline-tables-only")
+        );
     }
 
     #[test]
