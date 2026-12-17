@@ -899,6 +899,14 @@ static uint8_t data_byte(ps1_cdrom *c)
     return c->data[c->data_len == 0x800 ? 0x800 - 8 : 0x924 - 4];
 }
 
+/* Both a cold drive and a lid cycle discard the old seek position and target. */
+static void reset_seek_position(ps1_cdrom *c)
+{
+    c->head = HEAD_START;
+    c->pos = 0;
+    c->target_set = false;
+}
+
 /**
  * @brief The controller at reset, its disc kept.
  *
@@ -916,7 +924,7 @@ void ps1_cdrom_reset(rl_ps1 *m)
     for (uint32_t k = 0; k < RL_PS1_CD_ACTIONS; k++)
         c->due[k] = UINT64_MAX;
     c->stat = d ? STAT_MOTOR : STAT_SHELL;
-    c->head = HEAD_START;
+    reset_seek_position(c);
     static const uint8_t atv0[4] = {0x80, 0, 0x80, 0};
     memcpy(c->atv, atv0, sizeof c->atv);
     memcpy(c->atv_pending, atv0, sizeof c->atv_pending);
@@ -944,9 +952,7 @@ void rl_ps1_cd_open_shell(rl_ps1 *m)
     c->data_pos = 0;
     c->have_sector = false;
     c->have_header = false;
-    c->target_set = false;
-    c->pos = 0;
-    c->head = 0;
+    reset_seek_position(c);
     c->stat = STAT_SHELL;
     at(m, RL_PS1_CD_ACTIONS, 0);
 }
