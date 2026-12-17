@@ -696,6 +696,12 @@ bool nvn_vk_range_worker(void);
  * non-RL_OK code that ends the range's command, with no stop, report or flush (those are the replay thread's).
  */
 int nvn_vk_range_fail(const char *why);
+/**
+ * @brief RL_PENDING (a command that cannot go on now) from file:line; on a thread preparing a range, the range fails
+ * naming the place, so a refused range is never unexplained. NVN_PENDING() is it at the caller.
+ */
+int nvn_vk_pending_at(const char *file, int line);
+#define NVN_PENDING() nvn_vk_pending_at(__FILE__, __LINE__)
 /** @brief Where the calling thread's range starts in the arena it uploads to (0 on a range worker's window). */
 uint64_t nvn_vk_range_arena_base(void);
 /** @brief The batch slot the calling thread's draws make sets for: its range's, or the batch's. */

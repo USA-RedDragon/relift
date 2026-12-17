@@ -73,7 +73,7 @@ static int shadow_stride(replay *r)
             continue;
         const nvn_module *m = nvn_draw_module(r, s);
         if (!m)
-            return RL_PENDING;
+            return NVN_PENDING();
         if (m->xfb_mask & 1u)
             st->xfb.stride0 = m->xfb_stride[0];
     }

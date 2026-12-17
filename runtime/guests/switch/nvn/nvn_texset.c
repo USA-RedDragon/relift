@@ -1639,7 +1639,7 @@ static int bind_texture_slot(replay *r, uint32_t handle, uint32_t *kind, uint32_
     }
     vimg *v = by_snap ? nvn_vk_image_desc(r, &snap, tex) : nvn_vk_image(r, tex);
     if (!v)
-        return RL_PENDING;
+        return NVN_PENDING();
     nvn_vk_reading(v);
     if (!nvn_vk_refresh(r, v))
         return nvn_vk_stop(r, "cannot refill texture id %u from its storage", id);
@@ -2027,7 +2027,7 @@ static int bind_set_fine(replay *r, const void *owner, uint32_t bank, uint32_t n
                 vimg *v = b->img[i];
                 uint32_t sl = b->slot[i];
                 if (!nvn_vk_image_sync(r, v))
-                    return RL_PENDING;
+                    return NVN_PENDING();
                 nvn_vk_reading(v);
                 if (!nvn_vk_refresh(r, v))
                     return nvn_vk_stop(r, "cannot refill a texture from its storage");
@@ -2170,7 +2170,7 @@ static int resident_ok(replay *r, uint32_t id, uint64_t tex, const uint8_t *view
         return RL_OK;
     vimg *v = nvn_vk_image(r, tex);
     if (!v)
-        return RL_PENDING;
+        return NVN_PENDING();
     nvn_view nv;
     int rc = nvn_view_read(r->c, r->mem, view, &nv);
     if (rc != RL_OK)
@@ -2440,7 +2440,7 @@ static int sync_named(replay *r, const uint32_t *named, uint32_t nnamed, bool fi
     }
     if (first) {
         if (!nvn_vk_sync_aliases(r, t.seen_written))
-            return RL_PENDING;
+            return NVN_PENDING();
         t.seen_written = g.write_stamp;
     }
     return RL_OK;
@@ -2545,7 +2545,7 @@ static int sync_registered_body(replay *r, const uint32_t *named, uint32_t nname
             if (lrc != RL_OK)
                 return lrc;
             if (!nvn_vk_sync_aliases(r, t.seen_written))
-                return RL_PENDING;
+                return NVN_PENDING();
             t.seen_written = g.write_stamp;
             return RL_OK;
         }
@@ -2637,7 +2637,7 @@ static int sync_registered_body(replay *r, const uint32_t *named, uint32_t nname
         rl_log(RL_LOG_WARN, "nvn", "sweep check: %llu skipped ids differed at present %llu",
                (unsigned long long)(sd.diffs - diffs0), (unsigned long long)g.presents);
     if (!nvn_vk_sync_aliases(r, t.seen_written))
-        return RL_PENDING;
+        return NVN_PENDING();
     t.seen_written = g.write_stamp;
     rsp_mark(2);
     return RL_OK;
@@ -2807,7 +2807,7 @@ int nvn_texset_bind_words_keyed(replay *r, uint64_t key, const uint8_t *bytes, u
             vimg *v = wm->bound[i].v;
             uint32_t sl = wm->bound[i].sl;
             if (!nvn_vk_image_sync(r, v))
-                return RL_PENDING;
+                return NVN_PENDING();
             nvn_vk_reading(v);
             if (!nvn_vk_refresh(r, v))
                 return nvn_vk_stop(r, "cannot refill a texture from its storage");
