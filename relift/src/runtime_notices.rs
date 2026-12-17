@@ -102,7 +102,7 @@ pub fn stage(mut put: impl FnMut(&str, &[u8]) -> io::Result<()>) -> io::Result<(
     Ok(())
 }
 
-fn require_kind(path: &Path, directory: bool) -> io::Result<()> {
+pub(super) fn require_kind(path: &Path, directory: bool) -> io::Result<()> {
     match std::fs::symlink_metadata(path) {
         Ok(m) if (directory && m.is_dir()) || (!directory && m.is_file()) => Ok(()),
         Ok(_) => Err(io::Error::new(
@@ -154,39 +154,6 @@ pub fn beside(exe: &Path) -> io::Result<()> {
     stage_dir(&dir.join("licenses"))
 }
 
-/// Write the standalone viewer beside the streaming Wasm module and its notices.
-pub(crate) fn stage_wasm_viewer(dir: &Path) -> io::Result<()> {
-    let viewer = dir.join("index.html");
-    require_kind(&viewer, false)?;
-    let project = std::fs::read_to_string(dir.join(crate::projectfile::FILE))?
-        .parse::<toml::Table>()
-        .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
-    let title = project
-        .get("game")
-        .and_then(|game| {
-            ["title", "name"].into_iter().find_map(|key| {
-                game.get(key)?
-                    .as_str()
-                    .map(str::trim)
-                    .filter(|title| !title.is_empty())
-            })
-        })
-        .unwrap_or("relift");
-    let html = include_str!("../../runtime/host/wasm/index.html").replacen(
-        r#"<p id="game-title">relift</p>"#,
-        &format!(r#"<p id="game-title">{}</p>"#, html_text(title)),
-        1,
-    );
-    relift_cache::write_if_changed(&viewer, html.as_bytes())?;
-    Ok(())
-}
-
-fn html_text(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -199,35 +166,6 @@ mod tests {
     impl Drop for Scratch {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-
-    #[test]
-    fn staged_wasm_viewer_treats_project_title_as_text() {
-        let root = Scratch(
-            std::env::temp_dir().join(format!("relift-wasm-viewer-{}", std::process::id())),
-        );
-        fs::create_dir(&root.0).unwrap();
-        let (before, after) = include_str!("../../runtime/host/wasm/index.html")
-            .split_once(r#"<p id="game-title">relift</p>"#)
-            .unwrap();
-        for (project, title) in [
-            (
-                "[game]\ntitle = '  </p><script>test</script> & café  '\nname = 'fallback'\n",
-                "&lt;/p&gt;&lt;script&gt;test&lt;/script&gt; &amp; café",
-            ),
-            ("[game]\ntitle = '  '\nname = '  A & B  '\n", "A &amp; B"),
-            ("[game]\ntitle = 42\nname = ' '\n", "relift"),
-            ("", "relift"),
-        ] {
-            fs::write(root.0.join(crate::projectfile::FILE), project).unwrap();
-            stage_wasm_viewer(&root.0).unwrap();
-            let actual = fs::read(root.0.join("index.html")).unwrap();
-            let expected = format!("{before}<p id=\"game-title\">{title}</p>{after}");
-            assert!(
-                actual == expected.as_bytes(),
-                "viewer changed for {project:?}"
-            );
         }
     }
 
