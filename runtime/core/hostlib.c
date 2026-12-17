@@ -6,6 +6,7 @@
 #include "core.h"
 #include "driver_cache.h"
 #include "gpu_driver.h"
+#include "vkacct.h"
 
 #include <relift/settings.h>
 
@@ -240,7 +241,7 @@ static void *custom_gipa(void)
 }
 #endif
 
-void *rl_hostlib_vulkan_gipa(void)
+static void *real_vulkan_gipa(void)
 {
     /* Before any instance: a game links the loader (RL_VULKAN_LINKED) and never opens it here, and the driver reads
      * these variables when the instance loads it. */
@@ -266,6 +267,10 @@ void *rl_hostlib_vulkan_gipa(void)
     }
     return rl_hostlib_sym(lib, "vkGetInstanceProcAddr");
 }
+
+/* Every Vulkan entry point relift calls, on every host (the linked loader too), comes from here: dev builds hand out
+ * the object accounting's wrapper (vkacct.h), which counts creations by call site on every device. */
+void *rl_hostlib_vulkan_gipa(void) { return rl_vkacct_wrap_gipa(real_vulkan_gipa()); }
 
 #if defined(__ANDROID__)
 #include <vulkan/vulkan.h>

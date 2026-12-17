@@ -14,6 +14,9 @@
 #include "framegen.h"
 #include "png.h"
 #include "present.h"
+#include "vkacct.h"
+
+#include <relift/perf.h>
 #include "lowlat.h"
 
 #include <relift/frame.h>
@@ -1287,6 +1290,8 @@ static void count_present(rl_present *p, uint64_t took_ns)
     s->max_work_ns = took_ns > s->max_work_ns ? took_ns : s->max_work_ns;
     rl_present_stats copy = *s;
     pthread_mutex_unlock(&p->lock);
+    rl_vkacct_present();
+    rl_perf_present();
     p->last_present_ns = now;
     if (!p->last_log_ns)
         p->last_log_ns = now;
