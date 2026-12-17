@@ -1309,8 +1309,9 @@ RL_RUNTIME_API void rl_set_mem_base(uint8_t *base);
  */
 RL_RUNTIME_API FILE *rl_file_save_begin(const char *path, char *tmp, size_t n);
 /**
- * @brief Ends a replacement: with ok, syncs and closes f and renames tmp over path; otherwise, or when any of that
- * fails, removes tmp and leaves path as it was. True when path now holds the new file.
+ * @brief Ends a replacement: with ok, syncs and closes f and renames tmp over path; otherwise, or if replacement
+ * fails, removes tmp and leaves path as it was. A false return after replacement means the new file is visible
+ * but its directory entry could not be synced.
  */
 RL_RUNTIME_API bool rl_file_save_end(FILE *f, const char *tmp, const char *path, bool ok);
 /** @brief Like rl_file_save_end, but discards an identical temporary without syncing or replacing the old file. */
