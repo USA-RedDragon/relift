@@ -887,6 +887,29 @@ writable and executable memory and no `dlopen`, so it works on every host.
   reloads the live ones at the entry, and a return pays a table lookup; the
   numbers are in `.work/stack-switch/NOTES.md`.
 
+## 5.6 Merged call regions
+
+The normal Switch hot emitter merges a root of at most 24 instructions
+with eligible callees of at most 48, up to two call edges deep and 72
+instructions in total. Other emitter users can select this via
+`Options::regions`. All functions retain standalone dispatch entries; regions
+that would split into pieces fall back to normal emission.
+
+Inside a region, a direct call can jump to a local copy without spilling
+registers. A computed call or tail jump can do the same only when its
+slot guess matches the actual target and the usual lookup condition
+allows it. A miss still takes the ordinary dispatch path. A copied
+linked return checks the actual return address and, on mismatch, stores
+the context and calls the usual `elsewhere` handler with the original
+call site. Copy keys only name C labels: sync and preemption continue to
+use original guest addresses and exits.
+
+Trampoline, enter-anywhere, entry-guarded, hooked and alternative code
+keep their existing emission. Bodies with landing pads, additional
+entries, table jumps, failed instructions, floating point, intrinsics,
+guards that leave the function, or sync points are not copied. The emit store keys a root on the
+original code and guesses of all its copies, including nested copies.
+
 ## 6. Missed code
 
 `int rl_dispatch_miss(rl_ctx *c, uint8_t *mem)` has the lifted signature

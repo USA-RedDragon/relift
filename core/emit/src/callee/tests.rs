@@ -147,6 +147,7 @@ fn targets(fns: &[Function<'_>], overrides: &[u64]) -> BTreeMap<u64, Target> {
                 declare: true,
                 keeps: 0,
                 leaf: false,
+                merge: false,
             };
             (f.entry, target)
         })
@@ -161,6 +162,7 @@ fn targets(fns: &[Function<'_>], overrides: &[u64]) -> BTreeMap<u64, Target> {
                 declare: true,
                 keeps: 0,
                 leaf: false,
+                merge: false,
             },
         );
     }

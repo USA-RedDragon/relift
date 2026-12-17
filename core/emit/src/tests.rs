@@ -121,9 +121,270 @@ fn a_region_preserves_private_abi_calls_at_root_and_nested_sites() {
             assert!(!middle_c.contains(&label), "{middle_c}");
         }
         if private == 0x300 {
-            assert!(root_c.contains("F_200(c, mem)"), "{root_c}");
+            assert!(
+                root_c.contains(&format!("L_{:x}: {{", alt_key(0x200, 1))),
+                "{root_c}"
+            );
+            assert!(root_c.contains(private_stmt), "{root_c}");
         }
     }
+}
+
+#[test]
+fn a_region_spends_its_budget_on_direct_children_before_grandchildren() {
+    // The root and both of its children fit. The first child's 43-instruction
+    // callee would exhaust the budget if we expanded it before the sibling.
+    let root = lift_all(
+        &[branch(0x02, 0, 64), branch(0x02, 0, 191), word(0x03, 0, 0)],
+        0x100,
+    );
+    let middle = lift_all(&[branch(0x02, 0, 64), word(0x03, 0, 0)], 0x200);
+    let mut big = [word(0x00, 0, 0); 43];
+    big[42] = word(0x03, 0, 0);
+    let grandchild = lift_all(&big, 0x300);
+    let mut sibling = [word(0x00, 0, 0); 25];
+    sibling[24] = word(0x03, 0, 0);
+    let sibling = lift_all(&sibling, 0x400);
+    let fns = [
+        function(0x100, &root),
+        function(0x200, &middle),
+        function(0x300, &grandchild),
+        function(0x400, &sibling),
+    ];
+    let c = emit_direct_regions(&Toy, &fns, &[], &Options::default());
+    let root = shard(&c)
+        .split("RL_TEXT RL_LIFTED(F_200)\n{")
+        .next()
+        .unwrap();
+    assert!(
+        root.contains(&format!("L_{:x}: {{", alt_key(0x400, 2))),
+        "{root}"
+    );
+    assert!(root.contains("F_300(c, mem)"), "{root}");
+}
+
+#[test]
+fn a_linked_region_checks_the_actual_return_against_the_callers_resume() {
+    let root = lift_all(&[branch(0x02, 0, 64), word(0x03, 0, 0)], 0x100);
+    let member = lift_all(&[word(0x03, 0, 0)], 0x200);
+    let fns = [function(0x100, &root), function(0x200, &member)];
+    let out = emit_direct_regions(&LINKED, &fns, &[], &Options::default());
+    let s = shard(&out);
+    let (_, copied) = s
+        .split_once(&format!("L_{:x}: {{", alt_key(0x200, 1)))
+        .expect("local return-link copy");
+    let copied = copied.split("\n}\n").next().unwrap();
+    assert!(copied.contains("!= UINT64_C(0x104)"), "{copied}");
+    assert!(
+        copied.contains("rl_ret_elsewhere(c, ") && copied.contains(", UINT64_C(0x100))"),
+        "{copied}"
+    );
+    assert!(copied.contains("goto L_104;"), "{copied}");
+}
+
+#[test]
+fn a_clocked_region_preserves_ticks_and_guest_sync_addresses() {
+    use relift_ir::{Inst, Op};
+    let mut root = lift_all(&[branch(0x02, 0, 64), word(0x03, 0, 0)], 0x100);
+    root[0].1.insts.push(Inst {
+        op: Op::Sync,
+        width: None,
+    });
+    let mut member = lift_all(&[word(0x03, 0, 0)], 0x200);
+    member[0].1.insts.push(Inst {
+        op: Op::Tick(7),
+        width: None,
+    });
+    let fns = [function(0x100, &root), function(0x200, &member)];
+    let out = emit_direct_regions(&CLOCKED, &fns, &[], &Options::default());
+    let s = shard(&out);
+    assert!(s.contains(&format!("L_{:x}: {{", alt_key(0x200, 1))), "{s}");
+    assert!(s.contains("budget -= INT64_C(7)"), "{s}");
+    assert!(s.contains("rl_sync(c, mem, UINT64_C(0x200))"), "{s}");
+    assert!(
+        !s.contains(&format!("UINT64_C({:#x})", alt_key(0x200, 1))),
+        "{s}"
+    );
+}
+
+#[test]
+fn a_clocked_region_resets_frontend_clock_locals_at_guest_call_boundaries() {
+    use relift_ir::{Inst, Op};
+    let root = lift_all(&[branch(0x02, 0, 64), word(0x03, 0, 0)], 0x100);
+    let mut member = lift_all(&[word(0x03, 0, 0)], 0x200);
+    member[0].1.insts.push(Inst {
+        op: Op::Tick(7),
+        width: None,
+    });
+    let fns = [function(0x100, &root), function(0x200, &member)];
+    let out = emit_direct_regions(&CLOCKED, &fns, &[], &Options::default());
+    let s = shard(&out);
+    let copied = alt_key(0x200, 1);
+    assert!(
+        s.contains(&format!("toy_clock_latch = 0; goto L_{copied:x};")),
+        "{s}"
+    );
+    assert!(s.contains("toy_clock_latch = 0; goto L_104;"), "{s}");
+}
+
+#[test]
+fn a_region_preserves_the_original_loops_preemption_and_fences() {
+    let root = lift_all(&[branch(0x02, 0, 64), word(0x03, 0, 0)], 0x100);
+    let member = lift_all(
+        &[branch(0x02, 0, 64), branch(0x07, 1, -1), word(0x03, 0, 0)],
+        0x200,
+    );
+    let leaf = lift_all(&[word(0x03, 0, 0)], 0x300);
+    let fns = [
+        function(0x100, &root),
+        function(0x200, &member),
+        function(0x300, &leaf),
+    ];
+    let out = emit_direct_regions(&PREEMPT, &fns, &[], &Options::default());
+    let s = shard(&out);
+    let at = |pc| {
+        s.split_once(&format!("L_{pc:x}: {{"))
+            .unwrap()
+            .1
+            .split("\n}\n")
+            .next()
+            .unwrap()
+    };
+    let back = at(alt_key(0x204, 1));
+    assert!(
+        back.contains("rl_time_spent") && back.contains("RL_LOOP_FENCE()"),
+        "{back}"
+    );
+    let ret = at(alt_key(0x208, 1));
+    assert!(
+        !ret.contains("rl_time_spent") && !ret.contains("RL_LOOP_FENCE()"),
+        "{ret}"
+    );
+}
+
+#[test]
+fn a_guessed_region_call_checks_its_guard_and_keeps_indirect_fallback() {
+    let caller = lift_all(&[word(0x0c, 2, 0), word(0x03, 0, 0)], 0x100);
+    let member = lift_all(&[word(0x04, 2, 7), word(0x03, 0, 0)], 0x200);
+    let mut fns = [function(0x100, &caller), function(0x200, &member)];
+    fns[0].guesses.insert(0x100, 0x200);
+    let opts = Options {
+        guess_ranges: vec![GuessRange {
+            lo: 0x200,
+            hi: 0x208,
+            cond: "!hooked".into(),
+        }],
+        ..Options::default()
+    };
+    let out = emit_direct_regions(&Toy, &fns, &[], &opts);
+    let s = shard(&out);
+    assert!(
+        s.contains(&format!(
+            "== UINT64_C(0x200) && !hooked) {{ goto L_{:x}; }}",
+            alt_key(0x200, 1)
+        )),
+        "{s}"
+    );
+    assert!(s.contains("rc = rl_indirect(c, "), "{s}");
+}
+
+#[test]
+fn a_guessed_tail_from_a_copy_keeps_the_callers_continuation_on_fallback() {
+    let caller = lift_all(&[branch(0x02, 0, 64), word(0x03, 0, 0)], 0x100);
+    let member = lift_all(&[word(0x06, 2, 0)], 0x200);
+    let leaf = lift_all(&[word(0x03, 0, 0)], 0x300);
+    let mut fns = [
+        function(0x100, &caller),
+        function(0x200, &member),
+        function(0x300, &leaf),
+    ];
+    fns[1].guesses.insert(0x200, 0x300);
+    let opts = Options {
+        guess_ranges: vec![GuessRange {
+            lo: 0x300,
+            hi: 0x304,
+            cond: "!hooked".into(),
+        }],
+        ..Options::default()
+    };
+    let out = emit_direct_regions(&LINKED, &fns, &[], &opts);
+    let s = shard(&out);
+    let (_, copied) = s
+        .split_once(&format!("L_{:x}: {{", alt_key(0x200, 1)))
+        .expect("copied indirect tail");
+    let copied = copied.split("\n}\n").next().unwrap();
+    assert!(
+        copied.contains(&format!(
+            "&& !hooked) {{ goto L_{:x}; }}",
+            alt_key(0x300, 2)
+        )),
+        "{copied}"
+    );
+    assert!(
+        copied.contains("rl_jump_find(c, ") && copied.contains("c->pend.pc = UINT64_C(0x200)"),
+        "{copied}"
+    );
+    assert!(
+        copied.contains("rl_ret_elsewhere(c, rc, UINT64_C(0x100))")
+            && copied.contains("goto L_104;"),
+        "{copied}"
+    );
+}
+
+#[test]
+fn a_copied_guard_reports_its_guest_pc_and_resumes_in_the_same_copy() {
+    let root = lift_all(&[branch(0x02, 0, 64), word(0x03, 0, 0)], 0x100);
+    let mut b = relift_ir::Builder::new(Toy.regs(), Width::W64, 0x200);
+    let x = b.get(Reg(1));
+    let z = b.konst(Width::W64, 0);
+    let ne = b.cmp(relift_ir::CmpOp::Ne, x, z);
+    b.guard(ne, 7);
+    let mut member = lift_all(&[word(0x00, 0, 0), word(0x03, 0, 0)], 0x200);
+    member[0].1 = b.jump(4, 0x204);
+    let fns = [function(0x100, &root), function(0x200, &member)];
+    let c = emit_direct_regions(&Toy, &fns, &[], &Options::default());
+    let s = shard(&c);
+    let copied = s
+        .split_once(&format!("L_{:x}: {{", alt_key(0x200, 1)))
+        .expect("copied guard")
+        .1;
+    let copied = copied.split("\n}\n").next().unwrap();
+    assert!(
+        copied.contains("toy_slow(c, mem, UINT64_C(0x200), 0x0u)"),
+        "{copied}"
+    );
+    assert!(
+        copied.contains(&format!("goto L_{:x};", alt_key(0x204, 1))),
+        "{copied}"
+    );
+}
+
+#[test]
+fn a_copied_external_tail_stores_registers_even_if_its_pc_is_in_the_root() {
+    let mut root = lift_all(&[branch(0x01, 0, 64)], 0x100);
+    root.extend(lift_all(&[word(0x04, 2, 0), word(0x03, 0, 0)], 0x110));
+    let member = lift_all(&[word(0x04, 2, 9), branch(0x01, 0, -61)], 0x200);
+    let fns = [function(0x100, &root), function(0x200, &member)];
+    let hook = Override {
+        entry: 0x110,
+        host_fn: "external".into(),
+        may_unwind: false,
+        resume_point: false,
+        declare: true,
+        lifted_code: false,
+    };
+    let c = emit_direct_regions(&Toy, &fns, &[hook], &Options::default());
+    let s = shard(&c);
+    let copied = s
+        .split_once(&format!("L_{:x}: {{", alt_key(0x200, 1)))
+        .expect("copied external tail")
+        .1;
+    let copied = copied.split("\nRL_TEXT RL_LIFTED(F_200)").next().unwrap();
+    assert!(copied.contains("r2 = UINT64_C(0x9)"), "{copied}");
+    assert!(
+        copied.contains("c->x[2] = r2;") && copied.contains("RL_MUSTTAIL return external(c, mem);"),
+        "{copied}"
+    );
 }
 
 fn function(entry: u64, blocks: &[(u64, Block)]) -> Function<'_> {
@@ -307,6 +568,8 @@ struct Toyx {
     clock: bool,
     link: bool,
     private_call: Option<u64>,
+    /// Whether this frontend keeps an instruction budget.
+    budget: bool,
     /// The return check has a host depth condition.
     deep: bool,
 }
@@ -315,6 +578,7 @@ struct Toyx {
 const PREEMPT: Toyx = Toyx {
     clock: true,
     link: false,
+    budget: false,
     deep: false,
     private_call: None,
 };
@@ -323,6 +587,7 @@ const PREEMPT: Toyx = Toyx {
 const LINKED: Toyx = Toyx {
     clock: false,
     link: true,
+    budget: false,
     deep: false,
     private_call: None,
 };
@@ -331,13 +596,28 @@ const LINKED: Toyx = Toyx {
 const HOSTED: Toyx = Toyx {
     clock: false,
     link: true,
+    budget: false,
     deep: true,
     private_call: None,
+};
+
+const CLOCKED: Toyx = Toyx {
+    budget: true,
+    ..PREEMPT
 };
 
 impl Frontend for Toyx {
     fn call_statement(&self, target: u64) -> Option<String> {
         (self.private_call == Some(target)).then(|| "    rc = toy_private_call(c, mem);".into())
+    }
+    fn clock(&self) -> Option<&'static str> {
+        self.budget.then_some("c->clk")
+    }
+    fn clock_locals(&self) -> Option<(&'static str, &'static str)> {
+        self.budget.then_some((
+            "int toy_clock_latch = 0; (void)toy_clock_latch;",
+            "toy_clock_latch = 0;",
+        ))
     }
     fn granule(&self) -> u64 {
         Toy.granule()
@@ -451,14 +731,20 @@ fn loops_with_work_computed_jumps_and_calls_back_are_preemption_points() {
 }
 
 #[test]
-fn a_spin_wait_keeps_its_preemption_check_with_direct_regions_requested() {
-    let root = lift_all(&[branch(0x02, 0, 64), word(0x03, 0, 0)], 0x100);
+fn a_spin_wait_keeps_preemption_on_every_copied_back_edge() {
+    let root = lift_all(
+        &[branch(0x02, 0, 64), branch(0x02, 0, 63), word(0x03, 0, 0)],
+        0x100,
+    );
     let spin = lift_all(
         &[
             word(0x0a, 2, 1),    // 0x200 ld r2, [r1]
             word(0x0d, 2, 0),    // 0x204 cmpz r2
             branch(0x0e, 0, -2), // 0x208 bz 0x200
-            word(0x03, 0, 0),    // 0x20c ret
+            word(0x0a, 2, 4),    // 0x20c ld r2, [r4]
+            word(0x0d, 2, 0),    // 0x210 cmpz r2
+            branch(0x0e, 0, -2), // 0x214 bz 0x20c
+            word(0x03, 0, 0),    // 0x218 ret
         ],
         0x200,
     );
@@ -469,12 +755,43 @@ fn a_spin_wait_keeps_its_preemption_check_with_direct_regions_requested() {
         .unwrap();
     let (root_c, spin_c) = functions.split_once("RL_TEXT RL_LIFTED(F_200)\n{").unwrap();
     let check = "    if (RL_UNLIKELY(rl_time_spent(&c->time)))\n        rl_preempt(c);\n    RL_LOOP_FENCE();";
-    assert!(spin_c.contains(&format!("L_208: {{\n{check}")), "{spin_c}");
-    assert!(
-        !root_c.contains(&format!("L_{:x}:", alt_key(0x200, 1))),
-        "{root_c}"
-    );
-    assert!(root_c.contains("F_200(c, mem)"), "{root_c}");
+    for (edge, to) in [(0x208, 0x200), (0x214, 0x20c)] {
+        assert!(
+            spin_c.contains(&format!("L_{edge:x}: {{\n{check}")),
+            "{spin_c}"
+        );
+        for copy in [1, 2] {
+            let edge = alt_key(edge, copy);
+            let to = alt_key(to, copy);
+            let (_, body) = root_c
+                .split_once(&format!("L_{edge:x}: {{\n"))
+                .unwrap_or_else(|| panic!("missing copied back edge {edge:x}:\n{root_c}"));
+            let body = body.split_once("\n}\n").unwrap().0;
+            assert!(body.starts_with(check), "{body}");
+            assert!(body.contains(&format!("goto L_{to:x};")), "{body}");
+        }
+    }
+    assert_eq!(root_c.matches("RL_LOOP_FENCE();").count(), 4, "{root_c}");
+}
+
+#[test]
+fn a_preempting_linked_frontend_gets_regions_when_enabled() {
+    let fe = Toyx {
+        link: true,
+        ..PREEMPT
+    };
+    let root = lift_all(&[branch(0x02, 0, 64), word(0x03, 0, 0)], 0x100);
+    let member = lift_all(&[word(0x04, 2, 7), word(0x03, 0, 0)], 0x200);
+    let fns = [function(0x100, &root), function(0x200, &member)];
+    let plain = emit(&fe, &fns, &[], &Options::default());
+    let enabled = Options {
+        regions: true,
+        ..Options::default()
+    };
+    let with = emit(&fe, &fns, &[], &enabled);
+    let label = format!("L_{:x}: {{", alt_key(0x200, 1));
+    assert!(!shard(&plain).contains(&label));
+    assert!(shard(&with).contains(&label), "{}", shard(&with));
 }
 
 #[test]
@@ -652,6 +969,7 @@ fn shards_declare_their_foreign_callees() {
             piece_syms: true,
             guess_ranges: Vec::new(),
             guess_decl: String::new(),
+            regions: false,
             trampoline: false,
             preempt_resume: false,
             count_insns: false,
@@ -1197,6 +1515,7 @@ fn emit_with_reports_the_functions_done_after_each_shard() {
         piece_syms: true,
         guess_ranges: Vec::new(),
         guess_decl: String::new(),
+        regions: false,
         trampoline: false,
         preempt_resume: false,
         count_insns: false,
@@ -1873,6 +2192,77 @@ fn emit_with_store_opts(
         files.push(f)
     });
     files
+}
+
+#[test]
+fn a_streamed_region_matches_the_buffered_region_across_shards() {
+    let root = lift_all(&[branch(0x02, 0, 64), word(0x03, 0, 0)], 0x100);
+    let member = lift_all(&[word(0x04, 2, 7), word(0x03, 0, 0)], 0x200);
+    let fns = [function(0x100, &root), function(0x200, &member)];
+    let opts = Options {
+        regions: true,
+        window: 0x100,
+        ..Options::default()
+    };
+    let buffered = emit_direct_regions(&Toy, &fns, &[], &opts).files;
+    assert!(
+        buffered[1]
+            .text
+            .contains(&format!("L_{:x}: {{", alt_key(0x200, 1)))
+    );
+    assert_eq!(
+        emit_with_store_opts(&fns, &[], &Mem::default(), &opts),
+        buffered
+    );
+}
+
+#[test]
+fn the_emit_store_invalidates_callers_of_changed_copies_only() {
+    let root = lift_all(&[branch(0x02, 0, 64), word(0x03, 0, 0)], 0x100);
+    let middle = lift_all(&[branch(0x02, 0, 64), word(0x03, 0, 0)], 0x200);
+    let leaf = lift_all(&[word(0x04, 2, 7), word(0x03, 0, 0)], 0x300);
+    let changed_leaf = lift_all(&[word(0x04, 2, 8), word(0x03, 0, 0)], 0x300);
+    let unrelated = lift_all(&[word(0x03, 0, 0)], 0x400);
+    let funcs = |a| {
+        [
+            function(0x100, &root),
+            function(0x200, &middle),
+            function(0x300, a),
+            function(0x400, &unrelated),
+        ]
+    };
+    let opts = Options {
+        regions: true,
+        window: 0x100,
+        ..Options::default()
+    };
+    let store = Mem::default();
+    let fns = funcs(&leaf);
+    let first = emit_with_store_opts(&fns, &[], &store, &opts);
+    assert_eq!(emit_with_store_opts(&fns, &[], &store, &opts), first);
+    assert!(store.reused.lock().unwrap().iter().all(|r| r.1));
+    let changed = funcs(&changed_leaf);
+    let after = emit_with_store_opts(&changed, &[], &store, &opts);
+    assert_eq!(
+        *store.reused.lock().unwrap(),
+        [
+            (0x100, false),
+            (0x200, false),
+            (0x300, false),
+            (0x400, true)
+        ]
+    );
+    assert_ne!(first[1].text, after[1].text);
+    assert_eq!(after, emit_direct_regions(&Toy, &changed, &[], &opts).files);
+    let plain = Options {
+        regions: false,
+        ..opts.clone()
+    };
+    assert_eq!(
+        emit_with_store_opts(&changed, &[], &store, &plain),
+        emit(&Toy, &changed, &[], &plain).files
+    );
+    assert!(!store.reused.lock().unwrap()[0].1);
 }
 
 #[test]
