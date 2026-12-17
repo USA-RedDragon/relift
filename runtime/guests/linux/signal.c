@@ -101,9 +101,11 @@ static bool default_ignores(int sig);
 
 static int next_pending(void)
 {
-    uint64_t mask = lx_cur()->blocked & ~unblockable();
+    /* No call or yield in this scan can rebind the current host thread. */
+    lx_thread *t = lx_cur();
+    uint64_t mask = t->blocked & ~unblockable();
     for (int s = 1; s <= L_NSIG; s++)
-        if (__atomic_load_n(&lx_cur()->pending[s].queued, __ATOMIC_ACQUIRE) && !(mask & bit(s)))
+        if (__atomic_load_n(&t->pending[s].queued, __ATOMIC_ACQUIRE) && !(mask & bit(s)))
             return s;
     return 0;
 }
@@ -116,18 +118,22 @@ static bool does_something(int sig)
 
 bool lx_signal_ready(void)
 {
-    uint64_t mask = lx_cur()->blocked & ~unblockable();
+    /* No call or yield in this scan can rebind the current host thread. */
+    lx_thread *t = lx_cur();
+    uint64_t mask = t->blocked & ~unblockable();
     for (int s = 1; s <= L_NSIG; s++)
-        if (__atomic_load_n(&lx_cur()->pending[s].queued, __ATOMIC_ACQUIRE) && !(mask & bit(s)) && does_something(s))
+        if (__atomic_load_n(&t->pending[s].queued, __ATOMIC_ACQUIRE) && !(mask & bit(s)) && does_something(s))
             return true;
     return false;
 }
 
 int lx_signal_peek(uint64_t *flags)
 {
-    uint64_t mask = lx_cur()->blocked & ~unblockable();
+    /* No call or yield in this scan can rebind the current host thread. */
+    lx_thread *t = lx_cur();
+    uint64_t mask = t->blocked & ~unblockable();
     for (int s = 1; s <= L_NSIG; s++)
-        if (__atomic_load_n(&lx_cur()->pending[s].queued, __ATOMIC_ACQUIRE) && !(mask & bit(s))) {
+        if (__atomic_load_n(&t->pending[s].queued, __ATOMIC_ACQUIRE) && !(mask & bit(s))) {
             if (!does_something(s))
                 continue;
             if (lx.sig[s].handler == L_SIG_DFL)
