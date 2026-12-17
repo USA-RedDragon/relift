@@ -185,7 +185,10 @@ typedef struct ps1_cdrom {
     bool seek_plain;
     uint8_t second;
     uint8_t second_bytes[8];
+    bool shell_open;
+    uint16_t scex;
     bool have_header;
+    bool have_sector;
     uint8_t header[8];
     uint8_t sector[2][RL_PS1_SECTOR_SIZE];
     uint8_t newest;

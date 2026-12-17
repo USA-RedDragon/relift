@@ -293,6 +293,10 @@ RL_RUNTIME_API char rl_ps1_disc_region(rl_ps1_disc *d);
  * auto-increment is off for the CD-ROM, which DMA relies on).
  */
 RL_RUNTIME_API void rl_ps1_set_disc(rl_ps1 *m, rl_ps1_disc *disc);
+/** @brief Opens the lid: the motor stops, reading and playing end, GetStat shows the shell bit and commands that need a disc answer not ready until it is closed. */
+RL_RUNTIME_API void rl_ps1_cd_open_shell(rl_ps1 *m);
+/** @brief Closes the lid (on disc, or NULL for none): the motor spins up and GetStat shows the shell bit once more. Opens the lid first when it is closed. A swap is open_shell, then this. */
+RL_RUNTIME_API void rl_ps1_cd_close_shell(rl_ps1 *m, rl_ps1_disc *disc);
 
 /** @brief Calls trace for each MDEC word: kind 0 a command word taken, 1 a data word the CPU read, 2 a data word DMA1 read, with offset the words it is moved by in RAM (the re-ordering of colour macroblocks). */
 RL_RUNTIME_API void rl_ps1_set_mdec_trace(rl_ps1 *m, void (*trace)(void *user, uint32_t kind, uint32_t word, int32_t offset), void *user);

@@ -126,8 +126,10 @@ static void deliver(rl_ps1 *m)
     c->result_len = r->len;
     c->result_pos = 0;
     c->result_left = r->len;
-    if (r->type == 1)
+    if (r->type == 1) {
         c->int1_sector = r->sector;
+        c->have_sector = true;
+    }
     memmove(&c->queue[0], &c->queue[1], (size_t)(c->nqueue - 1) * sizeof c->queue[0]);
     c->nqueue--;
     irq_update(m);
@@ -168,7 +170,7 @@ static void stop_reading(rl_ps1 *m)
     m->cd.due[CD_SEEKED] = UINT64_MAX;
 }
 
-static bool has_disc(const rl_ps1 *m) { return m->cd.disc != NULL; }
+static bool has_disc(const rl_ps1 *m) { return m->cd.disc != NULL && !m->cd.shell_open; }
 
 /** @brief Starts the seek of a read (or of SeekL/SeekP when plain): the seek bit until it ends. */
 static void start_seek(rl_ps1 *m, bool plain, uint8_t after)
@@ -352,8 +354,8 @@ static void command(rl_ps1 *m)
         NEED(0);
         /* coverage: ps1/modes cd.int3 */
         respond_stat(m, 3);
-        if (has_disc(m))
-            c->stat &= (uint8_t)~STAT_SHELL;
+        /* the shell bit shows once after the lid was opened or closed */
+        c->stat &= (uint8_t)~STAT_SHELL;
         return;
     /* coverage: ps1/modes cd.cmd.02 */
     case 0x02:
@@ -597,6 +599,23 @@ static void command(rl_ps1 *m)
             respond(m, 3, VERSION, 4);
             return;
         }
+        /* coverage: ps1/modes cd.test.04 cd.test.05 cd.test.22 */
+        if (n == 1 && (p[0] == 0x04 || p[0] == 0x05)) {
+            if (p[0] == 0x04) {
+                c->scex = 0;
+                respond_stat(m, 3);
+            } else {
+                uint8_t b[3] = {stat(m), (uint8_t)(c->scex >> 8), (uint8_t)c->scex};
+                respond(m, 3, b, 3);
+            }
+            return;
+        }
+        if (n == 1 && p[0] == 0x22) {
+            char region = c->disc ? rl_ps1_disc_region(c->disc) : 0;
+            const char *name = region == 'I' ? "for Japan" : region == 'E' ? "for Europe" : "for U/C";
+            respond(m, 3, (const uint8_t *)name, (uint32_t)strlen(name));
+            return;
+        }
         error(m, ERR_PARAM);
         return;
     /* coverage: ps1/modes cd.cmd.1A */
@@ -676,7 +695,7 @@ void ps1_cd_getid(rl_ps1 *m)
             b[5] = 'C';
             b[6] = 'E';
             b[7] = (uint8_t)region;
-            c->second = 2;
+            c->second = 0x80 | 2;
         } else {
             b[0] = 0x0A;
             b[1] = 0x80;
@@ -845,6 +864,43 @@ void ps1_cdrom_reset(rl_ps1 *m)
     ps1_cdaudio_reset(&c->audio);
 }
 
+void rl_ps1_cd_open_shell(rl_ps1 *m)
+{
+    ps1_cdrom *c = &m->cd;
+    stop_reading(m);
+    ps1_cdaudio_reset(&c->audio);
+    c->shell_open = true;
+    c->disc = NULL;
+    c->scex = 0;
+    c->due[CD_SECOND] = UINT64_MAX;
+    c->second = 0;
+    c->nqueue = 0;
+    c->hintsts &= (uint8_t)~7u;
+    c->result_left = 0;
+    irq_update(m);
+    c->data_len = 0;
+    c->data_pos = 0;
+    c->have_sector = false;
+    c->have_header = false;
+    c->target_set = false;
+    c->pos = 0;
+    c->head = 0;
+    c->stat = STAT_SHELL;
+    at(m, RL_PS1_CD_ACTIONS, 0);
+}
+
+void rl_ps1_cd_close_shell(rl_ps1 *m, rl_ps1_disc *disc)
+{
+    ps1_cdrom *c = &m->cd;
+    if (!c->shell_open)
+        rl_ps1_cd_open_shell(m);
+    c->disc = disc;
+    c->shell_open = false;
+    c->stat |= STAT_SHELL;
+    if (disc)
+        c->stat |= STAT_MOTOR;
+}
+
 void rl_ps1_set_disc(rl_ps1 *m, rl_ps1_disc *disc)
 {
     m->cd.disc = disc;
@@ -911,7 +967,7 @@ void ps1_cdrom_write(rl_ps1 *m, uint32_t paddr, uint8_t v)
         return;
     case 0x3:
         if (v & 0x80u) {
-            if (!c->data_len || c->data_pos >= c->data_len)
+            if (c->have_sector && (!c->data_len || c->data_pos >= c->data_len))
                 /* coverage: ps1/registers 0x1F801803.0 */
                 load_data(m);
         } else {
