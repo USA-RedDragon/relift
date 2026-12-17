@@ -80,6 +80,59 @@ TEST(gx_full_tiles_match_filtered_rows_including_partial_height)
     }
 }
 
+TEST(gx_rgba6_rgb565_texels_match_full_precision_taps)
+{
+    static const unsigned widths[] = { 4, 8, 12, 24, 60, 64, 248, 640 };
+    static const unsigned heights[] = { 1, 3, 4, 5 };
+    static const uint32_t taps[][3] = { {0, 64, 0}, {6, 52, 6}, {10, 18, 16}, {64, 0, 0}, {0, 0, 64}, {0, 0, 0} };
+    uint8_t words[1 + 7 * 640 * 4];
+    uint8_t actual[2 + 2 * (640 * 8 + 9)];
+    uint8_t expected[sizeof actual];
+    uint32_t rng = 0x5a409c23u;
+    for (unsigned wi = 0; wi < sizeof widths / sizeof widths[0]; wi++) {
+        unsigned width = widths[wi];
+        for (unsigned hi = 0; hi < sizeof heights / sizeof heights[0]; hi++) {
+            unsigned height = heights[hi];
+            for (unsigned edge = 0; edge < 4; edge++) {
+                unsigned top = edge & 1, rows = top + height + (edge >> 1);
+                for (unsigned i = 0; i < rows * width; i++) {
+                    rng = rng * 1664525u + 1013904223u;
+                    memcpy(words + 1 + 4 * i, &rng, 4);
+                }
+                for (unsigned fi = 0; fi < sizeof taps / sizeof taps[0]; fi++) {
+                    rlfl_copy c = { .format = 4, .pixel_format = 1, .dest = 1, .stride = width * 8 + 9,
+                                    .filter = { taps[fi][0], taps[fi][1], taps[fi][2] } };
+                    gx_source s = { words + 1, width, height, top, edge >> 1, &c };
+                    memset(actual, 0xcd, sizeof actual);
+                    memset(expected, 0xcd, sizeof expected);
+                    gx_texture_copy((gx_memory){ actual, sizeof actual, NULL, NULL, 0 }, &s);
+                    for (unsigned y = 0; y < (height + 3) / 4 * 4; y++) {
+                        for (unsigned x = 0; x < width; x++) {
+                            uint32_t sum[3] = { 0 };
+                            for (int tap = 0; tap < 3; tap++) {
+                                int sy = (int)(y + top) + tap - 1;
+                                sy = sy < 0 ? 0 : sy >= (int)rows ? (int)rows - 1 : sy;
+                                uint32_t w;
+                                memcpy(&w, words + 1 + 4 * ((unsigned)sy * width + x), 4);
+                                for (unsigned k = 0; k < 3; k++) {
+                                    uint32_t component = (w >> (18 - 6 * k)) & 63;
+                                    sum[k] += taps[fi][tap] * (4 * component + component / 16);
+                                }
+                            }
+                            uint32_t packed = (sum[0] / 512) * 2048 + (sum[1] / 256) * 32 + sum[2] / 512;
+                            unsigned at = 1 + (y / 4) * c.stride + (x / 4) * 32 + (y % 4) * 8 + (x % 4) * 2;
+                            expected[at] = (uint8_t)(packed / 256);
+                            expected[at + 1] = (uint8_t)packed;
+                        }
+                    }
+                    for (unsigned i = 0; i < sizeof actual; i++)
+                        CHECK_EQ(actual[i], expected[i]);
+                }
+            }
+        }
+    }
+}
+
 TEST(gx_filter_row_matches_per_pixel_taps_and_preserves_center_alpha)
 {
     enum { width = 37 };
