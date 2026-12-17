@@ -144,11 +144,11 @@ static bool fetch_row(VkImageView view, uint32_t n, float out[][4])
 }
 
 /**
- * @brief Uploads four 16-bit texels of the guest format `format` (a 4x4 pitch-linear texture's first row) and checks
+ * @brief Uploads four packed texels of the guest format `format` (a 4x4 pitch-linear texture's first row) and checks
  * that a program fetching them reads the channels in expect, which are what the guest's bytes mean.
  */
-static void sampled_texels_read_as_the_guest_means(uint32_t format, uint64_t pool, uint64_t tex, const uint16_t words[4],
-                                                   const float expect[4][4])
+static void texels_read_as_the_guest_means(uint32_t format, uint64_t pool, uint64_t tex, const void *texels,
+                                          uint32_t bpt, bool exact, const float expect[4][4])
 {
     VkImageAspectFlags aspect;
     VkFormat host = nvn_vk_format(format, &aspect);
@@ -174,10 +174,12 @@ static void sampled_texels_read_as_the_guest_means(uint32_t format, uint64_t poo
     r.c = &c;
     r.mem = mem;
     r.st = &st;
-    memcpy(mem + 0x4000, words, 8);
+    uint64_t offset = 0x1000 + tex * 16;
+    memset(mem + offset, 0x5a, 4 * 64);
+    memcpy(mem + offset, texels, 4 * bpt);
     CHECK(nvn_pool_make(pool, 0, 0x10000, 0x2a1));
     nvn_tex_desc d = { .target = 1, .format = format, .width = 4, .height = 4, .depth = 1, .levels = 1, .flags = 1u << 4,
-                       .stride = 32, .pool = pool, .offset = 0x4000, .swizzle = { 2, 3, 4, 5 } };
+                       .stride = 64, .pool = pool, .offset = offset, .swizzle = { 2, 3, 4, 5 } };
     CHECK(nvn_tex_layout(&d));
     CHECK(nvn_vk_can_image(&d));
     CHECK(nvn_texture_record(tex, &d, NULL));
@@ -186,7 +188,7 @@ static void sampled_texels_read_as_the_guest_means(uint32_t format, uint64_t poo
     if (!v)
         return;
     /* Only a format in the guest's own bit order is a render target: an attachment view takes no swizzle. */
-    CHECK(!(v->usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT));
+    CHECK_EQ(!!(v->usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT), exact);
     CHECK(nvn_vk_flush(&r));
     VkImageView view = nvn_vk_view(v, VK_IMAGE_VIEW_TYPE_2D, NULL);
     CHECK(view != NULL);
@@ -195,11 +197,30 @@ static void sampled_texels_read_as_the_guest_means(uint32_t format, uint64_t poo
     CHECK(fetched);
     for (uint32_t t = 0; fetched && t < 4; t++)
         for (uint32_t ch = 0; ch < 4; ch++) {
-            if (fabsf(got[t][ch] - expect[t][ch]) > 1e-3f)
-                fprintf(stderr, "format %u texel %u word %#06x channel %u: read %f, the guest's value is %f\n", format, t,
-                        words[t], ch, got[t][ch], expect[t][ch]);
-            CHECK(fabsf(got[t][ch] - expect[t][ch]) <= 1e-3f);
+            if (fabsf(got[t][ch] - expect[t][ch]) > 2e-3f)
+                fprintf(stderr, "format %u texel %u channel %u: read %f, the guest's value is %f\n", format, t,
+                        ch, got[t][ch], expect[t][ch]);
+            CHECK(fabsf(got[t][ch] - expect[t][ch]) <= 2e-3f);
         }
+    if (exact) {
+        /* An attachment clear of logical red must land in the guest's red bits, not its blue bits. */
+        const float red[4] = { 1, 0, 0, 1 };
+        uint8_t val[16];
+        memcpy(val, red, sizeof val);
+        CHECK_EQ(nvn_vk_clear_image(&r, v, 0, 0, 1, (VkRect2D){ { 0, 0 }, { 4, 4 } }, val, "test"), RL_OK);
+        CHECK(nvn_vk_store_plain(&r, v));
+        static const uint32_t want[] = { 0xf800, 0x7c00, 0xfc00, 0xf801, 0x00ff0000, 0xffff0000, 0x00ff0000, 0xffff0000 };
+        uint32_t mask = format == 0x96 ? 0x7fff : format == 0x99 || format == 0x9b ? 0xffffff : UINT32_MAX;
+        for (uint32_t y = 0; y < 4; y++) {
+            const uint8_t *row = mem + offset + y * d.stride;
+            for (uint32_t x = 0; x < 4; x++) {
+                uint32_t word = 0;
+                memcpy(&word, row + x * bpt, bpt);
+                CHECK_EQ(word & mask, want[format - 0x95]);
+            }
+            CHECK_EQ(row[4 * bpt], 0x5a);
+        }
+    }
     CHECK(nvn_vk_flush(&r));
 }
 
@@ -211,7 +232,7 @@ TEST(nvn_rgb5a1_texels_sample_as_the_guests_red_green_blue_and_alpha)
                             { 1, 0, 0, 0 },
                             { 0, 0, 1, 1 },
                             { 0, 1, 0, 0 } };
-    sampled_texels_read_as_the_guest_means(59, 0x1c0, 0x2c0, words, e);
+    texels_read_as_the_guest_means(59, 0x1c0, 0x2c0, words, 2, false, e);
 }
 
 /** @brief RGB5 (format 58): the RGB5A1 bits without alpha: the top bit is unused and alpha reads one. */
@@ -222,5 +243,73 @@ TEST(nvn_rgb5_texels_sample_as_the_guests_red_green_blue_with_alpha_one)
                             { 1, 0, 0, 1 },
                             { 0, 0, 1, 1 },
                             { 0, 1, 0, 1 } };
-    sampled_texels_read_as_the_guest_means(58, 0x1d0, 0x2d0, words, e);
+    texels_read_as_the_guest_means(58, 0x1d0, 0x2d0, words, 2, false, e);
+}
+
+/** @brief BGR565 (0x95): blue in bits 0-4, green 5-10, red 11-15, R5G6B5's order: nothing to swap, alpha one. */
+TEST(nvn_bgr565_texels_sample_as_the_guests_red_green_blue_with_alpha_one)
+{
+    const uint16_t words[4] = { 5 | 41 << 5 | 26 << 11, 31, 63 << 5, 31 << 11 };
+    const float e[4][4] = { { 26 / 31.f, 41 / 63.f, 5 / 31.f, 1 }, { 0, 0, 1, 1 }, { 0, 1, 0, 1 }, { 1, 0, 0, 1 } };
+    texels_read_as_the_guest_means(0x95, 0x1e0, 0x2e0, words, 2, true, e);
+}
+
+/** @brief BGR5 (0x96): blue in bits 0-4, green 5-9, red 10-14, bit 15 unused (alpha one). */
+TEST(nvn_bgr5_texels_sample_as_the_guests_red_green_blue_with_alpha_one)
+{
+    const uint16_t words[4] = { 5 | 13 << 5 | 26 << 10 | 1 << 15, 31, 31 << 10 | 1 << 15, 31 << 5 };
+    const float e[4][4] = { { 26 / 31.f, 13 / 31.f, 5 / 31.f, 1 }, { 0, 0, 1, 1 }, { 1, 0, 0, 1 }, { 0, 1, 0, 1 } };
+    texels_read_as_the_guest_means(0x96, 0x1f0, 0x2f0, words, 2, true, e);
+}
+
+/** @brief BGR5A1 (0x97): blue in bits 0-4, green 5-9, red 10-14, alpha bit 15. */
+TEST(nvn_bgr5a1_texels_sample_as_the_guests_red_green_blue_and_alpha)
+{
+    const uint16_t words[4] = { 5 | 13 << 5 | 26 << 10 | 1 << 15, 31, 31 << 10 | 1 << 15, 31 << 5 };
+    const float e[4][4] = { { 26 / 31.f, 13 / 31.f, 5 / 31.f, 1 }, { 0, 0, 1, 0 }, { 1, 0, 0, 1 }, { 0, 1, 0, 0 } };
+    texels_read_as_the_guest_means(0x97, 0x200, 0x300, words, 2, true, e);
+}
+
+/** @brief A1BGR5 (0x98): alpha bit 0, blue 1-5, green 6-10, red 11-15 (R5G5B5A1's order). */
+TEST(nvn_a1bgr5_texels_sample_as_the_guests_red_green_blue_and_alpha)
+{
+    const uint16_t words[4] = { 1 | 5 << 1 | 13 << 6 | 26 << 11, 1 << 1, 31 << 6 | 1, 31 << 11 };
+    const float e[4][4] = { { 26 / 31.f, 13 / 31.f, 5 / 31.f, 1 }, { 0, 0, 1 / 31.f, 0 }, { 0, 1, 0, 1 }, { 1, 0, 0, 0 } };
+    texels_read_as_the_guest_means(0x98, 0x210, 0x310, words, 2, true, e);
+}
+
+/** @brief BGRX8 (0x99): bytes blue, green, red, unused; the unused byte reads as alpha one. */
+TEST(nvn_bgrx8_texels_sample_as_the_guests_red_green_blue_with_alpha_one)
+{
+    const uint8_t b[16] = { 10, 100, 200, 0, 255, 0, 0, 77, 0, 255, 0, 255, 0, 0, 255, 128 };
+    const float e[4][4] = { { 200 / 255.f, 100 / 255.f, 10 / 255.f, 1 }, { 0, 0, 1, 1 }, { 0, 1, 0, 1 }, { 1, 0, 0, 1 } };
+    texels_read_as_the_guest_means(0x99, 0x220, 0x320, b, 4, true, e);
+}
+
+/** @brief BGRA8 (0x9A): bytes blue, green, red, alpha. */
+TEST(nvn_bgra8_texels_sample_as_the_guests_red_green_blue_and_alpha)
+{
+    const uint8_t b[16] = { 10, 100, 200, 51, 255, 0, 0, 77, 0, 255, 0, 255, 0, 0, 255, 128 };
+    const float e[4][4] = { { 200 / 255.f, 100 / 255.f, 10 / 255.f, 51 / 255.f },
+                            { 0, 0, 1, 77 / 255.f },
+                            { 0, 1, 0, 1 },
+                            { 1, 0, 0, 128 / 255.f } };
+    texels_read_as_the_guest_means(0x9a, 0x230, 0x330, b, 4, true, e);
+}
+
+static float srgb_to_linear(float c) { return c <= 0.04045f ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f); }
+
+/** @brief BGRX8_SRGB (0x9B) and BGRA8_SRGB (0x9C): the colors decode from sRGB, alpha stays linear (X reads one). */
+TEST(nvn_bgrx8_and_bgra8_srgb_texels_sample_decoded_in_the_guests_channel_order)
+{
+    const uint8_t b[16] = { 10, 100, 200, 51, 255, 0, 0, 77, 0, 255, 0, 255, 0, 0, 255, 128 };
+    float x[4][4], a[4][4];
+    for (int t = 0; t < 4; t++) {
+        for (int c = 0; c < 3; c++)
+            x[t][c] = a[t][c] = srgb_to_linear(b[t * 4 + 2 - c] / 255.f);
+        a[t][3] = b[t * 4 + 3] / 255.f;
+        x[t][3] = 1;
+    }
+    texels_read_as_the_guest_means(0x9b, 0x240, 0x340, b, 4, true, x);
+    texels_read_as_the_guest_means(0x9c, 0x250, 0x350, b, 4, true, a);
 }

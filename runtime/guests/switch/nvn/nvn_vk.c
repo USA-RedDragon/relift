@@ -2469,6 +2469,15 @@ VkFormat nvn_vk_format(uint32_t f, VkImageAspectFlags *aspect)
     case 78: return VK_FORMAT_BC7_SRGB_BLOCK;
     case 79: return VK_FORMAT_BC6H_SFLOAT_BLOCK;
     case 80: return VK_FORMAT_BC6H_UFLOAT_BLOCK;
+    /* Guest BGR formats already match these host bit orders. */
+    case 0x95: return VK_FORMAT_R5G6B5_UNORM_PACK16;
+    case 0x96:
+    case 0x97: return VK_FORMAT_A1R5G5B5_UNORM_PACK16;
+    case 0x98: return VK_FORMAT_R5G5B5A1_UNORM_PACK16;
+    case 0x99:
+    case 0x9a: return VK_FORMAT_B8G8R8A8_UNORM;
+    case 0x9b:
+    case 0x9c: return VK_FORMAT_B8G8R8A8_SRGB;
     default:
         if (f >= 121 && f < 149) {
             static const VkFormat astc[] = {
@@ -11007,13 +11016,14 @@ VkFormat nvn_vk_view_format(const vimg *v, uint32_t format, VkImageAspectFlags *
 static void nvn_vk_view_swizzle(uint32_t format, const uint32_t swz[4], VkComponentSwizzle out[4])
 {
     bool swap_rb = format == 58 || format == 59;
+    bool alpha_one = format == 58 || format == 0x96 || format == 0x99 || format == 0x9b;
     for (uint32_t i = 0; i < 4; i++) {
-        if (!swap_rb && swz[i] > 5) {
+        if (!swap_rb && !alpha_one && swz[i] > 5) {
             out[i] = VK_COMPONENT_SWIZZLE_IDENTITY;
             continue;
         }
         uint32_t s = swz[i] <= 5 ? swz[i] : i + 2;
-        if (format == 58 && s == 5)
+        if (alpha_one && s == 5)
             s = 1;
         if (swap_rb && (s == 2 || s == 4))
             s = 6 - s;
