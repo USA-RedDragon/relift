@@ -20,7 +20,7 @@ impl Drop for Scratch {
     }
 }
 
-fn relift(dir: &Path, args: &[&str]) -> String {
+fn relift_output(dir: &Path, args: &[&str]) -> (bool, String) {
     let tool = option_env!("CARGO_BIN_EXE_relift")
         .or(option_env!("RELIFT_TEST_CLI"))
         .expect("relift CLI");
@@ -37,7 +37,12 @@ fn relift(dir: &Path, args: &[&str]) -> String {
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
-    assert!(out.status.success(), "{args:?}: {text}");
+    (out.status.success(), text)
+}
+
+fn relift(dir: &Path, args: &[&str]) -> String {
+    let (success, text) = relift_output(dir, args);
+    assert!(success, "{args:?}: {text}");
     text
 }
 
@@ -151,6 +156,31 @@ fn imports_mode2_cue_with_index_01_through_the_common_cli() {
     let scratch = Scratch::new("cue");
     relift_cache::write_if_changed(&scratch.0.join("track one.bin"), &raw(2, 2)).unwrap();
     relift_cache::write_if_changed(&scratch.0.join("sample.cue"), b"FILE \"track one.bin\" BINARY\r\n  TRACK 01 MODE2/2352\r\n    INDEX 00 00:00:00\r\n    INDEX 01 00:00:02\r\n").unwrap();
+    import_disc(&scratch, "sample.cue");
+}
+
+#[test]
+fn cue_import_names_missing_files_and_does_not_write_a_project() {
+    let scratch = Scratch::new("cue-files");
+    let data = scratch.0.join("data track.bin");
+    let audio = scratch.0.join("audio track.bin");
+    relift_cache::write_if_changed(&data, &raw(2, 0)).unwrap();
+    relift_cache::write_if_changed(
+        &scratch.0.join("sample.cue"),
+        b"FILE \"data track.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\nFILE \"audio track.bin\" BINARY\n  TRACK 02 AUDIO\n    INDEX 01 00:00:00\n",
+    )
+    .unwrap();
+    let (success, text) = relift_output(&scratch.0, &["import", "sample.cue"]);
+    assert!(!success && text.contains("audio track.bin"), "{text}");
+    assert!(!scratch.0.join("relift.toml").exists());
+
+    relift_cache::write_if_changed(&audio, &[0; 2352]).unwrap();
+    std::fs::remove_file(&data).unwrap();
+    let (success, text) = relift_output(&scratch.0, &["import", "sample.cue"]);
+    assert!(!success && text.contains("data track.bin"), "{text}");
+    assert!(!scratch.0.join("relift.toml").exists());
+
+    relift_cache::write_if_changed(&data, &raw(2, 0)).unwrap();
     import_disc(&scratch, "sample.cue");
 }
 

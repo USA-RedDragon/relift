@@ -87,7 +87,13 @@ fn cue_file(line: &str) -> Option<&str> {
     (!path.is_empty() && !path.contains('\0') && encoding.trim() == "BINARY").then_some(path)
 }
 
-fn cue(path: &Path) -> io::Result<(PathBuf, Format, u64)> {
+fn is_cue(path: &Path) -> bool {
+    path.extension()
+        .and_then(|s| s.to_str())
+        .is_some_and(|s| s.eq_ignore_ascii_case("cue"))
+}
+
+fn cue(path: &Path, check_files: bool) -> io::Result<(PathBuf, Format, u64)> {
     let mut text = String::new();
     open_file(path)?
         .take(MAX_CUE + 1)
@@ -97,14 +103,33 @@ fn cue(path: &Path) -> io::Result<(PathBuf, Format, u64)> {
     }
     let mut file = None;
     let mut mode = None;
+    let mut boot = None;
     for line in text.lines() {
         let line = line.trim();
         let (word, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
         let rest = rest.trim();
         let mut fields = rest.split_ascii_whitespace();
         match word {
-            "FILE" if mode.is_none() => file = cue_file(rest),
-            "FILE" | "TRACK" if mode.is_some() => break,
+            "FILE" => {
+                let name = cue_file(rest).ok_or_else(|| bad("invalid CUE BINARY FILE line"))?;
+                let track = path.with_file_name(name);
+                if check_files {
+                    open_file(&track).map_err(|e| {
+                        io::Error::new(
+                            e.kind(),
+                            format!("cannot open CUE track {}: {e}", track.display()),
+                        )
+                    })?;
+                }
+                if boot.is_none() {
+                    if mode.is_some() {
+                        break;
+                    }
+                    file = Some(track);
+                }
+            }
+            _ if boot.is_some() => {}
+            "TRACK" if mode.is_some() => break,
             "TRACK" => {
                 let track = fields.next().and_then(|v| v.parse::<u8>().ok());
                 mode = match (track, fields.next()) {
@@ -121,24 +146,29 @@ fn cue(path: &Path) -> io::Result<(PathBuf, Format, u64)> {
                         .next()
                         .and_then(msf)
                         .ok_or_else(|| bad("invalid CUE INDEX 01"))?;
-                    let file = file.ok_or_else(|| bad("first CUE track has no BINARY file"))?;
-                    return Ok((path.with_file_name(file), mode, first));
+                    let file = file
+                        .take()
+                        .ok_or_else(|| bad("first CUE track has no BINARY file"))?;
+                    boot = Some((file, mode, first));
+                    if !check_files {
+                        break;
+                    }
                 }
             }
             _ => {}
         }
     }
-    Err(bad("first CUE track has no INDEX 01"))
+    boot.ok_or_else(|| bad("first CUE track has no INDEX 01"))
 }
 
 impl Image {
-    fn open(path: &Path) -> io::Result<Self> {
+    fn open(path: &Path, check_cue_files: bool) -> io::Result<Self> {
         let extension = path
             .extension()
             .and_then(|s| s.to_str())
             .unwrap_or_default();
-        let (file, format, first) = if extension.eq_ignore_ascii_case("cue") {
-            let (bin, format, first) = cue(path)?;
+        let (file, format, first) = if is_cue(path) {
+            let (bin, format, first) = cue(path, check_cue_files)?;
             (open_file(&bin)?, format, first)
         } else if extension.eq_ignore_ascii_case("bin") {
             let mut file = open_file(path)?;
@@ -323,7 +353,21 @@ fn boot_name(cnf: &[u8]) -> io::Result<&str> {
 
 impl Boot {
     pub(super) fn open(path: &Path) -> io::Result<Self> {
-        let mut image = Image::open(path)?;
+        Self::open_image(path, true)
+    }
+
+    pub(super) fn is_input(path: &Path) -> bool {
+        match Self::open_image(path, false) {
+            Ok(_) => true,
+            // Route a CUE with an absent data track to import for a named error.
+            Err(e) if e.kind() == io::ErrorKind::NotFound && is_cue(path) => cue(path, false)
+                .is_ok_and(|(file, _, _)| file.try_exists().is_ok_and(|exists| !exists)),
+            Err(_) => false,
+        }
+    }
+
+    fn open_image(path: &Path, check_cue_files: bool) -> io::Result<Self> {
+        let mut image = Image::open(path, check_cue_files)?;
         let root = image.primary()?;
         let cnf = image.find(root, "SYSTEM.CNF")?;
         let cnf = image.read(cnf, MAX_CNF)?;
