@@ -150,6 +150,31 @@ static VkResult watch_reset(VkDevice dev, VkDescriptorPool pool, VkDescriptorPoo
     return reset_pool(dev, pool, flags);
 }
 
+TEST(nvn_xfb_draw_expanded_modes_keep_stream_order_under_last_vertex_provoking)
+{
+    capture f = { 0 };
+    setup(&f);
+    if (!f.r.st)
+        return;
+    f.st.provoking_last = true;
+    static const struct { uint32_t mode, want[8]; } cases[] = {
+        { 2, { 0, 1, 1, 2, 2, 3, 3, 0 } }, { 7, { 0, 1, 1, 2, 0, 2, 2, 3 } },
+        { 8, { 0, 1, 1, 3, 0, 3, 3, 2 } }, { 9, { 0, 1, 1, 2, 0, 2, 2, 3 } },
+    };
+    for (uint32_t i = 0; i < 4; i++) {
+        nvn_cmd begin = { .op = NVN_CMD_BEGIN_TRANSFORM_FEEDBACK };
+        nvn_cmd draw = { .op = NVN_CMD_DRAW_ARRAYS, .x = { 0, cases[i].mode, 0, i == 1 || i == 2 ? 5 : 4 } };
+        nvn_cmd end = { .op = NVN_CMD_END_TRANSFORM_FEEDBACK };
+        CHECK_EQ(nvn_draw_cmd(&f.r, &begin), RL_OK);
+        CHECK_EQ(nvn_draw_cmd(&f.r, &draw), RL_OK);
+        CHECK_EQ(nvn_draw_cmd(&f.r, &end), RL_OK);
+        CHECK_EQ(rl_ld32(f.st.xfb.counters.map, 0), sizeof cases[i].want);
+        for (uint32_t j = 0; j < 8; j++)
+            CHECK_EQ(rl_ld32(t_mem(), f.at + 4 * j), cases[i].want[j]);
+    }
+    finish(&f);
+}
+
 TEST(nvn_xfb_draw_streams_each_instances_strip_in_order)
 {
     capture f = { 0 };

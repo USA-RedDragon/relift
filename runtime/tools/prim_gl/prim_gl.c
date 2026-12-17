@@ -11,6 +11,7 @@
  */
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
+#define GL_GLEXT_PROTOTYPES
 #include <GL/gl.h>
 #include <GL/glext.h>
 
@@ -171,6 +172,49 @@ static void measure(const char *what_name, GLenum mode, const vtx *v, int n, con
     glProvokingVertex_(GL_LAST_VERTEX_CONVENTION);
 }
 
+/** @brief Print the vertices actually streamed, not the triangles the rasterizer happens to draw. */
+static void feedback(void)
+{
+    GLuint p = glCreateProgram(), b, q;
+    glAttachShader(p, shader(GL_VERTEX_SHADER, "#version 450 compatibility\n"
+                             "out int id; void main(){ id=gl_VertexID; gl_Position=vec4(0,0,0,1); }"));
+    const char *varying = "id";
+    glTransformFeedbackVaryings(p, 1, &varying, GL_INTERLEAVED_ATTRIBS);
+    glLinkProgram(p);
+    glUseProgram(p);
+    glGenQueries(1, &q);
+    glGenBuffers(1, &b);
+    glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, b);
+    glEnable(GL_RASTERIZER_DISCARD);
+    for (GLenum mode = GL_POINTS; mode <= GL_TRIANGLE_STRIP_ADJACENCY; mode++) {
+        GLenum primitive = mode == GL_POINTS ? GL_POINTS : mode <= GL_LINE_STRIP || mode == GL_LINES_ADJACENCY ||
+                            mode == GL_LINE_STRIP_ADJACENCY ? GL_LINES : GL_TRIANGLES;
+        for (int last = 0; last <= 1; last++) {
+            glProvokingVertex(last ? GL_LAST_VERTEX_CONVENTION : GL_FIRST_VERTEX_CONVENTION);
+            int data[64];
+            memset(data, 0xff, sizeof data);
+            glBufferData(GL_TRANSFORM_FEEDBACK_BUFFER, sizeof data, data, GL_STREAM_READ);
+            glBeginQuery(GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN, q);
+            glBeginTransformFeedback(primitive);
+            glDrawArrays(mode, 0, 8);
+            GLenum err = glGetError();
+            glEndTransformFeedback();
+            glEndQuery(GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN);
+            GLuint n;
+            glGetQueryObjectuiv(q, GL_QUERY_RESULT, &n);
+            glGetBufferSubData(GL_TRANSFORM_FEEDBACK_BUFFER, 0, sizeof data, data);
+            printf("xfb mode %u last %d error %#x primitives %u:", mode, last, err, n);
+            for (unsigned i = 0; i < 64 && data[i] >= 0; i++)
+                printf(" %d", data[i]);
+            printf("\n");
+        }
+    }
+    glDisable(GL_RASTERIZER_DISCARD);
+    glDeleteBuffers(1, &b);
+    glDeleteQueries(1, &q);
+    glDeleteProgram(p);
+}
+
 int main(void)
 {
     PFNEGLQUERYDEVICESEXTPROC query = (PFNEGLQUERYDEVICESEXTPROC)eglGetProcAddress("eglQueryDevicesEXT");
@@ -214,6 +258,7 @@ int main(void)
         return 1;
     }
     glViewport(0, 0, SIDE, SIDE);
+    feedback();
     prog = glCreateProgram_();
     glAttachShader_(prog, shader(GL_VERTEX_SHADER, vs_src));
     glAttachShader_(prog, shader(GL_FRAGMENT_SHADER, fs_src));

@@ -3968,9 +3968,13 @@ static const char *gs_input_name(uint32_t mode, bool *ok)
     switch (mode) {
     case 0: return "points";
     case 1:
+    case NVN_DRAW_LINE_LOOP:
     case 3: return "lines";
     case NVN_DRAW_TRIANGLES:
     case NVN_DRAW_TRIANGLE_STRIP:
+    case NVN_DRAW_QUADS:
+    case NVN_DRAW_QUAD_STRIP:
+    case NVN_DRAW_POLYGON:
     case NVN_DRAW_TRIANGLE_FAN: return NULL;
     case 10:
     case 11: return "lines adjacency";
@@ -4744,16 +4748,21 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
             sm->valid = true;
         }
     }
+    /* Geometry consumes ordered corners. Feedback sees the same order even under last-vertex provoking
+     * (tools/prim_gl); rotating these lists for flat shading would permute the captured words. */
+    bool ordered = xp && (mods[2] || (st->xfb.on && last && last->xfb_mask));
     if (xp) {
-        nvn_prim_draw pd = { .fill = k.polygon == VK_POLYGON_MODE_FILL,
-                             .flat_inputs = mods[1] && mods[1]->flat_inputs,
-                             .primitive_id = mods[1] && mods[1]->reads_primitive_id,
+        nvn_prim_draw pd = { .fill = mods[2] || k.rasterizer_discard || k.polygon == VK_POLYGON_MODE_FILL,
+                             .flat_inputs = !mods[2] && !k.rasterizer_discard && mods[1] && mods[1]->flat_inputs,
+                             .primitive_id = !mods[2] && !k.rasterizer_discard && mods[1] && mods[1]->reads_primitive_id,
                              .vertex_atomics = mods[0]->atomics_guest,
                              .xfb = st->xfb.on && last && last->xfb_mask };
         const char *why = nvn_prim_inexact(mode, st->provoking_last, &pd);
         if (why)
             return nvn_vk_stop(r, "draw primitive %u (vertex %s, fragment %s) is drawn on the host as a list, and %s",
                                mode, mods[0]->key, mods[1] ? mods[1]->key : "none", why);
+        if (ordered && !mods[2] && mode == NVN_DRAW_POLYGON)
+            k.provoking_last = 0; /* a polygon always provokes from vertex zero */
         k.primitive_restart = 0;
     }
     nvn_motion_draw(r, k.depth_test, k.depth_func, k.blend[0].blendEnable, count);
@@ -4802,7 +4811,7 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
         memset(d.tbuf.map, 0, 4u * trace_words);
     draw_data dd = { .k = &k, .mods = mods, .indexed = indexed, .itype = itype, .first = first, .count = count,
                      .base = base, .iaddr = iaddr, .xmode = xp ? mode : 0, .xrestart = indexed && st->primitive_restart, .xmarker = st->restart_index,
-                     .xguest_last = st->provoking_last, .xhost_last = k.provoking_last };
+                     .xguest_last = !ordered && st->provoking_last, .xhost_last = !ordered && k.provoking_last };
     if (ph.on > 0 || NVN_ATTR_ON())
         ph_mark(PH_PIPELINE);
     /* Preparing the memory scratch waits for its previous use. A flush retires the descriptor sets and arena

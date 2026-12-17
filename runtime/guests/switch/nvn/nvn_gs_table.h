@@ -15,10 +15,14 @@ static inline uint32_t nvn_gs_corners(uint32_t mode)
     switch (mode) {
     case 0: return 1;
     case 1:
+    case 2:
     case 3: return 2;
     case 4:
     case 5:
-    case 6: return 3;
+    case 6:
+    case 7:
+    case 8:
+    case 9: return 3;
     case 10:
     case 11: return 4;
     case 12:
@@ -37,7 +41,15 @@ static inline uint32_t nvn_gs_vertex_at(uint32_t mode, uint32_t p, uint32_t k, u
     switch (mode) {
     case 0: return p;
     case 1: return 2 * p + k;
+    case 2: return p + k == count ? 0 : p + k;
     case 3: return p + k;
+    /* The unrotated lists measured by runtime/tools/prim_gl (see nvn_prim_expand). */
+    case 7:
+    case 8: {
+        static const uint32_t quad[2][6] = { { 0, 1, 2, 0, 2, 3 }, { 0, 1, 3, 0, 3, 2 } };
+        return (p / 2) * (mode == 7 ? 4 : 2) + quad[mode - 7][3 * (p & 1) + k];
+    }
+    case 9: return k ? p + k : 0;
     case 4: return 3 * p + k;
     case 5: return (p & 1u) ? (k == 0 ? p : k == 1 ? p + 2 : p + 1) : p + k;
     case 6: return k == 2 ? 0 : p + 1 + k;
