@@ -85,6 +85,9 @@ enum {
      */
     FIRST_SECTOR_1X = 784104,
     FIRST_SECTOR_2X = 865245,
+    /* Anchor the averages at the fixture's Setloc 00:02:05. */
+    FIRST_SECTOR_DISTANCE = 155,
+    SEEK_MIN_CYCLES = 20000,
 };
 
 /** @brief The drive modeled answers Test 20h as vC2 (PU-18, 10 Jan 1997; psx-spx's version table). */
@@ -175,9 +178,15 @@ static void start_seek(rl_ps1 *m, bool plain, uint8_t after)
     c->stat = (uint8_t)((c->stat & ~(STAT_READ | STAT_PLAY)) | STAT_SEEK | STAT_MOTOR);
     c->after_seek = after;
     c->seek_plain = plain;
-    uint64_t first = (c->mode & MODE_DOUBLE) ? FIRST_SECTOR_2X : FIRST_SECTOR_1X;
+    int64_t first = (c->mode & MODE_DOUBLE) ? FIRST_SECTOR_2X : FIRST_SECTOR_1X;
+    uint32_t leadout = rl_ps1_disc_leadout(c->disc);
+    uint32_t to = c->pos < leadout ? c->pos : leadout;
+    uint32_t distance = to > c->head ? to - c->head : c->head - to;
+    /* Mednafen CalcSeekTime: linear term, system clock divided by sectors in 72 minutes. */
+    first += ((int64_t)distance - FIRST_SECTOR_DISTANCE) * 33868800 / (72 * 60 * 75);
+    int64_t delay = first - period(m);
     c->due[CD_SECTOR] = UINT64_MAX;
-    at(m, CD_SEEKED, now(m) + first - period(m));
+    at(m, CD_SEEKED, now(m) + (uint64_t)(delay < SEEK_MIN_CYCLES ? SEEK_MIN_CYCLES : delay));
 }
 
 /** @brief The sub-Q position of sector pos: track, index, relative and absolute minute, second, frame (BCD). */
@@ -248,6 +257,7 @@ static void read_sector(rl_ps1 *m, uint64_t when)
     c->have_header = true;
     memcpy(c->header, c->sector[slot] + 12, 8);
     uint32_t cur = c->pos;
+    c->head = cur;
     if (c->stat & STAT_PLAY)
         c->pos = c->scan < 0 ? (cur > 150u + SCAN_SECTORS ? cur - SCAN_SECTORS : 150u) : cur + (c->scan ? (uint32_t)SCAN_SECTORS : 1u);
     else
@@ -706,6 +716,7 @@ static void act(rl_ps1 *m, uint32_t kind)
             respond(m, 5, b, 2);
             break;
         }
+        c->head = c->pos;
         if (c->seek_plain) {
             uint8_t sector[RL_PS1_SECTOR_SIZE];
             if (rl_ps1_disc_read(c->disc, c->pos, sector)) {

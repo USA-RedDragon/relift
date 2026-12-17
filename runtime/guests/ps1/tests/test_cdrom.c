@@ -196,6 +196,12 @@ static void advance(cd *c, uint64_t cycles)
     rl_sched_run(c->k);
 }
 
+/* Playback tests follow the scheduled first sector rather than asserting a seek length. */
+static uint64_t first_audio_delay(const cd *c)
+{
+    return c->m->cd.due[CD_SEEKED] + SECTOR_1X - ps1_now(c->m);
+}
+
 static uint8_t rd8(cd *c, uint32_t a)
 {
     uint32_t v = 0;
@@ -256,9 +262,9 @@ TEST(cdda_mixes_each_sector_in_its_own_deadline_interval)
     CHECK(rl_ps1_write(c.m, 0x1F801DB0u, 4, 0x40004000u));
     rl_ps1_spu_samples(c.m, samples, RL_PS1_SPU_OUT);
     CHECK(rl_ps1_write(c.m, 0x1F801DAAu, 2, 1));
-    uint64_t start = rl_sched_cycles(c.k);
-    uint32_t silence = (uint32_t)((start + FIRST_1X) / 768u - start / 768u);
-    advance(&c, FIRST_1X + 4u * SECTOR_1X);
+    uint64_t start = rl_sched_cycles(c.k), first = first_audio_delay(&c);
+    uint32_t silence = (uint32_t)((start + first) / 768u - start / 768u);
+    advance(&c, first + 4u * SECTOR_1X);
     CHECK_EQ(c.m->cd.audio.n, 588u);
     CHECK_EQ(rl_ps1_spu_samples(c.m, samples, RL_PS1_SPU_OUT), silence + 4u * 588u);
     for (uint32_t i = 0; i < silence + 4u * 588u; i++) {
@@ -407,6 +413,68 @@ TEST(cdrom_pause_answers_twice_and_queues_the_second)
     cd_close(&c);
 }
 
+static uint64_t seek_to(cd *c, uint32_t sector)
+{
+    uint8_t loc[3] = {bcd(sector / 4500u), bcd(sector / 75u % 60u), bcd(sector % 75u)};
+    command(c, 0x02, loc, 3);
+    advance(c, ACK);
+    ack(c);
+    command(c, 0x15, NULL, 0);
+    advance(c, ACK);
+    if (int_type(c) != 3u)
+        return 0;
+    ack(c);
+    return c->m->cd.due[CD_SEEKED] - ps1_now(c->m);
+}
+
+static uint64_t seek_duration_and_check_header(uint32_t from, uint32_t to)
+{
+    cd c;
+    if (!cd_open(&c, 1200))
+        return 0;
+    uint64_t initial = seek_to(&c, from);
+    if (!initial || initial > FIRST_1X * 2) {
+        cd_close(&c);
+        return 0;
+    }
+    advance(&c, initial);
+    if (int_type(&c) != 2u) {
+        cd_close(&c);
+        return 0;
+    }
+    ack(&c);
+    uint64_t duration = seek_to(&c, to);
+    if (duration && duration <= FIRST_1X * 2) {
+        advance(&c, duration - 1);
+        if (int_type(&c) == 0u) {
+            advance(&c, 1);
+            if (int_type(&c) == 2u) {
+                ack(&c);
+                command(&c, 0x10, NULL, 0);
+                advance(&c, ACK);
+                uint8_t r[16];
+                if (int_type(&c) == 3u && results(&c, r) == 8 && r[0] == bcd(to / 4500u) &&
+                    r[1] == bcd(to / 75u % 60u) && r[2] == bcd(to % 75u)) {
+                    cd_close(&c);
+                    return duration;
+                }
+            }
+        }
+    }
+    cd_close(&c);
+    return 0;
+}
+
+TEST(cdrom_seek_deadline_depends_on_distance_from_completed_head)
+{
+    uint64_t forward = seek_duration_and_check_header(200, 400);
+    uint64_t backward = seek_duration_and_check_header(600, 400);
+    uint64_t farther = seek_duration_and_check_header(600, 1200);
+    CHECK(forward > 0);
+    CHECK_EQ(forward, backward);
+    CHECK(farther > forward + 40000u);
+}
+
 TEST(cdrom_toc_test_and_a_seek_past_the_end)
 {
     cd c;
@@ -495,7 +563,7 @@ TEST(play_audio_only_with_the_cdda_bit)
     uint8_t mode = 0x01, tr = 0x02;
     run_cmd(&c, 0x0E, &mode, 1);
     run_cmd(&c, 0x03, &tr, 1);
-    advance(&c, FIRST_1X);
+    advance(&c, first_audio_delay(&c));
     CHECK_EQ(c.m->cd.audio.n, 588u); /* R407 consumes earlier sectors through SPU catch-up */
     cd_close(&c);
     CHECK(cd_audio(&c));
@@ -515,7 +583,7 @@ TEST(report_mode_answers_int1_with_the_position_every_ten_sectors)
     uint8_t mode = 0x05, tr = 0x02;
     run_cmd(&c, 0x0E, &mode, 1);
     run_cmd(&c, 0x03, &tr, 1);
-    advance(&c, FIRST_1X);
+    advance(&c, first_audio_delay(&c));
     CHECK_EQ(int_type(&c), 1u);
     uint8_t r[16];
     CHECK_EQ(results(&c, r), 8u);
@@ -553,7 +621,7 @@ TEST(autopause_ends_the_track_with_int4_and_stops_playing)
     uint8_t mode = 0x03, tr = 0x01;
     run_cmd(&c, 0x0E, &mode, 1);
     run_cmd(&c, 0x03, &tr, 1);
-    advance(&c, FIRST_1X + 18 * SECTOR_1X);
+    advance(&c, first_audio_delay(&c) + 18 * SECTOR_1X);
     CHECK(c.m->cd.stat & 0x80u);
     CHECK_EQ(int_type(&c), 0u);
     advance(&c, SECTOR_1X);
@@ -585,7 +653,7 @@ TEST(forward_and_backward_scan_while_playing)
     uint8_t mode = 0x01, tr = 0x02;
     run_cmd(&c, 0x0E, &mode, 1);
     run_cmd(&c, 0x03, &tr, 1);
-    advance(&c, FIRST_1X);
+    advance(&c, first_audio_delay(&c));
     uint32_t p0 = c.m->cd.pos;
     run_cmd(&c, 0x04, NULL, 0);
     advance(&c, 3 * SECTOR_1X);

@@ -180,6 +180,7 @@ typedef struct ps1_cdrom {
     uint32_t target;
     bool target_set;
     uint32_t pos;
+    uint32_t head; /* Last successfully sought or read sector. */
     uint8_t after_seek;
     bool seek_plain;
     uint8_t second;
