@@ -423,48 +423,6 @@ fn rint(b: u64, rn: u8) -> u64 {
     r.to_bits()
 }
 
-/// The Cell PPE's `vlogefp` estimate per 1/16 of the significand, in
-/// 2048ths with a step per 1/2048 (RPCS3's `ppu_vlogefp_segments`).
-const VLOGEFP: [(u32, u32); 16] = [
-    (0x0000, 12),
-    (0x0600, 10),
-    (0x0b00, 10),
-    (0x1000, 9),
-    (0x1480, 9),
-    (0x1900, 9),
-    (0x1d80, 8),
-    (0x2180, 8),
-    (0x2580, 8),
-    (0x297f, 7),
-    (0x2cff, 7),
-    (0x307f, 7),
-    (0x33fe, 6),
-    (0x36fe, 6),
-    (0x39fe, 6),
-    (0x3cfe, 6),
-];
-
-/// The Cell PPE's `vexptefp` significand per 1/16 of the fraction of the
-/// exponent (RPCS3's `ppu_vexptefp_segments`).
-const VEXPTEFP: [(u32, u32); 16] = [
-    (0x0006, 6),
-    (0x0306, 6),
-    (0x0606, 6),
-    (0x0906, 6),
-    (0x0c07, 7),
-    (0x0f87, 7),
-    (0x1307, 7),
-    (0x1680, 8),
-    (0x1a80, 8),
-    (0x1e80, 8),
-    (0x2288, 9),
-    (0x2708, 9),
-    (0x2b88, 9),
-    (0x3008, 10),
-    (0x3508, 10),
-    (0x3a08, 12),
-];
-
 /// The half of the single `x`, rounded toward zero.
 fn half_of(x: u32) -> u16 {
     let sign = ((x >> 16) & 0x8000) as u16;
