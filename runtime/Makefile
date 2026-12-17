@@ -752,9 +752,13 @@ $(VK_DEMO_OBJS): $(BUILD)/obj/%.o: %.c $(VK_HDRS) $(RUNNER_HDRS) $(SWITCH_TEST_H
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(VK_INC) $(RUNNER_INC) -Iguests/switch/tests $(CFLAGS) -c $< -o $@
 
+# These tests locate checked-in reference images next to their source. Give
+# them an absolute __FILE__ so launching the test binary needs no specific cwd.
+CORE_FIXTURE_OBJS := $(call obj,core/tests/test_post.c core/tests/test_svgr.c)
+$(CORE_FIXTURE_OBJS): Makefile
 $(RUNNER_OBJS) $(CORE_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(CORE_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS_BASE) $(CORE_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+	$(CC) $(CFLAGS_BASE) $(CORE_INC) $(RUNNER_INC) $(CFLAGS) -c $(if $(filter $@,$(CORE_FIXTURE_OBJS)),"$(abspath $<)",$<) -o $@
 
 $(ARM64_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(ARM64_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
@@ -957,7 +961,15 @@ test: $(TESTS) $(CRASH_TEST) $(FIBER_TESTS)
 	@for t in $(abspath $(TEST_RUN)); do \
 		echo "$$t"; "$$t" || { rc=$$?; echo "test binary failed: $$t (exit $$rc)"; exit $$rc; }; \
 	done
-	$(MAKE) --no-print-directory vk-tests vk-present compile-check-test
+	$(MAKE) --no-print-directory test-core-fixtures vk-tests vk-present compile-check-test
+
+.PHONY: test-core-fixtures
+# Run the fixture consumers outside the source tree so relative paths cannot accidentally work.
+test-core-fixtures: $(CORE_TESTS)
+	@set -eu; work=$$(mktemp -d "$${TMPDIR:-$(abspath $(BUILD))}/relift-core-fixtures.XXXXXX"); \
+	trap 'rmdir -- "$$work"' EXIT; \
+	(cd "$$work" && "$(abspath $(CORE_TESTS))" \
+		post_cmaa2_matches_intels_shader_on_three_pictures svgr_draws_every_controller_picture_like_rsvg_convert)
 
 .PHONY: test-no-host-tmp
 test-no-host-tmp: export RELIFT_AUDIO := null
