@@ -58,6 +58,7 @@
 #include <sys/stat.h>
 #include <relift/settings.h>
 #include <stdio.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <time.h>
 #if defined(__linux__) && !defined(__ANDROID__)
@@ -306,18 +307,27 @@ nvn_rctx *nvn_vk_rctx_new(void)
 
 void nvn_vk_rctx_free(nvn_rctx *c) { free(c); }
 
-void nvn_vk_rctx_copy(nvn_rctx *to, const nvn_rctx *from) { memcpy(to, from ? from : &rc_main, sizeof *to); }
+void nvn_vk_rctx_copy(nvn_rctx *to, const nvn_rctx *from)
+{
+    /* The call count is counted by other threads too (the reports thread's calls): read it as they write it. */
+    const nvn_rctx *f = from ? from : &rc_main;
+    size_t at = offsetof(nvn_rctx, call_seq), past = at + sizeof f->call_seq;
+    memcpy(to, f, at);
+    memcpy((uint8_t *)to + past, (const uint8_t *)f + past, sizeof *to - past);
+    to->call_seq = __atomic_load_n(&f->call_seq, __ATOMIC_RELAXED);
+}
 
 void nvn_vk_rctx_adopt(const nvn_rctx *from)
 {
     /* The replay's call count goes on from its own value (other threads count calls into it too); the barrier the
      * range recorded last keeps its distance from the count, so a barrier right after the range is dropped exactly
      * when it would have been with the range recorded in place. */
-    uint64_t seq = __atomic_load_n(&rc_main.call_seq, __ATOMIC_RELAXED);
     uint64_t since = from->call_seq - from->bar_seq;
-    memcpy(&rc_main, from, sizeof rc_main);
-    rc_main.call_seq = seq + since + 1;
-    rc_main.bar_seq = rc_main.call_seq - since;
+    size_t at = offsetof(nvn_rctx, call_seq), past = at + sizeof from->call_seq;
+    memcpy(&rc_main, from, at);
+    memcpy((uint8_t *)&rc_main + past, (const uint8_t *)from + past, sizeof rc_main - past);
+    uint64_t seq = __atomic_add_fetch(&rc_main.call_seq, since + 1, __ATOMIC_RELAXED);
+    rc_main.bar_seq = seq - since;
 }
 
 void nvn_vk_rctx_use(nvn_rctx *c)
@@ -528,17 +538,27 @@ static void s1_snap(nvn_s1_counts *o)
     o->key_mismatches = __atomic_load_n(&nvn_s1.key_mismatches, __ATOMIC_RELAXED);
 }
 
+/** @brief Serializes the first reads of the flags' A/B arms (ab_init), which any replaying thread may make. */
+static pthread_mutex_t flag_mu = PTHREAD_MUTEX_INITIALIZER;
+
 int nvn_flag(const char *name, int *cache, int8_t *is_ab)
 {
-    if (__builtin_expect(*cache < 0, 0)) {
+    /* Each flag is read once and kept; any thread that replays may be the first to ask, and all keep the same value. */
+    int c = __atomic_load_n(cache, __ATOMIC_RELAXED);
+    if (__builtin_expect(c < 0, 0)) {
         const char *v = getenv(name);
-        *cache = !v || !*v || !strcmp(v, "0") ? 0 : !strcmp(v, "check") ? 2 : 1;
+        c = !v || !*v || !strcmp(v, "0") ? 0 : !strcmp(v, "check") ? 2 : 1;
+        __atomic_store_n(cache, c, __ATOMIC_RELAXED);
     }
-    if (__builtin_expect(*is_ab < 0, 0)) {
+    int8_t a = __atomic_load_n(is_ab, __ATOMIC_ACQUIRE);
+    if (__builtin_expect(a < 0, 0)) {
+        pthread_mutex_lock(&flag_mu);
         ab_init();
-        *is_ab = ab.on > 0 && ab_names(name);
+        a = ab.on > 0 && ab_names(name);
+        __atomic_store_n(is_ab, a, __ATOMIC_RELEASE);
+        pthread_mutex_unlock(&flag_mu);
     }
-    return *is_ab ? __atomic_load_n(&ab.arm, __ATOMIC_RELAXED) : *cache;
+    return a ? __atomic_load_n(&ab.arm, __ATOMIC_RELAXED) : c;
 }
 
 int nvn_trim_mode(void)
@@ -550,9 +570,9 @@ int nvn_trim_mode(void)
 
 int nvn_flag_on(const char *name, int *cache, int8_t *is_ab)
 {
-    if (__builtin_expect(*cache < 0, 0)) {
+    if (__builtin_expect(__atomic_load_n(cache, __ATOMIC_RELAXED) < 0, 0)) {
         const char *v = getenv(name);
-        *cache = !v || !*v ? 1 : !strcmp(v, "0") ? 0 : !strcmp(v, "check") ? 2 : 1;
+        __atomic_store_n(cache, !v || !*v ? 1 : !strcmp(v, "0") ? 0 : !strcmp(v, "check") ? 2 : 1, __ATOMIC_RELAXED);
     }
     return nvn_flag(name, cache, is_ab);
 }
@@ -14049,13 +14069,12 @@ void nvn_vk_count_guest_call(const char *name) { getter_count(name); }
 
 static void getter_count(const char *name)
 {
+    /* any thread that replays counts: a name takes the first free entry with a compare-and-swap */
     for (uint32_t i = 0; i < 64; i++) {
-        if (gc.name[i] == name) {
-            atomic_fetch_add_explicit(&gc.n[i], 1, memory_order_relaxed);
-            return;
-        }
-        if (!gc.name[i]) {
-            gc.name[i] = name;
+        const char *at = __atomic_load_n(&gc.name[i], __ATOMIC_ACQUIRE);
+        if (!at && __atomic_compare_exchange_n(&gc.name[i], &at, name, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+            at = name;
+        if (at == name) {
             atomic_fetch_add_explicit(&gc.n[i], 1, memory_order_relaxed);
             return;
         }
@@ -14068,6 +14087,8 @@ static void getter_count(const char *name)
  * give the same results: one compare instead of a guest call.
  */
 typedef struct getter_memo {
+    /** @brief Held while a thread reads or writes the slot; a thread that finds it held treats the slot as a miss. */
+    uint32_t busy;
     const char *name;
     uint32_t n, nargs, out_n;
     uint64_t args[8], ret;
@@ -14093,10 +14114,11 @@ int nvn_vk_getter(replay *r, const char *name, const void *blob, size_t n, const
     rl_ctx *c = r->c;
     getter_count(name);
     NVN_S1_ADD(getters);
-    static _Thread_local getter_memo *memo;
+    /* One memo for every thread that replays (the replay thread, the threads that prepare its ranges, a game thread
+     * replaying in place): an answer is a pure function of its key, so a hit on another thread's answer is exact. */
+    static getter_memo memo[GETTER_MEMO_SLOTS];
     getter_memo *gm = NULL;
-    if (getter_memo_on() && n <= 256 && nargs <= 8 && out_n <= 4 &&
-        (memo || (memo = calloc(GETTER_MEMO_SLOTS, sizeof *memo)))) {
+    if (getter_memo_on() && n <= 256 && nargs <= 8 && out_n <= 4) {
         /* a word at a time: the slot only picks where to compare, so any spread of the bytes will do */
         uint64_t h = (uint64_t)(uintptr_t)name * 0x9E3779B97F4A7C15ull ^ n;
         const uint8_t *bb = blob;
@@ -14117,14 +14139,19 @@ int nvn_vk_getter(replay *r, const char *name, const void *blob, size_t n, const
             h = (h ^ args[j]) * 0x100000001b3ull;
         h = (h ^ (h >> 33)) * 0xff51afd7ed558ccdull;
         gm = &memo[(h >> 32) & (GETTER_MEMO_SLOTS - 1)];
-        if (gm->name == name && gm->n == n && gm->nargs == nargs && gm->out_n == out_n && !memcmp(gm->blob, blob, n) &&
-            (!nargs || !memcmp(gm->args, args, nargs * sizeof *args))) {
-            if (out_n)
-                memcpy(out, gm->out, out_n == 1 ? 16u : 4u * out_n);
-            if (ret)
-                *ret = gm->ret;
-            memcpy(&r->fret, &gm->fret, sizeof r->fret);
-            return RL_OK;
+        if (__atomic_exchange_n(&gm->busy, 1u, __ATOMIC_ACQUIRE) == 0) {
+            bool hit = gm->name == name && gm->n == n && gm->nargs == nargs && gm->out_n == out_n &&
+                       !memcmp(gm->blob, blob, n) && (!nargs || !memcmp(gm->args, args, nargs * sizeof *args));
+            if (hit) {
+                if (out_n)
+                    memcpy(out, gm->out, out_n == 1 ? 16u : 4u * out_n);
+                if (ret)
+                    *ret = gm->ret;
+                memcpy(&r->fret, &gm->fret, sizeof r->fret);
+            }
+            __atomic_store_n(&gm->busy, 0u, __ATOMIC_RELEASE);
+            if (hit)
+                return RL_OK;
         }
     }
     uint64_t sp = c->sp, base = (sp - 512) & ~15ull;
@@ -14152,7 +14179,7 @@ int nvn_vk_getter(replay *r, const char *name, const void *blob, size_t n, const
         memcpy(out, r->mem + o, out_n == 1 ? 16u : 4u * out_n);
     if (rc == RL_OK)
         memcpy(&r->fret, &c->v[0], sizeof r->fret);
-    if (rc == RL_OK && gm) {
+    if (rc == RL_OK && gm && __atomic_exchange_n(&gm->busy, 1u, __ATOMIC_ACQUIRE) == 0) {
         gm->name = name;
         gm->n = (uint32_t)n;
         gm->nargs = nargs;
@@ -14164,6 +14191,7 @@ int nvn_vk_getter(replay *r, const char *name, const void *blob, size_t n, const
             memcpy(gm->out, out, out_n == 1 ? 16u : 4u * out_n);
         gm->ret = ret ? *ret : 0;
         memcpy(&gm->fret, &r->fret, sizeof r->fret);
+        __atomic_store_n(&gm->busy, 0u, __ATOMIC_RELEASE);
     }
     return rc;
 }
@@ -16879,11 +16907,12 @@ static void log_call_counts(double frames)
         char gl[400];
         int gn = 0;
         uint64_t total = 0;
-        for (uint32_t i = 0; i < 64 && gc.name[i]; i++) {
+        const char *gname;
+        for (uint32_t i = 0; i < 64 && (gname = __atomic_load_n(&gc.name[i], __ATOMIC_ACQUIRE)); i++) {
             uint64_t v = atomic_load_explicit(&gc.n[i], memory_order_relaxed);
             total += v - last_g[i];
             if (v - last_g[i] && gn < (int)sizeof gl - 60)
-                gn += snprintf(gl + gn, sizeof gl - (size_t)gn, " %s %.1f", gc.name[i] + 4, (double)(v - last_g[i]) / frames);
+                gn += snprintf(gl + gn, sizeof gl - (size_t)gn, " %s %.1f", gname + 4, (double)(v - last_g[i]) / frames);
             last_g[i] = v;
         }
         gl[gn] = 0;
