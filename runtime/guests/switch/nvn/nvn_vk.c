@@ -406,6 +406,12 @@ static bool rctx_fail(const char *why)
     return false;
 }
 
+int nvn_vk_range_fail(const char *why)
+{
+    rctx_fail(why);
+    return RL_PENDING;
+}
+
 void nvn_vk_rctx_use(nvn_rctx *c)
 {
     if (c)
@@ -11122,6 +11128,14 @@ static bool buffer_tex_from_pool(const vimg *v)
            !nvn_mirror_buffer(pool);
 }
 
+bool nvn_vk_image_idle(const vimg *v)
+{
+    /* sync_alias with an alias list that is current and empty finds no source (sync_from); nvn_vk_refresh of a texture
+     * the GPU wrote, or one checked this frame, reads nothing */
+    return v && !v->sync_pending && v->alias_epoch == g.alias_epoch + 1 && !v->naliases &&
+           v->d.target != NVN_TARGET_BUFFER && (v->written || v->hash_frame == g.presents + 1);
+}
+
 bool nvn_vk_refresh(replay *r, vimg *v)
 {
     if (v->sync_pending && !sync_alias(r, v))
@@ -14346,14 +14360,10 @@ int nvn_vk_getter(replay *r, const char *name, const void *blob, size_t n, const
          * which no capture, mirror or watch tracks: the scratch bytes are its own, and nothing needs them later. A
          * getter whose address the driver's loader must give first, or scratch on a tracked page, is the replay
          * thread's: the range is replayed there. */
-        if (!nvn_driver_call_ready(name)) {
-            rctx_fail("a getter's driver address is not known yet");
-            return nvn_vk_stop(r, "%s: the range is replayed on the replay thread", name);
-        }
-        if (nvn_track_any(b, o + 64 - b)) {
-            rctx_fail("a getter's scratch is on a tracked page");
-            return nvn_vk_stop(r, "%s: the range is replayed on the replay thread", name);
-        }
+        if (!nvn_driver_call_ready(name))
+            return nvn_vk_range_fail("a getter's driver address is not known yet");
+        if (nvn_track_any(b, o + 64 - b))
+            return nvn_vk_range_fail("a getter's scratch is on a tracked page");
         nvn_copy(nvn_guest(r->mem), b, blob, n);
         nvn_fill(nvn_guest(r->mem), o, 0, 64);
     } else if (nvn_replay_writes_on()) {

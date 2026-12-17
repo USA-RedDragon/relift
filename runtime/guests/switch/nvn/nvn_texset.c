@@ -1158,6 +1158,15 @@ static void slot_busy(uint32_t sl)
     t.slot_seq[sl] = UINT64_MAX;
 }
 
+uint32_t nvn_texset_test_bound(uint32_t *out, uint32_t max, uint64_t *calls, uint64_t *hits)
+{
+    uint32_t n = t.nbound < max ? t.nbound : max;
+    memcpy(out, t.bound, n * sizeof *out);
+    *calls = nvn_texset_bind_set_calls;
+    *hits = nvn_texset_bind_set_hits;
+    return t.nbound;
+}
+
 void nvn_texset_uses_recorded(void)
 {
     if (!t.ok)
@@ -1739,8 +1748,25 @@ static int bind_texture(replay *r, uint32_t handle, uint32_t *kind, uint32_t *di
     return rc;
 }
 
+static _Thread_local nvn_texset_log *t_log;
+static int group_on;
+
+void nvn_texset_group_begin(void) { __atomic_store_n(&group_on, 1, __ATOMIC_RELEASE); }
+
+void nvn_texset_group_end(void) { __atomic_store_n(&group_on, 0, __ATOMIC_RELEASE); }
+
+bool nvn_texset_group_on(void) { return __atomic_load_n(&group_on, __ATOMIC_ACQUIRE) != 0; }
+
+/** @brief On a thread preparing a range: the range needs the replay thread for why; RL_PENDING ends its draw. */
+static int log_fail(replay *r, const char *why);
+
+
 int nvn_texset_bind(replay *r, uint32_t handle, uint32_t *kind, uint32_t *dim, uint32_t *slot)
 {
+    if (__builtin_expect(t_log != NULL, 0))
+        return log_fail(r, "a texture bind a range's log cannot take");
+    if (__builtin_expect(group_on, 0))
+        return nvn_vk_stop(r, "the replay thread bound a texture while a group of ranges was being prepared");
     t.dynamic = true;
     int rc = bind_texture(r, handle, kind, dim, slot, true, false);
     t.dynamic = false;
@@ -1797,12 +1823,156 @@ void nvn_texset_bind_set_report(double frames)
     fine_n.total = total;
 }
 
+/** @brief The replay thread's handle set memo, which threads preparing ranges read during a group. */
+static fine_set *main_memo;
+
+/** @brief A range's log of what its handle set binds did to shared state (nvn_texset_log_join applies it). */
+struct nvn_texset_log {
+    struct {
+        fine_set *b;
+        uint32_t n;
+        uint32_t slot[BIND_SET_MAX];
+        vimg *img[BIND_SET_MAX];
+    } *hit;
+    uint32_t nhit, cap;
+    const char *failed;
+};
+
+nvn_texset_log *nvn_texset_log_new(void) { return calloc(1, sizeof(nvn_texset_log)); }
+
+void nvn_texset_log_free(nvn_texset_log *l)
+{
+    if (l)
+        free(l->hit);
+    free(l);
+}
+
+void nvn_texset_log_use(nvn_texset_log *l)
+{
+    if (l) {
+        l->nhit = 0;
+        l->failed = NULL;
+    }
+    t_log = l;
+}
+
+bool nvn_texset_log_failed(const nvn_texset_log *l, const char **why)
+{
+    if (why)
+        *why = l->failed;
+    return l->failed != NULL;
+}
+
+/** @brief On a thread preparing a range: the range needs the replay thread for why; RL_PENDING ends its draw. */
+static int log_fail(replay *r, const char *why)
+{
+    (void)r;
+    if (!t_log->failed)
+        t_log->failed = why;
+    return nvn_vk_range_fail(why);
+}
+
+/**
+ * @brief bind_set_fine on a thread preparing a range: the replay thread's memo, read only; a hit whose images all need
+ * nothing is logged, anything else fails the range.
+ */
+static int bind_set_logged(replay *r, const void *owner, uint32_t bank, uint32_t n, const uint32_t *handles,
+                           uint32_t *kind, uint32_t *dim, uint32_t *slot)
+{
+    fine_set *memo = __atomic_load_n(&main_memo, __ATOMIC_ACQUIRE);
+    if (!memo || !nvn_texset_group_on())
+        return log_fail(r, "a texture bind outside a group of ranges");
+    uint64_t h = ((uintptr_t)owner >> 4) * 0x9E3779B97F4A7C15ull ^ bank * 0xC2B2AE3D27D4EB4Full;
+    for (uint32_t i = 0; i < n; i++)
+        h = (h ^ handles[i]) * 0x100000001b3ull;
+    fine_set *b = NULL;
+    if (nvn_lean_on()) {
+        uint32_t at = (uint32_t)((h * 0x9E3779B97F4A7C15ull) >> 52) & ~1u;
+        for (uint32_t k = 0; k < 2 && !b; k++) {
+            fine_set *e = &memo[at + (k ? 0 : 1)];
+            if (e->owner == owner && e->bank == bank && e->n == n && !memcmp(e->handle, handles, 4u * n))
+                b = e;
+        }
+    } else {
+        fine_set *e = &memo[(h * 0x9E3779B97F4A7C15ull) >> 54];
+        if (e->owner == owner && e->bank == bank && e->n == n && !memcmp(e->handle, handles, 4u * n))
+            b = e;
+    }
+    if (!b)
+        return log_fail(r, "a texture set the memo does not hold");
+    uint64_t rare = nvn_texset_rare_key(), texobj = __atomic_load_n(&nvn_texset_texobj_gen, __ATOMIC_ACQUIRE);
+    if (b->rare != rare || (b->texobj && b->texobj != texobj))
+        return log_fail(r, "a texture set whose key moved");
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t sl = b->slot[i], id = handles[i] & 0xfffffu;
+        if (b->reg[i] != nvn_tex_reg_serial(id) || __atomic_load_n(&t.slot_ser[sl], __ATOMIC_ACQUIRE) != b->ser[i] ||
+            t.tex_img[sl] != b->img[i] ||
+            !(sl < t.ring_lo || sl >= t.ring_lo + t.ring_n || (t.ring_owner[sl] == id + 1 && t.dyn_of[id] == sl + 1)))
+            return log_fail(r, "a texture set whose slots moved");
+        if (!nvn_vk_image_idle(b->img[i]))
+            return log_fail(r, "a texture set with an image to sync or refresh");
+    }
+    nvn_texset_log *l = t_log;
+    if (l->nhit == l->cap) {
+        uint32_t cap = l->cap ? l->cap * 2 : 64;
+        void *p = realloc(l->hit, cap * sizeof *l->hit);
+        if (!p)
+            return log_fail(r, "no memory for the range's texture log");
+        l->hit = p;
+        l->cap = cap;
+    }
+    __typeof__(l->hit[0]) *e = &l->hit[l->nhit++];
+    e->b = b;
+    e->n = n;
+    for (uint32_t i = 0; i < n; i++) {
+        vimg *v = b->img[i];
+        uint32_t sl = b->slot[i];
+        nvn_vk_reading(v);
+        nvn_vk_dispatch_image(v, t.tex_level[sl], false, t.tex_layer[sl], t.tex_layers[sl], false);
+        e->slot[i] = sl;
+        e->img[i] = v;
+        kind[i] = b->kind[i];
+        dim[i] = b->dim[i];
+        slot[i] = sl;
+    }
+    return RL_OK;
+}
+
+bool nvn_texset_log_join(replay *r, nvn_texset_log *l)
+{
+    if (l->failed)
+        return false;
+    /* the ranges before this one changed nothing its binds took: every image still needs nothing */
+    for (uint32_t k = 0; k < l->nhit; k++)
+        for (uint32_t i = 0; i < l->hit[k].n; i++)
+            if (!nvn_vk_image_idle(l->hit[k].img[i]) || t.tex_img[l->hit[k].slot[i]] != l->hit[k].img[i])
+                return false;
+    /* then what each hit did on the replay thread, in order: the memo's use stamp, the image stamps, the busy marks */
+    for (uint32_t k = 0; k < l->nhit; k++) {
+        fine_n.calls++;
+        nvn_texset_bind_set_calls++;
+        l->hit[k].b->used = fine_n.calls + fine_n.total;
+        for (uint32_t i = 0; i < l->hit[k].n; i++) {
+            if (!nvn_vk_image_sync(r, l->hit[k].img[i]))
+                return false;
+            slot_busy(l->hit[k].slot[i]);
+        }
+        fine_n.hits++;
+        nvn_texset_bind_set_hits++;
+    }
+    return true;
+}
+
 static int bind_set_fine(replay *r, const void *owner, uint32_t bank, uint32_t n, const uint32_t *handles, uint32_t *kind,
                          uint32_t *dim, uint32_t *slot)
 {
+    if (__builtin_expect(t_log != NULL, 0))
+        return bind_set_logged(r, owner, bank, n, handles, kind, dim, slot);
     static _Thread_local fine_set *memo;
     if (!memo && !(memo = calloc(FINE_SLOTS, sizeof *memo)))
         return -1;
+    if (!nvn_vk_range_worker() && !main_memo)
+        __atomic_store_n(&main_memo, memo, __ATOMIC_RELEASE);
     fine_n.calls++;
     nvn_texset_bind_set_calls++;
     uint64_t h = ((uintptr_t)owner >> 4) * 0x9E3779B97F4A7C15ull ^ bank * 0xC2B2AE3D27D4EB4Full;
@@ -1925,6 +2095,13 @@ static int bind_set_fine(replay *r, const void *owner, uint32_t bank, uint32_t n
 int nvn_texset_bind_set(replay *r, const void *owner, uint32_t bank, uint32_t n, const uint32_t *handles, uint32_t *kind,
                         uint32_t *dim, uint32_t *slot)
 {
+    if (__builtin_expect(t_log != NULL, 0)) {
+        if (t.syncing || !n || n > BIND_SET_MAX || sd.nlate || nvn_diff_on() || nvn_trace_active)
+            return log_fail(r, "a texture set the memo cannot take");
+        return bind_set_logged(r, owner, bank, n, handles, kind, dim, slot);
+    }
+    if (__builtin_expect(group_on, 0))
+        return nvn_vk_stop(r, "the replay thread bound a texture while a group of ranges was being prepared");
     if (!t.syncing && n && n <= BIND_SET_MAX && sd.nlate == 0 && !nvn_diff_on() && !nvn_trace_active) {
         int rc = bind_set_fine(r, owner, bank, n, handles, kind, dim, slot);
         if (rc != -1)
@@ -1940,6 +2117,10 @@ int nvn_texset_bind_set(replay *r, const void *owner, uint32_t bank, uint32_t n,
 
 int nvn_texset_separate_texture(replay *r, uint32_t handle, uint32_t *slot)
 {
+    if (__builtin_expect(t_log != NULL, 0))
+        return log_fail(r, "a texture bind a range's log cannot take");
+    if (__builtin_expect(group_on, 0))
+        return nvn_vk_stop(r, "the replay thread bound a texture while a group of ranges was being prepared");
     uint8_t view[17];
     bool has_view = false, image = false;
     if (!nvn_tex_registered(handle & 0xfffffu, view, &has_view, &image)) {
@@ -2457,6 +2638,10 @@ static int sync_registered_body(replay *r, const uint32_t *named, uint32_t nname
 
 int nvn_texset_sync_registered(replay *r)
 {
+    if (__builtin_expect(t_log != NULL, 0))
+        return log_fail(r, "a texture bind a range's log cannot take");
+    if (__builtin_expect(group_on, 0))
+        return nvn_vk_stop(r, "the replay thread bound a texture while a group of ranges was being prepared");
     /* The slots this rewrites are read only by work recorded before it: the binds are not uses (the programs that read
      * handles from memory are, once they are recorded: bindless_busy until the next draw is in its batch). */
     t.syncing = true;
@@ -2469,6 +2654,10 @@ int nvn_texset_sync_registered(replay *r)
 
 int nvn_texset_sync_named(replay *r, const uint32_t *ids, uint32_t n)
 {
+    if (__builtin_expect(t_log != NULL, 0))
+        return log_fail(r, "a texture bind a range's log cannot take");
+    if (__builtin_expect(group_on, 0))
+        return nvn_vk_stop(r, "the replay thread bound a texture while a group of ranges was being prepared");
     t.syncing = true;
     int rc = sync_registered_body(r, ids, n);
     t.syncing = false;
@@ -2589,6 +2778,10 @@ static int bind_words(replay *r, const uint8_t *bytes, uint32_t size, uint32_t o
 int nvn_texset_bind_words_keyed(replay *r, uint64_t key, const uint8_t *bytes, uint32_t size, uint32_t offset,
                                 bool indexed)
 {
+    if (__builtin_expect(t_log != NULL, 0))
+        return log_fail(r, "a texture bind a range's log cannot take");
+    if (__builtin_expect(group_on, 0))
+        return nvn_vk_stop(r, "the replay thread bound a texture while a group of ranges was being prepared");
     static _Thread_local words_memo *memo;
     if (!words_memo_on() || t.syncing || !(memo || (memo = calloc(WORDS_MEMO_SLOTS, sizeof *memo))))
         return bind_words(r, bytes, size, offset, indexed, NULL);
@@ -2703,6 +2896,10 @@ uint32_t nvn_texset_images(void) { return make() ? t.nimg : 0; }
 
 int nvn_texset_sampler(replay *r, uint32_t id)
 {
+    if (__builtin_expect(t_log != NULL, 0))
+        return log_fail(r, "a texture bind a range's log cannot take");
+    if (__builtin_expect(group_on, 0))
+        return nvn_vk_stop(r, "the replay thread bound a texture while a group of ranges was being prepared");
     if (!make_whole())
         return nvn_vk_stop(r, "cannot make the texture set");
     return bind_sampler(r, id);
@@ -2710,6 +2907,10 @@ int nvn_texset_sampler(replay *r, uint32_t id)
 
 int nvn_texset_image(replay *r, uint32_t handle, uint32_t *slot, uint32_t *kind, uint32_t *dim)
 {
+    if (__builtin_expect(t_log != NULL, 0))
+        return log_fail(r, "a texture bind a range's log cannot take");
+    if (__builtin_expect(group_on, 0))
+        return nvn_vk_stop(r, "the replay thread bound a texture while a group of ranges was being prepared");
     uint32_t ts;
     int rc = bind_texture(r, handle, kind, dim, &ts, true, true);
     if (rc != RL_OK)

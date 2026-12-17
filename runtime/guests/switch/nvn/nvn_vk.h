@@ -691,6 +691,11 @@ void nvn_vk_range_hazard(uint32_t kind);
 VkBuffer nvn_vk_arena_buf(void);
 /** @brief Whether the calling thread prepares a replay range (not the replay's own replay). */
 bool nvn_vk_range_worker(void);
+/**
+ * @brief On a thread preparing a range: the range needs the replay thread for why (it is replayed there); returns the
+ * non-RL_OK code that ends the range's command, with no stop, report or flush (those are the replay thread's).
+ */
+int nvn_vk_range_fail(const char *why);
 /** @brief Where the calling thread's range starts in the arena it uploads to (0 on a range worker's window). */
 uint64_t nvn_vk_range_arena_base(void);
 /** @brief The batch slot the calling thread's draws make sets for: its range's, or the batch's. */
@@ -1024,6 +1029,12 @@ void nvn_gfx_init(nvn_gfx *st);
 bool nvn_gfx_range_copy(nvn_gfx *to, const nvn_gfx *from);
 bool nvn_gfx_range_adopt(nvn_gfx *owner, const nvn_gfx *range);
 void nvn_gfx_range_free(nvn_gfx *st);
+/**
+ * @brief Whether binding v for a draw needs nothing beyond stamps: no alias sync to make (its alias list is current and
+ * empty, no deferred sync) and no refresh from guest memory (a texture the GPU wrote, or one checked this frame). What
+ * a thread preparing a range may take without the replay thread; checked again when the range joins.
+ */
+bool nvn_vk_image_idle(const vimg *v);
 /** @brief Builds the dynamic viewport and scissor ranges for this draw. */
 uint32_t nvn_draw_viewports(const nvn_gfx *st, VkRect2D area, uint32_t origin, VkViewport *out, VkRect2D *clips);
 
@@ -2442,6 +2453,30 @@ void nvn_texset_release(uint32_t slot);
 void nvn_texset_layout_only(void);
 /** @brief The texture set, to bind as set 2. */
 VkDescriptorSet nvn_texset(void);
+/**
+ * @brief The texture set's side of a replay range prepared by another thread (nvn_texset.c). While a group of ranges is
+ * prepared (nvn_texset_group_begin .. end) the replay thread does not bind textures, so the slot table and the handle
+ * set memo are read-only for the threads preparing ranges. A preparing thread's handle set binds (nvn_texset_bind_set)
+ * take only memo hits whose images need nothing (nvn_vk_image_idle), and log what a hit does to shared state (the
+ * slots it marks busy, the images it stamps, the memo entries it uses); anything else fails the range. Joining the
+ * range (nvn_texset_log_join, on the replay thread, in range order) checks every logged image is still idle and
+ * applies the log as a serial replay would have made those changes; false: the range is replayed in place.
+ */
+typedef struct nvn_texset_log nvn_texset_log;
+nvn_texset_log *nvn_texset_log_new(void);
+void nvn_texset_log_free(nvn_texset_log *l);
+/** @brief The calling thread logs into l (NULL: the replay thread's own binds); l is emptied when set. */
+void nvn_texset_log_use(nvn_texset_log *l);
+bool nvn_texset_log_failed(const nvn_texset_log *l, const char **why);
+bool nvn_texset_log_join(replay *r, nvn_texset_log *l);
+void nvn_texset_group_begin(void);
+void nvn_texset_group_end(void);
+/** @brief Whether a group of ranges is being prepared (the replay thread binds no texture meanwhile). */
+bool nvn_texset_group_on(void);
+/** @brief Test hook: the slots marked busy since uses were last recorded, in order (at most max), with the handle set
+ * bind calls and memo hits so far; the count. */
+uint32_t nvn_texset_test_bound(uint32_t *out, uint32_t max, uint64_t *calls, uint64_t *hits);
+
 /**
  * @brief Makes the texture set hold texture handle's texture (in each array
  * its view type fits) and sampler; *kind gets its numeric kind (0 float,

@@ -669,7 +669,7 @@ static int harvest(replay *r)
 {
     if (t_cc) {
         cc_fail(NVN_CC_WAIT);
-        return nvn_vk_stop(r, "a replay range's counters wait for the device (replayed in place)");
+        return nvn_vk_range_fail("a replay range's counters wait for the device (replayed in place)");
     }
     if (!qs[rec].pending && !rps[rec].n)
         return RL_OK;
@@ -734,7 +734,7 @@ int nvn_counters_reset(replay *r, uint32_t type)
     if (t_cc ? !t_cc->occ : !pools()) {
         if (t_cc) {
             cc_fail(NVN_CC_POOL);
-            return nvn_vk_stop(r, "a replay range's counters have no query pools yet (replayed in place)");
+            return nvn_vk_range_fail("a replay range's counters have no query pools yet (replayed in place)");
         }
         return nvn_vk_stop(r, "the host device could not make its counter query pools");
     }
@@ -1168,7 +1168,7 @@ static int emit_report(replay *r, event e, bool counted)
     if (e.type == NVN_COUNTER_SAMPLES_PASSED && occ_cpu()) {
         if (t_cc) {
             cc_fail(NVN_CC_REPORT);
-            return nvn_vk_stop(r, "a replay range's counter report is written at once (replayed in place)");
+            return nvn_vk_range_fail("a replay range's counter report is written at once (replayed in place)");
         }
         cc_would |= 1u << NVN_CC_REPORT;
         report_write(e.addr, occ_value());
@@ -1181,7 +1181,7 @@ static int emit_report(replay *r, event e, bool counted)
             return RL_OK;
         }
         cc_fail(NVN_CC_REPORT);
-        return nvn_vk_stop(r, "a replay range's counter report is written at once (replayed in place)");
+        return nvn_vk_range_fail("a replay range's counter report is written at once (replayed in place)");
     }
     if (e.addr % 8 == 0 && (!counted || pools()) && deferrable(r)) {
         add_event(e);
@@ -1254,7 +1254,7 @@ int nvn_counters_prepare(replay *r)
         /* the join refuses a range whose queries the batch has no room for */
         if (r->st->counting && t_cc->pending >= BATCH) {
             cc_fail(NVN_CC_ROOM);
-            return nvn_vk_stop(r, "a replay range's queries fill the batch's pool (replayed in place)");
+            return nvn_vk_range_fail("a replay range's queries fill the batch's pool (replayed in place)");
         }
         return RL_OK;
     }
