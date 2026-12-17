@@ -984,13 +984,13 @@ test-core-fixtures: $(CORE_TESTS)
 ifneq ($(findstring linux,$(MACHINE)),)
 ifeq ($(TARGET),)
 .PHONY: filesave-fault-test
-FILESAVE_SHIM := core/tests/filesave/win32-shim
+FILESAVE_SHIM := tests/filesave/win32-shim
 FILESAVE_PROBE_FLAGS := -std=c11 -D_POSIX_C_SOURCE=200809L -ffunction-sections -fdata-sections -Wl,--gc-sections
-$(BUILD)/filesave-fault-posix: core/tests/filesave/posix.c core/filesave.c $(CORE_HDRS)
+$(BUILD)/filesave-fault-posix: tests/filesave/posix.c core/filesave.c $(CORE_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(FILESAVE_PROBE_FLAGS) $(CORE_INC) $(CFLAGS) \
 		$(addprefix -Xlinker --wrap=,fopen fwrite fflush fclose malloc open fsync close rename) $(filter %.c,$^) -o $@
-$(BUILD)/filesave-fault-win32: core/tests/filesave/win32.c core/filesave.c $(CORE_HDRS) $(wildcard $(FILESAVE_SHIM)/*.h)
+$(BUILD)/filesave-fault-win32: tests/filesave/win32.c core/filesave.c $(CORE_HDRS) $(wildcard $(FILESAVE_SHIM)/*.h)
 	@mkdir -p $(dir $@)
 	$(CC) $(FILESAVE_PROBE_FLAGS) $(CORE_INC) $(CFLAGS) -D_WIN32 -DRL_STATIC_RUNTIME -I$(FILESAVE_SHIM) \
 		-Wl,--wrap=malloc,--wrap=fwrite $(filter %.c,$^) -o $@
