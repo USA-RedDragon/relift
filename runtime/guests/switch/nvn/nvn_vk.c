@@ -15103,6 +15103,18 @@ static bool range_ender(uint32_t op)
     return memo[op] == 2;
 }
 
+/**
+ * @brief A chunk split the pump asked for inside a replay range, made at the range's end instead (with the flush count
+ * when it was asked: a submit since then made it moot). A range then holds its whole run of commands, so it can be
+ * prepared elsewhere; the batch's commands are the same, only where one batch ends and the next begins moves.
+ */
+static struct {
+    bool owed;
+    uint64_t flushes;
+    /** @brief Since the last report, and since the start. */
+    uint64_t deferred, made, deferred_all, made_all;
+} chunk_defer;
+
 static void range_end(void)
 {
     if (!rng.in)
@@ -15266,13 +15278,51 @@ static void range_report(uint64_t presents)
     rng.clean_ranges = rng.clean_draws = 0;
     memset(rng.cc, 0, sizeof rng.cc);
     rng.cc_draws = 0;
+    rl_log(RL_LOG_INFO, "nvn", "chunk splits per present moved to a replay range's end: %.1f asked inside a range, %.1f made at its end",
+           (double)chunk_defer.deferred / 300, (double)chunk_defer.made / 300);
+    chunk_defer.deferred = chunk_defer.made = 0;
     rng.ranges = rng.cmds = rng.draws = rng.arena_bytes = rng.arena_max = rng.pad = rng.cut = 0;
+    rng.draws_at = 0;
 }
 
 static int sched_exec_ranged(void *user, const nvn_cmd *e, const nvn_cmdset *s);
 
+
+/** @brief The pump's chunk split: made now outside a range, owed to the range's end inside one. */
+static bool chunk_split_or_owe(replay *r)
+{
+    if (rng.in) {
+        if (!chunk_defer.owed) {
+            chunk_defer.owed = true;
+            chunk_defer.flushes = g.flushes;
+            chunk_defer.deferred++;
+            chunk_defer.deferred_all++;
+        }
+        return true;
+    }
+    return nvn_vk_chunk_split(r);
+}
+
+/** @brief Before command e of run user at pos: an owed chunk split is made when e does not continue the range. */
+static bool chunk_owed_before(void *user, uint32_t pos, const nvn_cmd *e)
+{
+    if (!chunk_defer.owed)
+        return true;
+    if (rng.in && user == rng.user && pos == rng.pos + 1 && !range_ender(e->op))
+        return true;
+    range_end();
+    chunk_defer.owed = false;
+    if (chunk_defer.flushes != g.flushes || !g_recording)
+        return true;
+    chunk_defer.made++;
+    chunk_defer.made_all++;
+    return nvn_vk_chunk_split(&((vk_run *)user)->r);
+}
+
 static int sched_exec(void *user, const nvn_cmd *e, const nvn_cmdset *s)
 {
+    if (!chunk_owed_before(user, ((vk_run *)user)->r.pos, e))
+        return nvn_vk_stop(&((vk_run *)user)->r, "the host device failed a chunk submit at a replay range's end");
     if (!range_before(user, ((vk_run *)user)->r.pos, e))
         return nvn_vk_stop(&((vk_run *)user)->r, "the host device failed a submit at a replay range's start");
     uint64_t f0 = g.flushes;
@@ -15312,6 +15362,9 @@ static int migrate_between(replay *r)
     return RL_OK;
 }
 
+/** @brief Chunk splits made since the start. */
+static uint64_t chunk_splits;
+
 bool nvn_vk_chunk_split(replay *r)
 {
     if (!g_recording)
@@ -15325,6 +15378,7 @@ bool nvn_vk_chunk_split(replay *r)
     if (NVN_ATTR_ON())
         nvn_attr_begin("submit: chunk");
     g_chunk_submit = true;
+    chunk_splits++;
     bool ok = nvn_vk_submit(r);
     g_chunk_submit = false;
     if (NVN_ATTR_ON())
@@ -15385,8 +15439,22 @@ static bool op_is_work(uint32_t op)
 }
 
 /** @brief Whether a chunk is due after the command just replayed (nvn_vk_chunk_due on the live state). */
+/** @brief Test hook: a chunk comes due after every recording command (1), or as the clock says (0). */
+static int chunk_force_due;
+
+void nvn_vk_chunk_force_due(int on) { chunk_force_due = on; }
+
+void nvn_vk_chunk_split_counts(uint64_t *splits, uint64_t *deferred, uint64_t *made)
+{
+    *splits = chunk_splits;
+    *deferred = chunk_defer.deferred_all;
+    *made = chunk_defer.made_all;
+}
+
 static bool chunk_due_now(int rc)
 {
+    if (chunk_force_due)
+        return rc == RL_OK && g_recording;
     if (rc != RL_OK || !g_recording || chunk_ns() <= 0)
         return false;
     if (chunk_work_on() && RC()->batch_work < chunk_work_min())
@@ -15696,7 +15764,7 @@ static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s)
         /* the check the store-only commands since the last recording command skipped, at the same place in the
          * recording (nothing was recorded since), before this command's ubo_pay as in the original order */
         replay *r0 = &((vk_run *)user)->r;
-        if (chunk_due_now(RL_OK) && !nvn_vk_chunk_split(r0))
+        if (chunk_due_now(RL_OK) && !chunk_split_or_owe(r0))
             return nvn_vk_stop(r0, "the host device failed a chunk submit after a store-only command");
         PX("pump: owed chunk check");
     }
@@ -15760,7 +15828,7 @@ static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s)
     bool due = false;
     PUMP_ATTR(PP_CHUNK, "pump: chunk check", due = chunk_due_now(rc));
     PX("pump: chunk check");
-    bool split_failed = due && !nvn_vk_chunk_split(r);
+    bool split_failed = due && !chunk_split_or_owe(r);
     if (split_failed)
         rc = nvn_vk_stop(r, "the host device failed a chunk submit after %s", nvn_cmd_name(e->op));
     PX("pump: after chunk split");

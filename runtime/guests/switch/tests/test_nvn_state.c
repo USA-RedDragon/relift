@@ -1542,3 +1542,45 @@ TEST(nvn_copy_pitched_rgb3_rows_never_writes_the_host_alpha)
         }
     }
 }
+
+/**
+ * A chunk that comes due inside a replay range is handed off at the range's end, not in its middle: two runs of buffer
+ * clears, each ended by a buffer copy (which ends a range), with a chunk due after every command, make one split per
+ * range, just before the copy that ends it, instead of one per clear. The batches then hold whole ranges, which another
+ * thread can prepare.
+ */
+TEST(nvn_a_chunk_due_inside_a_replay_range_is_split_at_the_ranges_end)
+{
+    RECORDING(c, heap, cb);
+    IMPORTED_POOL(c, heap, gpu, mem, nvn_a_chunk_due_inside_a_replay_range_is_split_at_the_ranges_end);
+    for (int k = 0; k < 2; k++) {
+        for (int i = 0; i < 5; i++)
+            CHECK_EQ(call(c, nvnh_nvnCommandBufferClearBuffer, cb, gpu + 0x100 + 0x40 * (uint64_t)(5 * k + i), 32,
+                          0xa0b0c0d0u + (uint32_t)i),
+                     RET);
+        CHECK_EQ(call(c, nvnh_nvnCommandBufferCopyBufferToBuffer, cb, gpu + 0x100, gpu + 0x800 + 0x40 * (uint64_t)k, 16),
+                 RET);
+    }
+    FINISHED(s, c, cb);
+    CHECK_EQ(s->n, 12);
+    memset(t_mem() + mem, 0, 0x1000);
+    uint64_t sp0, d0, m0, sp1, d1, m1;
+    nvn_vk_chunk_split_counts(&sp0, &d0, &m0);
+    nvn_vk_chunk_force_due(1);
+    int rc = nvn_vk_run(c, t_mem(), heap + 0x800, s);
+    nvn_vk_chunk_force_due(0);
+    CHECK_EQ(rc, RL_OK);
+    CHECK(nvn_vk_settle());
+    nvn_vk_chunk_split_counts(&sp1, &d1, &m1);
+    printf("  chunk splits %llu, asked inside a range %llu, made at a range's end %llu\n",
+           (unsigned long long)(sp1 - sp0), (unsigned long long)(d1 - d0), (unsigned long long)(m1 - m0));
+    /* one split per range, each just before the copy that ends it */
+    CHECK_EQ(d1 - d0, 2u);
+    CHECK_EQ(m1 - m0, 2u);
+    CHECK_EQ(sp1 - sp0, 2u);
+    /* and the clears and copies wrote what they write without the splits */
+    for (unsigned i = 0; i < 16; i++)
+        CHECK_EQ(t_mem()[mem + 0x800 + i], (uint8_t)(0xa0b0c0d0u >> (8 * (i % 4))));
+    for (unsigned i = 0; i < 32; i++)
+        CHECK_EQ(t_mem()[mem + 0x100 + 0x40 * 9 + i], (uint8_t)((0xa0b0c0d0u + 4) >> (8 * (i % 4))));
+}
