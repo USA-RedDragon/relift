@@ -1369,3 +1369,160 @@ TEST(nvn_a_range_recorded_on_its_own_context_makes_the_calls_of_the_replays)
     CHECK_EQ(p_ser, (VkPipeline)H(0x301));
     CHECK_EQ(p_par, p_ser);
 }
+
+/* ---- Counter queries of ranges recorded on several workers at once (stand-in driver: runs under TSan). ---- */
+
+static VkResult f_create_qpool(VkDevice dev, const VkQueryPoolCreateInfo *ci, const VkAllocationCallbacks *a, VkQueryPool *out)
+{
+    (void)dev, (void)a;
+    static uint64_t next = 0x7000;
+    *out = (VkQueryPool)(uintptr_t)(next += 0x10 + ci->queryType);
+    return VK_SUCCESS;
+}
+static void f_reset_qpool(VkDevice dev, VkQueryPool p, uint32_t first, uint32_t n) { (void)dev, (void)p, (void)first, (void)n; }
+static void f_begin_query(VkCommandBuffer cb, VkQueryPool p, uint32_t q, VkQueryControlFlags f)
+{
+    note(50);
+    MIX(cb), MIX(p), MIX(q), MIX(f);
+}
+static void f_end_query(VkCommandBuffer cb, VkQueryPool p, uint32_t q)
+{
+    note(51);
+    MIX(cb), MIX(p), MIX(q);
+}
+
+#define CQ_RANGES 48u
+
+typedef struct {
+    nvn_gfx st;
+    nvn_rctx *rc;
+    nvn_counters_ctx *cc;
+    nvn_rec_seg *seg;
+    uint32_t i;
+    int ready;
+} cq_range;
+
+/** @brief Range i: draws of one queue's state, each opening or keeping the query pair, closed every third draw. */
+static void cq_body(nvn_gfx *st, uint32_t i)
+{
+    for (uint32_t d = 0; d < 3 + i % 5; d++) {
+        st->counting = true;
+        st->counter_valid = (d + i) % 4 == 0 ? 1u << NVN_COUNTER_SAMPLES_PASSED : 0x7ffeu;
+        uint32_t slot = nvn_counters_begin_draw(st, d % 2, false, false);
+        CHECK(slot != UINT32_MAX);
+        VK(vkCmdDraw)(g.cb, 3 + d, 1, i, 0);
+        if (d % 3 == 2)
+            nvn_counters_close_query();
+    }
+    nvn_counters_close_query();
+}
+
+typedef struct {
+    cq_range *r;
+    uint32_t w, nw;
+} cq_job;
+
+static void *cq_worker(void *arg)
+{
+    cq_job *j = arg;
+    for (uint32_t i = j->w; i < CQ_RANGES; i += j->nw) {
+        cq_range *r = &j->r[i];
+        nvn_vk_rctx_use(r->rc);
+        nvn_counters_ctx_use(r->cc);
+        nvn_rec_seg_begin(r->seg);
+        cq_body(&r->st, i);
+        nvn_rec_seg_end();
+        nvn_counters_ctx_use(NULL);
+        nvn_vk_rctx_use(NULL);
+        __atomic_store_n(&r->ready, 1, __ATOMIC_RELEASE);
+    }
+    return NULL;
+}
+
+static void cq_run(bool par, uint32_t *queries, uint64_t *hash)
+{
+    memset(&drv, 0, sizeof drv);
+    drv.h = 0xcbf29ce484222325ull;
+    drv.main = pthread_self();
+    nvn_rec_test_mode(1, true);
+    VkCommandBuffer cb = (VkCommandBuffer)H(0x97), saved_cb = g.cb;
+    g.cb = cb;
+    VkCommandBufferBeginInfo bi = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
+    VK(vkBeginCommandBuffer)(cb, &bi);
+    nvn_rec_start(cb);
+    static nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    st.counting = true;
+    /* the batch's pools exist (made by an earlier counted draw on the replay thread), and the pair is closed */
+    CHECK(nvn_counters_begin_draw(&st, 0, false, false) != UINT32_MAX);
+    nvn_counters_close_query();
+    if (!par) {
+        for (uint32_t i = 0; i < CQ_RANGES; i++)
+            cq_body(&st, i);
+    } else {
+        static cq_range rr[CQ_RANGES];
+        for (uint32_t i = 0; i < CQ_RANGES; i++) {
+            rr[i].st = st;
+            rr[i].i = i;
+            rr[i].ready = 0;
+            if (!rr[i].rc)
+                rr[i].rc = nvn_vk_rctx_new(), rr[i].cc = nvn_counters_ctx_new(), rr[i].seg = nvn_rec_seg_new();
+            CHECK(rr[i].rc && rr[i].cc && rr[i].seg);
+            nvn_vk_rctx_copy(rr[i].rc, NULL);
+            CHECK(nvn_counters_ctx_start(rr[i].cc));
+            nvn_rec_seg_reset(rr[i].seg, cb);
+        }
+        pthread_t th[SEG_WORKERS];
+        cq_job jobs[SEG_WORKERS];
+        for (uint32_t w = 0; w < SEG_WORKERS; w++) {
+            jobs[w] = (cq_job){ rr, w, SEG_WORKERS };
+            CHECK_EQ(pthread_create(&th[w], NULL, cq_worker, &jobs[w]), 0);
+        }
+        for (uint32_t i = 0; i < CQ_RANGES; i++) {
+            while (!__atomic_load_n(&rr[i].ready, __ATOMIC_ACQUIRE))
+                sched_yield();
+            CHECK(!nvn_counters_ctx_failed(rr[i].cc));
+            CHECK(nvn_counters_ctx_join(rr[i].cc, rr[i].seg, &rr[i].st, &st));
+            CHECK(nvn_rec_seg_join(rr[i].seg));
+            nvn_vk_rctx_adopt(rr[i].rc);
+            st = rr[i].st;
+        }
+        for (uint32_t w = 0; w < SEG_WORKERS; w++)
+            pthread_join(th[w], NULL);
+    }
+    *queries = nvn_counters_begin_draw(&st, 0, false, false);
+    nvn_counters_close_query();
+    nvn_counters_abandon();
+    VK(vkEndCommandBuffer)(cb);
+    g.cb = saved_cb;
+    nvn_rec_test_mode(-1, true);
+    *hash = drv.h;
+}
+
+/** Ranges' counter queries recorded on 4 workers at once join as the queries of the ranges replayed in place. */
+TEST(nvn_counter_queries_of_ranges_on_several_workers_join_in_place)
+{
+    vkf_fns saved = g.fns;
+    VkDevice saved_dev = g.dev;
+    install();
+    SET(vkCreateQueryPool, f_create_qpool);
+    SET(vkResetQueryPool, f_reset_qpool);
+    SET(vkCmdBeginQuery, f_begin_query);
+    SET(vkCmdEndQuery, f_end_query);
+    bool qok = g.query_ok;
+    g.query_ok = true;
+    uint32_t q_ser = 0, q_par = 1;
+    uint64_t h_ser = 0;
+    cq_run(false, &q_ser, &h_ser);
+    for (int it = 0; it < 20; it++) {
+        uint64_t h = 1;
+        cq_run(true, &q_par, &h);
+        CHECK_EQ(q_par, q_ser);
+        CHECK_EQ(h, h_ser);
+    }
+    g.query_ok = qok;
+    g.dev = saved_dev;
+    g.fns = saved;
+    /* the queries the ranges opened came before the next draw's: it got the batch's next slot */
+    CHECK(q_ser > CQ_RANGES);
+}

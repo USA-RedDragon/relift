@@ -253,9 +253,26 @@ int t_run_staged_exe(const char *test)
 }
 
 
-/** @brief Sets RELIFT_SPIRV_VAL to spirv-val when it is unset and spirv-val is on the path, so tests check every module. */
+#if defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define RUNNER_TSAN 1
+#endif
+#endif
+#if defined(__SANITIZE_THREAD__) && !defined(RUNNER_TSAN)
+#define RUNNER_TSAN 1
+#endif
+
+/**
+ * @brief Sets RELIFT_SPIRV_VAL to spirv-val when it is unset and spirv-val is on the path, so tests check every module.
+ * Not in a ThreadSanitizer build: the validator runs through popen, and TSan's interceptor stops the process at the
+ * posix_spawn under it (a CHECK in tsan_interceptors_posix.cpp), so a race test could not run past device bring-up.
+ * RELIFT_SPIRV_VAL set by hand still turns it on.
+ */
 static void find_spirv_val(void)
 {
+#if defined(RUNNER_TSAN)
+    return;
+#endif
     const char *path = getenv("PATH");
     if (getenv(RL_SPIRV_VAL_ENV) || !path)
         return;
