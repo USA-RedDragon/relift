@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
 """Exercise actual generated wait tails plus their runtime hooks with injected VkResults."""
+from pathlib import Path
+import sys
+
+# Reuse the runtime-wide Vulkan probe harness, not a guest register API.
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'core/tests'))
 from test_vk_readback import between, run, runtime, vk
 
 queue = (runtime / 'guests/switch/vk/vk_queue.c').read_text()
