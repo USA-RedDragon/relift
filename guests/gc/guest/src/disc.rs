@@ -140,7 +140,7 @@ fn prune_shards(dir: &Path, current: &BTreeSet<String>) -> Result<(), BoxError> 
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         if let Some(name) = entry.file_name().to_str()
-            && name.starts_with("shard")
+            && (name.starts_with("shard") || name.starts_with("hot"))
             && name.ends_with(".c")
             && !current.contains(name)
             && entry.file_type()?.is_file()
@@ -153,7 +153,7 @@ fn prune_shards(dir: &Path, current: &BTreeSet<String>) -> Result<(), BoxError> 
 
 /// Write the DOL (`rl_gc_unit`) and the apploader (`rl_gc_app_unit`) to
 /// `dol/` and `app/` under `cdir`, keyed by the lifting code hash `tool`.
-/// Each owns its prelude, emit store and `shard*.c` namespace. The disc
+/// Each owns its prelude, emit store and `shard*.c` / `hot*.c` namespace. The disc
 /// itself stays on disk for BS2.
 ///
 /// # Errors
@@ -236,6 +236,28 @@ fn emit_units(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prunes_stale_hot_shards() -> Result<(), BoxError> {
+        let root = std::env::temp_dir().join(format!("gc-prune-{}", std::process::id()));
+        fs::create_dir(&root)?;
+        let live = "hot0000.c";
+        let stale = "hot9999_1.c";
+        for name in [live, stale, "hot-not-c.h", "glue.c"] {
+            fs::write(root.join(name), b"contents")?;
+        }
+        prune_shards(&root, &BTreeSet::from([live.to_owned()]))?;
+        let (kept_live, kept_stale, kept_header, kept_glue) = (
+            root.join(live).is_file(),
+            root.join(stale).exists(),
+            root.join("hot-not-c.h").is_file(),
+            root.join("glue.c").is_file(),
+        );
+        fs::remove_dir_all(root)?;
+        assert!(!kept_stale, "stale hot shard was not pruned");
+        assert!(kept_live && kept_header && kept_glue);
+        Ok(())
+    }
 
     /// Three unreferenced blrs, then an entry computing their addresses
     /// in reverse order with lis/addi and storing them through r3..r5.
