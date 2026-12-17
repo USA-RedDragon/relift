@@ -118,7 +118,8 @@ static void count(rl_ps1 *m, uint32_t n, uint64_t k)
         uint32_t p = period(t);
         uint32_t to_target = t->target >= c ? (uint32_t)t->target - c : 0x10000u + t->target - c;
         uint32_t to_ffff = 0xFFFFu - c;
-        uint32_t to_wrap = p - c;
+        /* Above the reset target, the counter must finish its natural wrap. */
+        uint32_t to_wrap = (c < p ? p : 0x10000u) - c;
         uint64_t step = k;
         if (to_target && to_target < step)
             step = to_target;
@@ -128,8 +129,8 @@ static void count(rl_ps1 *m, uint32_t n, uint64_t k)
             step = to_wrap;
         uint32_t now = c + (uint32_t)step;
         k -= step;
-        if (now >= p)
-            now -= p;
+        if (step == to_wrap)
+            now = 0;
         t->counter = (uint16_t)now;
         if (now == t->target && step) {
             t->mode |= MODE_REACHED_TARGET;
@@ -153,11 +154,11 @@ static uint64_t to_next_irq(const ps1_timer *t)
         return UINT64_MAX;
     uint32_t c = t->counter, p = period(t);
     uint64_t best = UINT64_MAX;
-    if (t->mode & MODE_IRQ_TARGET && t->target < p) {
-        uint64_t d = t->target > c ? (uint64_t)t->target - c : (uint64_t)p - c + t->target;
-        best = d;
+    if (t->mode & MODE_IRQ_TARGET) {
+        uint32_t wrap = c < p ? p : 0x10000u;
+        best = t->target > c ? (uint32_t)t->target - c : wrap - c + t->target;
     }
-    if ((t->mode & MODE_IRQ_FFFF) && p == 0x10000u) {
+    if ((t->mode & MODE_IRQ_FFFF) && (p == 0x10000u || (c >= p && c < 0xFFFFu))) {
         uint64_t d = c < 0xFFFFu ? 0xFFFFu - c : 0x10000u;
         if (d < best)
             best = d;
