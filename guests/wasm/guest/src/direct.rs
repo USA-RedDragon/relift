@@ -143,7 +143,9 @@ impl Abi {
 
     pub(crate) fn result_types(&self, files: &mut [relift_emit::File]) {
         let arities: BTreeSet<_> = self.functions.values().map(|f| f.results).collect();
-        for file in files.iter_mut().filter(|f| f.name.starts_with("shard")) {
+        for file in files.iter_mut().filter(|f| {
+            f.name.ends_with(".c") && (f.name.starts_with("shard") || f.name.starts_with("hot"))
+        }) {
             let mut types = String::from("#include <stdint.h>\n");
             for &n in &arities {
                 let _ = writeln!(
@@ -208,5 +210,51 @@ impl Abi {
         }
         s.push_str("    }");
         s
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn emits_result_types_in_hot_shards() {
+        let abi = Abi {
+            functions: BTreeMap::from([(
+                0,
+                Function {
+                    name: "wasm_test".into(),
+                    params: 0,
+                    results: 2,
+                    frame: 2,
+                    local: true,
+                },
+            )]),
+            sites: BTreeMap::new(),
+        };
+        let mut files =
+            ["hot0000_1.c", "shard0000.c", "hot-not-c.h", "unit.c"].map(|name| relift_emit::File {
+                name: name.into(),
+                text: "/* body */\n".into(),
+                fns: Vec::new(),
+            });
+
+        abi.result_types(&mut files);
+
+        for file in &files[..2] {
+            assert!(
+                file.text.contains("typedef struct rlw_result_2"),
+                "{} is missing its direct-call result type",
+                file.name
+            );
+            assert!(file.text.ends_with("/* body */\n"));
+        }
+        for file in &files[2..] {
+            assert_eq!(
+                file.text, "/* body */\n",
+                "unexpected typedef in {}",
+                file.name
+            );
+        }
     }
 }
