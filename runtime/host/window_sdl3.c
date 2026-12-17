@@ -741,13 +741,63 @@ static uint32_t pad_count(void)
 /** @brief The window that holds the mouse (relative mode), and the motion since the last publish. */
 static sdl_win *g_grab;
 static float g_motion_x, g_motion_y, g_carry_x, g_carry_y;
-/** @brief The wheel's notches since the last publish (rl_input_pointer.wheel), the fraction carried. */
+/** @brief The generic vertical wheel keeps its fractional notches. */
 static float g_wheel;
+/** @brief Native HID keeps separate counts and hides capture/release buttons until physical release. */
+static struct native_mouse {
+    bool active;
+    uint64_t generation;
+    float dx, dy, wheel_x, wheel_y;
+    SDL_MouseButtonFlags suppressed;
+} g_hid_mouse;
+
+static bool mouse_hid_sync(void)
+{
+    uint64_t generation;
+    bool active = rl_mouse_hid_requested(&generation);
+    if (g_hid_mouse.active != active)
+        g_hid_mouse.suppressed = 0;
+    if (g_hid_mouse.generation != generation) {
+        g_hid_mouse.dx = g_hid_mouse.dy = g_hid_mouse.wheel_x = g_hid_mouse.wheel_y = 0;
+        g_hid_mouse.generation = generation;
+    }
+    g_hid_mouse.active = active;
+    return active;
+}
+
+static uint32_t pointer_buttons(SDL_MouseButtonFlags mb)
+{
+    return ((mb & SDL_BUTTON_LMASK) ? 1u << RL_PTR_LEFT : 0) | ((mb & SDL_BUTTON_RMASK) ? 1u << RL_PTR_RIGHT : 0) |
+           ((mb & SDL_BUTTON_MMASK) ? 1u << RL_PTR_MIDDLE : 0) | ((mb & SDL_BUTTON_X1MASK) ? 1u << RL_PTR_BACK : 0) |
+           ((mb & SDL_BUTTON_X2MASK) ? 1u << RL_PTR_FORWARD : 0);
+}
+
+/* Compare in double: INT32_MAX rounds up to an unrepresentable count in float. */
+static int32_t mouse_count(double v)
+{
+    if (v != v)
+        return 0;
+    return v >= INT32_MAX ? INT32_MAX : v <= INT32_MIN ? INT32_MIN : (int32_t)v;
+}
+
+static int32_t mouse_counts_take(float *pending)
+{
+    double v = *pending;
+    int32_t whole = mouse_count(v);
+    /* Keep only a fraction, never overflow or a NaN to replay on later publishes. */
+    *pending = v >= INT32_MIN && v <= INT32_MAX ? (float)(v - whole) : 0;
+    return whole;
+}
 
 static void mouse_release(void)
 {
-    if (g_grab)
+    if (g_grab) {
+        if (mouse_hid_sync()) {
+            g_hid_mouse.suppressed |= SDL_GetMouseState(NULL, NULL);
+            g_hid_mouse.dx = g_hid_mouse.dy = g_hid_mouse.wheel_x = g_hid_mouse.wheel_y = 0;
+        }
         SDL_SetWindowRelativeMouseMode(g_grab->w, false);
+    }
     g_grab = NULL;
     rl_mouse_set_captured(false);
 }
@@ -905,11 +955,7 @@ static void point_picture(float x, float y)
     float u = 0, v = 0;
     uint32_t fw = 0, fh = 0;
     int at = w && !w->head.extra ? picture_point(w, x, y, &u, &v, &fw, &fh) : PICTURE_UNKNOWN;
-    SDL_MouseButtonFlags mb = SDL_GetMouseState(NULL, NULL);
-    uint32_t buttons = ((mb & SDL_BUTTON_LMASK) ? 1u << RL_PTR_LEFT : 0) | ((mb & SDL_BUTTON_RMASK) ? 1u << RL_PTR_RIGHT : 0) |
-                       ((mb & SDL_BUTTON_MMASK) ? 1u << RL_PTR_MIDDLE : 0) | ((mb & SDL_BUTTON_X1MASK) ? 1u << RL_PTR_BACK : 0) |
-                       ((mb & SDL_BUTTON_X2MASK) ? 1u << RL_PTR_FORWARD : 0);
-    rl_mouse_point(at == PICTURE_INSIDE, u, v, buttons, fw, fh);
+    rl_mouse_point(at == PICTURE_INSIDE, u, v, pointer_buttons(SDL_GetMouseState(NULL, NULL)), fw, fh);
 }
 
 static void mouse_event(const SDL_Event *e)
@@ -920,24 +966,38 @@ static void mouse_event(const SDL_Event *e)
             return;
         g_motion_x += e->motion.xrel;
         g_motion_y += e->motion.yrel;
+        if (mouse_hid_sync()) {
+            g_hid_mouse.dx += e->motion.xrel;
+            g_hid_mouse.dy += e->motion.yrel;
+        }
         if (!g_grab)
             return;
         float fx = e->motion.xrel + g_carry_x, fy = e->motion.yrel + g_carry_y;
-        int32_t ix = (int32_t)SDL_roundf(fx), iy = (int32_t)SDL_roundf(fy);
-        g_carry_x = fx - (float)ix;
-        g_carry_y = fy - (float)iy;
+        float rx = SDL_roundf(fx), ry = SDL_roundf(fy);
+        int32_t ix = mouse_count(rx), iy = mouse_count(ry);
+        g_carry_x = (double)rx >= INT32_MIN && (double)rx <= INT32_MAX ? fx - rx : 0;
+        g_carry_y = (double)ry >= INT32_MIN && (double)ry <= INT32_MAX ? fy - ry : 0;
         rl_mouse_motion(ix, iy);
     } else if (e->type == SDL_EVENT_MOUSE_WHEEL) {
         if (e->wheel.which == SDL_TOUCH_MOUSEID)
             return;
-        float n = e->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e->wheel.y : e->wheel.y;
-        g_wheel += n;
-        rl_mouse_wheel(n);
+        float sign = e->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1.0f : 1.0f;
+        g_wheel += sign * e->wheel.y;
+        if (mouse_hid_sync()) {
+            g_hid_mouse.wheel_x += sign * e->wheel.x;
+            g_hid_mouse.wheel_y += sign * e->wheel.y;
+        }
+        rl_mouse_wheel(sign * e->wheel.y);
     } else if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN && !g_grab && e->button.which != SDL_TOUCH_MOUSEID) {
         sdl_win *w = rl_mouse_wanted() ? find(e->button.windowID) : NULL;
         if (w && SDL_SetWindowRelativeMouseMode(w->w, true)) {
             g_grab = w;
             g_carry_x = g_carry_y = 0;
+            if (mouse_hid_sync()) {
+                g_hid_mouse.dx = g_hid_mouse.dy = g_hid_mouse.wheel_x = g_hid_mouse.wheel_y = 0;
+                if (e->button.button >= 1 && e->button.button <= 32)
+                    g_hid_mouse.suppressed |= SDL_BUTTON_MASK(e->button.button);
+            }
             rl_mouse_set_captured(true);
             return;
         }
@@ -1131,22 +1191,30 @@ static void publish(void)
                   ((m & SDL_KMOD_SCROLL) ? 64u : 0);
     float x = 0, y = 0;
     SDL_MouseButtonFlags mb = SDL_GetMouseState(&x, &y);
-    s.pointer.x = (int32_t)x;
-    s.pointer.y = (int32_t)y;
-    s.pointer.buttons = ((mb & SDL_BUTTON_LMASK) ? 1u << RL_PTR_LEFT : 0) | ((mb & SDL_BUTTON_RMASK) ? 1u << RL_PTR_RIGHT : 0) |
-                        ((mb & SDL_BUTTON_MMASK) ? 1u << RL_PTR_MIDDLE : 0);
-    if (g_grab && (rl_mouse_mode() == RL_MOUSE_MODE_OFF || rl_mouse_pointing()))
+    s.pointer.x = mouse_count(x);
+    s.pointer.y = mouse_count(y);
+    if (g_grab && !rl_mouse_capture_allowed())
         mouse_release();
+    bool native = mouse_hid_sync();
     point_picture(x, y);
-    s.pointer.wheel = (int32_t)g_wheel;
-    g_wheel -= (float)s.pointer.wheel;
-    s.pointer.dx = (int32_t)SDL_roundf(g_motion_x);
-    s.pointer.dy = (int32_t)SDL_roundf(g_motion_y);
+    s.pointer.wheel = mouse_counts_take(&g_wheel);
+    s.pointer.dx = mouse_count(SDL_roundf(g_motion_x));
+    s.pointer.dy = mouse_count(SDL_roundf(g_motion_y));
     g_motion_x = g_motion_y = 0;
+    if (native) {
+        g_hid_mouse.suppressed &= mb;
+        s.pointer.buttons = pointer_buttons(mb & ~g_hid_mouse.suppressed);
+        s.pointer.wheel = mouse_counts_take(&g_hid_mouse.wheel_y);
+        s.pointer.wheel_x = mouse_counts_take(&g_hid_mouse.wheel_x);
+        s.pointer.dx = mouse_counts_take(&g_hid_mouse.dx);
+        s.pointer.dy = mouse_counts_take(&g_hid_mouse.dy);
+    } else {
+        s.pointer.buttons = pointer_buttons(mb & (SDL_BUTTON_LMASK | SDL_BUTTON_RMASK | SDL_BUTTON_MMASK));
+    }
     rl_mouse_look((int64_t)rl_clock_ns(), &s.pointer.look_x, &s.pointer.look_y);
     s.touch_count = rl_touchpad_game_touches(s.touches, RL_INPUT_TOUCHES);
     rl_menu_filter_input(&s, rl_clock_ns());
-    rl_input_publish(&s);
+    rl_input_publish_mouse(&s, g_hid_mouse.generation);
 }
 
 /** @brief Counts e when it is input from a real device (rl_input_host_event). */
@@ -1733,6 +1801,17 @@ static bool dispatch_input(const SDL_Event *e)
 
 static void handle(const SDL_Event *e)
 {
+    if (e->type == SDL_EVENT_MOUSE_BUTTON_UP && e->button.which != SDL_TOUCH_MOUSEID &&
+        e->button.button >= 1 && e->button.button <= 32 && mouse_hid_sync())
+        g_hid_mouse.suppressed &= ~SDL_BUTTON_MASK(e->button.button);
+    if (g_grab && (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND ||
+                   (e->type == SDL_EVENT_WINDOW_FOCUS_LOST && e->window.windowID == g_grab->id)) && mouse_hid_sync())
+        mouse_release();
+    if (g_grab && e->type == SDL_EVENT_KEY_DOWN && e->key.scancode == SDL_SCANCODE_ESCAPE && !e->key.repeat &&
+        mouse_hid_sync()) {
+        mouse_release();
+        return;
+    }
     if (e->type == SDL_EVENT_WINDOW_FOCUS_LOST || e->type == SDL_EVENT_WILL_ENTER_BACKGROUND) {
         g_repeat.deadline = 0;
         if (rl_menu_input_owner() == RL_OWNER_POINTER)

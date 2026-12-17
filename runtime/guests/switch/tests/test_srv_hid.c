@@ -10,9 +10,12 @@
 #include "t.h"
 #include "tc.h"
 
-#include "hid.h"
+#include "hid_priv.h"
+#include "services.h"
 
+#include <relift/mouse.h>
 #include <relift/pad.h>
+#include <relift/settings.h>
 #include <relift/ports.h>
 
 #include <unistd.h>
@@ -23,7 +26,7 @@ typedef struct env {
     uint64_t at;
     tc_obj hid;
     tc_obj ar;
-    uint32_t shm;
+    uint32_t shm, mouse_handle;
     const hid_shared_memory *mem;
 } env;
 
@@ -670,7 +673,8 @@ TEST(hid_mouse)
     s.pointer.dx = 3;
     s.pointer.dy = -2;
     s.pointer.wheel = 1;
-    s.pointer.buttons = (1u << RL_PTR_LEFT) | (1u << RL_PTR_FORWARD) | (1u << RL_PTR_BACK) | (1u << RL_PTR_MIDDLE);
+    s.pointer.buttons = (1u << RL_PTR_LEFT) | (1u << RL_PTR_RIGHT) | (1u << RL_PTR_FORWARD) |
+                        (1u << RL_PTR_BACK) | (1u << RL_PTR_MIDDLE);
     publish(&s);
     rl_hid_update_now();
     const hid_mouse_lifo *l = &e.mem->mouse;
@@ -679,21 +683,393 @@ TEST(hid_mouse)
     CHECK_EQ(st[0].buttons, 0);
     CHECK_EQ(st[0].attributes, 0);
     CHECK_EQ(cmd_aruid(&e, 21), 0);
+    s.pointer.dx = 2;
+    s.pointer.dy = -3;
+    s.pointer.wheel = -2;
+    s.pointer.wheel_x = -1;
+    publish(&s);
+    s.pointer.dx = 1;
+    s.pointer.dy = 1;
+    s.pointer.wheel = 3;
+    s.pointer.wheel_x = 0;
+    publish(&s);
     rl_hid_update_now();
     CHECK_EQ(GET_STATES(*l, st, 1), 1);
-    CHECK_EQ(st[0].x, 100);
-    CHECK_EQ(st[0].y, 50);
+    CHECK_EQ(st[0].x, 643);
+    CHECK_EQ(st[0].y, 358);
     CHECK_EQ(st[0].delta_x, 3);
     CHECK_EQ(st[0].delta_y, -2);
     CHECK_EQ(st[0].wheel_delta_y, 1);
-    CHECK_EQ(st[0].buttons, HID_MOUSE_LEFT | HID_MOUSE_FORWARD | HID_MOUSE_BACK | HID_MOUSE_MIDDLE);
+    CHECK_EQ(st[0].wheel_delta_x, -1);
+    CHECK_EQ(st[0].buttons, HID_MOUSE_LEFT | HID_MOUSE_RIGHT | HID_MOUSE_FORWARD | HID_MOUSE_BACK | HID_MOUSE_MIDDLE);
     CHECK_EQ(st[0].attributes, HID_MOUSE_CONNECTED);
+    rl_hid_update_now();
+    CHECK_EQ(GET_STATES(*l, st, 1), 1);
+    CHECK_EQ(st[0].delta_x, 0);
+    CHECK_EQ(st[0].wheel_delta_y, 0);
+    s.pointer.dx = 2000;
+    s.pointer.dy = -2000;
+    s.pointer.wheel = 0;
+    s.pointer.buttons = 0;
+    publish(&s);
+    rl_hid_update_now();
+    CHECK_EQ(GET_STATES(*l, st, 1), 1);
+    CHECK_EQ(st[0].x, 1279);
+    CHECK_EQ(st[0].y, 0);
+    CHECK_EQ(st[0].delta_x, 2000);
+    CHECK_EQ(st[0].buttons, 0);
     CHECK_EQ(cmd_aruid(&e, 26), 0);
     CHECK_EQ(cmd_aruid(&e, 3150), 0);
     CHECK_EQ(cmd_aruid(&e, 1), 0);
     CHECK_EQ(e.mem->debug_mouse.header.count, 16);
     CHECK_EQ(e.mem->debug_pad.header.count, 16);
     rl_hid_stop();
+}
+
+static void mouse_source(void *user, rl_input_snapshot *out)
+{
+    *out = *(const rl_input_snapshot *)user;
+}
+
+TEST(hid_mouse_uses_input_source)
+{
+    env e;
+    CHECK(start(&e));
+    CHECK_EQ(cmd_aruid(&e, 21), 0);
+    rl_input_snapshot host = blank(), source = blank();
+    host.pointer = (rl_input_pointer){ .dx = 100, .buttons = 1u << RL_PTR_LEFT };
+    source.pointer = (rl_input_pointer){ .dx = 7, .dy = -4, .wheel_x = 2, .wheel = -3,
+                                        .buttons = 1u << RL_PTR_BACK };
+    publish(&host); /* Pending SDL input must not survive a source switch. */
+    rl_input_set_source(mouse_source, &source);
+    publish(&host);
+    rl_hid_update_now();
+    hid_mouse_state scripted[1], idle[1], resumed[1];
+    size_t nscripted = GET_STATES(e.mem->mouse, scripted, 1);
+    rl_input_set_source(NULL, NULL);
+    rl_hid_update_now();
+    size_t nidle = GET_STATES(e.mem->mouse, idle, 1);
+    publish(&host);
+    rl_hid_update_now();
+    size_t nresumed = GET_STATES(e.mem->mouse, resumed, 1);
+    rl_hid_stop();
+
+    CHECK_EQ(nscripted, 1);
+    CHECK_EQ(scripted[0].delta_x, 7);
+    CHECK_EQ(scripted[0].delta_y, -4);
+    CHECK_EQ(scripted[0].wheel_delta_x, 2);
+    CHECK_EQ(scripted[0].wheel_delta_y, -3);
+    CHECK_EQ(scripted[0].buttons, HID_MOUSE_BACK);
+    CHECK_EQ(nidle, 1);
+    CHECK_EQ(idle[0].delta_x, 0);
+    CHECK_EQ(nresumed, 1);
+    CHECK_EQ(resumed[0].delta_x, 100);
+    CHECK_EQ(resumed[0].buttons, HID_MOUSE_LEFT);
+}
+
+#define NMOUSE_AT 0x100000u
+
+static uint32_t send_init_nmouse(env *e, uint32_t handle)
+{
+    tc_req q = hreq(3139);
+    q.ncopy = 1;
+    q.copy[0] = handle;
+    tc_put32(&q, 0);
+    tc_put32(&q, 1920);
+    tc_put32(&q, 1080);
+    tc_put32(&q, 1);
+    tc_put64(&q, 0x1234);
+    tc_put64(&q, 0xC000);
+    return rc_of(tc_send(e->c, e->hid, q));
+}
+
+static uint32_t init_nmouse(env *e)
+{
+    if (t_svc(e->c, SVC_CREATE_TRANSFER_MEMORY, 0, e->heap + NMOUSE_AT, 0xC000, 0, 0, 0) != 0)
+        return UINT32_MAX;
+    e->mouse_handle = (uint32_t)e->c->x[1];
+    return send_init_nmouse(e, e->mouse_handle);
+}
+
+static uint64_t mouse_u64(const uint8_t *p) { uint64_t v; memcpy(&v, p, sizeof v); return v; }
+static int32_t mouse_i32(const uint8_t *p) { int32_t v; memcpy(&v, p, sizeof v); return v; }
+
+static bool latest_nmouse(const env *e, uint8_t state[0x70])
+{
+    uint8_t ring[0x818];
+    rl_vm_kernel_read(&hos.vm, ring, e->heap + NMOUSE_AT + 0x220, sizeof ring);
+    uint64_t index = mouse_u64(ring + 0x10);
+    if (index >= 17 || mouse_u64(ring + 0x08) != 17 || !mouse_u64(ring + 0x18))
+        return false;
+    const uint8_t *entry = ring + 0x20 + index * 0x78;
+    memcpy(state, entry + 8, 0x70);
+    return mouse_u64(entry) == 2 * mouse_u64(state + 8);
+}
+
+static void restart_mouse(void *arg)
+{
+    env *e = arg;
+    CHECK_EQ(cmd_aruid(e, 3131), 0);
+    CHECK_EQ(send_init_nmouse(e, e->mouse_handle), 0);
+}
+
+TEST(hid_mouse_restart_in_flight)
+{
+    env e;
+    CHECK(start(&e));
+    rl_mouse_declare();
+    rl_switch_declare_settings();
+    CHECK_EQ(init_nmouse(&e), 0);
+    /* Classic stays active, so the combined native request never falls. */
+    CHECK_EQ(cmd_aruid(&e, 21), 0);
+    rl_mouse_set_captured(true);
+    rl_input_snapshot s = blank();
+    s.pointer.dx = 19;
+    s.pointer.wheel_x = -2;
+    publish(&s);
+    hid_update_with_hooks(restart_mouse, NULL, &e);
+    hid_lifo_header header;
+    rl_vm_kernel_read(&hos.vm, &header, e.heap + NMOUSE_AT + 0x220, sizeof header);
+    CHECK_EQ(header.buffer_count, 17);
+    CHECK_EQ(header.count, 0);
+    hid_mouse_state classic[1];
+    CHECK_EQ(GET_STATES(e.mem->mouse, classic, 1), 1);
+    CHECK_EQ(classic[0].delta_x, 19);
+    s.pointer.dx = 4;
+    s.pointer.wheel_x = 0;
+    publish(&s);
+    rl_hid_update_now();
+    uint8_t state[0x70];
+    CHECK(latest_nmouse(&e, state));
+    CHECK_EQ(mouse_i32(state + 0x10), 964);
+    CHECK_EQ(mouse_i32(state + 0x30), 0);
+    CHECK_EQ(mouse_i32(state + 0x34), 4);
+    rl_hid_stop();
+}
+
+static void release_mouse(void *arg)
+{
+    (void)arg;
+    rl_mouse_set_captured(false);
+}
+
+TEST(hid_mouse_capture_in_flight)
+{
+    env e;
+    CHECK(start(&e));
+    rl_mouse_declare();
+    rl_switch_declare_settings();
+    CHECK_EQ(cmd_aruid(&e, 103), 0);
+    set_styles(&e, HID_STYLE_JOY_DUAL);
+    CHECK_EQ(init_nmouse(&e), 0);
+    rl_mouse_set_captured(true);
+    rl_input_snapshot s = blank();
+    CHECK(rl_ports_apply_setting("bind.p1.a", "mouse:left"));
+    s.pointer.buttons = (1u << RL_PTR_LEFT) | (1u << RL_PTR_RIGHT);
+    publish(&s);
+    hid_update_with_hooks(NULL, release_mouse, NULL);
+    CHECK(!rl_mouse_captured());
+    for (int tick = 0; tick < 2; ++tick) {
+        if (tick)
+            rl_hid_update_now();
+        uint8_t state[0x70];
+        CHECK(latest_nmouse(&e, state));
+        CHECK_EQ(mouse_i32(state + 0x2C), tick ? 0 : 2);
+        hid_six_axis_state six[1];
+        hid_npad_state npad[1];
+        CHECK_EQ(get_six(&e.mem->npads[0].state.joy_dual_right_six, six, 1), 1);
+        CHECK_EQ(GET_STATES(e.mem->npads[0].state.joy_dual, npad, 1), 1);
+        CHECK_EQ(npad[0].buttons & (HID_BTN_R | HID_BTN_ZR), tick ? 0 : (HID_BTN_R | HID_BTN_ZR));
+        CHECK(six[0].acceleration[0] == (tick ? 0.0f : -1.0f));
+        CHECK_EQ(npad[0].buttons & HID_BTN_A, tick ? 0 : HID_BTN_A);
+    }
+    rl_hid_stop();
+}
+
+TEST(hid_joycon_mouse)
+{
+    env e;
+    CHECK(start(&e));
+    rl_mouse_declare();
+    rl_switch_declare_settings();
+    CHECK_EQ(cmd_aruid(&e, 103), 0);
+    set_styles(&e, HID_STYLE_JOY_DUAL);
+    CHECK_EQ(init_nmouse(&e), 0);
+    CHECK(rl_mouse_wanted());
+    CHECK_EQ(cmd_aruid(&e, 21), 0);
+    rl_input_snapshot s = blank();
+    s.pointer.buttons = (1u << RL_PTR_LEFT) | (1u << RL_PTR_RIGHT) | (1u << RL_PTR_MIDDLE) |
+                        (1u << RL_PTR_BACK) | (1u << RL_PTR_FORWARD);
+    s.pointer.dx = 30;
+    s.pointer.dy = -20;
+    s.pointer.wheel = 1;
+    publish(&s);
+    rl_hid_update_now();
+    uint8_t state[0x70];
+    CHECK(latest_nmouse(&e, state));
+    CHECK_EQ(mouse_i32(state + 0x10), 960);
+    CHECK_EQ(mouse_i32(state + 0x14), 540);
+    CHECK_EQ(mouse_i32(state + 0x20), 0);
+    CHECK_EQ(mouse_i32(state + 0x28), 0);
+    CHECK_EQ(mouse_i32(state + 0x2C), 0);
+    CHECK_EQ(mouse_i32(state + 0x34), 0);
+    rl_mouse_set_captured(true);
+    s.pointer.dx = 10;
+    s.pointer.dy = -5;
+    s.pointer.wheel = -2;
+    s.pointer.wheel_x = -1;
+    publish(&s);
+    rl_hid_update_now();
+    hid_mouse_state classic[1];
+    CHECK_EQ(GET_STATES(e.mem->mouse, classic, 1), 1);
+    CHECK_EQ(classic[0].delta_x, 10);
+    CHECK_EQ(classic[0].delta_y, -5);
+    CHECK_EQ(classic[0].wheel_delta_y, -2);
+    CHECK_EQ(classic[0].wheel_delta_x, -1);
+    CHECK(latest_nmouse(&e, state));
+    CHECK_EQ(mouse_i32(state + 0x10), 970);
+    CHECK_EQ(mouse_i32(state + 0x14), 535);
+    CHECK_EQ(mouse_i32(state + 0x20), -240);
+    CHECK_EQ(mouse_i32(state + 0x30), -120);
+    CHECK_EQ(mouse_i32(state + 0x28), HID_MOUSE_LEFT | HID_MOUSE_RIGHT | HID_MOUSE_MIDDLE | HID_MOUSE_BACK | HID_MOUSE_FORWARD);
+    CHECK_EQ(mouse_i32(state + 0x2C), 2);
+    CHECK_EQ(mouse_i32(state + 0x34), 10);
+    CHECK_EQ(mouse_i32(state + 0x38), -5);
+    hid_npad_state npad[1];
+    CHECK_EQ(GET_STATES(e.mem->npads[0].state.joy_dual, npad, 1), 1);
+    CHECK_EQ(npad[0].buttons & (HID_BTN_R | HID_BTN_ZR), HID_BTN_R | HID_BTN_ZR);
+    hid_six_axis_state six[1];
+    CHECK_EQ(get_six(&e.mem->npads[0].state.joy_dual_right_six, six, 1), 1);
+    CHECK(six[0].acceleration[0] == -1.0f);
+    rl_hid_update_now();
+    CHECK(latest_nmouse(&e, state));
+    CHECK_EQ(mouse_i32(state + 0x34), 0);
+    CHECK_EQ(mouse_i32(state + 0x20), 0);
+    rl_mouse_set_captured(false);
+    rl_hid_update_now();
+    CHECK(latest_nmouse(&e, state));
+    CHECK_EQ(mouse_i32(state + 0x28), 0);
+    CHECK_EQ(mouse_i32(state + 0x2C), 0);
+    CHECK_EQ(GET_STATES(e.mem->npads[0].state.joy_dual, npad, 1), 1);
+    CHECK_EQ(npad[0].buttons & (HID_BTN_R | HID_BTN_ZR), 0);
+    CHECK_EQ(cmd_aruid(&e, 3131), 0);
+    rl_hid_stop();
+    CHECK(!rl_mouse_wanted());
+}
+
+TEST(hid_joycon_mouse_deltas_follow_quantized_position)
+{
+    env e;
+    CHECK(start(&e));
+    rl_mouse_declare();
+    rl_switch_declare_settings();
+    CHECK_EQ(rl_settings_set("input.joycon_mouse_speed", "0.5"), RL_SETTING_OK);
+    CHECK_EQ(init_nmouse(&e), 0);
+    rl_mouse_set_captured(true);
+    rl_input_snapshot s = blank();
+    s.pointer.dx = 1;
+    s.pointer.dy = -1;
+    uint8_t first[0x70], second[0x70];
+    publish(&s);
+    rl_hid_update_now();
+    bool got_first = latest_nmouse(&e, first);
+    publish(&s);
+    rl_hid_update_now();
+    bool got_second = latest_nmouse(&e, second);
+    rl_mouse_set_captured(false);
+    rl_hid_stop();
+    CHECK_EQ(rl_settings_set("input.joycon_mouse_speed", "1.0"), RL_SETTING_OK);
+
+    CHECK(got_first && got_second);
+    CHECK_EQ(mouse_i32(first + 0x10), 960);
+    CHECK_EQ(mouse_i32(first + 0x14), 539);
+    CHECK_EQ(mouse_i32(first + 0x34), 0);
+    CHECK_EQ(mouse_i32(first + 0x38), -1);
+    CHECK_EQ(mouse_i32(second + 0x10), 961);
+    CHECK_EQ(mouse_i32(second + 0x14), 539);
+    CHECK_EQ(mouse_i32(second + 0x34), 1);
+    CHECK_EQ(mouse_i32(second + 0x38), 0);
+}
+
+TEST(hid_joycon_mouse_relist_clears_replaced_slot)
+{
+    enum { MERGED = 1u << 0, LEFT = 1u << 1, RIGHT = 1u << 2 };
+    env e;
+    CHECK(start(&e));
+    rl_mouse_declare();
+    rl_switch_declare_settings();
+    CHECK_EQ(rl_settings_set("input.joycon_mouse", "auto"), RL_SETTING_OK);
+    CHECK_EQ(init_nmouse(&e), 0);
+    CHECK_EQ(rc_of(call_u32(&e, 3138, RIGHT)), 0);
+
+    const uint64_t nm = e.heap + NMOUSE_AT;
+    const uint64_t info_at = nm + 0x8C40 + 0x1C; /* The physical device is slot 1 after the merged device. */
+    const uint64_t ring_at = nm + 0x220 + 0x818;
+    uint8_t info[0x1C];
+    uint64_t handle;
+    rl_vm_kernel_read(&hos.vm, info, info_at, sizeof info);
+    CHECK_EQ(info[4], 1);
+    CHECK_EQ(mouse_i32(info), RIGHT);
+    rl_vm_kernel_read(&hos.vm, &handle, nm + 0x10, sizeof handle);
+    CHECK(handle);
+    tc_req enable = hreq(3141);
+    tc_put64(&enable, 1);
+    tc_put64(&enable, 0x1234);
+    tc_put64(&enable, handle);
+    CHECK_EQ(rc_of(tc_send(e.c, e.hid, enable)), 0);
+
+    rl_input_snapshot s = blank();
+    s.pointer.dx = 3;
+    for (int i = 0; i < 2; i++) {
+        publish(&s);
+        rl_hid_update_now();
+    }
+    hid_lifo_header header;
+    rl_vm_kernel_read(&hos.vm, info, info_at, sizeof info);
+    rl_vm_kernel_read(&hos.vm, &header, ring_at, sizeof header);
+    CHECK_EQ(info[0x10], 1);
+    CHECK_EQ(header.tail, 1);
+    CHECK_EQ(header.count, 2);
+
+    /* Both listings contain two devices: (merged, right) becomes (merged, left).
+       Read the new device and ring immediately, before the next manual HID update. */
+    CHECK_EQ(rc_of(call_u32(&e, 3138, LEFT)), 0);
+    rl_vm_kernel_read(&hos.vm, info, info_at, sizeof info);
+    rl_vm_kernel_read(&hos.vm, &header, ring_at, sizeof header);
+    CHECK_EQ(info[4], 1);
+    CHECK_EQ(mouse_i32(info), LEFT);
+    CHECK_EQ(info[0x10], 0);
+    CHECK_EQ(header.timestamp, 0);
+    CHECK_EQ(header.buffer_count, HID_LIFO_ENTRIES);
+    CHECK_EQ(header.tail, 0);
+    CHECK_EQ(header.count, 0);
+
+    rl_vm_kernel_read(&hos.vm, info, nm + 0x8C40, sizeof info);
+    rl_vm_kernel_read(&hos.vm, &header, nm + 0x220, sizeof header);
+    CHECK_EQ(mouse_i32(info), MERGED);
+    CHECK_EQ(header.tail, 1);
+    CHECK_EQ(header.count, 2);
+    rl_hid_stop();
+}
+
+TEST(hid_joycon_mouse_finalize_releases_capture)
+{
+    env e;
+    CHECK(start(&e));
+    rl_mouse_declare();
+    rl_switch_declare_settings();
+    CHECK_EQ(rl_settings_set("input.mouse.mode", "delta"), RL_SETTING_OK);
+    CHECK_EQ(init_nmouse(&e), 0);
+    CHECK(rl_mouse_wanted());
+    rl_mouse_set_captured(true);
+    CHECK_EQ(cmd_aruid(&e, 3131), 0);
+    bool unwanted = !rl_mouse_wanted();
+    bool release = !rl_mouse_capture_allowed();
+    rl_hid_stop();
+    rl_mouse_reset();
+    CHECK_EQ(rl_settings_set("input.mouse.mode", "off"), RL_SETTING_OK);
+    CHECK(unwanted);
+    CHECK(release);
 }
 
 static uint32_t vib_handle(uint8_t type, uint8_t player, uint8_t pos)

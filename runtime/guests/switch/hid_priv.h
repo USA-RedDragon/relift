@@ -8,6 +8,7 @@
 
 #include <relift/ports.h>
 #include "hid.h"
+#include <relift/mouse.h>
 #include "services.h"
 
 /** @brief Hid result codes (module 202). */
@@ -79,6 +80,46 @@ uint8_t hid_core_footer_type(uint32_t slot);
 /** @brief Last vibration values per slot and position, in/out (4 floats). */
 void hid_core_set_vibration(uint32_t slot, uint32_t position, const float v[4]);
 void hid_core_get_vibration(uint32_t slot, uint32_t position, float v[4]);
+
+/**
+ * @name The Switch 2 Joy-Con mouse (srv_hid_mouse.c): IHidServer 3110-3113 (Jcms) and 3130-3143 (Nmouse).
+ * @{
+ */
+rl_result hid_initialize_jcms(rl_ipc_req *r);
+rl_result hid_finalize_jcms(rl_ipc_req *r);
+rl_result hid_start_jcms(rl_ipc_req *r);
+rl_result hid_stop_jcms(rl_ipc_req *r);
+rl_result hid_initialize_nmouse(rl_ipc_req *r);
+rl_result hid_finalize_nmouse(rl_ipc_req *r);
+rl_result hid_set_ranges(rl_ipc_req *r);
+rl_result hid_get_ranges(rl_ipc_req *r);
+rl_result hid_set_movement_area(rl_ipc_req *r);
+rl_result hid_enable_showing_cursor(rl_ipc_req *r);
+rl_result hid_button_config_left(rl_ipc_req *r);
+rl_result hid_button_config_right(rl_ipc_req *r);
+rl_result hid_button_config_standard(rl_ipc_req *r);
+rl_result hid_set_merged_source_types(rl_ipc_req *r);
+rl_result hid_set_pointer_position(rl_ipc_req *r);
+rl_result hid_enable_pointer(rl_ipc_req *r);
+rl_result hid_restrict_pointer(rl_ipc_req *r);
+/** @brief Synchronous manual tick test seams; callbacks run under the HID core lock, outside the mouse locks. */
+typedef void (*hid_tick_hook)(void *);
+void hid_update_with_hooks(hid_tick_hook dequeued, hid_tick_hook delivered, void *arg);
+/** @brief Frozen once per tick; all publishers, including the Npad prefill, receive it read-only. */
+typedef struct hid_tick {
+    rl_input_snapshot input;
+    rl_mouse_hid_state mouse;
+    enum { HID_RAIL_NONE, HID_RAIL_LEFT, HID_RAIL_RIGHT } rail;
+} hid_tick;
+bool hid_snapshot(const rl_input_hid_source *source, bool consume, hid_tick *tick);
+void hid_nmouse_update(const hid_tick *tick);
+/** @brief Maps host pointer button bits to the Switch mouse ABI. */
+uint32_t hid_mouse_buttons(uint32_t buttons);
+/** @brief Whether the classic mouse (ActivateMouse) is active, for the pointer capture. */
+void hid_mouse_set_classic(bool active);
+/** @brief Drops the Joy-Con mouse state; called with hid_core_reset. */
+void hid_mouse_reset(void);
+/** @} */
 
 /** @brief The native ports of the Switch (generated: ports_gen.c). */
 extern const rl_port_decl rl_switch_ports[];

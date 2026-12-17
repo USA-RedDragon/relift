@@ -3,6 +3,7 @@
  * @brief Host input snapshots: the source function and the published snapshot.
  */
 #include <relift/input.h>
+#include <relift/mouse.h>
 #include <relift/ports.h>
 #include <relift/settings.h>
 #include <relift/touchpad.h>
@@ -22,17 +23,42 @@ static bool g_have_last;
 void rl_input_set_source(rl_input_source_fn *fn, void *user)
 {
     pthread_mutex_lock(&g_lock);
+    if (g_fn != fn || g_user != user)
+        rl_mouse_hid_clear();
     g_fn = fn;
     g_user = user;
     pthread_mutex_unlock(&g_lock);
 }
 
-void rl_input_publish(const rl_input_snapshot *s)
+static void publish(const rl_input_snapshot *s, const uint64_t *generation)
 {
     pthread_mutex_lock(&g_lock);
+    if (!g_fn)
+        rl_mouse_hid_publish(&s->pointer, generation);
     g_last = *s;
     g_have_last = true;
     pthread_mutex_unlock(&g_lock);
+}
+
+void rl_input_publish(const rl_input_snapshot *s) { publish(s, NULL); }
+
+void rl_input_publish_mouse(const rl_input_snapshot *s, uint64_t generation) { publish(s, &generation); }
+
+static void published_locked(rl_input_snapshot *out)
+{
+    if (g_have_last) {
+        *out = g_last;
+    } else {
+        memset(out, 0, sizeof *out);
+        out->pads[0].connected = true;
+    }
+}
+
+static void finish_sample(rl_input_snapshot *out)
+{
+    rl_input_dead_zone(out);
+    rl_touchpad_fill(out->touch_pad, RL_INPUT_TOUCH_PAD);
+    rl_ports_script_keys(out->keys);
 }
 
 void rl_input_sample(rl_input_snapshot *out)
@@ -40,22 +66,51 @@ void rl_input_sample(rl_input_snapshot *out)
     pthread_mutex_lock(&g_lock);
     rl_input_source_fn *fn = g_fn;
     void *user = g_user;
-    if (!fn) {
-        if (g_have_last) {
-            *out = g_last;
-        } else {
-            memset(out, 0, sizeof *out);
-            out->pads[0].connected = true;
-        }
-    }
+    if (!fn)
+        published_locked(out);
     pthread_mutex_unlock(&g_lock);
     if (fn) {
         memset(out, 0, sizeof *out);
         fn(user, out);
     }
-    rl_input_dead_zone(out);
-    rl_touchpad_fill(out->touch_pad, RL_INPUT_TOUCH_PAD);
-    rl_ports_script_keys(out->keys);
+    finish_sample(out);
+}
+
+void rl_input_hid_prepare(rl_input_hid_source *source)
+{
+    pthread_mutex_lock(&g_lock);
+    rl_input_source_fn *fn = g_fn;
+    void *user = g_user;
+    source->present = fn != NULL;
+    if (fn)
+        rl_mouse_hid_requested(&source->generation);
+    pthread_mutex_unlock(&g_lock);
+    if (fn) {
+        memset(&source->input, 0, sizeof source->input);
+        fn(user, &source->input);
+    }
+}
+
+bool rl_input_hid_snapshot(const rl_input_hid_source *source, bool consume, rl_input_snapshot *input,
+                           rl_mouse_hid_state *mouse)
+{
+    /* Same lock order as publish. A callback may have changed sources (even
+       away and back), so never attribute its result to a later generation. */
+    pthread_mutex_lock(&g_lock);
+    if (source->present != (g_fn != NULL)) {
+        pthread_mutex_unlock(&g_lock);
+        return false;
+    }
+    if (source->present)
+        *input = source->input;
+    else
+        published_locked(input);
+    *mouse = rl_mouse_hid_snapshot(&input->pointer, source->present, consume);
+    pthread_mutex_unlock(&g_lock);
+    if (source->present && source->generation != mouse->generation)
+        return false;
+    finish_sample(input);
+    return true;
 }
 
 static uint64_t g_host[RL_INPUT_HOST_KINDS];

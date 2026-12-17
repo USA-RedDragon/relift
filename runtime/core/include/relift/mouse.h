@@ -22,6 +22,7 @@
 #include <relift/abi_core.h>
 
 #include <stdbool.h>
+#include <relift/input.h>
 #include <stdint.h>
 
 /** @brief The choices of `input.mouse.mode`, as rl_mouse_mode returns them. */
@@ -53,6 +54,38 @@ RL_RUNTIME_API bool rl_mouse_captured(void);
  * look or a program took the motion in the last second.
  */
 RL_RUNTIME_API bool rl_mouse_wanted(void);
+/** @brief Whether an existing capture may be kept (a native mouse or a generic mouse mode). */
+RL_RUNTIME_API bool rl_mouse_capture_allowed(void);
+
+/** @brief Metadata frozen with the native pointer in the input snapshot. */
+typedef struct rl_mouse_hid_state {
+    bool captured;
+    uint64_t generation;
+} rl_mouse_hid_state;
+
+/** @brief Stage an optional external source without holding locks across user code. */
+typedef struct rl_input_hid_source {
+    bool present;
+    uint64_t generation;
+    rl_input_snapshot input;
+} rl_input_hid_source;
+RL_RUNTIME_API void rl_input_hid_prepare(rl_input_hid_source *source);
+/** @brief Freeze input and native mouse together. Activation peeks without consuming motion. */
+RL_RUNTIME_API bool rl_input_hid_snapshot(const rl_input_hid_source *source, bool consume, rl_input_snapshot *input,
+                                          rl_mouse_hid_state *mouse);
+/** @brief Validate a dequeued sample without reading live capture, motion or buttons. */
+RL_RUNTIME_API bool rl_mouse_hid_current(uint64_t generation);
+
+/** @brief Whether a native mouse has requested HID samples, with its input generation if non-NULL. */
+RL_RUNTIME_API bool rl_mouse_hid_requested(uint64_t *generation);
+/** @brief Request native mouse samples and capture independently of the generic mouse mode. */
+RL_RUNTIME_API void rl_mouse_hid_request(bool active);
+/** @brief Accumulate guest-filtered relative events, rejecting an obsolete generation if provided. */
+RL_RUNTIME_API void rl_mouse_hid_publish(const rl_input_pointer *pointer, const uint64_t *generation);
+/** @brief Invalidate pending native mouse input when its source changes. */
+RL_RUNTIME_API void rl_mouse_hid_clear(void);
+/** @brief Overlay native counts on published input. Leave explicit sources and generic bindings intact. */
+RL_RUNTIME_API rl_mouse_hid_state rl_mouse_hid_snapshot(rl_input_pointer *pointer, bool from_source, bool consume);
 
 /**
  * @brief The look deflection at time now_ns: x right and y up, each -1 to 1,
