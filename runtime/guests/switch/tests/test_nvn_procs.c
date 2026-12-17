@@ -6,6 +6,7 @@
 #include "nvn/nvn.h"
 #include "nvn/nvn_async.h"
 #include "nvn/nvn_priv.h"
+#include "nvn/nvn_vk.h"
 
 #include <pthread.h>
 #include <stdatomic.h>
@@ -786,4 +787,119 @@ TEST(nvn_debug_callback_runs_on_guest_until_removed)
         CHECK_EQ(reports, 1);
         args[3] = 0;
     }
+}
+
+/* ---- The getter memo is shared by every thread that replays: an answer one thread got is a hit on another. ---- */
+
+static unsigned getter_calls;
+
+/** @brief A stand-in for the driver's nvnBlendStateGetBlendTarget: the first state byte plus 7. */
+static uint64_t fake_blend_target(rl_ctx *c, uint8_t *mem)
+{
+    __atomic_fetch_add(&getter_calls, 1, __ATOMIC_RELAXED);
+    c->x[0] = mem[c->x[0]] + 7u;
+    return c->x[30];
+}
+
+static uint64_t getter_loader(rl_ctx *c, uint8_t *mem)
+{
+    c->x[0] = !strcmp((const char *)(mem + c->x[0]), "nvnBlendStateGetBlendTarget") ? t_code(9) : 0;
+    return c->x[30];
+}
+
+typedef struct {
+    rl_ctx c;
+    uint8_t blob[8];
+    uint64_t ret;
+    int rc;
+} getter_job;
+
+static void *getter_thread(void *arg)
+{
+    getter_job *j = arg;
+    replay r = { .c = &j->c, .mem = t_mem() };
+    j->rc = nvn_vk_getter(&r, "nvnBlendStateGetBlendTarget", j->blob, sizeof j->blob, NULL, 0, 0, NULL, &j->ret);
+    return NULL;
+}
+
+TEST(nvn_a_getter_answer_one_thread_got_is_a_hit_on_another)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000);
+    static rl_fn const fns[2] = { getter_loader, fake_blend_target };
+    uint64_t addrs[2] = { t_code(8), t_code(9) };
+    t_guest_fns(addrs, fns, 2);
+    const rl_switch_hook *h = rl_nvn_switch_hook();
+    uint64_t code_free = 0x9000000ull;
+    CHECK_EQ(h->start(h->user, &code_free), 0);
+    rl_dispatch_view(c);
+    h->defined(h->user, "nvnBootstrapLoaderInternal", t_code(8));
+    static getter_job j[2];
+    for (int i = 0; i < 2; i++) {
+        j[i].c = *c;
+        j[i].c.sp = heap + 0x100000u * (uint64_t)(i + 1);
+        memcpy(j[i].blob, "\x21\x02\x03\x04\x05\x06\x07\x08", 8);
+    }
+    __atomic_store_n(&getter_calls, 0, __ATOMIC_RELAXED);
+    for (int i = 0; i < 2; i++) {
+        pthread_t th;
+        CHECK_EQ(pthread_create(&th, NULL, getter_thread, &j[i]), 0);
+        pthread_join(th, NULL);
+        CHECK_EQ(j[i].rc, RL_OK);
+        CHECK_EQ(j[i].ret, 0x21u + 7u);
+    }
+    /* the second thread's call was answered from the first's: the driver ran once */
+    CHECK_EQ(__atomic_load_n(&getter_calls, __ATOMIC_RELAXED), 1u);
+    h->defined(h->user, "nvnBootstrapLoaderInternal", 0);
+}
+
+typedef struct {
+    getter_job j;
+    int bad;
+} race_job;
+
+/** @brief 400 getter calls over 13 different state bytes; bad counts answers that are not the byte plus 7. */
+static void *race_thread(void *arg)
+{
+    race_job *rj = arg;
+    replay r = { .c = &rj->j.c, .mem = t_mem() };
+    for (unsigned i = 0; i < 400; i++) {
+        uint8_t blob[8] = { (uint8_t)(i % 13u + 40u), 0, 0, 0, 0, 0, 0, (uint8_t)(i % 13u) };
+        uint64_t ret = 0;
+        if (nvn_vk_getter(&r, "nvnBlendStateGetBlendTarget", blob, sizeof blob, NULL, 0, 0, NULL, &ret) != RL_OK ||
+            ret != blob[0] + 7u)
+            rj->bad++;
+    }
+    return NULL;
+}
+
+/** Four threads asking the same getters at once get the driver's answer every time (the memo is shared). */
+TEST(nvn_the_shared_getter_memo_answers_right_under_four_threads)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x800000);
+    static rl_fn const fns[2] = { getter_loader, fake_blend_target };
+    uint64_t addrs[2] = { t_code(8), t_code(9) };
+    t_guest_fns(addrs, fns, 2);
+    const rl_switch_hook *h = rl_nvn_switch_hook();
+    uint64_t code_free = 0x9000000ull;
+    CHECK_EQ(h->start(h->user, &code_free), 0);
+    rl_dispatch_view(c);
+    h->defined(h->user, "nvnBootstrapLoaderInternal", t_code(8));
+    static race_job rj[4];
+    pthread_t th[4];
+    __atomic_store_n(&getter_calls, 0, __ATOMIC_RELAXED);
+    for (int i = 0; i < 4; i++) {
+        memset(&rj[i], 0, sizeof rj[i]);
+        rj[i].j.c = *c;
+        rj[i].j.c.sp = heap + 0x100000u * (uint64_t)(i + 1);
+        CHECK_EQ(pthread_create(&th[i], NULL, race_thread, &rj[i]), 0);
+    }
+    for (int i = 0; i < 4; i++) {
+        pthread_join(th[i], NULL);
+        CHECK_EQ(rj[i].bad, 0);
+    }
+    /* far fewer driver calls than the 1600 asked: the threads answered each other */
+    CHECK(__atomic_load_n(&getter_calls, __ATOMIC_RELAXED) < 400u);
+    h->defined(h->user, "nvnBootstrapLoaderInternal", 0);
 }
