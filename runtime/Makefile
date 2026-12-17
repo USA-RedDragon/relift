@@ -802,6 +802,26 @@ $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LI
 $(SHARED): $(RT_OBJS)
 	$(CC) $(TARGET_FLAGS) $(SHLIB_LDFLAGS) $^ -o $@ $(LDLIBS)
 
+# Test a lifted entry in the executable with either a runtime DSO or a monolithic link.
+ifeq ($(and $(findstring linux,$(MACHINE)),$(if $(ANDROID),,1)),1)
+.PHONY: switch-prefetch-test
+$(BUILD)/switch_prefetch_split: guests/switch/tests/prefetch/smoke.c $(SHARED) $(SWITCH_HDRS)
+	$(CC) $(CFLAGS_BASE) $(SWITCH_INC) $(CFLAGS) $< -L$(BUILD) -Wl,-rpath,'$$ORIGIN' -lrelift_rt -o $@ $(LDLIBS) -ldl
+
+$(BUILD)/switch_prefetch_monolithic: guests/switch/tests/prefetch/smoke.c $(STATIC) $(SWITCH_HDRS)
+	$(CC) $(CFLAGS_BASE) $(SWITCH_INC) $(CFLAGS) -DRL_PREFETCH_MONOLITHIC_TEST $< -Wl,--whole-archive $(STATIC) -Wl,--no-whole-archive -o $@ $(LDLIBS) -ldl
+
+switch-prefetch-test: $(BUILD)/switch_prefetch_split $(BUILD)/switch_prefetch_monolithic
+	$(BUILD)/switch_prefetch_split
+	$(BUILD)/switch_prefetch_split cgroup
+	$(BUILD)/switch_prefetch_split hidden-cgroup
+	$(BUILD)/switch_prefetch_split unreadable-max
+	$(BUILD)/switch_prefetch_split cancel
+	$(BUILD)/switch_prefetch_monolithic
+
+test: switch-prefetch-test
+endif
+
 # Each layer's tests link that layer and the ones below it, nothing above.
 $(CORE_TESTS): $(CORE_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS)
 $(ARM64_TESTS): $(ARM64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM64_OBJS)

@@ -11,6 +11,7 @@
 
 #include "capture.h"
 #include "core.h"
+#include "prefetch.h"
 #include "present.h"
 
 #include <pthread.h>
@@ -323,6 +324,11 @@ static bool body_done(void *p) { return __atomic_load_n(&((body_run *)p)->done, 
 
 int rl_window_main(int (*body)(void *arg), void *arg)
 {
+    return rl_window_main_with_code(body, arg, (uintptr_t)body);
+}
+
+int rl_window_main_with_code(int (*body)(void *arg), void *arg, uintptr_t code)
+{
     rl_window_quit_on_signals();
     rl_settings_declare_runtime();
     char verr[256];
@@ -330,13 +336,19 @@ int rl_window_main(int (*body)(void *arg), void *arg)
         rl_log(RL_LOG_ERROR, "window", "%s", verr);
         return 64;
     }
+    rl_prefetch prefetch = { 0 };
+    if (code)
+        rl_prefetch_start(&prefetch, code);
     const rl_window_backend *b = wanted();
     if (b && b->init() != 0) {
         rl_log(RL_LOG_INFO, "window", "%s has no display; running headless", b->name);
         b = NULL;
     }
-    if (!b)
-        return body(arg);
+    if (!b) {
+        int rc = body(arg);
+        rl_prefetch_stop(&prefetch);
+        return rc;
+    }
     __atomic_store_n(&g_up, b, __ATOMIC_RELEASE);
     body_run r = { .body = body, .arg = arg };
     pthread_attr_t attr;
@@ -346,10 +358,12 @@ int rl_window_main(int (*body)(void *arg), void *arg)
     int rc = pthread_create(&t, &attr, body_main, &r);
     pthread_attr_destroy(&attr);
     if (rc != 0) {
+        rl_prefetch_stop(&prefetch);
         rl_log(RL_LOG_ERROR, "window", "cannot start the program thread");
         return 1;
     }
     b->run(body_done, &r);
+    rl_prefetch_stop(&prefetch);
     pthread_join(t, NULL);
     __atomic_store_n(&g_up, NULL, __ATOMIC_RELEASE);
     return r.result;
