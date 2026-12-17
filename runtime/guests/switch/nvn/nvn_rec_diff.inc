@@ -92,6 +92,17 @@ void nvn_diff_stream(uint32_t index)
     diff_require(fflush(diff.file) == 0, "marker flush failed");
 }
 
+/* Called after vkEndCommandBuffer drained the consumer and queue handoff
+ * succeeded. Distinguish real submits (including chunk submits) from drains. */
+void nvn_diff_submit(uint64_t seq, bool chunk)
+{
+    if (!diff.file)
+        return;
+    diff_require(!diff.active, "submit inside a batch");
+    uint32_t h[] = { UINT32_MAX - 3u, 12, (uint32_t)seq, (uint32_t)(seq >> 32), chunk };
+    diff_write(h, sizeof h);
+}
+
 static void diff_finish(uint32_t cmd)
 {
     uint32_t header[] = { cmd, (uint32_t)diff.used };

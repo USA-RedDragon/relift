@@ -147,6 +147,7 @@ void nvn_rec_seg_publish(nvn_rec_seg *s);
 void nvn_rec_kick(void);
 #ifdef RL_CHECKS
 void nvn_diff_stream(uint32_t index);
+void nvn_diff_submit(uint64_t seq, bool chunk);
 #endif
 /**
  * @brief Before s joins: adds base to the query index of every vkCmdBeginQuery, vkCmdEndQuery and vkCmdWriteTimestamp
