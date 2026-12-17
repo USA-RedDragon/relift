@@ -639,7 +639,7 @@ static bool selected(const nvn_module *m, uint32_t i, uint32_t w) { return w >= 
  * guest buffer at its count by nvn_replay_writev_at as the pack writes them (each vertex's selected words), so the
  * words it leaves keep the guest's bytes. Returns false without memory (nothing written, counts as they were).
  */
-static bool pack_tracked(replay *r, const nvn_xfb_draw *x, uint32_t count[NVN_XFB_BUFFERS])
+static bool pack_tracked(replay *r, const nvn_xfb_draw *x, const uint8_t *scratch, uint32_t count[NVN_XFB_BUFFERS])
 {
     nvn_gfx *st = r->st;
     const nvn_module *m = x->mem;
@@ -662,13 +662,8 @@ static bool pack_tracked(replay *r, const nvn_xfb_draw *x, uint32_t count[NVN_XF
             segs[i] = malloc(sizeof *segs[i] * runs * verts);
         ok = ok && one[i] && (!runs || !verts || segs[i]);
     }
-    if (ok) {
-        void *scratch = nvn_vk_snapshot(st->xfb.scratch.map, st->xfb.scratch.size);
-        ok = scratch != NULL;
-        if (ok)
-            nvn_xfb_pack(m, scratch, x->slots, one, room, got);
-        free(scratch);
-    }
+    if (ok)
+        nvn_xfb_pack(m, scratch, x->slots, one, room, got);
     for (uint32_t i = 0; ok && i < NVN_XFB_BUFFERS; i++) {
         uint32_t stride = m->xfb_stride[i], n = 0;
         uint64_t base = nvn_gpu_guest(st->xfb.addr[i]) + count[i];
@@ -724,7 +719,14 @@ int nvn_xfb_draw_finish(replay *r, const nvn_xfb_draw *x)
         return nvn_vk_stop(r, "transform feedback counters unavailable");
     for (uint32_t i = 0; i < NVN_XFB_BUFFERS; i++)
         count[i] = before[i];
-    if (!pack_tracked(r, x, count))
+    /* Only the current draw's records are live; scratch.size is the reusable allocation's capacity. */
+    uint64_t bytes = (uint64_t)x->slots * x->mem->xfb_record;
+    uint8_t *scratch = bytes <= SIZE_MAX ? nvn_vk_snapshot(st->xfb.scratch.map, (size_t)bytes) : NULL;
+    if (!scratch)
+        return nvn_vk_stop(r, "transform feedback records unavailable");
+    bool ok = pack_tracked(r, x, scratch, count);
+    free(scratch);
+    if (!ok)
         return nvn_vk_stop(r, "no memory to write a draw's transform feedback records");
     /* settle completed every older reset/report, including the draw's own batch. Count a primitive once,
      * only when all its vertices fit in every active output, not once per buffer or per attempted emission. */
