@@ -280,6 +280,8 @@ struct nvn_rctx {
     } held;
     /** @brief Draws and dispatches recorded in the batch (chunk splitting). */
     uint32_t batch_work;
+    /** @brief A range prepared with this context needs what only the replay thread does: why (then replayed there). */
+    const char *failed;
 };
 
 /** @brief Every attachment bit of RC()->open_pass.wrote and read. */
@@ -315,6 +317,7 @@ void nvn_vk_rctx_copy(nvn_rctx *to, const nvn_rctx *from)
     memcpy(to, f, at);
     memcpy((uint8_t *)to + past, (const uint8_t *)f + past, sizeof *to - past);
     to->call_seq = __atomic_load_n(&f->call_seq, __ATOMIC_RELAXED);
+    to->failed = NULL;
 }
 
 void nvn_vk_rctx_adopt(const nvn_rctx *from)
@@ -328,6 +331,22 @@ void nvn_vk_rctx_adopt(const nvn_rctx *from)
     memcpy((uint8_t *)&rc_main + past, (const uint8_t *)from + past, sizeof rc_main - past);
     uint64_t seq = __atomic_add_fetch(&rc_main.call_seq, since + 1, __ATOMIC_RELAXED);
     rc_main.bar_seq = seq - since;
+    rc_main.failed = NULL;
+}
+
+bool nvn_vk_rctx_failed(const nvn_rctx *c, const char **why)
+{
+    if (why)
+        *why = c->failed;
+    return c->failed != NULL;
+}
+
+/** @brief On a thread preparing a range: marks it failed for why (the first reason kept); false. */
+static bool rctx_fail(const char *why)
+{
+    if (rc_cur && !rc_cur->failed)
+        rc_cur->failed = why;
+    return false;
 }
 
 void nvn_vk_rctx_use(nvn_rctx *c)
@@ -14158,7 +14177,22 @@ int nvn_vk_getter(replay *r, const char *name, const void *blob, size_t n, const
     uint64_t b = base, o = base + 256;
     if (n > 256 || out_n > 4)
         return nvn_vk_stop(r, "%s: getter arguments too large", name);
-    if (nvn_replay_writes_on()) {
+    if (__builtin_expect(rc_cur != NULL, 0)) {
+        /* A thread preparing a range runs the driver's getter on its own guest context and stack (nvn_par_ctx_init),
+         * which no capture, mirror or watch tracks: the scratch bytes are its own, and nothing needs them later. A
+         * getter whose address the driver's loader must give first, or scratch on a tracked page, is the replay
+         * thread's: the range is replayed there. */
+        if (!nvn_driver_call_ready(name)) {
+            rctx_fail("a getter's driver address is not known yet");
+            return nvn_vk_stop(r, "%s: the range is replayed on the replay thread", name);
+        }
+        if (nvn_track_any(b, o + 64 - b)) {
+            rctx_fail("a getter's scratch is on a tracked page");
+            return nvn_vk_stop(r, "%s: the range is replayed on the replay thread", name);
+        }
+        nvn_copy(nvn_guest(r->mem), b, blob, n);
+        nvn_fill(nvn_guest(r->mem), o, 0, 64);
+    } else if (nvn_replay_writes_on()) {
         static const uint8_t zero[64];
         nvn_rw_seg segs[2] = { { b, n, blob }, { o, sizeof zero, zero } };
         nvn_replay_writev_at(NVN_RW_SCRATCH, nvn_capture_replay_take(), nvn_guest(r->mem), segs, 2);

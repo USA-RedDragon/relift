@@ -675,6 +675,8 @@ void nvn_vk_rctx_free(nvn_rctx *c);
 void nvn_vk_rctx_copy(nvn_rctx *to, const nvn_rctx *from);
 /** @brief The calling thread records with c from now (NULL: the replay's context again). */
 void nvn_vk_rctx_use(nvn_rctx *c);
+/** @brief Whether a range prepared with c needs the replay thread instead, and why. */
+bool nvn_vk_rctx_failed(const nvn_rctx *c, const char **why);
 /** @brief The replay's context becomes from's (after joining the range from recorded), its call count moved on. */
 void nvn_vk_rctx_adopt(const nvn_rctx *from);
 

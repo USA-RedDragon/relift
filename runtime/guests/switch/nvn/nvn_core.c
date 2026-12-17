@@ -449,6 +449,14 @@ static void proc_lookup(const char *name, int *k, const char **impure)
     *impure = nvn_impure(name);
 }
 
+bool nvn_driver_call_ready(const char *name)
+{
+    int k;
+    const char *impure;
+    proc_lookup(name, &k, &impure);
+    return !impure && (k < 0 || __atomic_load_n(&nvn.driver_addrs[k], __ATOMIC_ACQUIRE) != 0 || !nvn.driver_loader);
+}
+
 int nvn_driver_call(rl_ctx *c, const uint8_t *mem, const char *name, const uint64_t *args, unsigned n, uint64_t *ret)
 {
     int k;

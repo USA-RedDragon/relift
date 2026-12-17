@@ -968,3 +968,79 @@ TEST(nvn_replay_worker_stacks_leave_the_games_memory_as_it_is)
         CHECK_EQ(mem[w[0].sp - 1], 0x5au);
     }
 }
+
+/* ---- A getter the memo misses, asked on a thread preparing a range: run there, on the worker's own guest stack. ---- */
+
+typedef struct {
+    rl_ctx c;
+    nvn_rctx *rc;
+    uint8_t blob[8];
+    uint64_t ret;
+    int rc_call;
+    const char *why;
+} worker_getter;
+
+static void *worker_getter_thread(void *arg)
+{
+    worker_getter *w = arg;
+    nvn_vk_rctx_use(w->rc);
+    replay r = { .c = &w->c, .mem = t_mem() };
+    w->rc_call = nvn_vk_getter(&r, "nvnBlendStateGetBlendTarget", w->blob, sizeof w->blob, NULL, 0, 0, NULL, &w->ret);
+    nvn_vk_rctx_use(NULL);
+    nvn_vk_rctx_failed(w->rc, &w->why);
+    return NULL;
+}
+
+TEST(nvn_a_getter_missed_on_a_range_worker_runs_on_the_workers_own_stack)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000);
+    c->sp = heap + 0x200000;
+    static rl_fn const fns[2] = { getter_loader, fake_blend_target };
+    uint64_t addrs[2] = { t_code(8), t_code(9) };
+    t_guest_fns(addrs, fns, 2);
+    const rl_switch_hook *h = rl_nvn_switch_hook();
+    uint64_t code_free = 0x9000000ull;
+    CHECK_EQ(h->start(h->user, &code_free), 0);
+    rl_dispatch_view(c);
+    h->defined(h->user, "nvnBootstrapLoaderInternal", t_code(8));
+    static worker_getter w;
+    memset(&w, 0, sizeof w);
+    CHECK(nvn_par_ctx_init(&w.c, c, 0));
+    w.rc = nvn_vk_rctx_new();
+    CHECK(w.rc != NULL);
+    nvn_vk_rctx_copy(w.rc, NULL);
+    uint8_t *mem = t_mem();
+    /* the driver's address is not known yet: the worker leaves the range to the replay thread */
+    memcpy(w.blob, "\x31\x00\x00\x00\x00\x00\x00\x01", 8);
+    __atomic_store_n(&getter_calls, 0, __ATOMIC_RELAXED);
+    pthread_t th;
+    CHECK_EQ(pthread_create(&th, NULL, worker_getter_thread, &w), 0);
+    pthread_join(th, NULL);
+    CHECK(w.rc_call != RL_OK);
+    CHECK(w.why != NULL);
+    CHECK_EQ(__atomic_load_n(&getter_calls, __ATOMIC_RELAXED), 0u);
+    /* the replay thread asks once (another blob): the address is known now */
+    replay r = { .c = c, .mem = mem };
+    uint8_t other[8] = { 0x10, 0, 0, 0, 0, 0, 0, 2 };
+    uint64_t ret = 0;
+    CHECK_EQ(nvn_vk_getter(&r, "nvnBlendStateGetBlendTarget", other, 8, NULL, 0, 0, NULL, &ret), RL_OK);
+    CHECK_EQ(ret, 0x17u);
+    uint64_t main_sp = c->sp;
+    memset(mem + main_sp - 512, 0xee, 512);
+    nvn_vk_rctx_copy(w.rc, NULL);
+    __atomic_store_n(&getter_calls, 0, __ATOMIC_RELAXED);
+    CHECK_EQ(pthread_create(&th, NULL, worker_getter_thread, &w), 0);
+    pthread_join(th, NULL);
+    CHECK_EQ(w.rc_call, RL_OK);
+    CHECK(w.why == NULL);
+    CHECK_EQ(w.ret, 0x31u + 7u);
+    /* the driver ran on the worker: its blob is under the worker's stack, and the replay thread's stack is untouched */
+    CHECK_EQ(__atomic_load_n(&getter_calls, __ATOMIC_RELAXED), 1u);
+    CHECK_EQ(mem[((w.c.sp - 512) & ~15ull)], 0x31u);
+    for (unsigned i = 0; i < 512; i++)
+        CHECK_EQ(mem[main_sp - 512 + i], 0xeeu);
+    CHECK_EQ(c->sp, main_sp);
+    nvn_vk_rctx_free(w.rc);
+    h->defined(h->user, "nvnBootstrapLoaderInternal", 0);
+}
