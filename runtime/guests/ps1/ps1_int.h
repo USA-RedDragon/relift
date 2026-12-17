@@ -338,18 +338,21 @@ uint64_t ps1_now(const rl_ps1 *m);
 void ps1_timers_reset(rl_ps1 *m);
 /** @brief Brings the timers current before a display mode change alters the video clock they count. */
 void ps1_timers_sync(rl_ps1 *m);
-/** @brief Video clock Hz (NTSC 53.693175 MHz, PAL 53.203425 MHz) of the display mode in GPUSTAT. */
+/** @brief Half clocks per second (twice the NTSC/PAL video clock frequency) of the display mode in GPUSTAT. */
 uint64_t ps1_video_hz(const rl_ps1 *m);
-/** @brief Video clock cycles per line (3413 NTSC, 3406 PAL) and lines per frame (263, 314). */
+/** @brief Half video clocks per line (6825 NTSC, 6810 PAL). */
 uint32_t ps1_video_line_cycles(const rl_ps1 *m);
-uint32_t ps1_video_lines(const rl_ps1 *m);
-/** @brief Video clock cycles per dot (GPUSTAT horizontal resolution: 10, 8, 5, 4 or 7 for 368). */
+/** @brief Half lines per progressive frame or interlaced field. */
+uint32_t ps1_video_frame_half_lines(const rl_ps1 *m);
+/** @brief CPU cycles in the given number of half lines (rounded up). */
+uint64_t ps1_video_half_lines_to_cpu(const rl_ps1 *m, uint32_t half_lines);
+/** @brief Whole video clocks per dot (GPUSTAT horizontal resolution: 10, 8, 5, 4 or 7 for 368). */
 uint32_t ps1_video_dot_div(const rl_ps1 *m);
 /** @brief GPUSTAT bit 31 value now (interlace field, 480-line interlaced modes only). */
 uint32_t ps1_video_field(const rl_ps1 *m);
-/** @brief Video clock cycles elapsed at CPU cycle c, counted from cycle 0 in the current mode. */
+/** @brief Half video clocks elapsed at CPU cycle c, counted from cycle 0 in the current mode. */
 uint64_t ps1_video_cycles(const rl_ps1 *m, uint64_t c);
-/** @brief The CPU cycle at which video cycle v has happened (rounded up). */
+/** @brief The CPU cycle at which half video clock v has happened (rounded up). */
 uint64_t ps1_video_to_cpu(const rl_ps1 *m, uint64_t v);
 void ps1_vblank_attach(rl_ps1 *m);
 /** @brief The vertical blank frame boundaries around cycle c. */

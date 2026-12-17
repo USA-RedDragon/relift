@@ -740,7 +740,7 @@ TEST(mdec_dma1_waits_until_cycle_512)
     rl_sched_destroy(s);
 }
 
-/** psx-spx GPU Timings: NTSC frames are 263 lines of 3413 video clocks at 53.693175 MHz; IRQ0 at each frame's end. */
+/** psx-spx GPU Timings: NTSC frames are 263 lines of 3412.5 video clocks at 53.693175 MHz; IRQ0 at each frame's end. */
 TEST(vblank_comes_at_the_ntsc_frame_rate)
 {
     rl_ps1 *m = rl_ps1_create();
@@ -750,8 +750,8 @@ TEST(vblank_comes_at_the_ntsc_frame_rate)
     rl_sched_cpu *k = rl_sched_add_cpu(s, 1);
     CHECK(k);
     rl_ps1_attach(m, s, k);
-    uint64_t f10 = 10ull * 3413u * 263u * 33868800u / 53693175u;
-    CHECK_EQ(f10, 5662037u);
+    uint64_t f10 = 10ull * 6825u * 263u * 33868800u / (2u * 53693175u);
+    CHECK_EQ(f10, 5661208u);
     rl_sched_stall(k, f10 - 1);
     rl_sched_run(k);
     CHECK_EQ(rl_ps1_vblanks(m), 9u);

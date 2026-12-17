@@ -2,18 +2,63 @@
  * @file test_video_timing.c
  * @brief Video timing: timer 1 counting hblanks, timer 0 counting the dot
  * clock, PAL line counts and the interlace field bit of GPUSTAT. Expected
- * values are psx-spx "GPU Timings": NTSC 3413 video cycles x 263 lines at
- * 53.693175 MHz, PAL 3406 x 314 at 53.203425 MHz, dot clock = video clock
+ * values are psx-spx "GPU Timings": NTSC 3412.5 video clocks x 263 lines
+ * at 53.693175 MHz, PAL 3405 x 314 at 53.203425 MHz, dot clock = video clock
  * divided by 10/8/5/7/4 for 256/320/512/368/640 pixel rows.
  */
 #include "runner.h"
 
 #include "ps1.h"
+#include "relift/sched.h"
+
+#include <unistd.h>
 
 #define CPU_HZ 33868800ull
 
-/** The CPU cycle at which video cycle v happens (rounded up, so the tick has happened). */
-static uint64_t cpu_at(uint64_t v, uint64_t video_hz) { return (v * CPU_HZ + video_hz - 1) / video_hz; }
+/** The CPU cycle at which half video clock v happens (rounded up, so the tick has happened). */
+static uint64_t cpu_at(uint64_t v, uint64_t video_hz) { return (v * CPU_HZ + 2u * video_hz - 1) / (2u * video_hz); }
+
+/** Runs due events through CPU cycle c, inclusive. */
+static void run_to(rl_sched_cpu *k, uint64_t c)
+{
+    uint64_t now = rl_sched_cycles(k);
+    CHECK(c >= now);
+    rl_sched_stall(k, c - now);
+    rl_sched_run(k);
+    CHECK_EQ(rl_sched_cycles(k), c);
+}
+
+/* psx-spx GPU Timings: 262.5/312.5 lines per interlaced field, at
+ * 3412.5/3405 video clocks per line (NTSC/PAL respectively). */
+TEST(interlaced_ntsc_and_pal_vblank_edges_keep_fractional_periods)
+{
+    alarm(10);
+    for (uint32_t pal = 0; pal < 2; pal++) {
+        rl_ps1 *m = rl_ps1_create();
+        rl_sched *s = rl_sched_create(NULL);
+        CHECK(m && s);
+        rl_sched_cpu *k = rl_sched_add_cpu(s, 1);
+        CHECK(k);
+        rl_ps1_gp1(m, 0x08000024u | (pal << 3));
+        rl_ps1_attach(m, s, k);
+        uint64_t clocks2 = pal ? 6810u : 6825u;
+        uint64_t lines2 = pal ? 625u : 525u;
+        uint64_t hz = pal ? 53203425u : 53693175u;
+        uint32_t f0 = rl_ps1_gpustat(m) >> 31;
+        for (uint64_t field = 1; field <= 2; field++) {
+            uint64_t edge = field * clocks2 * lines2 * CPU_HZ / (4u * hz);
+            run_to(k, edge - 1);
+            CHECK_EQ(rl_ps1_vblanks(m), field - 1);
+            CHECK_EQ(rl_ps1_gpustat(m) >> 31, f0 ^ ((field - 1) & 1u));
+            run_to(k, edge);
+            CHECK_EQ(rl_ps1_vblanks(m), field);
+            CHECK_EQ(rl_ps1_gpustat(m) >> 31, f0 ^ (field & 1u));
+        }
+        rl_sched_destroy(s);
+        rl_ps1_destroy(m);
+    }
+    alarm(0);
+}
 
 TEST(timer1_hblank_source_counts_ntsc_lines)
 {
@@ -21,9 +66,9 @@ TEST(timer1_hblank_source_counts_ntsc_lines)
     CHECK(m);
     rl_ps1_set_now(m, 0);
     rl_ps1_write(m, 0x1F801114u, 4, 0x0100u); /* source 1: hblank */
-    rl_ps1_set_now(m, cpu_at(3413ull * 10, 53693175ull));
+    rl_ps1_set_now(m, cpu_at(6825ull * 10, 53693175ull));
     CHECK_EQ(rl_ps1_timer_counter(m, 1), 10u);
-    rl_ps1_set_now(m, cpu_at(3413ull * 263, 53693175ull));
+    rl_ps1_set_now(m, cpu_at(6825ull * 263, 53693175ull));
     CHECK_EQ(rl_ps1_timer_counter(m, 1), 263u);
     rl_ps1_destroy(m);
 }
@@ -35,7 +80,7 @@ TEST(timer1_hblank_source_counts_pal_lines)
     rl_ps1_set_now(m, 0);
     rl_ps1_gp1(m, 0x08000008u); /* PAL */
     rl_ps1_write(m, 0x1F801114u, 4, 0x0100u);
-    rl_ps1_set_now(m, cpu_at(3406ull * 314, 53203425ull));
+    rl_ps1_set_now(m, cpu_at(6810ull * 314, 53203425ull));
     CHECK_EQ(rl_ps1_timer_counter(m, 1), 314u);
     rl_ps1_destroy(m);
 }
@@ -45,7 +90,7 @@ TEST(timer0_dot_clock_counts_whole_dots_per_line)
     static const uint32_t hres[5] = {0x00, 0x01, 0x02, 0x03, 0x40};
     static const uint32_t want[2][5] = {{341, 426, 682, 853, 487}, {340, 426, 681, 851, 486}};
     for (uint32_t pal = 0; pal < 2; pal++) {
-        uint64_t line = pal ? 3406 : 3413;
+        uint64_t line = pal ? 6810 : 6825;
         uint64_t hz = pal ? 53203425 : 53693175;
         for (uint32_t i = 0; i < 5; i++) {
             rl_ps1 *m = rl_ps1_create();
@@ -69,7 +114,7 @@ TEST(timer0_dot_clock_matches_console_frame_sample)
     CHECK(m);
     rl_ps1_gp1(m, 0x08000001u);
     CHECK(rl_ps1_write(m, 0x1F801104u, 4, 0x0100u));
-    rl_ps1_set_now(m, cpu_at(3413ull * 263, 53693175ull));
+    rl_ps1_set_now(m, cpu_at(6825ull * 263, 53693175ull));
     CHECK_EQ(rl_ps1_timer_counter(m, 0), (263u * 426u) & 0xffffu);
     rl_ps1_destroy(m);
 }
@@ -82,10 +127,10 @@ TEST(gpustat_field_bit_toggles_per_frame_in_interlace)
     rl_ps1_gp1(m, 0x08000024u); /* 480 lines, interlaced, 320 wide */
     rl_ps1_set_now(m, 1000);
     uint32_t f0 = rl_ps1_gpustat(m) >> 31;
-    rl_ps1_set_now(m, cpu_at(3413ull * 263, 53693175ull) + 1000);
+    rl_ps1_set_now(m, cpu_at(6825ull * 525 / 2, 53693175ull) + 1000);
     uint32_t f1 = rl_ps1_gpustat(m) >> 31;
     CHECK(f0 != f1);
-    rl_ps1_set_now(m, cpu_at(3413ull * 263 * 2, 53693175ull) + 1000);
+    rl_ps1_set_now(m, cpu_at(6825ull * 525, 53693175ull) + 1000);
     CHECK_EQ(rl_ps1_gpustat(m) >> 31, f0);
     rl_ps1_gp1(m, 0x08000000u); /* progressive: the bit reads 0 */
     CHECK_EQ(rl_ps1_gpustat(m) >> 31, 0u);
@@ -98,10 +143,10 @@ TEST(gpustat_field_bit_toggles_per_frame_in_interlace)
  * lines, "GPU Display Control Commands") is not: with y1=10h y2=100h on 263 lines the vblank is 23 lines (inferred:
  * psx-spx "GPU Timings" does not give the edge positions; the vblank starts at the frame edge the runtime's vblank
  * IRQ uses, cycle 0 here). */
-#define FRAME_CPU 566203ull /* floor(3413 * 263 * 33868800 / 53693175) */
-#define LINE_VIDEO 3413ull
+#define FRAME_CPU 566120ull /* floor(3412.5 * 263 * 33868800 / 53693175) */
+#define LINE_VIDEO2 6825ull
 
-static uint64_t vblank_cpu(void) { return cpu_at(23ull * LINE_VIDEO, 53693175ull); }
+static uint64_t vblank_cpu(void) { return cpu_at(23ull * LINE_VIDEO2, 53693175ull); }
 
 static rl_ps1 *vsync_machine(void)
 {
@@ -121,12 +166,27 @@ TEST(timer1_sync_vblank_uses_the_reset_vertical_range)
     rl_ps1_destroy(m);
 }
 
+TEST(timer1_sync_preserves_fractional_interlaced_blank_length)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    rl_ps1_gp1(m, 0x08000024u);
+    rl_ps1_gp1(m, 0x07000000u | (239u << 10));
+    CHECK(rl_ps1_write(m, 0x1F801114u, 4, 0x0001u)); /* pause during vertical blank */
+    /* 262.5 - 239 = 23.5 blank lines. Round the quarter-clock product
+     * up only at the final CPU boundary (50585, not 50586). */
+    uint64_t end = (47ull * 6825u * CPU_HZ + 4u * 53693175ull - 1) / (4u * 53693175ull);
+    rl_ps1_set_now(m, end + 1);
+    CHECK_EQ(rl_ps1_timer_counter(m, 1), 1u);
+    rl_ps1_destroy(m);
+}
+
 TEST(timer0_sync_resets_at_the_default_hblank_start)
 {
     rl_ps1 *m = rl_ps1_create();
     CHECK(m);
     CHECK(rl_ps1_write(m, 0x1F801104u, 4, 0x0003u));
-    uint64_t start = cpu_at(LINE_VIDEO + 0xC00u, 53693175ull);
+    uint64_t start = cpu_at(LINE_VIDEO2 + 2u * 0xC00u, 53693175ull);
     rl_ps1_set_now(m, start - 1);
     CHECK(rl_ps1_timer_counter(m, 0) > 1000u);
     rl_ps1_set_now(m, start);
@@ -204,8 +264,8 @@ TEST(timer0_sync_mode1_resets_at_hblank)
     rl_ps1 *m = rl_ps1_create();
     rl_ps1_set_now(m, 0);
     rl_ps1_gp1(m, 0x06000000u | 0x260u | (0xC60u << 12));
-    /* line k: hblank from video cycle k*3413 + 0xC60 */
-    uint64_t start = cpu_at(3413ull * 5 + 0xC60u, 53693175ull);
+    /* line k: hblank from video cycle k*3412.5 + 0xC60 */
+    uint64_t start = cpu_at(6825ull * 5 + 2u * 0xC60u, 53693175ull);
     rl_ps1_write(m, 0x1F801104u, 4, 0x0003u); /* sync, mode 1, system clock */
     rl_ps1_set_now(m, start + 100);
     CHECK_EQ(rl_ps1_timer_counter(m, 0), 100u);
@@ -214,8 +274,8 @@ TEST(timer0_sync_mode1_resets_at_hblank)
 
 TEST(timer0_sync_modes_gate_across_both_hblank_edges)
 {
-    const uint64_t start = cpu_at(LINE_VIDEO + 0xC60u, 53693175ull);
-    const uint64_t end = cpu_at(2 * LINE_VIDEO + 0x260u, 53693175ull);
+    const uint64_t start = cpu_at(LINE_VIDEO2 + 2u * 0xC60u, 53693175ull);
+    const uint64_t end = cpu_at(2 * LINE_VIDEO2 + 2u * 0x260u, 53693175ull);
     const uint64_t arm = start - 100;
     const uint32_t during[4] = {100, 50, 50, 50};
     const uint32_t after[4] = {175, (uint32_t)(end - start + 75), 0, (uint32_t)(end - start + 75)};

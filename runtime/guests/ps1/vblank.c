@@ -2,23 +2,24 @@
  * @file vblank.c
  * @brief The vertical blank (ps1.h): once per frame the GPU's vertical
  * retrace raises I_STAT bit 0 (IRQ0) whether or not the display is on. A
- * frame is 263 lines of 3413 cycles of the NTSC video clock (53.693175 MHz,
- * 59.826 Hz); frame n ends at CPU cycle floor(n * 3413 * 263 * 33868800 /
- * 53693175) after attach, so no rounding accumulates.
- *
- * Facts: psx-spx "GPU Timings" (video clock, lines, refresh rate). The
- * oracle agrees: Mednafen makes 736.98 SPU samples per frame over 2700
- * frames (768 CPU cycles each), 59.839 Hz. inferred: the first retrace is a
- * whole frame after attach; PAL runs 314 lines of 3406 cycles at 53.203425 MHz (50.0 Hz); a mode change restarts the frame count from the next retrace.
+ * progressive frame is 263 NTSC or 314 PAL lines; an interlaced field is
+ * 262.5 or 312.5 lines respectively (psx-spx "GPU Timings"). NTSC lines
+ * average 3412.5 video clocks, PAL lines are 3405. Count in half clocks
+ * and half lines, rounding only the final CPU cycle of each frame edge.
  */
 #include "ps1_int.h"
 
 #define CPU_HZ 33868800ull
 
 /* Video clock arithmetic for the display mode in GPUSTAT (gpu.c): bit 20 is PAL, bits 16-18 the horizontal resolution (bit 16: 368 wide). */
-uint64_t ps1_video_hz(const rl_ps1 *m) { return (m->gpu.stat >> 20 & 1u) ? 53203425ull : 53693175ull; }
-uint32_t ps1_video_line_cycles(const rl_ps1 *m) { return (m->gpu.stat >> 20 & 1u) ? 3406u : 3413u; }
-uint32_t ps1_video_lines(const rl_ps1 *m) { return (m->gpu.stat >> 20 & 1u) ? 314u : 263u; }
+uint64_t ps1_video_hz(const rl_ps1 *m) { return (m->gpu.stat >> 20 & 1u) ? 2u * 53203425ull : 2u * 53693175ull; }
+uint32_t ps1_video_line_cycles(const rl_ps1 *m) { return (m->gpu.stat >> 20 & 1u) ? 6810u : 6825u; }
+uint32_t ps1_video_frame_half_lines(const rl_ps1 *m)
+{
+    bool pal = (m->gpu.stat >> 20 & 1u) != 0;
+    bool interlaced = (m->gpu.stat >> 22 & 1u) != 0;
+    return pal ? (interlaced ? 625u : 628u) : (interlaced ? 525u : 526u);
+}
 uint32_t ps1_video_dot_div(const rl_ps1 *m)
 {
     static const uint32_t div[4] = {10, 8, 5, 4};
@@ -30,14 +31,21 @@ uint64_t ps1_video_to_cpu(const rl_ps1 *m, uint64_t v)
     return (uint64_t)(((unsigned __int128)v * CPU_HZ + ps1_video_hz(m) - 1) / ps1_video_hz(m));
 }
 
+uint64_t ps1_video_half_lines_to_cpu(const rl_ps1 *m, uint32_t half_lines)
+{
+    uint64_t hz4 = 2u * ps1_video_hz(m);
+    return ((uint64_t)half_lines * ps1_video_line_cycles(m) * CPU_HZ + hz4 - 1) / hz4;
+}
+
 /** @brief The CPU cycle, from attach, at which frame n ends in the current mode. */
 static uint64_t frame_end(const rl_ps1 *m, uint64_t n)
 {
-    return (uint64_t)((unsigned __int128)n * ps1_video_line_cycles(m) * ps1_video_lines(m) * CPU_HZ / ps1_video_hz(m));
+    return (uint64_t)((unsigned __int128)n * ps1_video_line_cycles(m) * ps1_video_frame_half_lines(m) * CPU_HZ /
+                      (2u * ps1_video_hz(m)));
 }
 
-/** @brief The vertical blank edges around CPU cycle c: *start = the latest edge at or before c, *next = the one after. */
-void ps1_vblank_edges(const rl_ps1 *m, uint64_t c, uint64_t *start, uint64_t *next)
+/** @brief The index of the most recent frame edge at or before c. */
+static uint64_t frame_index(const rl_ps1 *m, uint64_t c)
 {
     uint64_t base = m->vblank_base;
     uint64_t j = c > base ? (c - base) / frame_end(m, 1) : 0;
@@ -45,8 +53,14 @@ void ps1_vblank_edges(const rl_ps1 *m, uint64_t c, uint64_t *start, uint64_t *ne
         j++;
     while (j && base + frame_end(m, j) > c)
         j--;
-    *start = base + frame_end(m, j);
-    *next = base + frame_end(m, j + 1);
+    return j;
+}
+
+void ps1_vblank_edges(const rl_ps1 *m, uint64_t c, uint64_t *start, uint64_t *next)
+{
+    uint64_t j = frame_index(m, c);
+    *start = m->vblank_base + frame_end(m, j);
+    *next = m->vblank_base + frame_end(m, j + 1);
 }
 
 /** @brief GPUSTAT bit 31: in a 480-line interlaced mode the field alternates each frame, else 0. */
@@ -54,8 +68,7 @@ uint32_t ps1_video_field(const rl_ps1 *m)
 {
     if (!(m->gpu.stat >> 22 & 1u) || !(m->gpu.stat >> 19 & 1u))
         return 0;
-    uint64_t frame_cycles = (uint64_t)ps1_video_line_cycles(m) * ps1_video_lines(m);
-    return (uint32_t)((ps1_video_cycles(m, ps1_now(m)) / frame_cycles) & 1u);
+    return (uint32_t)(frame_index(m, ps1_now(m)) & 1u);
 }
 
 static void fire(rl_sched *s, rl_event *e, uint64_t when)
