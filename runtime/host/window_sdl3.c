@@ -1992,6 +1992,8 @@ static rl_window *sdl_open(const char *title, uint32_t width, uint32_t height)
 static void do_close(void *p)
 {
     sdl_win *w = p;
+    if (g_grab == w)
+        mouse_release();
     SDL_LockMutex(g_lock);
     for (sdl_win **pp = &g_wins; *pp; pp = &(*pp)->next)
         if (*pp == w) {
