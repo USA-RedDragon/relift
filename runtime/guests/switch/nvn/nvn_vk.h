@@ -31,7 +31,13 @@ typedef uint64_t nvn_shader_id;
 extern uint32_t nvn_vk_count_on;
 extern uint64_t nvn_vk_calls[VKG_COUNT], nvn_vk_count_cmds, nvn_vk_count_draws;
 
-#define VK(name) ((PFN_##name)nvn_vk_fn(VKG_##name))
+/* Unclassified device commands may access memory. Pay a deferred guest barrier before encoding them. */
+#define NVN_VK_TRACK_CMD(name)                                                                                         \
+    (__builtin_strncmp(#name, "vkCmd", 5) == 0 && __builtin_strncmp(#name, "vkCmdBind", 9) != 0 &&                        \
+     __builtin_strncmp(#name, "vkCmdPushConstants", 18) != 0 && __builtin_strncmp(#name, "vkCmdWriteTimestamp", 19) != 0 && \
+     VKG_##name != VKG_vkCmdBeginDebugUtilsLabelEXT && VKG_##name != VKG_vkCmdInsertDebugUtilsLabelEXT &&                 \
+     VKG_##name != VKG_vkCmdEndDebugUtilsLabelEXT)
+#define VK(name) ((PFN_##name)(NVN_VK_TRACK_CMD(name) ? nvn_vk_before_cmd(VKG_##name) : (void)0, nvn_vk_fn(VKG_##name)))
 
 /**
  * @brief The most batches recorded or in flight at once. The layer records the next batch into a free slot while the
@@ -626,8 +632,15 @@ void nvn_cmd_bind_index(VkBuffer buf, VkDeviceSize off, VkIndexType type);
 /** @brief Counts host Vulkan calls (any thread): a full barrier with no call since the one before it is left out. */
 extern uint64_t nvn_vk_call_seq;
 
-/** @brief Counts a host Vulkan call made through a function pointer of its own (not VK()). */
-static inline void nvn_vk_call_note(void) { __atomic_fetch_add(&nvn_vk_call_seq, 1, __ATOMIC_RELAXED); }
+/** @brief Orders an unclassified recording command before its encoder or an external recorder runs. */
+void nvn_vk_before_cmd(unsigned cmd);
+
+/** @brief Counts and orders a host command made through a function pointer of its own (not VK()). */
+static inline void nvn_vk_call_note(void)
+{
+    nvn_vk_before_cmd(VKG_COUNT);
+    __atomic_fetch_add(&nvn_vk_call_seq, 1, __ATOMIC_RELAXED);
+}
 
 /**
  * @brief RELIFT_NVN_TIMELINE's K line for a guest thread's kernel block (hos_block_span's arguments), with the calling

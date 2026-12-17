@@ -732,6 +732,150 @@ TEST(nvn_workload_hints_preserve_compute_graphics_dependencies_and_color)
     nvn_stats_reset(NULL, false);
 }
 
+/* glslangValidator -V -Os -g0: one group writes src=41 (push word 0) or dst=src+1 (push word 1). */
+static const uint32_t dispatch_dependency_spv[] = {
+    0x07230203, 0x00010000, 0x0008000b, 0x00000023, 0x00000000, 0x00020011, 0x00000001, 0x0006000b,
+    0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e, 0x00000000, 0x0003000e, 0x00000000, 0x00000001,
+    0x0005000f, 0x00000005, 0x00000004, 0x6e69616d, 0x00000000, 0x00060010, 0x00000004, 0x00000011,
+    0x00000001, 0x00000001, 0x00000001, 0x00030047, 0x00000007, 0x00000002, 0x00050048, 0x00000007,
+    0x00000000, 0x00000023, 0x00000000, 0x00030047, 0x00000014, 0x00000003, 0x00050048, 0x00000014,
+    0x00000000, 0x00000023, 0x00000000, 0x00050048, 0x00000014, 0x00000001, 0x00000023, 0x00000004,
+    0x00040047, 0x00000016, 0x00000021, 0x00000000, 0x00040047, 0x00000016, 0x00000022, 0x00000000,
+    0x00040047, 0x00000022, 0x0000000b, 0x00000019, 0x00020013, 0x00000002, 0x00030021, 0x00000003,
+    0x00000002, 0x00040015, 0x00000006, 0x00000020, 0x00000000, 0x0003001e, 0x00000007, 0x00000006,
+    0x00040020, 0x00000008, 0x00000009, 0x00000007, 0x0004003b, 0x00000008, 0x00000009, 0x00000009,
+    0x00040015, 0x0000000a, 0x00000020, 0x00000001, 0x0004002b, 0x0000000a, 0x0000000b, 0x00000000,
+    0x00040020, 0x0000000c, 0x00000009, 0x00000006, 0x0004002b, 0x00000006, 0x0000000f, 0x00000000,
+    0x00020014, 0x00000010, 0x0004001e, 0x00000014, 0x00000006, 0x00000006, 0x00040020, 0x00000015,
+    0x00000002, 0x00000014, 0x0004003b, 0x00000015, 0x00000016, 0x00000002, 0x0004002b, 0x00000006,
+    0x00000017, 0x00000029, 0x00040020, 0x00000018, 0x00000002, 0x00000006, 0x0004002b, 0x0000000a,
+    0x0000001b, 0x00000001, 0x0004002b, 0x00000006, 0x0000001e, 0x00000001, 0x00040017, 0x00000021,
+    0x00000006, 0x00000003, 0x0006002c, 0x00000021, 0x00000022, 0x0000001e, 0x0000001e, 0x0000001e,
+    0x00050036, 0x00000002, 0x00000004, 0x00000000, 0x00000003, 0x000200f8, 0x00000005, 0x00050041,
+    0x0000000c, 0x0000000d, 0x00000009, 0x0000000b, 0x0004003d, 0x00000006, 0x0000000e, 0x0000000d,
+    0x000500aa, 0x00000010, 0x00000011, 0x0000000e, 0x0000000f, 0x000300f7, 0x00000013, 0x00000000,
+    0x000400fa, 0x00000011, 0x00000012, 0x0000001a, 0x000200f8, 0x00000012, 0x00050041, 0x00000018,
+    0x00000019, 0x00000016, 0x0000000b, 0x0003003e, 0x00000019, 0x00000017, 0x000200f9, 0x00000013,
+    0x000200f8, 0x0000001a, 0x00050041, 0x00000018, 0x0000001c, 0x00000016, 0x0000000b, 0x0004003d,
+    0x00000006, 0x0000001d, 0x0000001c, 0x00050080, 0x00000006, 0x0000001f, 0x0000001d, 0x0000001e,
+    0x00050041, 0x00000018, 0x00000020, 0x00000016, 0x0000001b, 0x0003003e, 0x00000020, 0x0000001f,
+    0x000200f9, 0x00000013, 0x000200f8, 0x00000013, 0x000100fd, 0x00010038,
+};
+
+static PFN_vkCmdPipelineBarrier dispatch_dependency_barrier;
+static PFN_vkCmdFillBuffer dispatch_dependency_fill;
+static unsigned dispatch_dependency_narrow, dispatch_dependency_full, dispatch_dependency_full_at_fill;
+
+static void count_dispatch_dependency(VkCommandBuffer cb, VkPipelineStageFlags src, VkPipelineStageFlags dst,
+                                      VkDependencyFlags dep, uint32_t nm, const VkMemoryBarrier *m, uint32_t nb,
+                                      const VkBufferMemoryBarrier *b, uint32_t ni, const VkImageMemoryBarrier *i)
+{
+    if (src == VK_PIPELINE_STAGE_ALL_COMMANDS_BIT && dst == VK_PIPELINE_STAGE_ALL_COMMANDS_BIT)
+        dispatch_dependency_full++;
+    if (src == VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT && dst == VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT && nm == 1 &&
+        m->srcAccessMask == VK_ACCESS_SHADER_WRITE_BIT &&
+        m->dstAccessMask == (VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_UNIFORM_READ_BIT))
+        dispatch_dependency_narrow++;
+    dispatch_dependency_barrier(cb, src, dst, dep, nm, m, nb, b, ni, i);
+}
+
+static void observe_dispatch_fill(VkCommandBuffer cb, VkBuffer buffer, VkDeviceSize off, VkDeviceSize size, uint32_t data)
+{
+    dispatch_dependency_full_at_fill = dispatch_dependency_full;
+    dispatch_dependency_fill(cb, buffer, off, size, data);
+}
+
+TEST(nvn_guest_barrier_makes_producer_visible_to_next_dispatch)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes))
+        return;
+    staging buf;
+    CHECK(nvn_vk_staging_new(&buf, 8));
+    VkDescriptorSetLayoutBinding binding = { 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL };
+    VkDescriptorSetLayoutCreateInfo sl = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+                                          .bindingCount = 1, .pBindings = &binding };
+    VkDescriptorSetLayout set_layout;
+    CHECK_EQ(VK(vkCreateDescriptorSetLayout)(g.dev, &sl, NULL, &set_layout), VK_SUCCESS);
+    VkDescriptorPoolSize pool_size = { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1 };
+    VkDescriptorPoolCreateInfo pc = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 1,
+                                     .poolSizeCount = 1, .pPoolSizes = &pool_size };
+    VkDescriptorPool pool;
+    CHECK_EQ(VK(vkCreateDescriptorPool)(g.dev, &pc, NULL, &pool), VK_SUCCESS);
+    VkDescriptorSetAllocateInfo sa = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+                                     .descriptorPool = pool, .descriptorSetCount = 1, .pSetLayouts = &set_layout };
+    VkDescriptorSet set;
+    CHECK_EQ(VK(vkAllocateDescriptorSets)(g.dev, &sa, &set), VK_SUCCESS);
+    VkDescriptorBufferInfo bi = { buf.buf, 0, 8 };
+    VkWriteDescriptorSet wr = { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = set, .descriptorCount = 1,
+                               .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &bi };
+    VK(vkUpdateDescriptorSets)(g.dev, 1, &wr, 0, NULL);
+    VkPushConstantRange push = { VK_SHADER_STAGE_COMPUTE_BIT, 0, 4 };
+    VkPipelineLayoutCreateInfo pl = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1,
+                                     .pSetLayouts = &set_layout, .pushConstantRangeCount = 1, .pPushConstantRanges = &push };
+    VkPipelineLayout layout;
+    CHECK_EQ(VK(vkCreatePipelineLayout)(g.dev, &pl, NULL, &layout), VK_SUCCESS);
+    VkShaderModuleCreateInfo sc = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+                                    .pCode = dispatch_dependency_spv, .codeSize = sizeof dispatch_dependency_spv };
+    VkShaderModule shader;
+    CHECK_EQ(VK(vkCreateShaderModule)(g.dev, &sc, NULL, &shader), VK_SUCCESS);
+    VkComputePipelineCreateInfo cp = { .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, .layout = layout,
+                                       .stage = { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                                                  .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = shader, .pName = "main" } };
+    VkPipeline pipe;
+    CHECK_EQ(VK(vkCreateComputePipelines)(g.dev, NULL, 1, &cp, NULL, &pipe), VK_SUCCESS);
+
+    static nvn_gfx st;
+    replay r = { .st = &st };
+    /* A raw transfer between the two dispatches also consumes the full barrier, before it touches the buffer. */
+    for (unsigned mixed = 0; mixed < 2; mixed++) {
+        memset(buf.map, 0, 8);
+        CHECK(nvn_vk_begin(&r));
+        VK(vkCmdBindPipeline)(g.cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
+        VK(vkCmdBindDescriptorSets)(g.cb, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &set, 0, NULL);
+        uint32_t phase = 0;
+        VK(vkCmdPushConstants)(g.cb, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, 4, &phase);
+        dispatch_dependency_barrier = (PFN_vkCmdPipelineBarrier)g.fns.f[VKG_vkCmdPipelineBarrier];
+        VK(vkCmdDispatch)(g.cb, 1, 1, 1);
+        nvn_vk_dispatched();
+        dispatch_dependency_narrow = dispatch_dependency_full = 0;
+        g.fns.f[VKG_vkCmdPipelineBarrier] = (void (*)(void))count_dispatch_dependency;
+        nvn_vk_game_barrier_bits(&r, 0x20);
+        phase = 1;
+        VK(vkCmdPushConstants)(g.cb, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, 4, &phase);
+        if (mixed) {
+            dispatch_dependency_fill = (PFN_vkCmdFillBuffer)g.fns.f[VKG_vkCmdFillBuffer];
+            g.fns.f[VKG_vkCmdFillBuffer] = (void (*)(void))observe_dispatch_fill;
+            VK(vkCmdFillBuffer)(g.cb, buf.buf, 0, 4, 99);
+            nvn_rec_sync();
+            g.fns.f[VKG_vkCmdFillBuffer] = (void (*)(void))dispatch_dependency_fill;
+            CHECK_EQ(dispatch_dependency_full_at_fill, 1u);
+            nvn_vk_barrier(g.cb);
+        }
+        CHECK(nvn_vk_begin_dispatch(&r));
+        nvn_rec_sync();
+        CHECK_EQ(dispatch_dependency_narrow, mixed ? 0u : 1u);
+        if (!mixed)
+            CHECK_EQ(dispatch_dependency_full, 0u);
+        VK(vkCmdDispatch)(g.cb, 1, 1, 1);
+        nvn_vk_dispatched();
+        g.fns.f[VKG_vkCmdPipelineBarrier] = (void (*)(void))dispatch_dependency_barrier;
+        CHECK(nvn_vk_begin(&r));
+        VkMemoryBarrier host = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
+                                 .dstAccessMask = VK_ACCESS_HOST_READ_BIT };
+        VK(vkCmdPipelineBarrier)(g.cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0,
+                                 1, &host, 0, NULL, 0, NULL);
+        CHECK(nvn_vk_flush(&r));
+        CHECK_EQ(((const uint32_t *)buf.map)[1], mixed ? 100u : 42u);
+    }
+    VK(vkDestroyPipeline)(g.dev, pipe, NULL);
+    VK(vkDestroyShaderModule)(g.dev, shader, NULL);
+    VK(vkDestroyPipelineLayout)(g.dev, layout, NULL);
+    VK(vkDestroyDescriptorPool)(g.dev, pool, NULL);
+    VK(vkDestroyDescriptorSetLayout)(g.dev, set_layout, NULL);
+    nvn_vk_staging_free(&buf);
+}
+
 static unsigned g_blits;
 
 static VkResult fake_image(VkDevice d, const VkImageCreateInfo *ci, const VkAllocationCallbacks *a, VkImage *out)
