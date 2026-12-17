@@ -189,9 +189,9 @@ mod tests {
             let root = dir.join("package");
             let outside = dir.join("outside.html");
             fs::create_dir(&root).unwrap();
-            fs::write(root.join("index.html"), b"viewer").unwrap();
-            fs::write(root.join("program.wasm"), b"module").unwrap();
-            fs::write(&outside, OUTSIDE).unwrap();
+            relift_cache::write_if_changed(&root.join("index.html"), b"viewer").unwrap();
+            relift_cache::write_if_changed(&root.join("program.wasm"), b"module").unwrap();
+            relift_cache::write_if_changed(&outside, OUTSIDE.as_bytes()).unwrap();
             Self {
                 dir,
                 root: root.canonicalize().unwrap(),
@@ -434,10 +434,10 @@ mod tests {
     fn web_package_is_isolated_and_does_not_serve_other_files() {
         let root = std::env::temp_dir().join(format!("relift-web-test-{}", std::process::id()));
         std::fs::create_dir_all(root.join("licenses")).unwrap();
-        std::fs::write(root.join("index.html"), b"viewer").unwrap();
-        std::fs::write(root.join("program.wasm"), b"module").unwrap();
-        std::fs::write(root.join("licenses/runtime-NOTICES"), b"notices").unwrap();
-        std::fs::write(root.join("input.gb"), b"private").unwrap();
+        relift_cache::write_if_changed(&root.join("index.html"), b"viewer").unwrap();
+        relift_cache::write_if_changed(&root.join("program.wasm"), b"module").unwrap();
+        relift_cache::write_if_changed(&root.join("licenses/runtime-NOTICES"), b"notices").unwrap();
+        relift_cache::write_if_changed(&root.join("input.gb"), b"private").unwrap();
         let root = root.canonicalize().unwrap();
         let listener = bind(0).unwrap();
         let address = listener.local_addr().unwrap();

@@ -208,9 +208,9 @@ mod tests {
             std::env::temp_dir().join(format!("relift-wasm-viewer-{}", std::process::id())),
         );
         fs::create_dir(&root.0).unwrap();
-        fs::write(
-            root.0.join(crate::projectfile::FILE),
-            "[game]\ntitle = '</p><script>test</script> & title'\nname = 'fallback'\n",
+        relift_cache::write_if_changed(
+            &root.0.join(crate::projectfile::FILE),
+            b"[game]\ntitle = '</p><script>test</script> & title'\nname = 'fallback'\n",
         )
         .unwrap();
         stage_wasm_viewer(&root.0).unwrap();
@@ -233,7 +233,7 @@ mod tests {
         let foreign = root.0.join("foreign");
         fs::create_dir(&foreign).unwrap();
         let file = foreign.join("outside.txt");
-        fs::write(&file, b"keep me").unwrap();
+        relift_cache::write_if_changed(&file, b"keep me").unwrap();
 
         let licenses = root.0.join("licenses");
         symlink(&foreign, &licenses).unwrap();
@@ -333,7 +333,7 @@ mod tests {
         }
 
         let blocked = root.0.join("not-a-directory");
-        fs::write(&blocked, b"do not replace").unwrap();
+        relift_cache::write_if_changed(&blocked, b"do not replace").unwrap();
         assert!(stage_dir(&blocked).is_err());
         assert_eq!(fs::read(blocked).unwrap(), b"do not replace");
     }
