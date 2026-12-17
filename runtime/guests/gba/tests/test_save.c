@@ -7,6 +7,7 @@
 #include "oracle.h"
 
 #include <relift/settings.h>
+#include <relift/save_paths.h>
 
 #include <stdio.h>
 #include <unistd.h>
@@ -880,6 +881,18 @@ TEST(the_save_path_follows_save_dir_the_app_folder_or_the_rom)
     CHECK(rl_gba_save_path(out, sizeof out, "/roms/Game.v1.gba"));
     CHECK(!strcmp(out, "/saves/gba/Game.v1.sav"));
     CHECK(!rl_gba_save_path(out, 10, "/roms/Game.gba"));
+}
+
+TEST(pure_legacy_save_path_selection)
+{
+    char out[128];
+    CHECK(rl_save_path_select(out, sizeof out, "/roms/.hidden.gba", ".sav", "/override/", "/app/save", RL_SAVE_PATH_LEGACY));
+    CHECK(!strcmp(out, "/override/.hidden.sav"));
+    CHECK(rl_save_path_select(out, sizeof out, "game.gba", ".sav", "", "/app/save", RL_SAVE_PATH_LEGACY));
+    CHECK(!strcmp(out, "/app/save/game.sav"));
+    CHECK(rl_save_path_select(out, sizeof out, "game.gba", ".sav", "", NULL, RL_SAVE_PATH_LEGACY));
+    CHECK(!strcmp(out, "./game.sav"));
+    CHECK(!rl_save_path_select(out, 10, "game.gba", ".sav", "", NULL, RL_SAVE_PATH_LEGACY));
 }
 
 TEST(save_path_legacy_names_and_boundaries)

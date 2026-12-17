@@ -13,6 +13,7 @@
 #define _DARWIN_C_SOURCE
 #endif
 #include "core.h"
+#include <relift/save_paths.h>
 
 #include <relift/settings.h>
 
@@ -615,8 +616,6 @@ rl_file_save_result rl_file_save_end_if_changed(rl_file_save *save, bool ok)
     return save_end(save, ok, REPLACE_IF_CHANGED, NULL);
 }
 
-static bool path_sep(char c) { return c == '/' || c == '\\'; }
-
 static rl_file_save_result save_write(const char *path, const void *data, size_t len, publish_mode mode)
 {
     for (unsigned retries = 3;; --retries) {
@@ -645,27 +644,10 @@ rl_file_save_result rl_file_save_write_exclusive(const char *path, const void *d
     return save_write(path, data, len, EXCLUSIVE);
 }
 
-static bool format_path(char *out, size_t size, const char *dir, size_t dir_len, const char *sep,
-                        const char *name, size_t name_len, const char *suffix)
-{
-    if (dir_len > INT_MAX || name_len > INT_MAX)
-        return false;
-    int n = snprintf(out, size, "%.*s%s%.*s%s", (int)dir_len, dir, sep, (int)name_len, name, suffix);
-    return n > 0 && (size_t)n < size;
-}
-
-static size_t stem_length(const char *base, const char *end)
-{
-    for (const char *p = end; p > base + 1;)
-        if (*--p == '.')
-            return (size_t)(p - base);
-    return (size_t)(end - base);
-}
-
 static bool native_path_sep(char c)
 {
 #if defined(_WIN32)
-    return path_sep(c);
+    return rl_save_path_sep(c);
 #else
     return c == '/';
 #endif
@@ -693,15 +675,15 @@ bool rl_file_save_path_adjacent(char *out, size_t size, const char *rom_path, co
         base--;
     size_t name_len = (size_t)(end - base);
     if (!name_len || (name_len == 1 && base[0] == '.') || (name_len == 2 && base[0] == '.' && base[1] == '.'))
-        return format_path(out, size, "", 0, "", rom_path, strlen(rom_path), "");
-    return format_path(out, size, rom_path, (size_t)(base - rom_path), "", base, stem_length(base, end), suffix);
+        return rl_save_path_format(out, size, "", 0, "", rom_path, strlen(rom_path), "");
+    return rl_save_path_format(out, size, rom_path, (size_t)(base - rom_path), "", base, rl_save_path_stem_length(base, end), suffix);
 }
 
 bool rl_file_save_path_in(char *out, size_t size, const char *dir, const char *filename)
 {
     if (!dir)
         dir = ".";
-    return format_path(out, size, dir, strlen(dir), "/", filename, strlen(filename), "");
+    return rl_save_path_format(out, size, dir, strlen(dir), "/", filename, strlen(filename), "");
 }
 
 static bool save_user_dir(char *out, size_t size, const char *app)
@@ -722,32 +704,15 @@ bool rl_file_save_path(char *out, size_t size, const char *rom_path, const char 
 {
     if (!rom_path || !*rom_path)
         return false;
-    const char *base = rom_path;
-    for (const char *c = rom_path; *c; c++)
-        if (path_sep(*c))
-            base = c + 1;
-    size_t stem = stem_length(base, base + strlen(base));
-    if (!stem)
-        return false;
-
     char app_dir[4096];
     const char *dir = rl_setting_str("save.dir");
-    size_t dl = strlen(dir);
-    if (!dl) {
+    const char *app_path = NULL;
+    if (!*dir) {
         const char *app = rl_settings_app();
         if (app && save_user_dir(app_dir, sizeof app_dir - sizeof "/save", app)) {
             strcat(app_dir, "/save");
-            dir = app_dir;
-            dl = strlen(dir);
-        } else if (base != rom_path) {
-            dir = rom_path;
-            dl = (size_t)(base - rom_path);
-        } else {
-            dir = ".";
-            dl = 1;
+            app_path = app_dir;
         }
     }
-    while (dl > 1 && path_sep(dir[dl - 1]))
-        dl--;
-    return format_path(out, size, dir, dl, path_sep(dir[dl - 1]) ? "" : "/", base, stem, suffix);
+    return rl_save_path_select(out, size, rom_path, suffix, dir, app_path, RL_SAVE_PATH_LEGACY);
 }
