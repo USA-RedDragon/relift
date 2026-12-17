@@ -903,19 +903,21 @@ static bool check_case(nvn_tex_desc d, uint32_t seed)
         uint64_t dl = volume ? (d.depth >> l ? d.depth >> l : 1) : 1;
         texels += w * h * dl * layers;
     }
-    dev_buf in, out, lin;
-    vimg v;
+    dev_buf in = { 0 }, out = { 0 }, lin = { 0 };
+    vimg v = { 0 };
     bool ok = dev_buf_new(&in, d.size) && dev_buf_new(&out, d.size) && dev_buf_new(&lin, texels * bpb) && check_image(&v, &d);
     uint8_t *want = ok ? malloc(texels * bpb) : NULL, *got = ok ? malloc(texels * bpb) : NULL;
-    ok = ok && want && got;
+    uint8_t *stage = ok ? malloc(d.size > texels * bpb ? d.size : texels * bpb) : NULL;
+    ok = ok && want && got && stage;
     if (ok) {
         uint32_t x = seed * 2654435761u + 1;
         for (uint64_t i = 0; i < d.size; i++) {
             x ^= x << 13;
             x ^= x >> 17;
             x ^= x << 5;
-            in.map[i] = (uint8_t)x;
+            stage[i] = (uint8_t)x;
         }
+        memcpy(in.map, stage, d.size);
         memset(out.map, 0, d.size);
     }
     replay r = { 0 };
@@ -929,7 +931,7 @@ static bool check_case(nvn_tex_desc d, uint32_t seed)
                                       .imageExtent = { w, h, dl } };
         nvn_region rg = { 0, 0, 0, (int32_t)w, (int32_t)h, (int32_t)dl };
         for (uint32_t k = 0; ok && k < layers; k++)
-            ok = nvn_tex_copy(&d, in.map, l, k, &rg, want + at + (uint64_t)w * h * dl * bpb * k, false);
+            ok = nvn_tex_copy(&d, stage, l, k, &rg, want + at + (uint64_t)w * h * dl * bpb * k, false);
         at += (uint64_t)w * h * dl * bpb * layers;
     }
     if (ok) {
@@ -960,14 +962,19 @@ static bool check_case(nvn_tex_desc d, uint32_t seed)
         }
         ok = nvn_vk_flush(&r) && ok;
     }
-    ok = ok && memcmp(lin.map, want, texels * bpb) == 0;
+    if (ok) {
+        memcpy(stage, lin.map, texels * bpb);
+        ok = memcmp(stage, want, texels * bpb) == 0;
+        if (ok)
+            memcpy(stage, out.map, d.size);
+    }
     at = 0;
     for (uint32_t l = 0; ok && l < levels; l++) {
         uint32_t w = d.width >> l ? d.width >> l : 1, h = d.height >> l ? d.height >> l : 1;
         uint32_t dl = volume ? (d.depth >> l ? d.depth >> l : 1) : 1;
         nvn_region rg = { 0, 0, 0, (int32_t)w, (int32_t)h, (int32_t)dl };
         for (uint32_t k = 0; ok && k < layers; k++)
-            ok = nvn_tex_copy(&d, out.map, l, k, &rg, got + at + (uint64_t)w * h * dl * bpb * k, false);
+            ok = nvn_tex_copy(&d, stage, l, k, &rg, got + at + (uint64_t)w * h * dl * bpb * k, false);
         at += (uint64_t)w * h * dl * bpb * layers;
     }
     ok = ok && memcmp(got, want, texels * bpb) == 0;
@@ -982,7 +989,8 @@ static bool check_case(nvn_tex_desc d, uint32_t seed)
             ok = nvn_tex_copy(&d, cpu, l, k, &rg, want + at + (uint64_t)w * h * dl * bpb * k, true);
         at += (uint64_t)w * h * dl * bpb * layers;
     }
-    ok = ok && memcmp(cpu, out.map, d.size) == 0;
+    ok = ok && memcmp(cpu, stage, d.size) == 0;
+    free(stage);
     free(cpu);
     free(want);
     free(got);
@@ -1016,7 +1024,7 @@ static bool check_packed_case(nvn_tex_desc d, uint32_t seed)
         uint64_t dl = volume ? (d.depth >> l ? d.depth >> l : 1) : 1;
         bytes += (w + bw - 1) / bw * ((h + bh - 1) / bh) * dl * layers * bpb;
     }
-    dev_buf in, lin;
+    dev_buf in = { 0 }, lin = { 0 };
     vimg v;
     memset(&v, 0, sizeof v);
     v.d = d;
@@ -1043,20 +1051,22 @@ static bool check_packed_case(nvn_tex_desc d, uint32_t seed)
              VK(vkBindImageMemory)(g.dev, v.image, v.memory, 0) == VK_SUCCESS;
     }
     uint8_t *want = ok ? malloc(bytes) : NULL;
-    ok = ok && want;
+    uint8_t *stage = ok ? malloc(d.size > bytes ? d.size : bytes) : NULL;
+    ok = ok && want && stage;
     if (ok) {
         uint32_t x = seed * 2654435761u + 1;
         for (uint64_t i = 0; i < d.size; i++) {
             x ^= x << 13;
             x ^= x >> 17;
             x ^= x << 5;
-            in.map[i] = (uint8_t)x;
+            stage[i] = (uint8_t)x;
         }
         if (v.aspect == VK_IMAGE_ASPECT_DEPTH_BIT)
             for (uint64_t i = 0; i + 4 <= d.size; i += 4) {
-                float f = (float)(rl_ld32(in.map, i) >> 8) / 16777216.0f;
-                memcpy(in.map + i, &f, 4);
+                float f = (float)(rl_ld32(stage, i) >> 8) / 16777216.0f;
+                memcpy(stage + i, &f, 4);
             }
+        memcpy(in.map, stage, d.size);
     }
     VkBufferImageCopy bic[NVN_TEX_MAX_LEVELS];
     uint64_t at = 0;
@@ -1069,7 +1079,7 @@ static bool check_packed_case(nvn_tex_desc d, uint32_t seed)
                                       .imageExtent = { w, h, dl } };
         nvn_region rg = { 0, 0, 0, (int32_t)w, (int32_t)h, (int32_t)dl };
         for (uint32_t k = 0; ok && k < layers; k++)
-            ok = nvn_tex_copy(&d, in.map, l, k, &rg, want + at + layer_bytes * k, false);
+            ok = nvn_tex_copy(&d, stage, l, k, &rg, want + at + layer_bytes * k, false);
         at += layer_bytes * layers;
     }
     replay r = { 0 };
@@ -1092,7 +1102,11 @@ static bool check_packed_case(nvn_tex_desc d, uint32_t seed)
         }
         ok = nvn_vk_flush(&r) && ok;
     }
-    ok = ok && memcmp(lin.map, want, bytes) == 0;
+    if (ok) {
+        memcpy(stage, lin.map, bytes);
+        ok = memcmp(stage, want, bytes) == 0;
+    }
+    free(stage);
     free(want);
     if (v.image)
         VK(vkDestroyImage)(g.dev, v.image, NULL);
@@ -1119,7 +1133,7 @@ static bool check_depth_case(nvn_tex_desc d, uint32_t seed)
     uint64_t texels = 0;
     for (uint32_t l = 0; l < levels; l++)
         texels += (uint64_t)(d.width >> l ? d.width >> l : 1) * (d.height >> l ? d.height >> l : 1) * layers;
-    dev_buf in, out, lin;
+    dev_buf in = { 0 }, out = { 0 }, lin = { 0 };
     vimg v;
     memset(&v, 0, sizeof v);
     v.d = d;
@@ -1144,20 +1158,22 @@ static bool check_depth_case(nvn_tex_desc d, uint32_t seed)
         ok = (v.memory = device_memory(req)) && VK(vkBindImageMemory)(g.dev, v.image, v.memory, 0) == VK_SUCCESS;
     }
     uint8_t *want = ok ? malloc(texels * bpb) : NULL, *cpu = ok ? calloc(1, d.size) : NULL;
-    ok = ok && want && cpu;
+    uint8_t *stage = ok ? malloc(d.size > texels * bpb ? d.size : texels * bpb) : NULL;
+    ok = ok && want && cpu && stage;
     if (ok) {
         uint32_t x = seed * 2654435761u + 1;
         for (uint64_t i = 0; i < d.size; i++) {
             x ^= x << 13;
             x ^= x >> 17;
             x ^= x << 5;
-            in.map[i] = (uint8_t)x;
+            stage[i] = (uint8_t)x;
         }
         if (bpb == 4)
             for (uint64_t i = 0; i + 4 <= d.size; i += 4) {
-                float f = (float)(rl_ld32(in.map, i) >> 8) / 16777216.0f;
-                memcpy(in.map + i, &f, 4);
+                float f = (float)(rl_ld32(stage, i) >> 8) / 16777216.0f;
+                memcpy(stage + i, &f, 4);
             }
+        memcpy(in.map, stage, d.size);
         memset(out.map, 0, d.size);
     }
     VkBufferImageCopy bic[NVN_TEX_MAX_LEVELS];
@@ -1169,7 +1185,7 @@ static bool check_depth_case(nvn_tex_desc d, uint32_t seed)
                                       .imageExtent = { w, h, 1 } };
         nvn_region rg = { 0, 0, 0, (int32_t)w, (int32_t)h, 1 };
         for (uint32_t k = 0; ok && k < layers; k++)
-            ok = nvn_tex_copy(&d, in.map, l, k, &rg, want + at + (uint64_t)w * h * bpb * k, false) &&
+            ok = nvn_tex_copy(&d, stage, l, k, &rg, want + at + (uint64_t)w * h * bpb * k, false) &&
                  nvn_tex_copy(&d, cpu, l, k, &rg, want + at + (uint64_t)w * h * bpb * k, true);
         at += (uint64_t)w * h * bpb * layers;
     }
@@ -1194,7 +1210,15 @@ static bool check_depth_case(nvn_tex_desc d, uint32_t seed)
         }
         ok = nvn_vk_flush(&r) && ok;
     }
-    ok = ok && memcmp(lin.map, want, texels * bpb) == 0 && memcmp(cpu, out.map, d.size) == 0;
+    if (ok) {
+        memcpy(stage, lin.map, texels * bpb);
+        ok = memcmp(stage, want, texels * bpb) == 0;
+        if (ok) {
+            memcpy(stage, out.map, d.size);
+            ok = memcmp(cpu, stage, d.size) == 0;
+        }
+    }
+    free(stage);
     free(want);
     free(cpu);
     nvn_untile_depth_free(&v);
