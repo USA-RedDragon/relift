@@ -38,7 +38,9 @@ TEST(pl_serves_the_imported_fonts_in_shared_memory)
     f = fopen(path, "wb");
     fwrite(ext_font, 1, sizeof ext_font - 1, f);
     fclose(f);
-    setenv("RELIFT_FONTS", dir, 1);
+    CHECK_EQ(setenv("RELIFT_FONTS", dir, 1), 0);
+    /* Missing imported types must not be filled from fonts beside the suite. */
+    CHECK_EQ(setenv("RELIFT_FONTS_FALLBACK", dir, 1), 0);
 
     rl_ctx *c = t_boot(NULL);
     uint64_t heap = t_heap(c, 0x200000);
@@ -86,6 +88,55 @@ TEST(pl_serves_the_imported_fonts_in_shared_memory)
     (void)u32_of(c, pl, 2, 4, &rc);
     CHECK_EQ(rc, SF_RESULT_NOT_SUPPORTED);
     unsetenv("RELIFT_FONTS");
+    unsetenv("RELIFT_FONTS_FALLBACK");
+}
+
+/* A shipped font must not change the imported-font test's fixtures. */
+TEST(pl_imported_font_test_ignores_shipped_fonts)
+{
+    T_WRITABLE_EXE_DIR();
+    char exe[1024], dir[1100], path[1200];
+    CHECK(rl_exe_dir(exe, sizeof exe));
+    snprintf(dir, sizeof dir, "%s/fonts", exe);
+    CHECK_EQ(mkdir(dir, 0755), 0);
+    snprintf(path, sizeof path, "%s/4.ttf", dir);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    CHECK_EQ(fwrite("shipped Korean", 1, 14, f), 14);
+    CHECK_EQ(fclose(f), 0);
+    pl_serves_the_imported_fonts_in_shared_memory();
+    CHECK_EQ(unlink(path), 0);
+    CHECK_EQ(rmdir(dir), 0);
+}
+
+TEST(pl_staged_executable_removes_failed_test_fixtures)
+{
+    if (t_staged_exe(__func__)) {
+        char exe[1024], dir[1100], path[1200];
+        CHECK(rl_exe_dir(exe, sizeof exe));
+        snprintf(dir, sizeof dir, "%s/fonts", exe);
+        CHECK_EQ(mkdir(dir, 0755), 0);
+        snprintf(path, sizeof path, "%s/4.ttf", dir);
+        FILE *f = fopen(path, "wb");
+        CHECK(f != NULL);
+        CHECK_EQ(fclose(f), 0);
+        /* Simulate an assertion failure after creating a nested fixture. */
+        exit(1);
+    }
+    char dir[4096];
+    CHECK(t_mkdtemp(dir, sizeof dir, "staged-cleanup-XXXXXX"));
+    const char *tmp = getenv("TMPDIR");
+    char *old = tmp ? strdup(tmp) : NULL;
+    CHECK_EQ(setenv("TMPDIR", dir, 1), 0);
+    int result = t_run_staged_exe(__func__);
+    if (old) {
+        CHECK_EQ(setenv("TMPDIR", old, 1), 0);
+        free(old);
+    } else {
+        CHECK_EQ(unsetenv("TMPDIR"), 0);
+    }
+    CHECK_EQ(result, 1);
+    CHECK_EQ(rmdir(dir), 0);
 }
 
 static void write_font(const char *dir, uint32_t type, const char *text)

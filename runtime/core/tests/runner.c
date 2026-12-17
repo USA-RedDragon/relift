@@ -15,6 +15,7 @@
 #include "vkdev.h"
 
 #include <errno.h>
+#include <ftw.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -49,12 +50,6 @@ int t_mkstemp(char *path, size_t size, const char *tmpl)
     return temp_path(path, size, tmpl) ? mkstemp(path) : -1;
 }
 
-#if defined(__linux__) && !defined(__ANDROID__)
-#include <ftw.h>
-
-static char g_test_data[PATH_MAX];
-static pid_t g_test_data_owner;
-
 static int remove_test_data_entry(const char *path, const struct stat *st, int flags, struct FTW *ftw)
 {
     (void)st;
@@ -62,6 +57,10 @@ static int remove_test_data_entry(const char *path, const struct stat *st, int f
     (void)ftw;
     return remove(path);
 }
+
+#if defined(__linux__) && !defined(__ANDROID__)
+static char g_test_data[PATH_MAX];
+static pid_t g_test_data_owner;
 
 static void remove_test_data(void)
 {
@@ -146,9 +145,11 @@ int t_run_staged_exe(const char *test)
                 result = WEXITSTATUS(status);
         }
     }
-    unlink(exe);
-    if (rmdir(dir) != 0 && result == 0)
-        result = -1;
+    if (nftw(dir, remove_test_data_entry, 16, FTW_DEPTH | FTW_PHYS) != 0) {
+        perror("removing staged test executable");
+        if (result == 0)
+            result = -1;
+    }
     return result;
 }
 
