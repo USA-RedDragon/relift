@@ -732,6 +732,10 @@ void nvn_vk_rctx_join_marks(const nvn_rctx *c);
  * min_draws draws (the default 1, until the hand-off's measured cost per range sets it).
  */
 void nvn_vk_par_force(int on, uint32_t min_draws);
+#ifdef RL_CHECKS
+/** Inject a failure after segment publication and count any serial re-entry. */
+unsigned nvn_vk_test_join_failure(bool enable);
+#endif
 /** @brief Replay ranges handed to the worker thread, and joined, since the start. */
 void nvn_vk_par_counts(uint64_t *tried, uint64_t *joined);
 /** @brief Test hook: the newest reason a range handed to the worker thread was refused for (NULL: none yet). */

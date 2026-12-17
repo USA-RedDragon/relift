@@ -16025,6 +16025,18 @@ static void *par_main(void *arg)
     return NULL;
 }
 
+#ifdef RL_CHECKS
+static bool fail_published_join;
+static unsigned serial_reentries;
+unsigned nvn_vk_test_join_failure(bool enable)
+{
+    fail_published_join = enable;
+    if (enable)
+        serial_reentries = 0;
+    return serial_reentries;
+}
+#endif
+
 void nvn_vk_par_force(int on, uint32_t min_draws)
 {
     par.force = on;
@@ -16197,7 +16209,11 @@ static bool par_try(vk_run *u, uint32_t pos)
     nvn_vk_rctx_join_marks(par.rc);
     if ((par.rc->binds_pool && !nvn_pools_set(par.rc->pool_binding.binding.slot)) ||
         !nvn_vk_rctx_join_arena(par.rc, par.seg) || !nvn_texset_log_join(&u->r, par.log) || !nvn_rec_seg_join(par.seg) ||
-        !nvn_gfx_range_adopt(u->r.st, &par.wst)) {
+        !nvn_gfx_range_adopt(u->r.st, &par.wst)
+#ifdef RL_CHECKS
+        || fail_published_join
+#endif
+    ) {
         nvn_vk_stop(&u->r, "a replay range prepared on another thread could not be joined after its counters were");
         return false;
     }
@@ -16275,6 +16291,10 @@ static int sched_exec(void *user, const nvn_cmd *e, const nvn_cmdset *s)
     if (starting && rng.in && u->items && pos < u->nitems && u->items[pos].e == e && par_try(u, pos))
         return RL_OK;
     uint64_t f0 = g.flushes;
+#ifdef RL_CHECKS
+    if (fail_published_join && u->r.c->pend.kind)
+        serial_reentries++;
+#endif
     int rc = sched_exec_ranged(user, e, s);
     range_after(rc, f0);
     return rc;
