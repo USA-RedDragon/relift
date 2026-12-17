@@ -19,8 +19,10 @@
 
 /** @brief VDP counts per line. */
 #define SMS_VDP_LINE 684u
-/** @brief VDP counts per second for the console timing model. */
-#define SMS_VDP_NTSC_HZ 10738636u
+/** @brief Exact NTSC VDP clock: three times the 315/88 MHz colorburst. */
+#define SMS_VDP_NTSC_HZ_NUMERATOR 118125000u
+#define SMS_NTSC_HZ_DENOMINATOR 11u
+/** @brief PAL VDP counts per second. */
 #define SMS_VDP_PAL_HZ 10640685u
 /** @brief Widest picture, and the most lines of one. */
 #define SMS_VDP_W 256u

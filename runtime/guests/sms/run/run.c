@@ -577,7 +577,9 @@ int sms_run_saved(const rl_sms_program *p, const uint8_t *inputs, size_t input_c
     G.m.buttons = input_count ? inputs[0] : g_input ? g_input(g_input_user) : 0;
     G.m.on_frame = on_frame;
     G.ram_edge = edge_cycle(0);
-    static const rl_guest_desc guest = {.name = "sms", .page_size = 0x400, .address_bits = 18, .tick_hz = 3579545};
+    static rl_guest_desc guest = {.name = "sms", .page_size = 0x400, .address_bits = 18};
+    guest.tick_hz = sms_cpu_hz_numerator(G.m.region);
+    guest.tick_hz_denominator = sms_hz_denominator(G.m.region);
     if (rl_core_init(&guest, rl_z80_cpu()) != 0)
         return 1;
     rl_units_reset();

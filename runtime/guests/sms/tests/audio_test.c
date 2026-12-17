@@ -44,6 +44,15 @@ TEST(audio_a_second_of_clocks_makes_a_second_of_frames)
     CHECK_EQ(peak, 0);
 }
 
+TEST(audio_ntsc_sample_boundary_uses_the_exact_cpu_clock)
+{
+    boot(SMS_REGION_NTSC_U);
+    /* At (315/88 MHz)/44100 Hz, sample 77 ends at CPU T-state 6250,
+     * not 6249 as predicted by the rounded 3579545 Hz clock. */
+    CHECK_EQ(sms_audio_take(&a, &m, 6249, pcm, 44100), 76u);
+    CHECK_EQ(sms_audio_take(&a, &m, 6250, pcm, 44100), 1u);
+}
+
 TEST(audio_a_psg_tone_keeps_its_pitch)
 {
     boot(SMS_REGION_NTSC_U);
