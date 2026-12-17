@@ -19,6 +19,9 @@
 
 /** @brief VDP counts per line. */
 #define SMS_VDP_LINE 684u
+/** @brief VDP counts per second for the console timing model. */
+#define SMS_VDP_NTSC_HZ 10738636u
+#define SMS_VDP_PAL_HZ 10640685u
 /** @brief Widest picture, and the most lines of one. */
 #define SMS_VDP_W 256u
 #define SMS_VDP_H 240u
