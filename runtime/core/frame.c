@@ -3,12 +3,14 @@
  * @brief The measured frame time and the published pads (relift/frame.h, relift/pad.h).
  */
 #include "core.h"
+#include "vkacct.h"
 
 #include <relift/control.h>
 #include <relift/fps.h>
 #include <relift/frame.h>
 #include <relift/mods.h>
 #include <relift/pad.h>
+#include <relift/perf.h>
 #include <relift/settings.h>
 
 #include <pthread.h>
@@ -40,6 +42,8 @@ void rl_frame_presented(void)
     uint64_t now = rl_guest_clock_ns();
     uint64_t prev = __atomic_exchange_n(&g_last_ns, now, __ATOMIC_ACQ_REL);
     rl_fps_frame(now);
+    rl_vkacct_tick(RL_VKACCT_FROM_GUEST);
+    rl_perf_guest_frame();
     rl_control_start();
     __atomic_fetch_add(&g_frames, 1, __ATOMIC_RELAXED);
     if (prev && now > prev)

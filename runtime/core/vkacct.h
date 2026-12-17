@@ -57,8 +57,15 @@ RL_RUNTIME_API void *rl_vkacct_wrap_gipa(void *gipa);
  * site it was called from, so the next wrapped call on this thread is counted there instead of at the wrapper.
  */
 RL_RUNTIME_API void rl_vkacct_from(uintptr_t at);
-/** @brief Marks one present (the core presenter calls it); closes a window every RELIFT_VK_CHURN_WINDOW presents. */
-RL_RUNTIME_API void rl_vkacct_present(void);
+/** @brief Where a present tick comes from: a guest's own frame (rl_frame_presented) or the core presenter. */
+enum { RL_VKACCT_FROM_GUEST, RL_VKACCT_FROM_PRESENTER };
+/**
+ * @brief Marks one present; closes a window every RELIFT_VK_CHURN_WINDOW presents. Once a guest frame has ticked, the
+ * presenter's ticks are ignored (headless runs have no presenter; windowed runs would otherwise count twice).
+ */
+RL_RUNTIME_API void rl_vkacct_tick(int from);
+/** @brief rl_vkacct_tick from the presenter (tests, and guests without their own frame). */
+static inline void rl_vkacct_present(void) { rl_vkacct_tick(RL_VKACCT_FROM_PRESENTER); }
 /** @brief Whether the wrappers are handed out. */
 RL_RUNTIME_API bool rl_vkacct_on(void);
 /** @brief Number of call sites seen; rl_vkacct_site_get(i) reads site i. */
@@ -76,6 +83,7 @@ RL_RUNTIME_API void rl_vkacct_test_sink(void (*fn)(const char *line));
 #else
 
 static inline void *rl_vkacct_wrap_gipa(void *gipa) { return gipa; }
+static inline void rl_vkacct_tick(int from) { (void)from; }
 static inline void rl_vkacct_present(void) {}
 static inline bool rl_vkacct_on(void) { return false; }
 static inline void rl_vkacct_from(uintptr_t at) { (void)at; }
