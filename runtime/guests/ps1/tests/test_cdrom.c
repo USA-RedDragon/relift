@@ -18,7 +18,7 @@
 #include <string.h>
 #include <unistd.h>
 
-enum { ACK = 0xC4E1, FIRST_1X = 784104, SECTOR_1X = 451584, PAUSE_1X = 0x21181C };
+enum { ACK = 0xC4E1, FIRST_1X = 784104, SECTOR_1X = 451584, PAUSE_1X = 0x21181C, SPIN_UP = 33868800, ACK_STOPPED = 0x5CF4 };
 
 static char g_dir[512];
 static char g_cue[600];
@@ -327,7 +327,8 @@ TEST(cdrom_lid_stops_the_read_and_disc_swap_changes_getid)
     c.d = rl_ps1_disc_open_cue(g_cue, NULL, 0);
     CHECK(c.d);
     rl_ps1_cd_close_shell(c.m, c.d);
-    CHECK_EQ(getstat(&c), 0x12u);
+    CHECK_EQ(getstat(&c), 0x10u);
+    advance(&c, SPIN_UP - ACK);
     CHECK_EQ(getstat(&c), 0x02u);
     wr8(&c, RL_PS1_CDROM, 0);
     wr8(&c, RL_PS1_CDROM + 3, 0x80);
@@ -341,6 +342,35 @@ TEST(cdrom_lid_stops_the_read_and_disc_swap_changes_getid)
     CHECK_EQ(int_type(&c), 2u);
     CHECK_EQ(results(&c, r), 8u);
     CHECK(memcmp(r + 4, "SCEE", 4) == 0);
+    cd_close(&c);
+}
+
+TEST(cdrom_lid_spinup_is_ready_at_the_deadline_and_restarts)
+{
+    cd c;
+    CHECK(cd_open(&c, 20));
+    rl_ps1_cd_open_shell(c.m);
+    rl_ps1_cd_close_shell(c.m, c.d);
+    advance(&c, SPIN_UP / 2);
+    rl_ps1_cd_open_shell(c.m);
+    rl_ps1_cd_close_shell(c.m, c.d);
+    advance(&c, SPIN_UP - ACK_STOPPED - 1);
+    uint8_t r[16];
+    command(&c, 0x13, NULL, 0);
+    advance(&c, ACK_STOPPED);
+    CHECK_EQ(int_type(&c), 5u);
+    CHECK_EQ(results(&c, r), 2u);
+    CHECK_EQ(r[0], 0x11u);
+    CHECK_EQ(r[1], 0x80u);
+    ack(&c);
+    advance(&c, 1);
+    command(&c, 0x13, NULL, 0);
+    advance(&c, ACK - 1);
+    CHECK_EQ(int_type(&c), 0u);
+    advance(&c, 1);
+    CHECK_EQ(int_type(&c), 3u);
+    CHECK_EQ(results(&c, r), 3u);
+    CHECK_EQ(r[0], 0x12u);
     cd_close(&c);
 }
 
