@@ -208,15 +208,17 @@ Options:
 
 <!-- docgen:usage crate=relift bin=relift args="help import" -->
 ```text
-Import a decrypted game dump into a project.
+Import a supported executable, library or console input into a project.
 
-The dump is a .nup file, or a directory holding base/{exefs,romfs}, updates/<version>/{exefs,romfs} and dlc/<title id>/<index>/romfs (or exefs/ and romfs/ directly). The romfs is not extracted: a .nup's is read in place (keep the .nup where it is), a tree's becomes one image file. Encrypted dumps are refused: convert them with a separate tool first. A Game Boy or Game Boy Color cartridge ROM (.gb, .gbc) is imported as it is; its battery save stays next to it as a .sav file. A GameCube disc is imported into the cache with its DOL and apploader. For Wii, supply an extracted game partition or an RVZ/WIA with plaintext partition data.
+Executables include supported Linux ELF, Windows PE, macOS Mach-O and WebAssembly inputs. Library import uses --as library with an explicit --abi interface. Support depends on the source platform, input format and runtime interfaces; import is not a compatibility guarantee.
 
-Usage: relift import [OPTIONS] <DUMP>
+For Switch, the input is a .nup file, or a directory holding base/{exefs,romfs}, updates/<version>/{exefs,romfs} and dlc/<title id>/<index>/romfs (or exefs/ and romfs/ directly). The romfs is not extracted: a .nup's is read in place (keep the .nup where it is), a tree's becomes one image file. Encrypted dumps are refused: convert them with a separate tool first. A Game Boy or Game Boy Color cartridge ROM (.gb, .gbc) is imported as it is; its battery save stays next to it as a .sav file. A GameCube disc is imported into the cache with its DOL and apploader. For Wii, supply an extracted game partition or an RVZ/WIA with plaintext partition data.
+
+Usage: relift import [OPTIONS] <INPUT>
 
 Arguments:
-  <DUMP>
-          The .nup file, dump directory, GameCube disc, decrypted Wii partition or cartridge ROM
+  <INPUT>
+          A supported executable, library or decrypted console input
 
 Options:
       --as <PRODUCT>
