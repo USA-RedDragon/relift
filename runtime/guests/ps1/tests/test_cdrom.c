@@ -172,9 +172,14 @@ static bool cd_open_image(cd *c)
     return true;
 }
 
+static bool cd_open_extra(cd *c, uint32_t frames, const char *extra)
+{
+    return make_disc(frames, extra) && cd_open_image(c);
+}
+
 static bool cd_open(cd *c, uint32_t frames)
 {
-    return make_disc(frames, NULL) && cd_open_image(c);
+    return cd_open_extra(c, frames, NULL);
 }
 
 static void cd_close(cd *c)
@@ -466,5 +471,164 @@ TEST(cdrom_dma_channel_3_reads_the_sector)
     uint32_t w = 0;
     rl_ps1_read(c.m, 0x00010000u + 0x7FC, 4, &w);
     CHECK_EQ(w, (uint32_t)(uint8_t)(153u + 0x7FC) | (uint32_t)(uint8_t)(153u + 0x7FD) << 8 | (uint32_t)(uint8_t)(153u + 0x7FE) << 16 | (uint32_t)(uint8_t)(153u + 0x7FF) << 24);
+    cd_close(&c);
+}
+
+/* P06: Play, Setmode report, auto-pause, CDDA bit, Forward/Backward, GetQ. */
+
+/** @brief A disc of a data track (150..170) and an audio track 2 (index 1 at 170) to frame 210. */
+static bool cd_audio(cd *c) { return cd_open_extra(c, 60, "  TRACK 02 AUDIO\r\n    INDEX 01 00:00:20\r\n"); }
+
+/** @brief Runs command cmd to its acknowledge and acknowledges it. */
+static void run_cmd(cd *c, uint8_t cmd, const uint8_t *p, uint32_t n)
+{
+    command(c, cmd, p, n);
+    advance(c, ACK);
+    CHECK_EQ(int_type(c), 3u);
+    ack(c);
+}
+
+TEST(play_audio_only_with_the_cdda_bit)
+{
+    cd c;
+    CHECK(cd_audio(&c));
+    uint8_t mode = 0x01, tr = 0x02;
+    run_cmd(&c, 0x0E, &mode, 1);
+    run_cmd(&c, 0x03, &tr, 1);
+    advance(&c, FIRST_1X);
+    CHECK_EQ(c.m->cd.audio.n, 588u); /* R407 consumes earlier sectors through SPU catch-up */
+    cd_close(&c);
+    CHECK(cd_audio(&c));
+    mode = 0x00;
+    run_cmd(&c, 0x0E, &mode, 1);
+    run_cmd(&c, 0x03, &tr, 1);
+    advance(&c, FIRST_1X + 4 * SECTOR_1X);
+    CHECK_EQ(c.m->cd.audio.n, 0u);
+    CHECK(c.m->cd.stat & 0x80u);
+    cd_close(&c);
+}
+
+TEST(report_mode_answers_int1_with_the_position_every_ten_sectors)
+{
+    cd c;
+    CHECK(cd_audio(&c));
+    uint8_t mode = 0x05, tr = 0x02;
+    run_cmd(&c, 0x0E, &mode, 1);
+    run_cmd(&c, 0x03, &tr, 1);
+    advance(&c, FIRST_1X);
+    CHECK_EQ(int_type(&c), 1u);
+    uint8_t r[16];
+    CHECK_EQ(results(&c, r), 8u);
+    CHECK_EQ(r[0], 0x82u);
+    CHECK_EQ(r[1], 0x02u);
+    CHECK_EQ(r[2], 0x01u);
+    ack(&c);
+    /* the next report is ten sectors on */
+    advance(&c, 9 * SECTOR_1X);
+    CHECK_EQ(int_type(&c), 0u);
+    advance(&c, SECTOR_1X);
+    CHECK_EQ(int_type(&c), 1u);
+    CHECK_EQ(results(&c, r), 8u);
+    CHECK_EQ(r[1], 0x02u);
+    cd_close(&c);
+}
+
+TEST(report_off_gives_no_int1_while_playing)
+{
+    cd c;
+    CHECK(cd_audio(&c));
+    uint8_t mode = 0x01, tr = 0x02;
+    run_cmd(&c, 0x0E, &mode, 1);
+    run_cmd(&c, 0x03, &tr, 1);
+    advance(&c, FIRST_1X + 12 * SECTOR_1X);
+    CHECK_EQ(int_type(&c), 0u);
+    cd_close(&c);
+}
+
+TEST(autopause_ends_the_track_with_int4_and_stops_playing)
+{
+    cd c;
+    CHECK(make_disc_image(60, "  TRACK 02 AUDIO\r\n    INDEX 01 00:00:20\r\n", true));
+    CHECK(cd_open_image(&c));
+    uint8_t mode = 0x03, tr = 0x01;
+    run_cmd(&c, 0x0E, &mode, 1);
+    run_cmd(&c, 0x03, &tr, 1);
+    advance(&c, FIRST_1X + 18 * SECTOR_1X);
+    CHECK(c.m->cd.stat & 0x80u);
+    CHECK_EQ(int_type(&c), 0u);
+    advance(&c, SECTOR_1X);
+    CHECK_EQ(int_type(&c), 4u);
+    uint8_t r[16];
+    CHECK_EQ(results(&c, r), 1u);
+    CHECK_EQ(r[0] & 0x80u, 0u);
+    CHECK_EQ(c.m->cd.stat & 0x80u, 0u);
+    CHECK_EQ(c.m->cd.pos, 170u); /* track 2 starts here, well before lead-out */
+    cd_close(&c);
+}
+
+TEST(without_autopause_play_runs_on_to_the_lead_out)
+{
+    cd c;
+    CHECK(cd_audio(&c));
+    uint8_t mode = 0x01, tr = 0x02;
+    run_cmd(&c, 0x0E, &mode, 1);
+    run_cmd(&c, 0x03, &tr, 1);
+    advance(&c, FIRST_1X + 38 * SECTOR_1X);
+    CHECK(c.m->cd.stat & 0x80u);
+    cd_close(&c);
+}
+
+TEST(forward_and_backward_scan_while_playing)
+{
+    cd c;
+    CHECK(cd_audio(&c));
+    uint8_t mode = 0x01, tr = 0x02;
+    run_cmd(&c, 0x0E, &mode, 1);
+    run_cmd(&c, 0x03, &tr, 1);
+    advance(&c, FIRST_1X);
+    uint32_t p0 = c.m->cd.pos;
+    run_cmd(&c, 0x04, NULL, 0);
+    advance(&c, 3 * SECTOR_1X);
+    CHECK(c.m->cd.pos >= p0 + 3u * 4u);
+    uint32_t p1 = c.m->cd.pos;
+    run_cmd(&c, 0x05, NULL, 0);
+    advance(&c, 2 * SECTOR_1X);
+    CHECK(c.m->cd.pos < p1);
+    run_cmd(&c, 0x03, NULL, 0);
+    uint32_t p2 = c.m->cd.pos;
+    advance(&c, 3 * SECTOR_1X);
+    CHECK_EQ(c.m->cd.pos, p2 + 3u);
+    cd_close(&c);
+}
+
+TEST(forward_when_not_playing_is_an_error)
+{
+    cd c;
+    CHECK(cd_audio(&c));
+    uint8_t r[16];
+    command(&c, 0x04, NULL, 0);
+    advance(&c, ACK);
+    CHECK_EQ(int_type(&c), 5u);
+    CHECK_EQ(results(&c, r), 2u);
+    CHECK_EQ(r[1], 0x80u);
+    cd_close(&c);
+}
+
+TEST(getq_answers_the_sub_q_of_the_position)
+{
+    cd c;
+    CHECK(cd_audio(&c));
+    uint8_t mode = 0x01, tr = 0x02, p[2] = {0, 0};
+    run_cmd(&c, 0x0E, &mode, 1);
+    run_cmd(&c, 0x03, &tr, 1);
+    advance(&c, FIRST_1X + 2 * SECTOR_1X);
+    command(&c, 0x1D, p, 2);
+    advance(&c, ACK);
+    CHECK_EQ(int_type(&c), 3u);
+    uint8_t r[16];
+    CHECK_EQ(results(&c, r), 10u);
+    CHECK_EQ(r[0], 0x01u);
+    CHECK_EQ(r[1], 0x02u);
+    CHECK_EQ(r[2], 0x01u);
     cd_close(&c);
 }

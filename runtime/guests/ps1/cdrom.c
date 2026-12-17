@@ -35,6 +35,10 @@ enum {
     /* coverage: ps1/modes cd.mode.bit5 */
     MODE_WHOLE = 1u << 5,
     MODE_IGNORE = 1u << 4,
+    /* coverage: ps1/modes cd.mode.bit0 cd.mode.bit1 cd.mode.bit2 */
+    MODE_CDDA = 1u << 0,
+    MODE_AUTOPAUSE = 1u << 1,
+    MODE_REPORT = 1u << 2,
     ERR_PARAM = 0x10,
     ERR_COUNT = 0x20,
     /* coverage: ps1/modes cd.int5 */
@@ -60,6 +64,9 @@ enum {
     TOC_CYCLES = 33868800,
     /** @brief A sector at single speed: psx-spx gives the exact rate, SystemClock * 930h / 4 / 44100. */
     SECTOR_CYCLES = 451584,
+    /** @brief Sectors between Report INT1s while playing (psx-spx \"Setmode\" bit 2) and sectors skipped per tick by Forward/Backward. inferred: psx-spx gives no scan speed; 4 sectors a tick. */
+    REPORT_SECTORS = 10,
+    SCAN_SECTORS = 4,
     /** @brief Pause's second response at single speed, double speed and when paused (psx-spx averages). inferred: averages. */
     PAUSE_CYCLES_1X = 0x21181C,
     PAUSE_CYCLES_2X = 0x10BD93,
@@ -173,6 +180,45 @@ static void start_seek(rl_ps1 *m, bool plain, uint8_t after)
     at(m, CD_SEEKED, now(m) + first - period(m));
 }
 
+/** @brief The sub-Q position of sector pos: track, index, relative and absolute minute, second, frame (BCD). */
+static void subq(rl_ps1 *m, uint32_t pos, uint8_t *b)
+{
+    ps1_cdrom *c = &m->cd;
+    uint32_t tn = rl_ps1_disc_track_at(c->disc, pos);
+    rl_ps1_track tr = {0};
+    uint32_t rel;
+    if (tn && rl_ps1_disc_track(c->disc, tn, &tr)) {
+        rel = pos >= tr.index1 ? pos - tr.index1 : tr.index1 - pos;
+        b[0] = bcd(tn);
+        b[1] = pos >= tr.index1 ? 1 : 0;
+    } else {
+        rel = pos - rl_ps1_disc_leadout(c->disc);
+        b[0] = 0xAA;
+        b[1] = 1;
+    }
+    b[2] = bcd(rel / 4500u);
+    b[3] = bcd(rel / 75u % 60u);
+    b[4] = bcd(rel % 75u);
+    b[5] = bcd(pos / 4500u);
+    b[6] = bcd(pos / 75u % 60u);
+    b[7] = bcd(pos % 75u);
+}
+
+/** @brief Setmode bit 2: INT1 with stat, track, index, then (alternating by second) the relative or the absolute time, and the peak since the last report (psx-spx \"Setmode\", Report). */
+static void report(rl_ps1 *m, uint32_t pos)
+{
+    ps1_cdrom *c = &m->cd;
+    uint8_t q[8];
+    subq(m, pos, q);
+    uint8_t b[8] = {stat(m), q[0], q[1], 0, 0, 0, (uint8_t)c->peak, (uint8_t)(c->peak >> 8)};
+    bool absolute = (pos / 75u) & 1u;
+    b[3] = absolute ? q[5] : q[2];
+    b[4] = (uint8_t)((absolute ? q[6] : q[3]) | (absolute ? 0u : 0x80u));
+    b[5] = absolute ? q[7] : q[4];
+    c->peak = 0;
+    respond(m, 1, b, 8);
+}
+
 /**
  * @brief The sector at the head is read into the newest slot (psx-spx: two
  * slots, the oldest and the newest). While playing it goes to CD audio;
@@ -201,12 +247,32 @@ static void read_sector(rl_ps1 *m, uint64_t when)
     c->newest = (uint8_t)slot;
     c->have_header = true;
     memcpy(c->header, c->sector[slot] + 12, 8);
-    c->pos++;
+    uint32_t cur = c->pos;
+    if (c->stat & STAT_PLAY)
+        c->pos = c->scan < 0 ? (cur > 150u + SCAN_SECTORS ? cur - SCAN_SECTORS : 150u) : cur + (c->scan ? (uint32_t)SCAN_SECTORS : 1u);
+    else
+        c->pos++;
     const uint8_t *sec = c->sector[slot];
     if (c->stat & STAT_PLAY) {
         /* coverage: ps1/modes cd.mode.bit0 */
-        ps1_spu_catch_up(m, when);
-        ps1_cdaudio_cdda(&c->audio, sec);
+        if (c->mode & MODE_CDDA) {
+            ps1_spu_catch_up(m, when);
+            ps1_cdaudio_cdda(&c->audio, sec);
+        }
+        for (uint32_t i = 0; i < RL_PS1_SECTOR_SIZE; i += 2) {
+            int32_t sample = (int16_t)(uint16_t)(sec[i] | sec[i + 1] << 8);
+            uint32_t magnitude = (uint32_t)(sample < 0 ? -sample : sample);
+            if (magnitude > c->peak)
+                c->peak = (uint16_t)(magnitude > 0x7FFFu ? 0x7FFFu : magnitude);
+        }
+        /* coverage: ps1/modes cd.mode.bit2 */
+        if ((c->mode & MODE_REPORT) && c->play_count++ % REPORT_SECTORS == 0)
+            report(m, cur);
+        /* coverage: ps1/modes cd.mode.bit1 */
+        if ((c->mode & MODE_AUTOPAUSE) && rl_ps1_disc_track_at(c->disc, c->pos) != c->play_track) {
+            stop_reading(m);
+            respond_stat(m, 4);
+        }
         return;
     }
     bool audio_rt = sec[15] == 2 && (sec[18] & 0x44u) == 0x44u;
@@ -304,9 +370,13 @@ static void command(rl_ps1 *m)
                 c->target_set = true;
             }
         }
+        c->scan = 0;
+        c->play_count = 0;
+        c->peak = 0;
         if (c->target_set) {
             c->pos = c->target;
             c->target_set = false;
+            c->play_track = rl_ps1_disc_track_at(c->disc, c->pos);
             start_seek(m, false, cmd == 0x03 ? STAT_PLAY : STAT_READ);
         } else if (c->stat & (STAT_READ | STAT_PLAY | STAT_SEEK)) {
             if (!(c->stat & STAT_SEEK))
@@ -314,9 +384,22 @@ static void command(rl_ps1 *m)
         } else {
             if (c->have_header && c->pos)
                 c->pos--;
+            c->play_track = rl_ps1_disc_track_at(c->disc, c->pos);
             c->stat |= STAT_MOTOR | (cmd == 0x03 ? STAT_PLAY : STAT_READ);
             at(m, CD_SECTOR, t + period(m));
         }
+        return;
+    /* coverage: ps1/modes cd.cmd.04 cd.cmd.05 */
+    case 0x04:
+    case 0x05:
+        NEED(0);
+        DISC();
+        if (!(c->stat & STAT_PLAY)) {
+            error(m, ERR_NOT_READY);
+            return;
+        }
+        respond_stat(m, 3);
+        c->scan = cmd == 0x04 ? 1 : -1;
         return;
     /* coverage: ps1/modes cd.cmd.07 */
     case 0x07:
@@ -524,6 +607,23 @@ static void command(rl_ps1 *m)
         c->mode = 0;
         respond_stat(m, 3);
         return;
+    /* coverage: ps1/modes cd.cmd.1D */
+    case 0x1D: {
+        NEED(2);
+        DISC();
+        uint32_t pos = c->pos ? c->pos - 1u : 0u;
+        uint8_t q[8], b[10];
+        subq(m, pos, q);
+        rl_ps1_track tr = {0};
+        uint32_t tn = rl_ps1_disc_track_at(c->disc, pos);
+        bool data = tn && rl_ps1_disc_track(c->disc, tn, &tr) && tr.type != RL_PS1_TRACK_AUDIO;
+        b[0] = data ? 0x41 : 0x01;
+        memcpy(b + 1, q, 5);
+        b[6] = 0;
+        memcpy(b + 7, q + 5, 3);
+        respond(m, 3, b, 10);
+        return;
+    }
     /* coverage: ps1/modes cd.cmd.1E */
     case 0x1E:
         NEED(0);
