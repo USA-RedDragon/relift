@@ -373,7 +373,10 @@ uint64_t F(rl_ctx *restrict c, uint8_t *mem);   /* RL_LIFTED(F) */
   path that did not write it must hold its current value in the local: the
   emitter reloads (or loads at entry) every register a later read or store
   needs. A register neither dirty nor needed is not touched: its field
-  already holds it (`core/emit/src/state.rs`). Allowed optimization: the emitter may skip storing x9-x17 and
+  already holds it (`core/emit/src/state.rs`). An eligible register written by
+  just one instruction outside cycles in a piece is stored at that write,
+  so paths skipping that instruction do not load and store it needlessly.
+  Allowed optimization: the emitter may skip storing x9-x17 and
   v16-v31 (and the upper halves of v8-v15) at exits when its interprocedural
   analysis shows no caller reads them before writing. The full-state checker
   build always stores everything. [inferred; open: the analysis]
