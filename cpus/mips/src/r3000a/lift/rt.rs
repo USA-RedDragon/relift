@@ -274,6 +274,14 @@ impl St {
         b.zext(pa, Width::W64)
     }
 
+    /// Lets the guest runtime charge the cache cost at the real guest PC,
+    /// not the synthetic address of a load-delay twin.
+    pub(super) fn icache_fetch(b: &mut Builder, pc: u32) -> [usize; 2] {
+        let addr = b.konst(Width::W32, u128::from(pc));
+        let fetch = b.intrinsic("ps1_fetch", &[addr], None);
+        [addr.index(), fetch.index()]
+    }
+
     /// Waits for the current geometry command before a COP2 access.
     pub(super) fn gte_wait(b: &mut Builder) {
         b.intrinsic("ps1_gte_wait", &[], None);

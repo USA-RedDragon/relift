@@ -220,6 +220,7 @@ impl Frontend for Ps1 {
     fn intrinsic(&self, name: &str, args: &[String]) -> Option<String> {
         match (name, args) {
             (RET, []) => Some("rl_r3000a_pop(c)".to_string()),
+            ("ps1_fetch", [pc]) => Some(format!("rl_ps1_cpu_fetch(c, (uint32_t)({pc}))")),
             ("ps1_gte_wait", []) => Some("rl_ps1_gte_wait(c)".to_string()),
             ("ps1_gte_issue", [n]) => Some(format!("rl_ps1_gte_issue(c, (uint32_t)({n}))")),
             (CALL, [ret]) => Some(format!("rl_r3000a_call(c, (uint64_t)({ret}))")),
@@ -282,8 +283,16 @@ impl Frontend for Ps1 {
 
     fn guard_slow(&self, code: u32, pc: u64, insn: u64) -> Option<String> {
         (code & EXC_GUARD != 0).then(|| {
+            // The guard runs before the normal timing prefix. Charge the
+            // instruction(s) that fetched before this exception here instead.
+            let (real, _) = self.twins.resolve(pc as u32);
+            let slot_fetch = if code & lift::IN_DELAY != 0 {
+                format!("rl_ps1_cpu_fetch(c, {:#x}u), ", real.wrapping_add(4))
+            } else {
+                String::new()
+            };
             format!(
-                "rl_ps1_exception(c, mem, {code:#x}u, UINT64_C({pc:#x}), {:#x}u)",
+                "(rl_ps1_cpu_fetch(c, {real:#x}u), {slot_fetch}rl_ps1_exception(c, mem, {code:#x}u, UINT64_C({pc:#x}), {:#x}u))",
                 insn as u32
             )
         })

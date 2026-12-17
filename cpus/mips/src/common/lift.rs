@@ -43,6 +43,12 @@ pub(crate) trait Profile: Sized {
         None
     }
 
+    /// Emits a profile's instruction-cache fetch and returns its IR indices.
+    /// The block driver places these after the guards, before execution.
+    fn fetch(&mut self, _b: &mut Builder, _pc: u64) -> Option<[usize; 2]> {
+        None
+    }
+
     /// Refuses an encoding that may not be in a delay slot.
     fn slot_ok(enc: Self::Enc) -> Result<(), Self::Err>;
 
@@ -62,7 +68,7 @@ pub(crate) struct Body<E> {
     pub(crate) encs: Vec<E>,
     pub(crate) len: u32,
     pub(crate) exit: Exit,
-    branch_tick: Option<usize>,
+    timing: [Option<usize>; 5],
 }
 
 // coverage: ps1/modes cpu.delay.branch
@@ -112,6 +118,11 @@ pub(crate) fn body<S: Profile>(
             branch_tick = Some(b.push(Op::Tick(n), None).index());
         }
     }
+    let [fetch_addr, fetch] = st.fetch(b, pc).map_or([None; 2], |ops| ops.map(Some));
+    let [slot_addr, slot_fetch] = branch_tick
+        .and_then(|_| st.fetch(b, pc.wrapping_add(4)))
+        .map_or([None; 2], |ops| ops.map(Some));
+    let timing = [fetch_addr, fetch, branch_tick, slot_addr, slot_fetch];
     st.core().tick(b);
     st.before_finish(b);
     let c = st.core();
@@ -144,50 +155,50 @@ pub(crate) fn body<S: Profile>(
             next,
             flow: Flow::Jump,
         },
-        branch_tick,
+        timing,
     })
 }
 
-/// Ends the block of `body`: a branch's tick moves to just after the
-/// block's last guard, so the slot's accesses and calls see the branch's
-/// cycle and every guard still comes before any effect.
+/// Ends the block of `body`: fetch, branch tick and slot fetch (if present)
+/// move just after the last guard. A delay-slot effect thus sees both the
+/// branch's cycle and its own fetch cost.
 pub(crate) fn finish<E>(b: Builder, body: &Body<E>) -> Block {
     let mut block = b.finish(body.len, body.exit);
-    let Some(from) = body.branch_tick else {
+    if body.timing.iter().all(Option::is_none) {
         return block;
-    };
+    }
     let to = block
         .insts
         .iter()
         .rposition(|i| matches!(i.op, Op::Guard(..)))
         .map_or(0, |g| g + 1);
-    if to < from {
-        move_before(&mut block, from, to);
-    }
+    move_before(&mut block, body.timing, to);
     block
 }
 
-/// Moves `block.insts[from]`, which has no result, in front of
-/// `block.insts[to]` (`to < from`), renumbering the values in between.
-fn move_before(block: &mut Block, from: usize, to: usize) {
+/// Moves the fetches and branch tick to their execution order and remaps
+/// value references, including the fetch's constant address argument.
+fn move_before(block: &mut Block, timing: [Option<usize>; 5], to: usize) {
     let old = std::mem::take(&mut block.insts);
-    let renum = |v: &Value| {
-        let i = v.index();
-        Value(if i >= to && i < from { i + 1 } else { i } as u32)
-    };
-    let mut insts: Vec<Inst> = Vec::with_capacity(old.len());
-    for (i, inst) in old.iter().enumerate() {
-        if i == to {
-            insts.push(old[from].clone());
-        }
-        if i != from {
-            insts.push(Inst {
+    let order = (0..to)
+        .chain(timing.into_iter().flatten())
+        .chain((to..old.len()).filter(|i| !timing.contains(&Some(*i))))
+        .collect::<Vec<_>>();
+    let mut index = vec![0; old.len()];
+    for (new, &old) in order.iter().enumerate() {
+        index[old] = new as u32;
+    }
+    let renum = |v: &Value| Value(index[v.index()]);
+    block.insts = order
+        .into_iter()
+        .map(|old_index| {
+            let inst: &Inst = &old[old_index];
+            Inst {
                 op: inst.op.map_values(&renum),
                 width: inst.width,
-            });
-        }
-    }
-    block.insts = insts;
+            }
+        })
+        .collect();
     block.exit.next = match block.exit.next {
         Next::Dynamic(v) => Next::Dynamic(renum(&v)),
         Next::Select {

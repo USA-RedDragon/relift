@@ -119,6 +119,10 @@ impl Profile for St {
         Ok(())
     }
 
+    fn fetch(&mut self, b: &mut Builder, pc: u64) -> Option<[usize; 2]> {
+        Some(St::icache_fetch(b, pc as u32))
+    }
+
     fn after_first(&mut self, b: &mut Builder) {
         St::after_first(self, b);
     }
