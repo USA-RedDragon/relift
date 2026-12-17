@@ -70,6 +70,9 @@ uint32_t nvn_index_mask(uint32_t itype) { return itype == 0 ? 0xffu : itype == 1
 
 bool nvn_restart_rewrite(const void *idx, uint32_t itype, uint32_t count, uint32_t marker, uint32_t *out)
 {
+#ifdef NVN_INDEX_TEST
+    nvn_test_restart_destination(itype, count, out);
+#endif
     uint32_t all = nvn_index_mask(itype), m = marker & all;
     bool ok = true;
     for (uint32_t i = 0; i < count; i++) {
@@ -93,8 +96,12 @@ uint32_t nvn_prim_expand_marker(uint32_t mode, const void *idx, uint32_t itype, 
     uint32_t n = 0, all = marker & nvn_index_mask(itype);
     uint32_t w[4] = { 0 }, j = 0, first = 0;
     for (uint32_t i = 0;; i++) {
+        uint32_t at = i;
+#ifdef NVN_INDEX_TEST
+        nvn_test_restart_step(&i, &count, &at);
+#endif
         bool end = i == count;
-        uint32_t x = end ? 0 : index_at(idx, itype, i);
+        uint32_t x = end ? 0 : index_at(idx, itype, at);
         if (end || (restart && idx && x == all)) {
             if (mode == NVN_DRAW_LINE_LOOP && j >= 2) {
                 out[n++] = w[(j - 1) & 3];
