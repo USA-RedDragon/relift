@@ -14781,8 +14781,20 @@ static struct {
     uint32_t pos;
     /** @brief Ranges started, and the commands and draws inside them, since the last per-present line. */
     uint64_t ranges, cmds, draws;
-    uint64_t at_line;
+    /** @brief The arena offset and submit count at the range's start; arena bytes ranges used, and the most one used. */
+    uint64_t arena_at, flushes_at, arena_bytes, arena_max;
+    /** @brief Padding bytes range starts added to align the arena, and ranges a submit cut (an arena, set or slot
+     * overflow inside a range). */
+    uint64_t pad, cut;
 } rng;
+
+/**
+ * @brief Alignment of a range's first arena upload, the largest any upload asks (a constant bank's 256): a range's
+ * uploads are then laid out the same relative to its start wherever that start is, so a range prepared elsewhere is
+ * joined by placing its bytes back to back after the ranges before it and adding that base to its offsets. A range
+ * that would not fit the rest of the arena is replayed where it stands, which is what a serial replay does.
+ */
+#define RANGE_ALIGN 256ull
 
 /** @brief Whether op ends a replay range (it runs outside any range). */
 static bool range_ender(uint32_t op)
@@ -14830,12 +14842,33 @@ static void range_end(void)
         return;
     rng.in = false;
     g.memo_gen++;
+    if (g.flushes == rng.flushes_at && g.arena_used >= rng.arena_at) {
+        uint64_t used = g.arena_used - rng.arena_at;
+        rng.arena_bytes += used;
+        if (used > rng.arena_max)
+            rng.arena_max = used;
+    } else if (g.flushes != rng.flushes_at) {
+        rng.cut++;
+    }
 }
 
-static void range_start(void)
+/** @brief Aligns the arena's next upload for a range's start (no submit: only padding up to RANGE_ALIGN). */
+static void range_align(void)
 {
+    uint64_t at = (g.arena_used + RANGE_ALIGN - 1) / RANGE_ALIGN * RANGE_ALIGN;
+    rng.pad += at - g.arena_used;
+    g.arena_used = at < g.arena.size ? at : g.arena.size;
+}
+
+static bool range_start(replay *r)
+{
+    (void)r;
+    if (g_recording)
+        range_align();
     rng.in = true;
     rng.ranges++;
+    rng.arena_at = g.arena_used;
+    rng.flushes_at = g.flushes;
     g.memo_gen++;
     nvn_dyn_reset();
     bar_cb = NULL;
@@ -14843,10 +14876,14 @@ static void range_start(void)
         ubo_pay();
         nvn_counters_close_query();
     }
+    return true;
 }
 
-/** @brief Before command e of run user at pos: ends the range it cannot belong to, and starts one it begins. */
-static void range_before(const void *user, uint32_t pos, const nvn_cmd *e)
+/**
+ * @brief Before command e of run user at pos: ends the range it cannot belong to, and starts one it begins; false when
+ * the device failed a submit the range's start made.
+ */
+static bool range_before(void *user, uint32_t pos, const nvn_cmd *e)
 {
     if (rng.in && (user != rng.user || pos != rng.pos + 1))
         range_end();
@@ -14854,13 +14891,14 @@ static void range_before(const void *user, uint32_t pos, const nvn_cmd *e)
     rng.pos = pos;
     if (range_ender(e->op)) {
         range_end();
-        return;
+        return true;
     }
-    if (!rng.in)
-        range_start();
+    if (!rng.in && !range_start(&((vk_run *)user)->r))
+        return false;
     rng.cmds++;
     if (kind_of(e->op) == KIND_DRAW)
         rng.draws++;
+    return true;
 }
 
 /** @brief After a command: a submit inside it or a stop ends its range; so does an ender (already out). */
@@ -14875,16 +14913,21 @@ static void range_report(uint64_t presents)
 {
     if (presents % 300 || !rng.ranges)
         return;
-    rl_log(RL_LOG_INFO, "nvn", "replay ranges per present: %.1f, holding %.0f commands and %.0f draws",
-           (double)rng.ranges / 300, (double)rng.cmds / 300, (double)rng.draws / 300);
-    rng.ranges = rng.cmds = rng.draws = 0;
+    rl_log(RL_LOG_INFO, "nvn",
+           "replay ranges per present: %.1f, holding %.0f commands and %.0f draws; %.0f KiB of arena uploads, at most "
+           "%.0f KiB in one range, %.1f KiB of alignment padding; %.2f ranges cut by a submit",
+           (double)rng.ranges / 300, (double)rng.cmds / 300, (double)rng.draws / 300,
+           (double)rng.arena_bytes / 300 / 1024, (double)rng.arena_max / 1024, (double)rng.pad / 300 / 1024,
+           (double)rng.cut / 300);
+    rng.ranges = rng.cmds = rng.draws = rng.arena_bytes = rng.arena_max = rng.pad = rng.cut = 0;
 }
 
 static int sched_exec_ranged(void *user, const nvn_cmd *e, const nvn_cmdset *s);
 
 static int sched_exec(void *user, const nvn_cmd *e, const nvn_cmdset *s)
 {
-    range_before(user, ((vk_run *)user)->r.pos, e);
+    if (!range_before(user, ((vk_run *)user)->r.pos, e))
+        return nvn_vk_stop(&((vk_run *)user)->r, "the host device failed a submit at a replay range's start");
     uint64_t f0 = g.flushes;
     int rc = sched_exec_ranged(user, e, s);
     range_after(rc, f0);
