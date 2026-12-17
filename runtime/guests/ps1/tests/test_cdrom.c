@@ -9,7 +9,7 @@
  */
 #include "runner.h"
 
-#include "ps1.h"
+#include "ps1_int.h"
 
 #include <relift/sched.h>
 
@@ -43,7 +43,7 @@ static void sector(uint8_t *s, uint32_t pos, const char *text)
 }
 
 /** @brief Writes a disc of frames sectors and a cue sheet naming it; extra is more cue text after track 1. */
-static bool make_disc(uint32_t frames, const char *extra)
+static bool make_disc_image(uint32_t frames, const char *extra, bool cdda)
 {
     snprintf(g_dir, sizeof g_dir, "%s/rl_cd_XXXXXX", t_tmpdir());
     if (!mkdtemp(g_dir))
@@ -55,16 +55,30 @@ static bool make_disc(uint32_t frames, const char *extra)
         return false;
     uint8_t s[RL_PS1_SECTOR_SIZE];
     for (uint32_t i = 0; i < frames; i++) {
-        sector(s, 150 + i, i == 4 ? "          Licensed  by          Sony Computer Entertainment Amer  ica " : NULL);
+        if (cdda) {
+            /* Unique stereo tone level per sector: 1024, 2048, ... */
+            for (size_t j = 0; j < sizeof s; j += 2) {
+                s[j] = 0;
+                s[j + 1] = (uint8_t)(4u * (i + 1u));
+            }
+        } else {
+            sector(s, 150 + i, i == 4 ? "          Licensed  by          Sony Computer Entertainment Amer  ica " : NULL);
+        }
         fwrite(s, 1, sizeof s, f);
     }
     fclose(f);
     f = fopen(g_cue, "wb");
     if (!f)
         return false;
-    fprintf(f, "FILE \"d.bin\" BINARY\r\n  TRACK 01 MODE2/2352\r\n    INDEX 01 00:00:00\r\n%s", extra ? extra : "");
+    fprintf(f, "FILE \"d.bin\" BINARY\r\n  TRACK 01 %s\r\n    INDEX 01 00:00:00\r\n%s",
+            cdda ? "AUDIO" : "MODE2/2352", extra ? extra : "");
     fclose(f);
     return true;
+}
+
+static bool make_disc(uint32_t frames, const char *extra)
+{
+    return make_disc_image(frames, extra, false);
 }
 
 static void remove_disc(void)
@@ -140,11 +154,9 @@ typedef struct cd {
     rl_ps1_disc *d;
 } cd;
 
-static bool cd_open(cd *c, uint32_t frames)
+static bool cd_open_image(cd *c)
 {
     memset(c, 0, sizeof *c);
-    if (!make_disc(frames, NULL))
-        return false;
     c->m = rl_ps1_create();
     c->s = rl_sched_create(NULL);
     c->k = c->s ? rl_sched_add_cpu(c->s, 1) : NULL;
@@ -158,6 +170,11 @@ static bool cd_open(cd *c, uint32_t frames)
     rl_ps1_write(c->m, RL_PS1_CDROM, 1, 1);
     rl_ps1_write(c->m, RL_PS1_CDROM + 2, 1, 0x1F);
     return true;
+}
+
+static bool cd_open(cd *c, uint32_t frames)
+{
+    return make_disc(frames, NULL) && cd_open_image(c);
 }
 
 static void cd_close(cd *c)
@@ -210,6 +227,41 @@ static uint32_t results(cd *c, uint8_t *out)
     while (n < 16 && (rd8(c, RL_PS1_CDROM) & 0x20u))
         out[n++] = rd8(c, RL_PS1_CDROM + 1);
     return n;
+}
+
+/** A pending SPU event must not skip CD-DA sectors when the CPU crosses five deadlines. */
+TEST(cdda_mixes_each_sector_in_its_own_deadline_interval)
+{
+    cd c;
+    CHECK(make_disc_image(6, NULL, true));
+    CHECK(cd_open_image(&c));
+    const uint8_t mode = 1, track = 1;
+    command(&c, 0x0E, &mode, 1);
+    advance(&c, ACK);
+    CHECK_EQ(int_type(&c), 3u);
+    ack(&c);
+    command(&c, 0x03, &track, 1);
+    advance(&c, ACK);
+    CHECK_EQ(int_type(&c), 3u);
+    ack(&c);
+
+    int16_t samples[2 * RL_PS1_SPU_OUT];
+    /* Half CD volume and half main volume produce 256, 512, ... */
+    CHECK(rl_ps1_write(c.m, 0x1F801D80u, 4, 0x20002000u));
+    CHECK(rl_ps1_write(c.m, 0x1F801DB0u, 4, 0x40004000u));
+    rl_ps1_spu_samples(c.m, samples, RL_PS1_SPU_OUT);
+    CHECK(rl_ps1_write(c.m, 0x1F801DAAu, 2, 1));
+    uint64_t start = rl_sched_cycles(c.k);
+    uint32_t silence = (uint32_t)((start + FIRST_1X) / 768u - start / 768u);
+    advance(&c, FIRST_1X + 4u * SECTOR_1X);
+    CHECK_EQ(c.m->cd.audio.n, 588u);
+    CHECK_EQ(rl_ps1_spu_samples(c.m, samples, RL_PS1_SPU_OUT), silence + 4u * 588u);
+    for (uint32_t i = 0; i < silence + 4u * 588u; i++) {
+        int16_t expected = i < silence ? 0 : (int16_t)(256u * (1u + (i - silence) / 588u));
+        CHECK_EQ(samples[2u * i], expected);
+        CHECK_EQ(samples[2u * i + 1u], expected);
+    }
+    cd_close(&c);
 }
 
 TEST(cdrom_nop_acknowledges_after_the_response_time)

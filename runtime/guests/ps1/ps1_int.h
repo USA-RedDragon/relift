@@ -399,6 +399,8 @@ void ps1_sio_write(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t value);
 void ps1_spu_reset(rl_ps1 *m);
 /** @brief Makes the SPU DMA channel 4's device. */
 void ps1_spu_attach(rl_ps1 *m);
+/** @brief Steps the SPU through the specified cycle before changing the CD audio input. */
+void ps1_spu_catch_up(rl_ps1 *m, uint64_t when);
 /** @brief A halfword read of the SPU's registers. */
 uint16_t ps1_spu_read16(rl_ps1 *m, uint32_t paddr);
 /** @brief A halfword write of the SPU's registers. */
