@@ -2782,3 +2782,5 @@ TEST(nvn_worker_mirror_spans_are_owner_only)
     CHECK(nvn_vk_flush(&r));
     CHECK_EQ(rl_settings_set("nvn.memory", "auto"), RL_SETTING_OK);
 }
+
+#include "nvn_random.inc"
