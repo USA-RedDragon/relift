@@ -355,7 +355,7 @@ int main(void)
 }
 #else
 static uint8_t memory[64];
-static const uint64_t tick_ns = 16666666;
+static const uint64_t epoch_ns = 1000000000, tick_ns = 16666666;
 
 /* A scan-buffer swap with no draw or dump must not in fact call these. */
 _Noreturn void rl_finish_exit(uint32_t code) { abort(); }
@@ -372,11 +372,15 @@ static void interval(rl_ctx *ctx, unsigned n)
     assert(gx2_set_swap_interval(ctx, memory) == ctx->lr);
 }
 
-static void reset_swaps(void)
+void rl_wiiu_gpu_require(void) {}
+
+static void reset_swaps(rl_ctx *ctx)
 {
     g_last_flip_ns = 0;
     g_swaps = g_flips = 0;
-    fake_now = g_t0;
+    fake_now = epoch_ns;
+    ctx->r[3] = 0; /* GX2Init attributes. */
+    assert(gx2_init(ctx, memory) == ctx->lr);
 }
 
 static bool check_wait(rl_ctx *ctx, bool swap, uint64_t expected_ns)
@@ -390,23 +394,67 @@ static bool check_wait(rl_ctx *ctx, bool swap, uint64_t expected_ns)
            g_flips == flips + swap && (!swap || g_last_flip_ns == start + expected_ns);
 }
 
+static uint64_t status_time(unsigned addr)
+{
+    return (uint64_t)rl_wiiu_ld32(memory, addr) << 32 | rl_wiiu_ld32(memory, addr + 4);
+}
+
+static bool check_status(rl_ctx *ctx, unsigned frames, uint64_t flip_tick, uint64_t vsync_tick)
+{
+    /* Non-null output addresses and absolute guest timebase ticks. */
+    ctx->r[3] = 4;
+    ctx->r[4] = 8;
+    ctx->r[5] = 16;
+    ctx->r[6] = 24;
+    memset(memory, 0xff, sizeof memory);
+    assert(gx2_swap_status(ctx, memory) == ctx->lr);
+    const uint64_t timebase_hz = 62156250;
+    uint64_t flip = (epoch_ns + flip_tick * tick_ns) * timebase_hz / 1000000000;
+    uint64_t vsync = (epoch_ns + vsync_tick * tick_ns) * timebase_hz / 1000000000;
+    return rl_wiiu_ld32(memory, 4) == frames && rl_wiiu_ld32(memory, 8) == frames &&
+           status_time(16) == flip && status_time(24) == vsync;
+}
+
+static void swap_then_wait(rl_ctx *ctx, const unsigned *intervals, unsigned count)
+{
+    reset_swaps(ctx);
+    unsigned sleeps_ok = 0, ticks_ok = 0, status_ok = 0;
+    uint64_t ticks = 0;
+    interval(ctx, intervals[0]);
+    for (unsigned i = 0; i < count; i++) {
+        unsigned n = intervals[i];
+        if (i && n != intervals[i - 1])
+            interval(ctx, n);
+        uint64_t start = fake_now;
+        sleep_calls = 0;
+        slept_ns = 0;
+        assert(gx2_swap(ctx, memory) == ctx->lr);
+        assert(gx2_wait_vsync(ctx, memory) == ctx->lr);
+        ticks += n;
+        sleeps_ok += sleep_calls == (n != 0);
+        ticks_ok += fake_now - start == n * tick_ns && slept_ns == n * tick_ns;
+        status_ok += check_status(ctx, i + 1, ticks, ticks);
+    }
+    printf("swap then wait %u->%u: sleeps %u/%u, ticks %u/%u, status %u/%u\n", intervals[0], intervals[count - 1],
+           sleeps_ok, count, ticks_ok, count, status_ok, count);
+}
+
 static void vsync_sequences(rl_ctx *ctx)
 {
     measure_waits = true;
     for (unsigned swap = 0; swap <= 1; swap++) {
         for (unsigned n = 0; n <= 2; n++) {
+            reset_swaps(ctx);
             interval(ctx, n);
-            reset_swaps();
             unsigned correct = 0, attempts = 0;
             for (unsigned tick = 0; tick < 120; tick += n ? n : 1) {
-                fake_now = g_t0 + tick * tick_ns;
                 correct += check_wait(ctx, swap, n * tick_ns);
                 attempts++;
             }
             printf("%s interval %u: %u/%u waits match\n", swap ? "swap" : "vsync", n, correct, attempts);
         }
     }
-    reset_swaps();
+    reset_swaps(ctx);
     const unsigned intervals[] = {1, 2, 0, 1};
     unsigned correct = 0;
     for (unsigned i = 0; i < sizeof intervals / sizeof intervals[0]; i++) {
@@ -415,12 +463,28 @@ static void vsync_sequences(rl_ctx *ctx)
     }
     printf("switch interval on next swap: %u/4 waits match\n", correct);
 
-    reset_swaps();
+    reset_swaps(ctx);
     interval(ctx, 2);
     correct = check_wait(ctx, true, 2 * tick_ns);
-    correct += check_wait(ctx, false, 2 * tick_ns);
+    correct += check_wait(ctx, false, 0); /* The swap already waited for this pair. */
+    correct += check_wait(ctx, false, 2 * tick_ns); /* The credit is spent. */
     correct += check_wait(ctx, true, 0); /* Explicit wait already reached the swap deadline. */
-    printf("swap with explicit vsync: %u/3 waits match\n", correct);
+    printf("swap with explicit vsync: %u/4 waits match\n", correct);
+
+    swap_then_wait(ctx, (const unsigned[]){0, 0, 0}, 3);
+    swap_then_wait(ctx, (const unsigned[]){1, 1, 1}, 3);
+    swap_then_wait(ctx, (const unsigned[]){2, 2, 2}, 3);
+    swap_then_wait(ctx, (const unsigned[]){1, 2, 2, 0, 1}, 5);
+
+    reset_swaps(ctx);
+    interval(ctx, 2);
+    correct = check_wait(ctx, true, 2 * tick_ns);
+    const uint64_t stalled_tick = 10001; /* Odd 60 Hz tick; the status time uses both guest words. */
+    fake_now = epoch_ns + stalled_tick * tick_ns + 7;
+    unsigned status_ok = check_status(ctx, 1, 2, stalled_tick);
+    correct += check_wait(ctx, false, tick_ns - 7); /* A long stall cannot carry wait credit forward. */
+    status_ok += check_status(ctx, 1, 2, stalled_tick + 1);
+    printf("long stall: waits %u/2, status %u/2\n", correct, status_ok);
 }
 
 static void vsync_case(const char *name, uint64_t now)
@@ -457,6 +521,8 @@ int main(void)
     vsync_case("free", g_t0 + period);
     assert(unsetenv("RELIFT_WIIU_VSYNC") == 0);
     assert(unsetenv("RELIFT_WIIU_DUMP") == 0);
+    assert(unsetenv("RELIFT_WIIU_GX2_LOG") == 0);
+    assert(unsetenv("RELIFT_WIIU_GX2_REGS") == 0);
     vsync_sequences(&ctx);
     return 0;
 }
