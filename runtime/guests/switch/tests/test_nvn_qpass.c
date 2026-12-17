@@ -533,3 +533,162 @@ TEST(nvn_counters_of_a_range_prepared_on_another_thread_report_what_in_place_rep
         CHECK_EQ(ser[0][2], 4u);
     }
 }
+
+/* ---- A range's uploads prepared on another thread: joined where a serial replay puts them, bytes and calls alike. ---- */
+
+/** @brief The range: uploads of several sizes, alignments and pads (one bank twice: a memo hit), binds of them, a copy. */
+static int arange(replay *r)
+{
+    static uint8_t a[700], b[64], c[300];
+    for (unsigned i = 0; i < sizeof a; i++)
+        a[i] = (uint8_t)(i * 7 + 1);
+    for (unsigned i = 0; i < sizeof b; i++)
+        b[i] = (uint8_t)(i ^ 0x5a);
+    for (unsigned i = 0; i < sizeof c; i++)
+        c[i] = (uint8_t)(i * 3);
+    uint64_t o1, o2, o3, o4, o5;
+    if (!nvn_vk_upload_bytes(r, a, sizeof a, 0, 4, &o1) || !nvn_vk_upload_bank(r, b, sizeof b, 256, 256, &o2) ||
+        !nvn_vk_upload_bytes(r, c, sizeof c, 512, 16, &o3) || !nvn_vk_upload_bank(r, b, sizeof b, 256, 256, &o4) ||
+        !nvn_vk_upload_bytes(r, a, 33, 0, 64, &o5))
+        return 1;
+    if (o4 != o2)
+        return 2;
+    nvn_cmd_bind_vertex(0, nvn_vk_arena_buf(), o1);
+    nvn_cmd_bind_vertex(1, nvn_vk_arena_buf(), o3);
+    nvn_cmd_bind_index(nvn_vk_arena_buf(), o5, VK_INDEX_TYPE_UINT16);
+    VkBufferCopy cp = { o3, o3 + 400, 64 };
+    VK(vkCmdCopyBuffer)(g.cb, nvn_vk_arena_buf(), nvn_vk_arena_buf(), 1, &cp);
+    return 0;
+}
+
+typedef struct {
+    replay r;
+    nvn_rctx *rc;
+    nvn_rec_seg *seg;
+    int rc_range;
+} ajob;
+
+static void *arange_worker(void *arg)
+{
+    ajob *j = arg;
+    nvn_vk_rctx_use(j->rc);
+    nvn_rec_seg_begin(j->seg);
+    j->rc_range = arange(&j->r);
+    nvn_rec_seg_end();
+    nvn_vk_rctx_use(NULL);
+    return NULL;
+}
+
+/** @brief A prefix upload, then the range in place or on a worker; the range's calls' hash, arena bytes and end. */
+static int arange_run(replay *r, bool par, uint64_t *hash, uint8_t *bytes, uint64_t *lo, uint64_t *hi)
+{
+    nvn_rec_test_mode(1, true);
+    int rc = 0;
+    uint64_t pre;
+    static const uint8_t prefix[100] = { 9 };
+    if (!nvn_vk_begin(r))
+        rc = 9;
+    /* the arena holds nothing an earlier run left: the bytes compared are the ones this run put there */
+    if (!rc)
+        memset(g.arena.map + g.arena_used, 0xcd, g.arena.size - g.arena_used);
+    if (!rc && !nvn_vk_upload_bytes(r, prefix, sizeof prefix, 0, 4, &pre))
+        rc = 10;
+    static ajob j;
+    memset(&j, 0, sizeof j);
+    j.seg = nvn_rec_seg_new();
+    if (!rc && (!j.seg || !nvn_rec_seg_ready()))
+        rc = 11;
+    if (!rc)
+        nvn_rec_seg_reset(j.seg, g.cb);
+    uint64_t start = (g.arena_used + 255) / 256 * 256;
+    if (!rc && !par) {
+        /* in place: the range starts at the next 256-byte boundary, as range_start puts it */
+        g.arena_used = start;
+        nvn_rec_seg_begin(j.seg);
+        rc = arange(r);
+        nvn_rec_seg_end();
+    } else if (!rc) {
+        j.r = *r;
+        j.rc = nvn_vk_rctx_new();
+        if (!j.rc)
+            rc = 12;
+        nvn_vk_rctx_copy(j.rc, NULL);
+        pthread_t th;
+        if (!rc && pthread_create(&th, NULL, arange_worker, &j) == 0)
+            pthread_join(th, NULL);
+        else if (!rc)
+            rc = 13;
+        if (!rc && (j.rc_range || nvn_vk_rctx_failed(j.rc, NULL)))
+            rc = 20 + j.rc_range;
+        if (!rc && !nvn_vk_rctx_join_arena(j.rc, j.seg))
+            rc = 14;
+        if (!rc)
+            nvn_vk_rctx_adopt(j.rc);
+    }
+    if (!rc && !nvn_rec_seg_ok(j.seg))
+        rc = 15;
+    *hash = rc ? 0 : nvn_rec_seg_hash(j.seg);
+    *lo = start;
+    *hi = g.arena_used;
+    if (!rc && *hi > *lo && *hi - *lo <= 4096)
+        memcpy(bytes, g.arena.map + *lo, *hi - *lo);
+    if (!rc && !nvn_rec_seg_join(j.seg))
+        rc = 16;
+    if (!rc && (!nvn_vk_flush(r) || !nvn_vk_settle()))
+        rc = 17;
+    nvn_rec_drain();
+    nvn_rec_seg_free(j.seg);
+    nvn_vk_rctx_free(j.rc);
+    nvn_rec_test_mode(-1, true);
+    return rc;
+}
+
+TEST(nvn_a_ranges_uploads_prepared_on_another_thread_join_where_in_place_puts_them)
+{
+    rl_ctx *c = t_boot(NULL);
+    bool up = nvn_vk_ready();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up) {
+        printf("  skipped: no host Vulkan device\n");
+        return;
+    }
+    static nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    nvn_gfx_init(&st);
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = t_mem();
+    r.st = &st;
+    static uint8_t b_ser[NVN_SLOTS][4096], b_par[NVN_SLOTS][4096];
+    uint64_t h_ser[NVN_SLOTS], h_par[NVN_SLOTS], lo_s[NVN_SLOTS], hi_s[NVN_SLOTS], lo_p[NVN_SLOTS], hi_p[NVN_SLOTS];
+    uint32_t sl_s[NVN_SLOTS], sl_p[NVN_SLOTS];
+    int rc = 0;
+    nvn_lock();
+    for (uint32_t i = 0; i < NVN_SLOTS; i++) {
+        rc |= arange_run(&r, false, &h_ser[i], b_ser[i], &lo_s[i], &hi_s[i]);
+        sl_s[i] = g.slot;
+    }
+    for (uint32_t i = 0; i < NVN_SLOTS; i++) {
+        rc |= arange_run(&r, true, &h_par[i], b_par[i], &lo_p[i], &hi_p[i]);
+        sl_p[i] = g.slot;
+    }
+    nvn_unlock();
+    CHECK_EQ(rc, 0);
+    for (uint32_t i = 0; i < NVN_SLOTS; i++) {
+        bool found = false;
+        for (uint32_t k = 0; k < NVN_SLOTS; k++) {
+            if (sl_p[i] != sl_s[k])
+                continue;
+            found = true;
+            /* the same calls with the same arena offsets, the same arena bytes, the same end */
+            CHECK(h_ser[k] != 0);
+            CHECK_EQ(h_par[i], h_ser[k]);
+            CHECK_EQ(lo_p[i], lo_s[k]);
+            CHECK_EQ(hi_p[i], hi_s[k]);
+            CHECK(hi_s[k] - lo_s[k] > 1000);
+            CHECK(memcmp(b_par[i], b_ser[k], hi_s[k] - lo_s[k]) == 0);
+        }
+        CHECK(found);
+    }
+}

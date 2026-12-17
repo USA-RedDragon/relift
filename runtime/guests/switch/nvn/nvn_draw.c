@@ -1925,7 +1925,7 @@ static int bank_of(replay *r, const void *src, uint64_t n, VkDescriptorBufferInf
         n = UBO_BYTES;
     if (!nvn_vk_upload_bank(r, src, n, UBO_BYTES, 256, &off))
         return nvn_vk_stop(r, "the upload arena is full");
-    *bi = (VkDescriptorBufferInfo){ g.arena.buf, off, UBO_BYTES };
+    *bi = (VkDescriptorBufferInfo){ nvn_vk_arena_buf(), off, UBO_BYTES };
     return RL_OK;
 }
 
@@ -3547,7 +3547,7 @@ static int stage_draw(replay *r, void *arg)
             if (!ok)
                 return nvn_vk_stop(r, "the upload arena is full");
             dd->binding[dd->nb] = s;
-            dd->vbuf[dd->nb] = g.arena.buf;
+            dd->vbuf[dd->nb] = nvn_vk_arena_buf();
             dd->offs[dd->nb++] = off;
             continue;
         }
@@ -3559,7 +3559,7 @@ static int stage_draw(replay *r, void *arg)
         } else if (!nvn_vk_upload(r, st->vb[s].addr, st->vb[s].size, 0, 16, &off))
             return nvn_vk_stop(r, "the upload arena is full");
         dd->binding[dd->nb] = s;
-        dd->vbuf[dd->nb] = pb ? pb : g.arena.buf;
+        dd->vbuf[dd->nb] = pb ? pb : nvn_vk_arena_buf();
         dd->offs[dd->nb++] = off;
     }
     /* draw_record checked the full mapped range; compute geometry only takes subruns of it. */
@@ -3572,7 +3572,7 @@ static int stage_draw(replay *r, void *arg)
         index_bytes = (uint64_t)count * index_width;
         index_guest = nvn_gpu_guest(dd->iaddr);
     }
-    dd->ibuf = g.arena.buf;
+    dd->ibuf = nvn_vk_arena_buf();
     if (dd->xmode) {
         const void *src = NULL;
         if (indexed) {
@@ -4541,9 +4541,9 @@ static int draw_gs_compute(replay *r, pipe_key *k, module **mods, uint32_t mode,
     for (uint32_t i = 0; i < dd.nb; i++)
         nvn_cmd_bind_vertex(dd.binding[i], dd.vbuf[i], dd.offs[i]);
     if (dd.has_def)
-        nvn_cmd_bind_vertex(DEFAULT_BINDING, g.arena.buf, dd.def_off);
+        nvn_cmd_bind_vertex(DEFAULT_BINDING, nvn_vk_arena_buf(), dd.def_off);
     for (uint32_t j = 0; j < kv.nint; j++)
-        nvn_cmd_bind_vertex(NVN_VERTEX_BUFFERS + j, g.arena.buf, dd.int_off[j]);
+        nvn_cmd_bind_vertex(NVN_VERTEX_BUFFERS + j, nvn_vk_arena_buf(), dd.int_off[j]);
     if (indexed) {
         nvn_cmd_bind_index(dd.ibuf, dd.ioff, dd.ivk);
         VK(vkCmdDrawIndexed)(g.cb, count, 1, 0, base, instance);
@@ -4924,9 +4924,9 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
     for (uint32_t i = 0; i < dd.nb; i++)
         nvn_cmd_bind_vertex(dd.binding[i], dd.vbuf[i], dd.offs[i]);
     if (dd.has_def)
-        nvn_cmd_bind_vertex(DEFAULT_BINDING, g.arena.buf, dd.def_off);
+        nvn_cmd_bind_vertex(DEFAULT_BINDING, nvn_vk_arena_buf(), dd.def_off);
     for (uint32_t j = 0; j < k.nint; j++)
-        nvn_cmd_bind_vertex(NVN_VERTEX_BUFFERS + j, g.arena.buf, dd.int_off[j]);
+        nvn_cmd_bind_vertex(NVN_VERTEX_BUFFERS + j, nvn_vk_arena_buf(), dd.int_off[j]);
     AMARK("record: vertex binds");
     if (nvn_label_on()) {
         const char *keys[6] = { NULL };

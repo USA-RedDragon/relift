@@ -282,12 +282,43 @@ struct nvn_rctx {
     uint32_t batch_work;
     /** @brief A range prepared with this context needs what only the replay thread does: why (then replayed there). */
     const char *failed;
+    /**
+     * @brief The upload arena window of a range prepared with this context (not the replay's): its uploads land in buf
+     * at offsets from the range's start (which a serial replay puts at a RANGE_ALIGN boundary), each noted in span, and
+     * the calls name the virtual buffer NVN_VK_VARENA; the replay joins them (nvn_vk_rctx_join_arena). tracking: the
+     * batch's arena tracks dirty chunks (its bank memo is on); banks: this range's bank memo.
+     */
+    struct {
+        uint8_t *buf;
+        uint64_t cap, used;
+        struct {
+            uint64_t off, n, total;
+        } *span;
+        uint32_t nspan, span_cap;
+        bool tracking;
+        /** @brief The range's bank memo: as the batch's (BANK_CACHE entries, same index, a miss replaces), so the
+         * same uploads hit and miss as in a serial replay. */
+        struct {
+            uint64_t hash, n, off;
+            bool used;
+        } *banks;
+    } arena;
 };
 
-/** @brief Every attachment bit of RC()->open_pass.wrote and read. */
+/** @brief Every attachment bit of open_pass.wrote and read. */
 #define ALL_ATTACHMENTS ((1u << (MAX_RT + 1)) - 1)
 
 static struct nvn_rctx rc_main = { .next_writes = ALL_ATTACHMENTS };
+static bool arena_tracking(void);
+/** @brief Entries of a bank memo (the batch's, and a range window's). */
+#define BANK_CACHE 512u
+/**
+ * @brief Alignment of a range's first arena upload, the largest any upload asks (a constant bank's 256): a range's
+ * uploads are then laid out the same relative to its start wherever that start is, so a range prepared elsewhere is
+ * joined by placing its bytes back to back after the ranges before it and adding that base to its offsets. A range
+ * that would not fit the rest of the arena is replayed where it stands, which is what a serial replay does.
+ */
+#define RANGE_ALIGN 256ull
 /** @brief The context the calling thread records with when it is not the replay's (nvn_vk_rctx_use). */
 static _Thread_local struct nvn_rctx *rc_cur;
 _Thread_local uint64_t *nvn_vk_call_seq_tl;
@@ -307,17 +338,33 @@ nvn_rctx *nvn_vk_rctx_new(void)
     return c;
 }
 
-void nvn_vk_rctx_free(nvn_rctx *c) { free(c); }
+void nvn_vk_rctx_free(nvn_rctx *c)
+{
+    if (c) {
+        free(c->arena.buf);
+        free(c->arena.span);
+        free(c->arena.banks);
+    }
+    free(c);
+}
 
 void nvn_vk_rctx_copy(nvn_rctx *to, const nvn_rctx *from)
 {
-    /* The call count is counted by other threads too (the reports thread's calls): read it as they write it. */
+    /* The call count is counted by other threads too (the reports thread's calls): read it as they write it. The
+     * arena window is to's own: its buffers are kept and emptied. */
     const nvn_rctx *f = from ? from : &rc_main;
+    __typeof__(to->arena) keep = to->arena;
     size_t at = offsetof(nvn_rctx, call_seq), past = at + sizeof f->call_seq;
     memcpy(to, f, at);
     memcpy((uint8_t *)to + past, (const uint8_t *)f + past, sizeof *to - past);
     to->call_seq = __atomic_load_n(&f->call_seq, __ATOMIC_RELAXED);
     to->failed = NULL;
+    to->arena = keep;
+    to->arena.used = 0;
+    to->arena.nspan = 0;
+    if (to->arena.banks)
+        memset(to->arena.banks, 0, BANK_CACHE * sizeof *to->arena.banks);
+    to->arena.tracking = arena_tracking();
 }
 
 void nvn_vk_rctx_adopt(const nvn_rctx *from)
@@ -332,7 +379,10 @@ void nvn_vk_rctx_adopt(const nvn_rctx *from)
     uint64_t seq = __atomic_add_fetch(&rc_main.call_seq, since + 1, __ATOMIC_RELAXED);
     rc_main.bar_seq = seq - since;
     rc_main.failed = NULL;
+    memset(&rc_main.arena, 0, sizeof rc_main.arena);
 }
+
+VkBuffer nvn_vk_arena_buf(void) { return __builtin_expect(rc_cur != NULL, 0) ? NVN_VK_VARENA : g.arena.buf; }
 
 bool nvn_vk_rctx_failed(const nvn_rctx *c, const char **why)
 {
@@ -355,7 +405,7 @@ void nvn_vk_rctx_use(nvn_rctx *c)
     nvn_vk_call_seq_tl = c ? &c->call_seq : NULL;
 }
 
-/** @brief Signal and actual wake can be separate when the mutex is still RC()->held. */
+/** @brief Signal and actual wake can be separate when the mutex is still held. */
 static void tline_signal_hook(const hos_thread *waiter)
 {
     uint64_t now = rl_clock_ns();
@@ -8977,7 +9027,7 @@ static bool upload_body(replay *r, vimg *v)
     if (d->target == NVN_TARGET_BUFFER) {
         uint64_t off, bytes = (uint64_t)d->width * bpb;
         void *pool;
-        VkBuffer src = g.arena.buf;
+        VkBuffer src = nvn_vk_arena_buf();
         bool in_pool = nvn_guest_buffer(v->storage, bytes, &pool, &off) && off % bpb == 0;
         /* A copy from an imported pool reads the bytes on the device, after the batches before it: no CPU read. */
         if (in_pool && nvn_mirror_buffer(pool) && ((spec_seq && !nvn_vk_reading_guest(v->storage, d->size)) ||
@@ -12875,7 +12925,7 @@ static int copy_buffer_to_texture(replay *r, const nvn_cmd *e)
     } };
     if (ds)
         copy_ds_regions(bic, count);
-    VK(vkCmdCopyBufferToImage)(g.cb, g.arena.buf, dst->image, VK_IMAGE_LAYOUT_GENERAL, ds ? 2 : 1, bic);
+    VK(vkCmdCopyBufferToImage)(g.cb, nvn_vk_arena_buf(), dst->image, VK_IMAGE_LAYOUT_GENERAL, ds ? 2 : 1, bic);
     nvn_vk_barrier(g.cb);
     if (nvn_flash_on()) {
         nvn_trace_note("copy_buffer", "\"buffer\":\"0x%llx\",\"to\":\"0x%llx\",\"format\":%u,\"bytes\":%llu",
@@ -13888,7 +13938,6 @@ bool nvn_vk_upload(replay *r, uint64_t addr, uint64_t n, uint64_t pad, uint64_t 
 }
 
 #define ARENA_CHUNK 256u
-#define BANK_CACHE 512u
 
 /**
  * @brief Which ARENA_CHUNK-byte chunks of the arena may hold nonzero bytes (a clear bit: all zero), so a padded
@@ -14004,6 +14053,43 @@ void nvn_arena_zero(uint64_t *dirty, uint8_t *map, uint64_t p0, uint64_t p1)
     }
 }
 
+/** @brief nvn_vk_upload_bytes on a thread preparing a range: into the range's own window, at the offset a serial
+ * replay would give relative to the range's start. */
+static bool upload_window(const void *src, uint64_t n, uint64_t total, uint64_t align, uint64_t *off)
+{
+    __typeof__(rc_cur->arena) *a = &rc_cur->arena;
+    uint64_t at = (a->used + align - 1) / align * align;
+    if (RANGE_ALIGN % align || at + total > g.arena.size)
+        return rctx_fail("an upload the range's window cannot place as a serial replay would");
+    if (at + total > a->cap) {
+        uint64_t cap = a->cap ? a->cap : 1u << 20;
+        while (cap < at + total)
+            cap *= 2;
+        uint8_t *b = realloc(a->buf, cap);
+        if (!b)
+            return rctx_fail("no memory for the range's upload window");
+        a->buf = b;
+        a->cap = cap;
+    }
+    if (a->nspan == a->span_cap) {
+        uint32_t c = a->span_cap ? a->span_cap * 2 : 64;
+        void *s = realloc(a->span, c * sizeof *a->span);
+        if (!s)
+            return rctx_fail("no memory for the range's upload window");
+        a->span = s;
+        a->span_cap = c;
+    }
+    memcpy(a->buf + at, src, n);
+    memset(a->buf + at + n, 0, total - n);
+    a->span[a->nspan].off = at;
+    a->span[a->nspan].n = n;
+    a->span[a->nspan].total = total;
+    a->nspan++;
+    a->used = at + total;
+    *off = at;
+    return true;
+}
+
 static bool reserve_upload(replay *r, uint64_t n, uint64_t pad, uint64_t align, uint64_t *off, void *site)
 {
     uint64_t total = n > pad ? n : pad;
@@ -14044,6 +14130,10 @@ static bool reserve_upload(replay *r, uint64_t n, uint64_t pad, uint64_t align, 
 
 void *nvn_vk_reserve_upload(replay *r, uint64_t n, uint64_t align, uint64_t *off)
 {
+    if (__builtin_expect(rc_cur != NULL, 0)) {
+        rctx_fail("a direct upload reservation needs the replay thread");
+        return NULL;
+    }
     if (!reserve_upload(r, n, 0, align, off, __builtin_return_address(0)))
         return NULL;
     return g.arena.map + *off;
@@ -14051,6 +14141,8 @@ void *nvn_vk_reserve_upload(replay *r, uint64_t n, uint64_t align, uint64_t *off
 
 bool nvn_vk_upload_bytes(replay *r, const void *src, uint64_t n, uint64_t pad, uint64_t align, uint64_t *off)
 {
+    if (__builtin_expect(rc_cur != NULL, 0))
+        return upload_window(src, n, n > pad ? n : pad, align, off);
     if (!reserve_upload(r, n, pad, align, off, __builtin_return_address(0)))
         return false;
     memcpy(g.arena.map + *off, src, n);
@@ -14059,6 +14151,27 @@ bool nvn_vk_upload_bytes(replay *r, const void *src, uint64_t n, uint64_t pad, u
 
 bool nvn_vk_upload_bank(replay *r, const void *src, uint64_t n, uint64_t pad, uint64_t align, uint64_t *off)
 {
+    if (__builtin_expect(rc_cur != NULL, 0)) {
+        /* the range's own bank memo, empty at its start as the batch's is at a range start (g.memo_gen) */
+        __typeof__(rc_cur->arena) *a = &rc_cur->arena;
+        if (!a->tracking || n > pad)
+            return upload_window(src, n, n > pad ? n : pad, align, off);
+        uint64_t h = (bank_fast_on() ? nvn_bank_hash(src, n) : bytes_hash(src, n)) ^ n * 0x9e3779b97f4a7c15ull;
+        if (!a->banks && !(a->banks = calloc(BANK_CACHE, sizeof *a->banks)))
+            return rctx_fail("no memory for the range's bank memo");
+        __typeof__(a->banks[0]) *e = &a->banks[h % BANK_CACHE];
+        if (e->used && e->hash == h && e->n == n && memcmp(a->buf + e->off, src, n) == 0) {
+            *off = e->off;
+            return true;
+        }
+        if (!upload_window(src, n, pad, align, off))
+            return false;
+        e->used = true;
+        e->hash = h;
+        e->n = n;
+        e->off = *off;
+        return true;
+    }
     if (!arena_tracking() || n > pad)
         return nvn_vk_upload_bytes(r, src, n, pad, align, off);
     uint64_t h = (bank_fast_on() ? nvn_bank_hash(src, n) : bytes_hash(src, n)) ^ n * 0x9e3779b97f4a7c15ull;
@@ -14938,13 +15051,6 @@ void nvn_vk_range_hazard(uint32_t kind)
         rng.hz |= 1u << kind;
 }
 
-/**
- * @brief Alignment of a range's first arena upload, the largest any upload asks (a constant bank's 256): a range's
- * uploads are then laid out the same relative to its start wherever that start is, so a range prepared elsewhere is
- * joined by placing its bytes back to back after the ranges before it and adding that base to its offsets. A range
- * that would not fit the rest of the arena is replayed where it stands, which is what a serial replay does.
- */
-#define RANGE_ALIGN 256ull
 
 /** @brief Whether op ends a replay range (it runs outside any range). */
 static bool range_ender(uint32_t op)
@@ -15028,6 +15134,38 @@ static void range_align(void)
     uint64_t at = (g.arena_used + RANGE_ALIGN - 1) / RANGE_ALIGN * RANGE_ALIGN;
     rng.pad += at - g.arena_used;
     g.arena_used = at < g.arena.size ? at : g.arena.size;
+}
+
+bool nvn_vk_rctx_join_arena(nvn_rctx *c, nvn_rec_seg *seg)
+{
+    __typeof__(c->arena) *a = &c->arena;
+    uint64_t base = (g.arena_used + RANGE_ALIGN - 1) / RANGE_ALIGN * RANGE_ALIGN;
+    /* a serial replay would have submitted inside the range (the arena filled): it is replayed in place instead */
+    if (base + a->used > g.arena.size)
+        return false;
+    if (!nvn_rec_seg_rebase_buffer(seg, NVN_VK_VARENA, g.arena.buf, base))
+        return false;
+    rng.pad += base - g.arena_used;
+    bool track = arena_tracking();
+    if (track != a->tracking)
+        return false;
+    for (uint32_t i = 0; i < a->nspan; i++) {
+        uint64_t at = base + a->span[i].off, n = a->span[i].n, total = a->span[i].total;
+        memcpy(g.arena.map + at, a->buf + a->span[i].off, n);
+        rl_gpumem_count(RL_GPUMEM_UPLOAD_BYTES, n);
+        if (total > n) {
+            if (track) {
+                nvn_arena_mark(az.dirty, at, n);
+                nvn_arena_zero(az.dirty, g.arena.map, at + n, at + total);
+            } else {
+                memset(g.arena.map + at + n, 0, total - n);
+            }
+        } else if (az.dirty) {
+            nvn_arena_mark(az.dirty, at, n);
+        }
+    }
+    g.arena_used = base + a->used;
+    return true;
 }
 
 static bool range_start(replay *r)
