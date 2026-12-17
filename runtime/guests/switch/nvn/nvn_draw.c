@@ -4033,7 +4033,7 @@ static int prepare_stage(replay *r, pipe_key *k, module **mods, uint32_t s, uint
     if (!st->code[s])
         return RL_OK;
     if (!(mods[s] = s == 2 ? geometry_of(r, st->code[s], mode) : module_of(r, st->code[s], (int)s)))
-        return RL_PENDING;
+        return NVN_PENDING();
     if (ph.on > 0 || NVN_ATTR_ON())
         ph_mark(PH_MODULE);
     if (mods[s]->user >> USER_BINDINGS)
@@ -4422,10 +4422,10 @@ static int draw_gs_compute(replay *r, pipe_key *k, module **mods, uint32_t mode,
     int rc;
     module *gbase = module_of(r, st->code[2], 2);
     if (!gbase)
-        return RL_PENDING;
+        return NVN_PENDING();
     module *stash = module_helper(r, "stash", mods[0], 0), *pass = module_helper(r, "pass", gbase, 0);
     if (!stash || !pass)
-        return RL_PENDING;
+        return NVN_PENDING();
     if (pass->other_sets || stash->other_sets)
         return nvn_vk_stop(r, "a helper of geometry program %s uses a set the layer does not bind", gs->key);
     uint64_t index_bytes = indexed ? (uint64_t)count << itype : 0;
@@ -5454,7 +5454,7 @@ static int draw_mesh_compute(replay *r, module *const *mods, pipe_key *k, const 
     module *mesh = mods[NVN_STAGE_MESH], *task = mods[NVN_STAGE_TASK];
     module *scan_m = module_helper(r, "scan", mesh, NVN_STAGE_MESH), *vert = module_helper(r, "vertex", mesh, 0);
     if (!scan_m || !vert)
-        return RL_PENDING;
+        return NVN_PENDING();
     /* What the pass may write: a program storing through global addresses made its batch one that may write anywhere
      * when it was looked up (program_of, module_helper); every other guest store goes through a storage buffer slot of
      * the task, mesh or fragment stage (the helpers bind the mesh stage's), so the slots' ranges bound it.
@@ -5528,11 +5528,11 @@ static int draw_mesh_compute(replay *r, module *const *mods, pipe_key *k, const 
     VkPipeline tp = NULL, sp, mp;
     if (task && !(tp = mesh_pass_pipeline(r, task, k->nspec[NVN_STAGE_TASK], k->spec_map[NVN_STAGE_TASK],
                                           k->spec[NVN_STAGE_TASK])))
-        return RL_PENDING;
+        return NVN_PENDING();
     if (!(sp = mesh_pass_pipeline(r, scan_m, 0, NULL, NULL)) ||
         !(mp = mesh_pass_pipeline(r, mesh, k->nspec[NVN_STAGE_MESH], k->spec_map[NVN_STAGE_MESH],
                                   k->spec[NVN_STAGE_MESH])))
-        return RL_PENDING;
+        return NVN_PENDING();
     mesh_data dd = { .mods = mods, .first = first, .layouts = d.mset_layout };
     if ((rc = nvn_vk_stage(r, stage_mesh, &dd, "a mesh draw")) != RL_OK)
         return rc;
@@ -6820,7 +6820,7 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
         return nvn_vk_stop(r, "the compute program at 0x%llx has no GLSLC control section", (unsigned long long)code);
     module *m = module_of(r, code, NVN_STAGE_COMPUTE);
     if (!m)
-        return RL_PENDING;
+        return NVN_PENDING();
     if (m->other_sets)
         return nvn_vk_stop(r, "compute program %s uses a guest memory set, which the layer does not bind yet", m->key);
     note_last("dispatch", &m, 1);
@@ -7549,7 +7549,7 @@ int nvn_shading_rate_state(replay *r, nvn_gfx *st, uint32_t samples, uint32_t *o
     }
     vimg *v = nvn_vk_image(r, st->shading.image);
     if (!v)
-        return RL_PENDING;
+        return NVN_PENDING();
     if (!g.shading_rate_image) {
         if (!nvn_vk_refresh(r, v))
             return nvn_vk_stop(r, "cannot refresh KHR shading-rate indices");

@@ -408,6 +408,36 @@ static bool rctx_fail(const char *why)
     return false;
 }
 
+int nvn_vk_pending_at(const char *file, int line)
+{
+    if (!rc_cur)
+        return RL_PENDING;
+    /* on a thread preparing a range: the range fails naming the place (names kept for the reports, one per place) */
+    static struct {
+        const char *file;
+        int line;
+        char name[80];
+    } at[256];
+    static uint32_t n;
+    static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+    const char *why = "a command not ready on the range's thread";
+    pthread_mutex_lock(&mu);
+    uint32_t i = 0;
+    while (i < n && (at[i].file != file || at[i].line != line))
+        i++;
+    if (i == n && n < 256) {
+        const char *base = strrchr(file, '/');
+        at[n].file = file;
+        at[n].line = line;
+        snprintf(at[n].name, sizeof at[n].name, "not ready at %s:%d", base ? base + 1 : file, line);
+        n++;
+    }
+    if (i < n)
+        why = at[i].name;
+    pthread_mutex_unlock(&mu);
+    return nvn_vk_range_fail(why);
+}
+
 int nvn_vk_range_fail(const char *why)
 {
     rctx_fail(why);
@@ -9538,7 +9568,7 @@ int nvn_vk_reading_buffer(replay *r, uint64_t guest, uint64_t size)
     for (uint32_t i = 0; i < n && i < READ_WB_MAX; i++) {
         vimg *u = v[i];
         if (u->sync_pending && !sync_alias(r, u))
-            return RL_PENDING;
+            return NVN_PENDING();
         if (nvn_vk_wb_current(u))
             continue;
         if (!nvn_untile_write_back(r, u)) {
@@ -12099,7 +12129,7 @@ static int target_of(replay *r, uint64_t tex, const uint8_t *view, rt *t)
     if (!tex)
         return RL_OK;
     if (!(t->v = image_of_use(r, tex, true)))
-        return RL_PENDING;
+        return NVN_PENDING();
     if (!nvn_vk_format_renders_as_guest(t->v->d.format))
         return nvn_vk_stop(r, "render target 0x%llx: format %u is sampled only", (unsigned long long)tex, t->v->d.format);
     t->format = VK_FORMAT_UNDEFINED;
@@ -12114,7 +12144,7 @@ static int target_of(replay *r, uint64_t tex, const uint8_t *view, rt *t)
         if (nv.has_format && nv.format != t->v->d.format && (!nv.has_levels || nv.base_level == 0) &&
             nvn_vk_block_alias(&t->v->d, nv.format, &alias_desc)) {
             if (!(t->v = image_of_desc(r, &alias_desc, tex, true)))
-                return RL_PENDING;
+                return NVN_PENDING();
             nvn_vk_written(t->v);
         }
         if (nv.has_format && nv.format != t->v->d.format) {
@@ -12617,10 +12647,10 @@ static int copy_texture_to_texture(replay *r, const nvn_cmd *e)
                            sr->height, sr->depth, dr->width, dr->height, dr->depth);
     vimg *src = image_of(r, e->x[1]);
     if (!src)
-        return RL_PENDING;
+        return NVN_PENDING();
     vimg *dst = image_of(r, e->x[4]);
     if (!dst)
-        return RL_PENDING;
+        return NVN_PENDING();
     if (!nvn_vk_refresh(r, src))
         return nvn_vk_stop(r, "nvnCommandBufferCopyTextureToTexture: the source texture's bytes could not be uploaded");
     uint32_t sl, slayer, dl, dlayer;
@@ -12746,11 +12776,11 @@ int nvn_vk_downsample(replay *r, const nvn_cmd *e, const nvn_view views[2])
     const char *name = nvn_cmd_name(e->op);
     vimg *src = image_of(r, e->x[1]);
     if (!src)
-        return RL_PENDING;
+        return NVN_PENDING();
     bool viewed = e->op == NVN_CMD_DOWNSAMPLE_TEXTURE_VIEW || e->op == NVN_CMD_TILED_DOWNSAMPLE_TEXTURE_VIEW;
     vimg *dst = image_of(r, viewed ? e->x[3] : e->x[2]);
     if (!dst)
-        return RL_PENDING;
+        return NVN_PENDING();
     uint32_t taps, n;
     if (!nvn_msaa_downsample_taps(src->d.samples, &taps, &n) || dst->d.samples > 1)
         return nvn_vk_stop(r, "%s from a texture of %u samples to one of %u", name, src->d.samples, dst->d.samples);
@@ -12880,7 +12910,7 @@ static int copy_buffer_to_texture(replay *r, const nvn_cmd *e)
         return nvn_vk_stop(r, "nvnCommandBufferCopyBufferToTexture with flags 0x%x", flags);
     vimg *dst = image_of(r, e->x[2]);
     if (!dst)
-        return RL_PENDING;
+        return NVN_PENDING();
     if (dst->d.samples > 1)
         return nvn_vk_stop(r, "nvnCommandBufferCopyBufferToTexture into a texture of %u samples", dst->d.samples);
     if (dst->aspect != nvn_vk_guest_aspect(dst))
@@ -13006,7 +13036,7 @@ static int copy_texture_to_buffer(replay *r, const nvn_cmd *e)
         return nvn_vk_stop(r, "nvnCommandBufferCopyTextureToBuffer with flags 0x%x", flags);
     vimg *src = image_of(r, e->x[1]);
     if (!src)
-        return RL_PENDING;
+        return NVN_PENDING();
     if (src->aspect != nvn_vk_guest_aspect(src))
         return nvn_vk_stop(r, "nvnCommandBufferCopyTextureToBuffer: format %u has combined fallback backing", src->d.format);
     VkImageAspectFlags a;
@@ -16474,7 +16504,7 @@ static void run_unlock(bool queued)
 int nvn_vk_run(rl_ctx *c, const uint8_t *mem, uint64_t queue, const nvn_cmdset *s)
 {
     if (!up(c))
-        return RL_PENDING;
+        return NVN_PENDING();
     nvn_pace_settle();
     nvn_sched_item *items;
     uint32_t n;
@@ -16579,7 +16609,7 @@ int nvn_vk_run(rl_ctx *c, const uint8_t *mem, uint64_t queue, const nvn_cmdset *
 int nvn_vk_queue_sync(rl_ctx *c, const uint8_t *mem, uint64_t queue, uint64_t sync, bool wait)
 {
     if (!up(c))
-        return RL_PENDING;
+        return NVN_PENDING();
     nvn_lock();
     bool behind = wait ? !nvn_sync_is_signaled(sync) : nvn_sched_queue_busy(&sched, queue);
     if (!behind) {
@@ -18121,7 +18151,7 @@ int nvn_present(rl_ctx *c, const uint8_t *mem, uint64_t queue, uint64_t texture,
     (void)queue;
     int64_t pres_t0 = now_ns();
     if (!up(c))
-        return RL_PENDING;
+        return NVN_PENDING();
     nvn_pace_settle_now();
     stutter_note();
     nvn_present_lock();
@@ -18239,7 +18269,7 @@ int nvn_present(rl_ctx *c, const uint8_t *mem, uint64_t queue, uint64_t texture,
     free(px);
     nvn_present_unlock();
     if (!v)
-        return RL_PENDING;
+        return NVN_PENDING();
     if (!shown)
         return nvn_vk_fatal(c, "cannot present texture 0x%llx (format %u): its copy to the window failed",
                               (unsigned long long)texture, format);
