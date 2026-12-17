@@ -150,6 +150,43 @@ static struct rslot {
     uint64_t last_ts[EVENTS];
 } rps[NVN_SLOTS];
 
+/**
+ * @brief The counters of a replay range prepared on another thread (nvn_counters_ctx_use): the queries its draws
+ * opened and the resets and reports it made, numbered from 0 within the range; the replay gives them the batch's next
+ * slots and event indices when it joins the range (nvn_counters_ctx_join), which also moves the range's query and
+ * timestamp indices in its recorded calls (nvn_rec_seg_rebase_query). A range whose counters the batch has no room for,
+ * or that needs what only the replay may do (wait for the device, write guest memory, make query pools), is failed:
+ * the replay then replays it in place.
+ */
+struct nvn_counters_ctx {
+    uint32_t pending;
+    nvn_gfx *owner[BATCH];
+    uint8_t tess[BATCH], has_stats[BATCH], has_xfb[BATCH];
+    uint32_t geom[BATCH];
+    event ev[EVENTS];
+    uint32_t n;
+    /** @brief The open query pair of the range (oq's), slot numbered within the range. */
+    struct {
+        bool open, tess;
+        uint32_t geom, slot;
+        nvn_gfx *owner;
+    } oq;
+    /** @brief The batch slot whose pools the range records into, and the pools as the range started. */
+    uint32_t rec;
+    VkQueryPool occ, stats, xfb, ts;
+    bool failed;
+};
+
+/** @brief The range context the calling thread records counters into, NULL on the replay thread. */
+static _Thread_local struct nvn_counters_ctx *t_cc;
+
+/** @brief Marks the calling thread's range as failed (it needs something only the replay does); false. */
+static bool cc_fail(void)
+{
+    t_cc->failed = true;
+    return false;
+}
+
 /** @brief What the slots share: the reports thread and its lock. */
 static struct {
     bool failed, started;
@@ -491,7 +528,13 @@ static bool event_begin(replay *r)
 static bool deferrable(replay *r)
 {
     if (rq.failed || g.timestamp_period_ns <= 0)
-        return false;
+        return t_cc ? cc_fail() : false;
+    if (t_cc) {
+        /* a range's events: the batch's list and pool must already be there, and the list must not fill */
+        if (!t_cc->ts || !rq.started || hos_fixed() || t_cc->n == EVENTS)
+            return cc_fail();
+        return event_begin(r);
+    }
     /* A full event list goes with its batch, as a full query pool does (nvn_counters_prepare): the submit moves
      * recording to the next slot's list, and completions run in timeline order, so no wait is needed.
      * RELIFT_NVN_EVENTS_FLUSH=1 waits for the batch instead (the path before). */
@@ -539,18 +582,9 @@ static bool counter_no_barrier(void)
     return nvn_flag_on("RELIFT_NVN_COUNTER_NO_BARRIER", &on, &is_ab);
 }
 
-/** @brief Records event e at this place in the stream, with a timestamp query of its index. */
-static void add_event(event e)
+/** @brief Publish in stream order on the owner; notify before locking so earlier reports can be masked. */
+static void publish_event(event e)
 {
-    /* Inside a pass the query ends there, as Vulkan requires; no barrier may be recorded there, and none is needed. */
-    bool in_pass = stays_in_pass();
-    nvn_counters_close_query();
-    if (in_pass)
-        __atomic_fetch_add(&kept_in_pass, 1, __ATOMIC_RELAXED);
-    else if (!counter_no_barrier())
-        nvn_vk_barrier(g.cb);
-    VK(vkCmdWriteTimestamp)(g.cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, rps[rec].pool, rps[rec].n);
-    e.slot = qs[rec].pending;
     e.take = nvn_capture_replay_take();
     if (e.report)
         nvn_notify_write(e.addr, 16, NVN_WRITE_REPORT, NULL);
@@ -572,9 +606,35 @@ static void add_event(event e)
         cdev.last.valid = false;
 }
 
+/** @brief Records event e at this place in the stream, with a timestamp query of its index. */
+static void add_event(event e)
+{
+    /* Inside a pass the query ends there, as Vulkan requires; no barrier may be recorded there, and none is needed. */
+    bool in_pass = stays_in_pass();
+    nvn_counters_close_query();
+    if (in_pass)
+        __atomic_fetch_add(&kept_in_pass, 1, __ATOMIC_RELAXED);
+    else if (!counter_no_barrier())
+        nvn_vk_barrier(g.cb);
+    if (t_cc) {
+        VK(vkCmdWriteTimestamp)(g.cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, t_cc->ts, t_cc->n);
+        e.slot = t_cc->pending;
+        e.take = 0;
+        t_cc->ev[t_cc->n++] = e;
+        return;
+    }
+    VK(vkCmdWriteTimestamp)(g.cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, rps[rec].pool, rps[rec].n);
+    e.slot = qs[rec].pending;
+    publish_event(e);
+}
+
 /** @brief Submits what the queue recorded and waits for it: the completion adds the finished draws' queries. */
 static int harvest(replay *r)
 {
+    if (t_cc) {
+        cc_fail();
+        return nvn_vk_stop(r, "a replay range's counters wait for the device (replayed in place)");
+    }
     if (!qs[rec].pending && !rps[rec].n)
         return RL_OK;
     if (!nvn_vk_flush(r))
@@ -634,8 +694,13 @@ int nvn_counters_reset(replay *r, uint32_t type)
         return nvn_vk_stop(r, "nvnCommandBufferResetCounter of counter type %u: the host device has no occlusion and "
                               "pipeline statistics queries",
                            type);
-    if (!pools())
+    if (t_cc ? !t_cc->occ : !pools()) {
+        if (t_cc) {
+            cc_fail();
+            return nvn_vk_stop(r, "a replay range's counters have no query pools yet (replayed in place)");
+        }
         return nvn_vk_stop(r, "the host device could not make its counter query pools");
+    }
     if (deferrable(r)) {
         add_event((event){ .st = st, .type = type });
     } else {
@@ -1064,8 +1129,21 @@ static int emit_report(replay *r, event e, bool counted)
     if (!nvn_guest_range(nvn_guest(r->mem), e.addr, 16, &e.addr))
         return RL_OK;
     if (e.type == NVN_COUNTER_SAMPLES_PASSED && occ_cpu()) {
+        if (t_cc) {
+            cc_fail();
+            return nvn_vk_stop(r, "a replay range's counter report is written at once (replayed in place)");
+        }
         report_write(e.addr, occ_value());
         return RL_OK;
+    }
+    if (t_cc) {
+        /* a range's report is deferred, or the range is replayed in place (a report written now writes guest memory) */
+        if (e.addr % 8 == 0 && (!counted || t_cc->occ) && deferrable(r)) {
+            add_event(e);
+            return RL_OK;
+        }
+        cc_fail();
+        return nvn_vk_stop(r, "a replay range's counter report is written at once (replayed in place)");
     }
     if (e.addr % 8 == 0 && (!counted || pools()) && deferrable(r)) {
         add_event(e);
@@ -1133,6 +1211,14 @@ int nvn_counters_report(replay *r, uint32_t type, uint64_t addr)
 
 int nvn_counters_prepare(replay *r)
 {
+    if (t_cc) {
+        /* the join refuses a range whose queries the batch has no room for */
+        if (r->st->counting && t_cc->pending >= BATCH) {
+            cc_fail();
+            return nvn_vk_stop(r, "a replay range's queries fill the batch's pool (replayed in place)");
+        }
+        return RL_OK;
+    }
     if (!r->st->counting || qs[rec].pending < BATCH)
         return RL_OK;
     /* A full query pool goes with its batch: the submit moves recording to the next slot's pools, and the batch's
@@ -1155,6 +1241,18 @@ static struct {
 
 void nvn_counters_close_query(void)
 {
+    if (t_cc) {
+        struct nvn_counters_ctx *c = t_cc;
+        if (!c->oq.open)
+            return;
+        c->oq.open = false;
+        if (c->has_xfb[c->oq.slot])
+            VK(vkCmdEndQuery)(g.cb, c->xfb, c->oq.slot);
+        if (c->has_stats[c->oq.slot])
+            VK(vkCmdEndQuery)(g.cb, c->stats, c->oq.slot);
+        VK(vkCmdEndQuery)(g.cb, c->occ, c->oq.slot);
+        return;
+    }
     if (!oq.open)
         return;
     oq.open = false;
@@ -1167,6 +1265,106 @@ void nvn_counters_close_query(void)
 
 void nvn_counters_list_draw(nvn_gfx *st) { st->counter_list |= STATS_TYPES & ((1u << NVN_COUNTERS) - 1u); }
 
+/** @brief nvn_counters_begin_draw on a range prepared off the replay thread: its queries, numbered within the range. */
+static uint32_t cc_begin_draw(nvn_gfx *st, uint32_t gs_instances, bool has_tessellation, bool xfb)
+{
+    struct nvn_counters_ctx *c = t_cc;
+    if (xfb && !c->xfb) {
+        /* the stream query pool is made on the replay thread: the range is replayed there */
+        cc_fail();
+        return UINT32_MAX;
+    }
+    if (c->oq.open && c->oq.owner == st && c->oq.geom == gs_instances && c->oq.tess == has_tessellation &&
+        c->has_xfb[c->oq.slot] == xfb)
+        return c->oq.slot;
+    nvn_counters_close_query();
+    if (c->pending == BATCH) {
+        cc_fail();
+        return UINT32_MAX;
+    }
+    uint32_t slot = c->pending++;
+    c->owner[slot] = st;
+    c->geom[slot] = gs_instances;
+    c->tess[slot] = (uint8_t)has_tessellation;
+    c->has_stats[slot] = (st->counter_valid & STATS_TYPES) != 0;
+    VK(vkCmdBeginQuery)(g.cb, c->occ, slot, g.occlusion_precise ? VK_QUERY_CONTROL_PRECISE_BIT : 0);
+    if (c->has_stats[slot])
+        VK(vkCmdBeginQuery)(g.cb, c->stats, slot, 0);
+    c->has_xfb[slot] = xfb;
+    if (xfb)
+        VK(vkCmdBeginQuery)(g.cb, c->xfb, slot, 0);
+    c->oq.open = true;
+    c->oq.geom = gs_instances;
+    c->oq.tess = has_tessellation;
+    c->oq.slot = slot;
+    c->oq.owner = st;
+    return slot;
+}
+
+nvn_counters_ctx *nvn_counters_ctx_new(void) { return calloc(1, sizeof(nvn_counters_ctx)); }
+
+void nvn_counters_ctx_free(nvn_counters_ctx *c) { free(c); }
+
+bool nvn_counters_ctx_start(nvn_counters_ctx *c)
+{
+    c->pending = c->n = 0;
+    c->failed = false;
+    memset(&c->oq, 0, sizeof c->oq);
+    c->rec = rec;
+    c->occ = qs[rec].occ;
+    c->stats = qs[rec].stats;
+    c->xfb = qs[rec].xfb;
+    c->ts = rps[rec].pool;
+    /* a range starts with the replay's query pair closed (nvn_vk.c's range start closes it) */
+    return !oq.open;
+}
+
+void nvn_counters_ctx_use(nvn_counters_ctx *c) { t_cc = c; }
+
+bool nvn_counters_ctx_failed(const nvn_counters_ctx *c) { return c->failed; }
+
+bool nvn_counters_ctx_join(nvn_counters_ctx *c, nvn_rec_seg *seg, const nvn_gfx *from, nvn_gfx *to)
+{
+    if (c->failed || c->rec != rec || oq.open || (c->pending && c->occ != qs[rec].occ) ||
+        (c->n && c->ts != rps[rec].pool))
+        return false;
+    uint32_t base = qs[rec].pending, nb = rps[rec].n;
+    /* the room serial replay leaves: a submit before a draw at BATCH queries, before an event at EVENTS events */
+    if ((c->pending && base + c->pending >= BATCH) || (c->n && nb + c->n >= EVENTS))
+        return false;
+    if (c->pending) {
+        nvn_rec_seg_rebase_query(seg, c->occ, base);
+        nvn_rec_seg_rebase_query(seg, c->stats, base);
+        if (c->xfb)
+            nvn_rec_seg_rebase_query(seg, c->xfb, base);
+    }
+    if (c->n)
+        nvn_rec_seg_rebase_query(seg, c->ts, nb);
+    for (uint32_t i = 0; i < c->pending; i++) {
+        uint32_t s = base + i;
+        qs[rec].owner[s] = c->owner[i] == from ? to : c->owner[i];
+        qs[rec].geom[s] = c->geom[i];
+        qs[rec].tess[s] = c->tess[i];
+        qs[rec].has_stats[s] = c->has_stats[i];
+        qs[rec].has_xfb[s] = c->has_xfb[i];
+    }
+    qs[rec].pending = base + c->pending;
+    for (uint32_t i = 0; i < c->n; i++) {
+        event e = c->ev[i];
+        e.st = e.st == from ? to : e.st;
+        e.slot += base;
+        publish_event(e);
+    }
+    if (c->oq.open) {
+        oq.open = true;
+        oq.tess = c->oq.tess;
+        oq.geom = c->oq.geom;
+        oq.slot = base + c->oq.slot;
+        oq.owner = c->oq.owner == from ? to : c->oq.owner;
+    }
+    return true;
+}
+
 uint32_t nvn_counters_begin_draw(nvn_gfx *st, uint32_t gs_instances, bool has_tessellation, bool native_xfb)
 {
     if (st->counting && occ_cpu() && st->counter_valid == 1u << NVN_COUNTER_SAMPLES_PASSED)
@@ -1175,12 +1373,14 @@ uint32_t nvn_counters_begin_draw(nvn_gfx *st, uint32_t gs_instances, bool has_te
         st->drew_uncounted = true;
         return UINT32_MAX;
     }
-    if (!pools())
-        return UINT32_MAX;
+    if (t_cc ? !t_cc->occ : !pools())
+        return t_cc ? (cc_fail(), UINT32_MAX) : UINT32_MAX;
     /* Discard can bypass clipping. A GS still counts its input and output even without clipping. */
     if (has_tessellation && !gs_instances && st->rasterizer_discard)
         st->counter_inexact |= 1u << 9 | 1u << 13;
     bool xfb = native_xfb && (st->counter_valid & (1u << 14));
+    if (t_cc)
+        return cc_begin_draw(st, gs_instances, has_tessellation, xfb);
     if (xfb && !feedback_pool()) {
         st->counter_inexact |= 1u << 14;
         xfb = false;
