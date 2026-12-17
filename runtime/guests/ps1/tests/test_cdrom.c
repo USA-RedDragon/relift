@@ -371,6 +371,60 @@ TEST(cdrom_test_reports_scex_counter_and_region)
     CHECK(memcmp(r, "for U/C", 7) == 0);
     cd_close(&c);
 }
+
+TEST(cdrom_test21_reports_the_door_switch)
+{
+    cd c;
+    CHECK(cd_open(&c, 20));
+    uint8_t sub = 0x21, r[16];
+    command(&c, 0x19, &sub, 1);
+    advance(&c, ACK);
+    CHECK_EQ(int_type(&c), 3u);
+    CHECK_EQ(results(&c, r), 1u);
+    CHECK_EQ(r[0], 0u);
+    ack(&c);
+    rl_ps1_cd_open_shell(c.m);
+    command(&c, 0x19, &sub, 1);
+    advance(&c, ACK);
+    CHECK_EQ(int_type(&c), 3u);
+    CHECK_EQ(results(&c, r), 1u);
+    CHECK_EQ(r[0], 2u);
+    cd_close(&c);
+}
+
+static const char *const unlock_parts[] = {"", "Licensed by", "Sony", "Computer", "Entertainment", "of America", "", ""};
+
+static void drive_unlock_command(cd *c, uint8_t part)
+{
+    const char *param = unlock_parts[part];
+    uint8_t r[16];
+    command(c, (uint8_t)(0x50 + part), (const uint8_t *)param, (uint32_t)strlen(param));
+    advance(c, ACK);
+    CHECK_EQ(int_type(c), 5u);
+    CHECK_EQ(results(c, r), 2u);
+    CHECK_EQ(r[1], 0x40u);
+    ack(c);
+}
+
+TEST(cdrom_unlock_requires_order_and_locks_again)
+{
+    cd c;
+    CHECK(cd_open(&c, 20));
+    drive_unlock_command(&c, 0);
+    drive_unlock_command(&c, 2);
+    for (uint8_t i = 1; i < 7; i++) {
+        drive_unlock_command(&c, i);
+        CHECK(!c.m->cd.unlocked);
+    }
+    for (uint8_t i = 0; i < 7; i++) {
+        drive_unlock_command(&c, i);
+        CHECK_EQ(c.m->cd.unlocked, i == 6);
+    }
+    drive_unlock_command(&c, 7);
+    CHECK(!c.m->cd.unlocked);
+    cd_close(&c);
+}
+
 TEST(cdrom_nop_acknowledges_after_the_response_time)
 {
     cd c;
