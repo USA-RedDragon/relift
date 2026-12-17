@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <unistd.h>
 
 static bool table_file(const char *path, const void *data, size_t size)
@@ -495,10 +496,12 @@ TEST(nvn_restart_stop_reports_conflicting_vertex) { restart_stop(true); }
 
 /* Move the actual induction variable to the last few steps of a UINT32_MAX scan. The fixture only
  * stores the suffix, so return the local index for reads and subdraws. Catch wrap before a second read. */
-static uint32_t tail_size, tail_steps;
+static uint32_t tail_size, tail_steps, skip_prefix;
 
 void nvn_test_restart_step(uint32_t *i, uint32_t *count, uint32_t *at)
 {
+    if (skip_prefix && !*i)
+        *at = *i = skip_prefix;
     if (!tail_size)
         return;
     uint32_t bias = UINT32_MAX - tail_size;
@@ -513,6 +516,26 @@ void nvn_test_restart_step(uint32_t *i, uint32_t *count, uint32_t *at)
     }
     tail_steps++;
     *at = *i - bias;
+}
+
+/* Skip the empty prefix, but keep the actual index and span for the production reader.
+ * A 32-bit byte offset would read the zero quad at the start of the mapping instead. */
+TEST(nvn_prim_expand_halfword_quad_past_4g)
+{
+    const uint32_t start = 1u << 31;
+    const uint64_t bytes = 2ull * (start + 4);
+    uint8_t *indices = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    CHECK(indices != MAP_FAILED);
+    for (uint32_t i = 0; i < 4; i++)
+        indices[2ull * (start + i)] = 7 + i;
+    uint32_t out[6] = { 0 };
+    skip_prefix = start;
+    uint32_t n = nvn_prim_expand(NVN_DRAW_QUADS, indices, 1, start + 4, false, false, false, out);
+    skip_prefix = 0;
+    CHECK_EQ(munmap(indices, bytes), 0);
+    CHECK_EQ(n, 6u);
+    const uint32_t expected[] = { 7, 8, 9, 7, 9, 10 };
+    CHECK_EQ(memcmp(out, expected, sizeof expected), 0);
 }
 
 TEST(nvn_restart_max_primitive_loop_flushes_once)
