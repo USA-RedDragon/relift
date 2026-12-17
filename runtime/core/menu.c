@@ -43,7 +43,7 @@ typedef rl_menu_pitem pitem;
 /* ---- model */
 
 static rl_menu_model g = { .lock = PTHREAD_MUTEX_INITIALIZER, .cond = PTHREAD_COND_INITIALIZER, .host_bit = RL_HOST_DESKTOP,
-        .keyboard = true, .dark = true, .player = 1, .page = 0, .home = true };
+        .keyboard = true, .dark = true, .player = 1, .page = 0, .home = true, .notice_page = -1, .notice_link = -1 };
 
 /** @brief What draws the menu. */
 static const rl_menu_presenter *pr = &rl_menu_default_presenter;
@@ -133,7 +133,8 @@ static const char *sub_of(const char *page)
     static char out[160];
     static const struct {
         const char *p, *s;
-    } fixed[] = { { "Controls", "Keys and controllers" }, { "About", "Version, licenses" },
+    } fixed[] = { { "Controls", "Keys and controllers" }, { "About", "Version, build details" },
+                  { "Licenses", "Third-party notices" },
                   { "Advanced", "For troubleshooting" } };
     for (size_t i = 0; i < sizeof fixed / sizeof fixed[0]; i++)
         if (!strcmp(fixed[i].p, page))
@@ -220,6 +221,10 @@ static int pages(const char *names[], int max)
         names[k++] = "Advanced";
     if (k < max)
         names[k++] = "About";
+    if (k < max)
+        names[k++] = "Licenses";
+    if (max == PAGES_MAX)
+        g.notice_page = k && !strcmp(names[k - 1], "Licenses") ? k - 1 : -1;
     return k;
 }
 
@@ -1083,14 +1088,6 @@ static int about_rows(row *rows, int max)
         sentence(r->title, sizeof r->title, "Built with relift");
         sentence(r->sub, sizeof r->sub, v);
     }
-    if (k < max) {
-        r = &rows[k++];
-        memset(r, 0, sizeof *r);
-        r->kind = K_PLAIN;
-        r->col = -1;
-        sentence(r->title, sizeof r->title, "Licenses");
-        sentence(r->sub, sizeof r->sub, "relift and the open source it uses");
-    }
     if (k < max && g.host && g.host->action) {
         r = &rows[k++];
         memset(r, 0, sizeof *r);
@@ -1195,6 +1192,23 @@ static void view_changed(void)
 {
     g.editing = false;
     g.grid_cols = g.grid_per_page = 0;
+    g.notice_reader = g.notice_drag = g.notice_dragged = false;
+    g.notice_focus = 0;
+    g.notice_link = -1;
+    g.notice_list_y = g.notice_y = g.notice_max = 0;
+    g.notice_follow = true;
+}
+
+static bool license_page(void)
+{
+    if (g.state != RL_MENU_SETTINGS || g.compact || *g.choice_key || *g.sub || (g.home && portrait()))
+        return false;
+    /* Pages can change when the host or registry changes. */
+    if (g.notice_page < 0) {
+        const char *names[PAGES_MAX];
+        pages(names, PAGES_MAX);
+    }
+    return g.page == g.notice_page;
 }
 
 static void close_screen(int next)
@@ -1342,6 +1356,7 @@ static void activate(const row *r, int index)
         g.home = false;
         g.focus = 0;
         g.scroll = 0;
+        view_changed();
         break;
     }
     case K_BIND:
@@ -1546,6 +1561,8 @@ static void render(void)
     if (g.state == RL_MENU_PAUSE) {
         memset(cv->px, 0, (size_t)cv->w * cv->h * 4);
         pr->draw_pause(&g);
+    } else if (license_page()) {
+        rl_menu_draw_notices(&g);
     } else {
         static row rows[ROWS_MAX];
         char title[192];
@@ -1561,6 +1578,56 @@ static void render(void)
 
 
 /* ---- public */
+
+bool rl_menu_set_notices(const char *text, size_t len)
+{
+    pthread_mutex_lock(&g.lock);
+    rl_menu_notices_clear_layout();
+    bool ok = rl_notices_parse(&g.notices, text, len);
+    view_changed();
+    g.down = false;
+    wake();
+    after();
+    return ok;
+}
+
+bool rl_menu_load_notices(const char *path)
+{
+    FILE *f = path && *path ? fopen(path, "rb") : NULL;
+    if (!f)
+        return rl_menu_set_notices(NULL, 0);
+    char *buf = NULL;
+    long size = -1;
+    size_t len = 0;
+    if (!fseek(f, 0, SEEK_END) && (size = ftell(f)) > 0 && (unsigned long)size <= RL_NOTICES_LIMIT &&
+        !fseek(f, 0, SEEK_SET)) {
+        buf = malloc((size_t)size);
+        if (buf && fread(buf, 1, (size_t)size, f) == (size_t)size)
+            len = (size_t)size;
+    }
+    fclose(f);
+    bool ok = rl_menu_set_notices(len ? buf : "", len);
+    free(buf);
+    return ok;
+}
+
+bool rl_menu_reading_notice(void)
+{
+    pthread_mutex_lock(&g.lock);
+    bool reading = g.notice_reader && license_page();
+    pthread_mutex_unlock(&g.lock);
+    return reading;
+}
+
+float rl_menu_test_notice_scroll(float *maximum)
+{
+    pthread_mutex_lock(&g.lock);
+    float y = g.notice_reader ? g.notice_y : g.notice_list_y;
+    if (maximum)
+        *maximum = g.notice_max;
+    pthread_mutex_unlock(&g.lock);
+    return y;
+}
 
 void rl_menu_set_host(const rl_menu_host *h)
 {
@@ -1643,6 +1710,7 @@ void rl_menu_open(int what, bool launcher)
     g.compact = false;
     g.choice_key[0] = g.sub[0] = 0;
     g.scroll = 0;
+    view_changed();
     wake();
     after();
 }
@@ -1721,6 +1789,170 @@ static void back(void)
         leave_screen();
     }
     wake();
+}
+
+static float *notice_offset(void) { return g.notice_reader ? &g.notice_y : &g.notice_list_y; }
+
+static void notice_scroll(float pixels)
+{
+    g.notice_follow = false;
+    float *y = notice_offset();
+    *y = fminf(g.notice_max, fmaxf(0, *y + pixels));
+}
+
+static void notice_open(int index)
+{
+    if (index < 0 || index >= g.notices.count)
+        return;
+    g.notice_focus = index;
+    g.notice_reader = true;
+    g.notice_link = -1;
+    g.notice_y = g.notice_max = 0;
+}
+
+static void notice_back(void)
+{
+    if (g.notice_reader) {
+        g.notice_reader = false;
+        g.notice_link = -1;
+        g.notice_follow = true;
+    } else {
+        back();
+        if (g.home && portrait() && g.page == g.notice_page)
+            g.focus = g.notice_page + 1; /* the game header occupies row 0 */
+    }
+}
+
+static void notice_link_open(int index)
+{
+    if (!g.notice_reader || index < 0 || !g.host || !g.host->open_url)
+        return;
+    const rl_notice *doc = &g.notices.items[g.notice_focus];
+    if ((size_t)index >= doc->nlinks)
+        return;
+    void (*open)(const char *) = g.host->open_url;
+    const char *url = g.notices.links[doc->first_link + (size_t)index].url;
+    size_t len = strlen(url) + 1;
+    char *copy = malloc(len);
+    if (!copy)
+        return;
+    memcpy(copy, url, len);
+    pthread_mutex_unlock(&g.lock);
+    open(copy);
+    free(copy);
+    pthread_mutex_lock(&g.lock);
+}
+
+static void change_page(int dir);
+
+static void notice_nav(int nav)
+{
+    if (nav == RL_MENU_BACK) {
+        notice_back();
+    } else if (g.notice_reader) {
+        const rl_notice *doc = &g.notices.items[g.notice_focus];
+        if (nav == RL_MENU_UP || nav == RL_MENU_DOWN || nav == RL_MENU_PREV || nav == RL_MENU_NEXT) {
+            g.notice_link = -1;
+            float page = (g.notice_bottom - g.notice_top) / fmaxf(1, g.notice_scale);
+            float step = nav == RL_MENU_UP || nav == RL_MENU_DOWN ? 44 : page * .85f;
+            notice_scroll((nav == RL_MENU_UP || nav == RL_MENU_PREV) ? -step : step);
+        } else if (nav == RL_MENU_RIGHT && g.host && g.host->open_url && doc->nlinks) {
+            if (g.notice_link + 1 < (int)doc->nlinks)
+                g.notice_link++;
+        } else if (nav == RL_MENU_LEFT && g.notice_link >= 0) {
+            g.notice_link--;
+        } else if (nav == RL_MENU_ACCEPT) {
+            notice_link_open(g.notice_link);
+        }
+    } else if (nav == RL_MENU_NEXT || nav == RL_MENU_PREV) {
+        change_page(nav == RL_MENU_NEXT ? 1 : -1);
+    } else if (g.sidebar && !portrait()) {
+        if (nav == RL_MENU_UP && g.page > 0) {
+            g.page--;
+            g.focus = 0;
+            g.scroll = 0;
+            view_changed();
+        } else if (nav == RL_MENU_RIGHT || nav == RL_MENU_ACCEPT) {
+            g.sidebar = false;
+            g.notice_follow = true;
+        }
+    } else if (nav == RL_MENU_LEFT && !portrait()) {
+        g.sidebar = true;
+    } else if (nav == RL_MENU_ACCEPT) {
+        notice_open(g.notice_focus);
+    } else if ((nav == RL_MENU_UP || nav == RL_MENU_DOWN) && g.notices.count) {
+        int to = g.notice_focus + (nav == RL_MENU_UP ? -1 : 1);
+        g.notice_focus = to < 0 ? 0 : to >= g.notices.count ? g.notices.count - 1 : to;
+        g.notice_follow = true;
+    }
+}
+
+static bool notice_pointer(int phase, float x, float y, int kind, int index)
+{
+    if (phase == 0) {
+        g.notice_drag = y >= g.notice_top && y < g.notice_bottom && x >= g.notice_left && x < g.notice_right &&
+                        (kind == H_NOTICE || kind < 0);
+        g.notice_dragged = false;
+        g.notice_down_y = g.notice_last_y = y;
+        return false;
+    }
+    if (phase == 1 && g.down && g.notice_drag) {
+        if (fabsf(y - g.notice_down_y) >= 6 || g.notice_dragged) {
+            g.notice_dragged = true;
+            notice_scroll((g.notice_last_y - y) / fmaxf(1, g.notice_scale));
+            g.notice_last_y = y;
+        }
+        return true;
+    }
+    if (phase < 2)
+        return false;
+    bool click = phase == 2 && g.down && g.down_kind == kind && g.down_index == index && !g.notice_dragged;
+    bool drag = g.notice_dragged;
+    g.notice_drag = g.notice_dragged = false;
+    if (drag || (click && (kind == H_NOTICE || kind == H_NOTICE_LINK || kind == H_BACKARROW))) {
+        g.down = false;
+        if (click && kind == H_NOTICE)
+            notice_open(index);
+        else if (click && kind == H_NOTICE_LINK)
+            notice_link_open(index);
+        else if (click && kind == H_BACKARROW)
+            notice_back();
+        return true;
+    }
+    return false;
+}
+
+static int notice_row(void)
+{
+    if (!g.notices.count || g.notice_reader)
+        return -1;
+    int labels = 1;
+    for (int i = 1; i <= g.notice_focus; i++)
+        labels += g.notices.items[i - 1].group != g.notices.items[i].group;
+    return g.notice_focus + labels;
+}
+
+static uint32_t notice_test_rows(char *title, size_t size, char (*out)[128], uint32_t max)
+{
+    const rl_notices *n = &g.notices;
+    snprintf(title, size, "%s", g.notice_reader ? n->items[g.notice_focus].title : "Licenses");
+    uint32_t k = 0;
+    if (g.notice_reader || !max)
+        return 0;
+    if (!n->count) {
+        snprintf(out[k++], 128, "%s", n->invalid ? "The bundled license notices could not be read." : RL_NOTICE_MISSING);
+        return k;
+    }
+    int group = -1;
+    for (int i = 0; i < n->count && k < max; i++) {
+        if (group != n->items[i].group) {
+            group = n->items[i].group;
+            snprintf(out[k++], 128, "%s", rl_notice_groups[group]);
+        }
+        if (k < max)
+            snprintf(out[k++], 128, "%s", n->items[i].title);
+    }
+    return k;
 }
 
 static void dialog_choose(int i)
@@ -1851,6 +2083,9 @@ void rl_menu_nav(int nav)
         else if (nav == RL_MENU_BACK)
             close_screen(RL_MENU_NEXT_RESUME);
         wake();
+    } else if (license_page() && !g.dialog) {
+        notice_nav(nav);
+        wake();
     } else if (g.state == RL_MENU_SETTINGS) {
         static row rows[ROWS_MAX];
         bool two;
@@ -1905,8 +2140,11 @@ void rl_menu_nav(int nav)
             int np = pages(names, PAGES_MAX);
             if (nav == RL_MENU_UP && g.page > 0)
                 g.page--;
-            else if (nav == RL_MENU_DOWN && g.page < np - 1)
+            else if (nav == RL_MENU_DOWN && g.page < np - 1) {
                 g.page++;
+                if (g.page == g.notice_page)
+                    view_changed();
+            }
             else if (nav == RL_MENU_RIGHT || nav == RL_MENU_ACCEPT)
                 g.sidebar = false;
             g.focus = 0;
@@ -1997,17 +2235,24 @@ void rl_menu_pointer(int phase, float x, float y)
         pthread_mutex_unlock(&g.lock);
         return;
     }
-    int index = 0, kind = pr->hit(&g, x, y, &index);
+    bool licenses = license_page();
+    const rl_menu_presenter *presenter = licenses ? &rl_menu_default_presenter : pr;
+    int index = 0, kind = presenter->hit(&g, x, y, &index);
+    if (licenses && notice_pointer(phase, x, y, kind, index)) {
+        wake();
+        after();
+        return;
+    }
     static row rows[ROWS_MAX];
     bool two;
-    int n = g.state == RL_MENU_SETTINGS ? current_rows(rows, &two) : 0;
+    int n = g.state == RL_MENU_SETTINGS && !licenses ? current_rows(rows, &two) : 0;
     if (phase == 0) {
         g.down = true;
         g.down_kind = kind;
         g.down_index = index;
     }
     bool cards = g.grid_cols > 0 && *g.sub;
-    bool slide = !cards && g.down && g.down_kind == H_ROW && g.down_index < n && rows[g.down_index].kind == K_SLIDER;
+    bool slide = !cards && g.down && g.down_kind == H_ROW && g.down_index >= 0 && g.down_index < n && rows[g.down_index].kind == K_SLIDER;
     if (slide && phase <= 2) {
         const row *r = &rows[g.down_index];
         float f = pr->slider_at(&g, r, x);
@@ -2055,7 +2300,10 @@ void rl_menu_pointer(int phase, float x, float y)
 void rl_menu_wheel(float dy)
 {
     pthread_mutex_lock(&g.lock);
-    if (g.state == RL_MENU_SETTINGS) {
+    if (license_page()) {
+        notice_scroll(dy * 60);
+        wake();
+    } else if (g.state == RL_MENU_SETTINGS) {
         g.scroll += dy * 120;
         if (g.scroll < 0)
             g.scroll = 0;
@@ -2218,6 +2466,8 @@ uint32_t rl_menu_test_rows(char *title, size_t title_size, char (*out)[128], uin
         snprintf(title, title_size, "Paused");
         for (int i = 0; i < n && k < max; i++)
             snprintf(out[k++], 128, "%s", it[i].label);
+    } else if (license_page()) {
+        k = notice_test_rows(title, title_size, out, max);
     } else if (g.state == RL_MENU_SETTINGS) {
         static row rows[ROWS_MAX];
         bool two;
@@ -2437,7 +2687,7 @@ int rl_menu_test_values_at_right(void)
 int rl_menu_test_focus(void)
 {
     pthread_mutex_lock(&g.lock);
-    int f = g.state == RL_MENU_PAUSE ? g.pause_focus : g.sidebar ? -1 : g.focus;
+    int f = g.state == RL_MENU_PAUSE ? g.pause_focus : g.sidebar ? -1 : license_page() ? notice_row() : g.focus;
     pthread_mutex_unlock(&g.lock);
     return f;
 }
@@ -2455,6 +2705,10 @@ void rl_menu_reset(void)
     g.host = NULL;
     g.extras = NULL;
     g.nextras = 0;
+    rl_menu_notices_clear_layout();
+    rl_notices_parse(&g.notices, NULL, 0);
+    view_changed();
+    g.notice_page = -1;
     g.host_bit = RL_HOST_DESKTOP;
     g.keyboard = true;
     g.dark = true;

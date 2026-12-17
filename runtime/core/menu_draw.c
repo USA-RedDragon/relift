@@ -1248,6 +1248,609 @@ static void draw_portrait(float k, float uw, float uh, row *rows, int n, const c
 }
 
 
+/* ---- licenses: the approved runtime list and full-text reader */
+
+enum notice_style { N_NORMAL, N_BOLD, N_CENTER, N_RULE, N_GAP };
+
+typedef struct notice_line {
+    size_t start, len;
+    float y;
+    enum notice_style style;
+} notice_line;
+
+static struct {
+    const rl_notice *doc;
+    char *text;
+    notice_line *lines;
+    size_t n, cap;
+    float width, size, leading, height;
+    bool font, failed;
+} g_wrap;
+
+void rl_menu_notices_clear_layout(void)
+{
+    free(g_wrap.text);
+    free(g_wrap.lines);
+    memset(&g_wrap, 0, sizeof g_wrap);
+}
+
+static bool notice_space(char c) { return c == ' ' || c == '\t' || c == '\r'; }
+
+static size_t notice_trim(const char *s, size_t p, size_t e)
+{
+    while (e > p && notice_space(s[e - 1]))
+        e--;
+    return e;
+}
+
+static bool notice_rule(const char *s, size_t len)
+{
+    if (len < 8)
+        return false;
+    for (size_t i = 0; i < len; i++)
+        if (s[i] != '=' && s[i] != '-')
+            return false;
+    return true;
+}
+
+static bool notice_begin(const char *s, size_t len, const char *prefix)
+{
+    return len >= strlen(prefix) && !memcmp(s, prefix, strlen(prefix));
+}
+
+static size_t notice_next(const char *s, size_t p, size_t end)
+{
+    const char *nl = memchr(s + p, '\n', end - p);
+    return nl ? (size_t)(nl - s) : end;
+}
+
+static void notice_line_add(size_t p, size_t len, enum notice_style style)
+{
+    if (g_wrap.failed)
+        return;
+    if (g_wrap.n == g_wrap.cap) {
+        size_t cap = g_wrap.cap ? g_wrap.cap * 2 : 128;
+        notice_line *new_lines = realloc(g_wrap.lines, cap * sizeof *g_wrap.lines);
+        if (!new_lines) {
+            g_wrap.failed = true;
+            return;
+        }
+        g_wrap.lines = new_lines;
+        g_wrap.cap = cap;
+    }
+    g_wrap.lines[g_wrap.n++] = (notice_line){ p, len, g_wrap.height, style };
+    g_wrap.height += style == N_GAP ? g_wrap.size : g_wrap.leading;
+}
+
+/* Break at whitespace when possible, then at UTF-8 scalar boundaries for long words / URLs. */
+static void notice_wrap_range(size_t p, size_t e, enum notice_style style)
+{
+    char *s = g_wrap.text;
+    while (p < e && !g_wrap.failed) {
+        size_t best = p, space = p;
+        for (size_t q = p; q < e;) {
+            size_t z = q + 1;
+            while (z < e && ((unsigned char)s[z] & 0xc0) == 0x80)
+                z++;
+            if (q - p >= LINE_LEN * 2 - 5)
+                break;
+            char saved = s[z];
+            s[z] = 0;
+            float w = rl_wu_text_width(s + p, g_wrap.size, style == N_BOLD);
+            s[z] = saved;
+            if (best > p && w > g_wrap.width)
+                break;
+            if (notice_space(s[q]) && q > p && !notice_space(s[q - 1]))
+                space = q;
+            best = z;
+            q = z;
+        }
+        size_t q = best < e && space > p ? space : best;
+        size_t trimmed = notice_trim(s, p, q);
+        if (trimmed > p)
+            notice_line_add(p, trimmed - p, style);
+        p = q;
+        while (p < e && notice_space(s[p]))
+            p++;
+    }
+}
+
+static void notice_wrap_paragraph(size_t p, size_t end)
+{
+    char *s = g_wrap.text;
+    bool structured = false, rules = false, centered = true, multi = false;
+    for (size_t q = p; q < end;) {
+        size_t newline = notice_next(s, q, end), e = notice_trim(s, q, newline), start = q;
+        while (start < e && notice_space(s[start]))
+            start++;
+        size_t len = e - start;
+        const char *t = s + start;
+        rules |= notice_rule(t, len);
+        multi |= q != p;
+        centered &= start - q >= 10;
+        bool numbered = false;
+        size_t digits = 0;
+        while (digits < len && t[digits] >= '0' && t[digits] <= '9')
+            digits++;
+        if (digits && digits + 1 < len)
+            numbered = (t[digits] == '.' || t[digits] == ')') && t[digits + 1] == ' ';
+        structured |= (q != p && start - q >= 2) || numbered || notice_begin(t, len, "Copyright") ||
+                      notice_begin(t, len, "- ") || notice_begin(t, len, "* ") || notice_begin(t, len, "https://") ||
+                      notice_begin(t, len, "http://");
+        q = newline < end ? newline + 1 : end;
+    }
+    centered &= multi;
+    if (rules || structured || centered) {
+        for (size_t q = p; q < end;) {
+            size_t newline = notice_next(s, q, end), e = notice_trim(s, q, newline), start = q;
+            while (start < e && notice_space(s[start]))
+                start++;
+            if (notice_rule(s + start, e - start))
+                notice_line_add(start, 0, N_RULE);
+            else
+                notice_wrap_range(centered || rules ? start : q, e, rules ? N_BOLD : centered ? N_CENTER : N_NORMAL);
+            q = newline < end ? newline + 1 : end;
+        }
+    } else {
+        size_t dst = p;
+        for (size_t q = p; q < end;) {
+            size_t newline = notice_next(s, q, end), e = notice_trim(s, q, newline);
+            while (q < e && notice_space(s[q]))
+                q++;
+            if (dst != p)
+                s[dst++] = ' ';
+            memmove(s + dst, s + q, e - q);
+            dst += e - q;
+            q = newline < end ? newline + 1 : end;
+        }
+        notice_wrap_range(p, dst, N_NORMAL);
+    }
+}
+
+static void layout_notice(const rl_notice *doc, float width, float size, float leading)
+{
+    bool font = rl_wu_has_font();
+    if (g_wrap.doc == doc && g_wrap.width == width && g_wrap.size == size && g_wrap.font == font)
+        return;
+    rl_menu_notices_clear_layout();
+    g_wrap.doc = doc;
+    g_wrap.width = width;
+    g_wrap.size = size;
+    g_wrap.leading = leading;
+    g_wrap.font = font;
+    g_wrap.text = malloc(doc->body_len + 1);
+    if (!g_wrap.text) {
+        g_wrap.failed = true;
+        return;
+    }
+    memcpy(g_wrap.text, doc->body, doc->body_len);
+    g_wrap.text[doc->body_len] = 0;
+    char *s = g_wrap.text;
+    size_t start = 0, end = doc->body_len;
+    while (start < end && (s[start] == '\n' || notice_space(s[start])))
+        start++;
+    while (end > start && (s[end - 1] == '\n' || notice_space(s[end - 1])))
+        end--;
+    for (size_t p = start, para = start; p <= end && !g_wrap.failed;) {
+        size_t newline = notice_next(s, p, end);
+        if (p == notice_trim(s, p, newline) || p == end) {
+            if (p > para) {
+                if (g_wrap.n)
+                    notice_line_add(0, 0, N_GAP);
+                notice_wrap_paragraph(para, p - (p != end || s[p - 1] == '\n'));
+            }
+            para = newline + 1;
+        } else if (newline == end) {
+            if (g_wrap.n)
+                notice_line_add(0, 0, N_GAP);
+            notice_wrap_paragraph(para, end);
+            break;
+        }
+        p = newline + 1;
+    }
+}
+
+static void license_chevron(const dc *d, float cx, float cy, bool left, uint32_t color)
+{
+    float k = d->k, x = cx + (left ? -4 : 4), x0 = 2 * cx - x;
+    rl_tp_line(&M->cv, x0 * k, (cy - 7) * k, x * k, cy * k, 2 * k, rl_tp_rgb(color, 1));
+    rl_tp_line(&M->cv, x * k, cy * k, x0 * k, (cy + 7) * k, 2 * k, rl_tp_rgb(color, 1));
+}
+
+static void license_fill(const dc *d, float x0, float y0, float x1, float y1, uint32_t color)
+{
+    float k = d->k;
+    fill_px((int32_t)(x0 * k), (int32_t)(y0 * k), (int32_t)ceilf(x1 * k), (int32_t)ceilf(y1 * k), color, 1);
+}
+
+static void notice_viewport(const dc *d, float left, float right, float top, float bottom)
+{
+    M->notice_left = left * d->k;
+    M->notice_right = right * d->k;
+    M->notice_top = top * d->k;
+    M->notice_bottom = bottom * d->k;
+}
+
+static float license_label(const dc *d, float x, float y, const char *s, float size, float width,
+                           uint32_t color, bool bold)
+{
+    char buf[LINE_LEN * 2];
+    size_t n = strlen(s);
+    if (n >= sizeof buf - 4)
+        n = sizeof buf - 4;
+    while (n && ((unsigned char)s[n] & 0xc0) == 0x80)
+        n--;
+    memcpy(buf, s, n);
+    buf[n] = 0;
+    if (s[n] || tw(buf, size, bold, 1) > width) {
+        do {
+            if (n)
+                while (((unsigned char)buf[--n] & 0xc0) == 0x80 && n) {}
+            memcpy(buf + n, "...", 4);
+        } while (n && tw(buf, size, bold, 1) > width);
+    }
+    return text(d, x, y, buf, size, color, AL, bold);
+}
+
+/* Capped to the fixed layout's metadata boxes; the document itself is unbounded. */
+static int license_wrap(const char *s, float size, float width, bool bold, char lines[][LINE_LEN], int max)
+{
+    int n = 0;
+    while (*s && n < max) {
+        char *out = lines[n];
+        size_t best = 0, split = 0, consumed = 0;
+        while (s[consumed] && consumed < LINE_LEN - 5) {
+            size_t i = consumed++;
+            while (s[consumed] && ((unsigned char)s[consumed] & 0xc0) == 0x80)
+                consumed++;
+            memcpy(out + i, s + i, consumed - i);
+            out[consumed] = 0;
+            if (best && tw(out, size, bold, 1) > width)
+                break;
+            if (i && (s[i] == ' ' || s[i] == '-'))
+                split = s[i] == '-' ? i + 1 : i;
+            best = consumed;
+        }
+        if (s[best] && split)
+            best = split;
+        if (!best)
+            break;
+        size_t e = notice_trim(s, 0, best);
+        out[e] = 0;
+        n++;
+        s += best;
+        while (*s == ' ')
+            s++;
+    }
+    return n;
+}
+
+static float clamp_px(float x, float lo, float hi) { return fminf(hi, fmaxf(lo, x)); }
+
+static void notice_scrollbar(const dc *d, float x, float y, float view, float full, float offset)
+{
+    if (view <= 0 || full <= view)
+        return;
+    float h = fmaxf(18, view * view / full);
+    float pos = (view - h) * (offset / (full - view));
+    rect(d, x, y, 9, view, 5, d->c->track, 1, 0, 0);
+    rect(d, x + 2, y + pos + 2, 5, h - 4, 3, d->c->acc, 1, 0, 0);
+}
+
+static float license_key(const dc *d, float x, float y, const char *key, float size)
+{
+    bool arrows = !strcmp(key, "arrows");
+    float w = arrows ? 31 : fmaxf(22, tw(key, size * .94f, true, 1) + 11);
+    rect(d, x, y - size * .75f, w, size * 1.5f, 4, 0, 0, d->c->sub, 1);
+    if (arrows) {
+        dc a = { .k = d->k * .51f, .c = d->c };
+        arrow(&a, (x + 9) / .51f, y / .51f, true, d->c->sub);
+        arrow(&a, (x + 22) / .51f, y / .51f, false, d->c->sub);
+    } else {
+        text(d, x + w / 2, y, key, size * .94f, d->c->sub, AC, true);
+    }
+    return x + w + 5;
+}
+
+static float license_hint(const dc *d, float x, float y, const char *key, const char *label, float size)
+{
+    x = license_key(d, x, y, key, size);
+    return x + text(d, x, y, label, size, d->c->sub, AL, false) + 13;
+}
+
+static void license_footer(const dc *d, float foot, float w, float h, bool phone, bool reading, bool full)
+{
+    license_fill(d, 0, foot, w, h, d->c->bg);
+    license_fill(d, 0, foot, w, foot + 1, d->c->line);
+    float size = phone ? 12 : clamp_px(w * .0116f, 13, 22);
+    float x = phone ? 12 : 25, y = foot + (h - foot) / 2;
+    if (full) {
+        x += text(d, x, y, "Keyboard", size, d->c->sub, AL, true) + 13;
+        x = license_hint(d, x, y, reading ? "PgUp / PgDn" : "arrows", reading ? "Scroll" : "Move", size);
+        x = license_hint(d, x, y, "Enter", "Choose", size);
+        x = license_hint(d, x, y, "Esc", "Back", size) + 9;
+        x += text(d, x, y, "Controller", size, d->c->sub, AL, true) + 13;
+    }
+    x = license_hint(d, x, y, reading ? "Right stick" : "D-pad", reading ? "Scroll text" : "Move", size);
+    x = license_hint(d, x, y, "A", "Choose", size);
+    x = license_hint(d, x, y, "B", "Back", size);
+    if (full)
+        text(d, x + 10, y, reading ? "Mouse wheel to scroll" : "Click to open", size, d->c->sub, AL, false);
+}
+
+static void license_chrome(const dc *d, float w, float head, float foot, float side, float size)
+{
+    const pal *c = d->c;
+    icon(d, 25, (head - 48) / 2, 48);
+    float pill_w = tw("Back to game", size * .91f, true, 1) + 36;
+    float name_w = fmaxf(40, w - 111 - pill_w - 79);
+    license_label(d, 86, 28, M->name, clamp_px(w * .0203f, 22, 40), name_w, c->text, true);
+    license_label(d, 86, 55, "Settings", size * .86f, name_w, c->sub, false);
+    button(d, w - pill_w - 25, (head - 44) / 2, pill_w, 44, "Back to game", true, false, size * .91f);
+    add_hit(d, w - pill_w - 25, (head - 44) / 2, pill_w, 44, H_TOP, 0);
+    if (M->keyboard) {
+        float cap = tw("F1", size * .67f, true, 1) + 11;
+        float x = w - pill_w - 39 - cap;
+        rect(d, x, (head - 24) / 2, cap, 24, 5, 0, 0, c->sub, 1);
+        text(d, x + cap / 2, head / 2, "F1", size * .67f, c->sub, AC, true);
+    }
+    license_fill(d, 0, head - 1, w, head, c->line);
+    license_fill(d, side - 1, head, side, foot, c->line);
+    const char *names[PAGES_MAX];
+    int n = pages(names, PAGES_MAX);
+    float row_h = fmaxf(44, ceilf(14 + size * 1.22f + size * .71f * 1.22f));
+    float top = head + 13;
+    float pane_h = foot - top - 6;
+    float offset = clamp_px((M->page + 1) * row_h - pane_h, 0, fmaxf(0, n * row_h - pane_h));
+    for (int i = 0; i < n; i++) {
+        float y = top + i * row_h - offset;
+        if (y >= foot || y + row_h <= head)
+            continue;
+        if (i == M->page) {
+            rect(d, 10, y, side - 20, row_h, 12, c->card2, 1, c->acc, M->sidebar ? 2 : 0);
+            rect(d, 10, y + row_h * .23f, 4, row_h * .54f, 2, c->acc, 1, 0, 0);
+        }
+        license_label(d, 29, y + size * .61f + 6, page_title(names[i]), size, side - 44, c->text, i == M->page);
+        license_label(d, 29, y + row_h - size * .43f - 6, sub_of(names[i]), size * .71f, side - 44, c->sub, false);
+        float hit_y = fmaxf(y, head);
+        add_hit(d, 10, hit_y, side - 20, fminf(y + row_h, foot) - hit_y, H_PAGE, i);
+    }
+}
+
+static float license_row_layout(const rl_notice *item, float size, float fit, bool phone,
+                                char title[][LINE_LEN], int *nt, char sub[][LINE_LEN], int *ns)
+{
+    *nt = license_wrap(item->title, size, fit, false, title, LINES_MAX);
+    *ns = license_wrap(item->license, size * .77f, fit, false, sub, LINES_MAX);
+    return ceilf(fmaxf(phone ? 59 : 56, 26 + *nt * size * 1.22f + (*ns ? 4 + *ns * size * .77f * 1.22f : 0)));
+}
+
+static void license_list(const dc *d, float x, float right, float top, float foot, float size, bool phone)
+{
+    const rl_notices *n = &M->notices;
+    const pal *c = d->c;
+    float list_x = x + 3, list_w = right - list_x - (phone ? 3 : 8) - 9;
+    float group_h = ceilf(11 + size * .8f * 1.48f);
+    float gap = phone ? 4 : 12, view = fmaxf(0, foot - top);
+    float y = 4, focused = 0, focused_h = 0;
+    float fit = list_w - (phone ? 54 : 64);
+    char titles[LINES_MAX][LINE_LEN], subs[LINES_MAX][LINE_LEN];
+    int nt, ns;
+    int group = -1;
+    notice_viewport(d, x, right, top, foot);
+    if (!n->count) {
+        const char *msg = n->invalid ? "The bundled license notices could not be read." : RL_NOTICE_MISSING;
+        char lines[LINES_MAX][LINE_LEN];
+        int count = wrap(msg, size, right - x - 8, 1, lines, LINES_MAX);
+        for (int i = 0; i < count; i++)
+            text(d, x + 3, top + 16 + size * 1.5f * i, lines[i], size, c->sub, AL, false);
+        M->notice_max = M->notice_list_y = 0;
+        return;
+    }
+    for (int i = 0; i < n->count; i++) {
+        if (group != n->items[i].group) {
+            y += group_h + (group >= 0 ? gap : 0);
+            group = n->items[i].group;
+        }
+        float ch = license_row_layout(&n->items[i], size, fit, phone, titles, &nt, subs, &ns);
+        if (i == M->notice_focus) {
+            focused = y;
+            focused_h = ch;
+        }
+        y += ch + 8;
+    }
+    float full = y + gap + 20;
+    M->notice_max = fmaxf(0, full - view);
+    if (M->notice_follow && !M->sidebar) {
+        if (focused + focused_h > M->notice_list_y + view)
+            M->notice_list_y = focused + focused_h - view;
+        if (focused < M->notice_list_y)
+            M->notice_list_y = fmaxf(0, focused - group_h);
+    }
+    M->notice_follow = false;
+    M->notice_list_y = clamp_px(M->notice_list_y, 0, M->notice_max);
+    y = top + 4 - M->notice_list_y;
+    group = -1;
+    for (int i = 0; i < n->count; i++) {
+        const rl_notice *item = &n->items[i];
+        if (group != item->group) {
+            y += group >= 0 ? gap : 0;
+            group = item->group;
+            if (y + group_h > top && y < foot)
+                text(d, list_x, y + group_h * .46f, rl_notice_groups[group], size * .8f, c->sub, AL, true);
+            y += group_h;
+        }
+        if (y >= foot)
+            break;
+        float ch = license_row_layout(item, size, fit, phone, titles, &nt, subs, &ns);
+        if (y + ch > top) {
+            bool focus = !M->sidebar && i == M->notice_focus;
+            rect(d, list_x, y, list_w, ch, 13, c->card, 1, c->acc, focus ? 2 : 0);
+            float left = list_x + (phone ? 14 : 20), label_size = size * .77f;
+            for (int j = 0; j < nt; j++)
+                text(d, left, y + 13 + (j + .5f) * size * 1.22f, titles[j], size, c->text, AL, false);
+            for (int j = 0; j < ns; j++)
+                text(d, left, y + 17 + nt * size * 1.22f + (j + .5f) * label_size * 1.22f, subs[j],
+                     label_size, c->sub, AL, false);
+            license_chevron(d, list_x + list_w - 23, y + ch / 2, false, c->acc);
+            float hit_y = fmaxf(y, top);
+            add_hit(d, list_x, hit_y, list_w, fminf(y + ch, foot) - hit_y, H_NOTICE, i);
+        }
+        y += ch + 8;
+    }
+    notice_scrollbar(d, right - 9, top, view, full, M->notice_list_y);
+}
+
+static void license_document(const dc *d, const rl_notice *doc, float x, float right, float top, float foot, float size,
+                             bool phone)
+{
+    const pal *c = d->c;
+    float view = fmaxf(0, foot - top - (phone ? 10 : 14)), pad = phone ? 14 : 24;
+    float length = fmaxf(20, fminf(right - x - 2 * pad - 11, size * 79 * .55f));
+    layout_notice(doc, length, size, size * (phone ? 1.5f : 1.52f));
+    float ptop = phone ? 14 : 19;
+    float full = g_wrap.height + ptop + (phone ? 17 : 26);
+    notice_viewport(d, x, right, top, top + view);
+    M->notice_max = fmaxf(0, full - view);
+    M->notice_y = clamp_px(M->notice_y, 0, M->notice_max);
+    if (view <= 0)
+        return;
+    rect(d, x, top, right - x, view, 13, c->card, 1, 0, 0);
+    if (g_wrap.failed) {
+        license_label(d, x + pad, top + ptop + size / 2, "The notice could not be displayed.", size, length,
+                      c->body, false);
+        return;
+    }
+    size_t lo = 0, hi = g_wrap.n;
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        if (g_wrap.lines[mid].y + g_wrap.leading + ptop <= M->notice_y)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    for (size_t i = lo; i < g_wrap.n; i++) {
+        const notice_line *line = &g_wrap.lines[i];
+        float y = top + ptop + line->y - M->notice_y;
+        if (y + size * .3f >= top + view)
+            break;
+        if (line->style == N_RULE) {
+            if (y + g_wrap.leading / 2 >= top)
+                rect(d, x + pad, y + g_wrap.leading / 2, length, 1, 0, c->track, 1, 0, 0);
+        } else if (line->style != N_GAP) {
+            char s[LINE_LEN * 2 + 4];
+            memcpy(s, g_wrap.text + line->start, line->len);
+            s[line->len] = 0;
+            bool center = line->style == N_CENTER;
+            text(d, x + pad + (center ? length / 2 : 0), y + g_wrap.leading / 2, s, size, c->body,
+                 center ? AC : AL, line->style == N_BOLD);
+        }
+    }
+    /* The text scrolls, not the title, source links, or footer. */
+    license_fill(d, x, top + view, right, foot, c->bg);
+    notice_scrollbar(d, right - 9, top, view, full, M->notice_y);
+    if (M->notice_link < 0)
+        rect(d, x, top, right - x, view, 13, 0, 0, c->acc, 2);
+}
+
+void rl_menu_draw_notices(rl_menu_model *m)
+{
+    M = m;
+    g_nhits = 0;
+    memset(&g_info, 0, sizeof g_info);
+    bool phone = m->w < m->h;
+    /* Keep phone layout units physical-size independent on dense displays. On a wide screen the original
+     * design grows through its CSS clamps; scale up the entire design again on a 4K TV. */
+    float k = phone ? fmaxf(1, (float)m->w / 520) : fmaxf(1, (float)m->w / 1920);
+    float w = (float)m->w / k, h = (float)m->h / k;
+    m->notice_scale = k;
+    bool reading = m->notice_reader;
+    bool full_hints = !phone && w >= 1020 && m->keyboard;
+    const pal *c = P();
+    dc d = { k, 0, c };
+    fill_px(0, 0, (int32_t)m->w, (int32_t)m->h, c->bg, 1);
+    float head = phone ? 0 : 77, foot = h - (phone ? 39 : 43);
+    float side = phone ? 0 : clamp_px(w * .1875f, 208, 360);
+    float x = side + (phone ? 14 : 27), right = w - (phone ? 14 : 27);
+    if (right - x < 50 || foot - head < 60)
+        return;
+    float size = clamp_px(w * .0158f, 18, 30), heading = phone ? 28 : clamp_px(w * .0255f, 28, 49);
+    float y0 = head + (phone ? 13 : 17), y = y0;
+    float left = x;
+    const rl_notice *doc = reading ? &m->notices.items[m->notice_focus] : NULL;
+    if (phone || reading)
+        left += phone ? 32 : 41;
+    const char *caption = reading ? doc->title : "Licenses";
+    char title[LINES_MAX][LINE_LEN];
+    int nt = license_wrap(caption, heading, right - left + (phone ? 2 : 0), true, title, LINES_MAX);
+    float title_h = fmaxf(nt * heading * 1.19f, (phone || reading) ? 44 : 0);
+    y += title_h;
+    float sub_size = phone ? 15 : size * .86f;
+    const char *sub = reading ? doc->license : "Third-party software, fonts and shaders. Not every game uses every component.";
+    char standfirst[LINES_MAX][LINE_LEN];
+    float sub_left = !reading && phone ? x + 40 : x;
+    int ns = wrap(sub, sub_size, right - sub_left, 1, standfirst, LINES_MAX);
+    float sub_y = y + 4;
+    y = sub_y + ns * sub_size * 1.48f;
+    float links_y = y + 2, links_x = x, linksize = phone ? 14 : size * .82f;
+    if (doc && doc->nlinks) {
+        for (size_t i = 0; i < doc->nlinks; i++) {
+            const char *label = m->notices.links[doc->first_link + i].label;
+            float width = fminf(right - x, tw(label, linksize, true, 1) + 22);
+            if (links_x > x && links_x + width > right) {
+                links_x = x;
+                links_y += 44;
+            }
+            links_x += width + (phone ? 14 : 18);
+        }
+        y = links_y + 44 - 6;
+    }
+    float line_y = y + (phone ? 12 : 14);
+    float top = line_y + (phone ? 11 : reading ? 1 : 0);
+    if (reading)
+        license_document(&d, doc, x, right - (phone ? 0 : 2), top, foot, phone ? 17 : size, phone);
+    else
+        license_list(&d, x, right, top, foot, size, phone);
+    license_fill(&d, side, 0, w, top, c->bg);
+    if (!phone)
+        license_chrome(&d, w, head, foot, side, size);
+    float mid = y0 + title_h / 2;
+    for (int i = 0; i < nt; i++)
+        text(&d, left, mid + (i - (nt - 1) / 2.0f) * heading * 1.19f, title[i], heading, c->text, AL, true);
+    if (phone || reading) {
+        license_chevron(&d, x + 10, mid, true, c->text);
+        add_hit(&d, x - 8, y0, phone ? 36 : 40, title_h, H_BACKARROW, 0);
+    }
+    for (int i = 0; i < ns; i++)
+        text(&d, sub_left, sub_y + (i + .5f) * sub_size * 1.48f, standfirst[i], sub_size, c->sub, AL, false);
+    if (doc && doc->nlinks) {
+        links_x = x;
+        links_y = sub_y + ns * sub_size * 1.48f + 2;
+        for (size_t i = 0; i < doc->nlinks; i++) {
+            const char *label = m->notices.links[doc->first_link + i].label;
+            float width = fminf(right - x, tw(label, linksize, true, 1) + 22);
+            if (links_x > x && links_x + width > right) {
+                links_x = x;
+                links_y += 44;
+            }
+            if (m->notice_link == (int)i)
+                rect(&d, links_x - 2, links_y, width + 4, 44, 5, 0, 0, c->acc, 2);
+            float lw = license_label(&d, links_x, links_y + 22, label, linksize, width - 22, c->acc, true);
+            rect(&d, links_x, links_y + 22 + linksize * .44f, lw, 1, 0, c->acc, 1, 0, 0);
+            float ex = links_x + lw + 8, ey = links_y + 22;
+            rl_tp_color a = rl_tp_rgb(c->acc, 1);
+            rl_tp_line(&m->cv, ex * k, (ey + 4) * k, (ex + 8) * k, (ey - 4) * k, 1.3f * k, a);
+            rl_tp_line(&m->cv, (ex + 3) * k, (ey - 4) * k, (ex + 8) * k, (ey - 4) * k, 1.3f * k, a);
+            rl_tp_line(&m->cv, (ex + 8) * k, (ey - 4) * k, (ex + 8) * k, (ey + 1) * k, 1.3f * k, a);
+            if (m->host && m->host->open_url)
+                add_hit(&d, links_x, links_y, width, 44, H_NOTICE_LINK, (int)i);
+            links_x += width + (phone ? 14 : 18);
+        }
+    }
+    if (phone)
+        rect(&d, x, line_y, right - x, 1, 0, c->line, 1, 0, 0);
+    license_footer(&d, foot, w, h, phone, reading, full_hints);
+}
 /* ---- the presenter */
 
 static void check_font(void)
