@@ -58,7 +58,7 @@ TEST(dirty_gba_exit_creates_a_battery_image)
     CHECK_EQ(rmdir(dir), 0);
 }
 
-TEST(rejected_gba_battery_image_is_not_replaced_even_after_a_guest_write)
+static void rejected_battery_is_kept(bool write)
 {
     char dir[] = "gba-battery.XXXXXX", save[256];
     CHECK(mkdtemp(dir));
@@ -69,7 +69,7 @@ TEST(rejected_gba_battery_image_is_not_replaced_even_after_a_guest_write)
         return;
     CHECK_EQ(fputc('X', f), 'X');
     CHECK_EQ(fclose(f), 0);
-    play(save, true);
+    play(save, write);
     f = fopen(save, "rb");
     CHECK(f);
     if (f) {
@@ -79,5 +79,15 @@ TEST(rejected_gba_battery_image_is_not_replaced_even_after_a_guest_write)
     }
     remove(save);
     CHECK_EQ(rmdir(dir), 0);
+}
+
+TEST(rejected_gba_battery_image_is_kept_through_a_session_without_writes)
+{
+    rejected_battery_is_kept(false);
+}
+
+TEST(rejected_gba_battery_image_is_not_replaced_even_after_a_guest_write)
+{
+    rejected_battery_is_kept(true);
 }
 #endif
