@@ -752,6 +752,95 @@ TEST(vblank_edges_keep_fractional_phase_after_a_year)
     alarm(0);
 }
 
+TEST(sync_timer_long_catchup_keeps_one_shot_hblank_resets)
+{
+    rl_ps1 *m = rl_ps1_create();
+    rl_sched *s = rl_sched_create(NULL);
+    CHECK(m && s);
+    rl_sched_cpu *k = rl_sched_add_cpu(s, 1);
+    CHECK(k);
+    rl_ps1_attach(m, s, k);
+    CHECK(rl_ps1_write(m, RL_PS1_TIMER_BASE + 8, 4, 1));
+    CHECK(rl_ps1_write(m, RL_PS1_TIMER_BASE + 4, 4, 0x13u));
+    run_to(k, 1);
+    CHECK_EQ(rl_ps1_irq_stat(m) & RL_PS1_IRQ_TMR0, RL_PS1_IRQ_TMR0);
+    CHECK(rl_ps1_write(m, RL_PS1_I_STAT, 4, ~RL_PS1_IRQ_TMR0));
+    run_to(k, 12000000);
+    CHECK_EQ(rl_ps1_timer_counter(m, 0), 1897u);
+    CHECK_EQ(rl_ps1_irq_stat(m) & RL_PS1_IRQ_TMR0, 0u);
+    rl_ps1_destroy(m);
+    rl_sched_destroy(s);
+}
+
+static void check_batched_gate(uint32_t n, uint32_t pal, uint32_t source, uint32_t sync, uint32_t profile)
+{
+    rl_ps1 *slow = rl_ps1_create(), *fast = rl_ps1_create();
+    CHECK(slow && fast);
+    rl_ps1 *machine[] = {slow, fast};
+    uint32_t reg = RL_PS1_TIMER_BASE + 16u * n;
+    uint32_t target = source ? (n ? 261u : 426u) : (n ? 12345u : 1956u);
+    for (size_t i = 0; i < sizeof machine / sizeof machine[0]; i++) {
+        rl_ps1 *m = machine[i];
+        rl_ps1_gp1(m, 0x08000001u | (pal << 3) | (profile & 1u ? 0u : 36u));
+        if (n == 0 && profile == 1)
+            rl_ps1_gp1(m, 0x06000000u | 20u | (21u << 12)); /* visible can be sub-cycle */
+        if (n == 0 && profile == 2)
+            rl_ps1_gp1(m, 0x06000000u | 20u | ((pal ? 3424u : 3432u) << 12)); /* so can HBlank */
+        if (n == 1 && profile != 0) {
+            m->vblank_base = 12349u;
+            m->vblank_delay = 2233u;
+            rl_ps1_set_now(m, m->vblank_base);
+        }
+        CHECK(rl_ps1_write(m, reg + 8, 4, target));
+        CHECK(rl_ps1_write(m, reg + 4, 4, 0xF9u | (source << 8) | (sync << 1)));
+        CHECK(rl_ps1_write(m, reg, 4, 0xFFFCu));
+    }
+    uint64_t end = n ? 3000123456ull : 12000123u;
+    uint64_t stride = n ? 432719u : 1597u; /* shorter than one gate period */
+    for (uint64_t c = stride; c < end; c += stride) {
+        rl_ps1_set_now(slow, c);
+        (void)rl_ps1_timer_counter(slow, n);
+    }
+    rl_ps1_set_now(slow, end);
+    rl_ps1_set_now(fast, end);
+    CHECK_EQ(rl_ps1_timer_counter(fast, n), rl_ps1_timer_counter(slow, n));
+    uint32_t fm, sm;
+    CHECK(rl_ps1_read(fast, reg + 4, 4, &fm));
+    CHECK(rl_ps1_read(slow, reg + 4, 4, &sm));
+    CHECK_EQ(fm, sm);
+    CHECK_EQ(rl_ps1_irq_stat(fast), rl_ps1_irq_stat(slow));
+    rl_ps1_destroy(fast);
+    rl_ps1_destroy(slow);
+}
+
+TEST(sync_timer_long_catchup_matches_short_steps)
+{
+    for (uint32_t n = 0; n < 2; n++)
+        for (uint32_t pal = 0; pal < 2; pal++)
+            for (uint32_t source = 0; source < 2; source++)
+                for (uint32_t sync = 0; sync < 4; sync++)
+                    for (uint32_t profile = 0; profile < 3; profile++)
+                        check_batched_gate(n, pal, source, sync, profile);
+}
+
+TEST(sync_timer_year_catchup_keeps_hblank_phase)
+{
+    alarm(10);
+    const uint64_t year = CPU_HZ * 365u * 24u * 60u * 60u;
+    const uint64_t hz = 2u * 53693175ull;
+    const uint64_t beam = (uint64_t)((unsigned __int128)year * hz / CPU_HZ);
+    const uint64_t x2 = 2u * 0xC00u;
+    const uint64_t last = beam - (beam - x2) % LINE_VIDEO2;
+    const uint64_t edge = (uint64_t)(((unsigned __int128)last * CPU_HZ + hz - 1u) / hz);
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    CHECK(rl_ps1_write(m, RL_PS1_TIMER_BASE + 4, 4, 0x3u));
+    rl_ps1_set_now(m, year);
+    CHECK_EQ(rl_ps1_timer_counter(m, 0), year - edge);
+    rl_ps1_destroy(m);
+    alarm(0);
+}
+
 /* Display ranges applied at present: psx-spx "GP1(06h) - Horizontal Display range" (x1 260h is the first visible pixel,
  * pixels per line = (((x2 - x1) / cycles_per_pix) + 2) AND NOT 3, in video clock units) and "GP1(07h) - Vertical Display
  * range" (lines = y2 - y1; 88h - 120 = 16 is the first line of a centered NTSC picture). The picture is placed at
