@@ -817,7 +817,7 @@ Usage: relift run [OPTIONS] [-- <ARGS>...]
 
 Arguments:
   [ARGS]...
-          The arguments a Linux or WebAssembly program runs with, after `--`
+          Arguments for guests that accept them, after `--`
 
 Options:
   -q, --quiet

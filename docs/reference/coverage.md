@@ -48,9 +48,9 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | nes | modes | 149 | 0 | 0 | 149 | 0 | 0% |
 | nes | registers | 69 | 0 | 0 | 67 | 2 | 0% |
 | **nes** | all | **739** | **0** | **0** | **733** | **6** | **0%** |
-| ps1 | modes | 415 | 198 | 37 | 171 | 9 | 48% |
+| ps1 | modes | 415 | 211 | 37 | 158 | 9 | 51% |
 | ps1 | registers | 406 | 348 | 31 | 11 | 16 | 89% |
-| **ps1** | all | **821** | **546** | **68** | **182** | **25** | **68%** |
+| **ps1** | all | **821** | **559** | **68** | **169** | **25** | **70%** |
 | ps2 | modes | 374 | 41 | 10 | 321 | 2 | 11% |
 | ps2 | registers | 266 | 0 | 0 | 266 | 0 | 0% |
 | **ps2** | all | **640** | **41** | **10** | **587** | **2** | **6%** |
@@ -99,7 +99,7 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | **xboxone** | all | **1006** | **0** | **0** | **1006** | **0** | **0%** |
 | xboxseries | isa | 1492 | 0 | 0 | 1492 | 0 | 0% |
 | **xboxseries** | all | **1492** | **0** | **0** | **1492** | **0** | **0%** |
-| **all** | all | **30456** | **3828** | **534** | **25040** | **1054** | **13%** |
+| **all** | all | **30456** | **3841** | **534** | **25027** | **1054** | **13%** |
 <!-- /docgen:output -->
 
 "Implemented of applicable" leaves the `n/a` rows out. A `partial` row has a handler that stubs, ignores arguments or covers only some modes; its note in the table says what is missing.
@@ -340,7 +340,7 @@ The inputs of the plan, derived from the code: the entries that apply, how many 
 | n64 | 383 | 279 | 58 | 46 | 1 / 5 / 6 | registers Joybus command: 7, modes Controller: 4, modes Controller accessory: 4 |
 | nds | 611 | 511 | 14 | 86 | 3 / 1 / 7 | registers dsi: 62, modes dsi features: 19, registers wifi: 3 |
 | nes | 733 | 0 | 0 | 733 | 0 / 0 / 13 | mappers plane 1: bootleg boards (not MMC3): 70, mappers plane 0: bootleg boards (not MMC3): 41, modes Input and I/O devices: 39 |
-| ps1 | 796 | 546 | 68 | 182 | 2 / 4 / 2 | modes BIOS A0 functions: 57, modes BIOS B0 functions: 55, modes BIOS C0 functions: 25 |
+| ps1 | 796 | 559 | 68 | 169 | 2 / 4 / 2 | modes BIOS A0 functions: 55, modes BIOS B0 functions: 52, modes BIOS C0 functions: 25 |
 | ps2 | 638 | 41 | 10 | 587 | 1 / 0 / 3 | modes gs.general: 54, modes ee.kernel.syscalls: 39, modes ee.cop1: 30 |
 | ps3 | 870 | 14 | 2 | 854 | 3 / 0 / 3 | modules ppu.libraries: 132, syscalls dbg: 64, syscalls fs: 48 |
 | ps4 | 1521 | 0 | 0 | 1521 | 0 / 0 / 2 | syscalls freebsd: 380, gpu-isa vopc: 196, gpu-isa vop3: 163 |
@@ -1078,24 +1078,24 @@ Status read from: 112 `coverage:` marks.
 
 PlayStation commands, modes, exceptions and protocols. Source: psx-spx (nocash PSX specs), https://psx-spx.consoledev.net/, retrieved 2026-12-07 (GPU, CDROM, MDEC, SPU, DMA, timers, CPU, GTE, BIOS, controllers and memory cards pages). Scope: every GP0 opcode family and GP1 command, GPU display modes, CDROM commands 00h-1Fh and the families beyond, MDEC commands and formats, SPU ADSR, noise, reverb and transfer modes, DMA sync modes, timer modes, COP0 registers and exceptions, each GTE command, BIOS A0h B0h C0h functions (commonly used ones as rows, the rest as groups), and the pad and memory card protocols; the BIOS rows read missing because relift boots PS-EXE files with no BIOS
 
-Status read from: 202 `coverage:` marks.
+Status read from: 215 `coverage:` marks.
 
-415 entries: 198 implemented, 37 partial, 171 missing, 9 n/a.
+415 entries: 211 implemented, 37 partial, 158 missing, 9 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
 | BIOS | 2 | 1 | 1 | 0 | 0 |
-| BIOS A0 functions | 57 | 0 | 0 | 57 | 0 |
-| BIOS B0 functions | 55 | 0 | 0 | 55 | 0 |
+| BIOS A0 functions | 57 | 2 | 0 | 55 | 0 |
+| BIOS B0 functions | 55 | 3 | 0 | 52 | 0 |
 | BIOS C0 functions | 25 | 0 | 0 | 25 | 0 |
 | BIOS syscall functions | 4 | 0 | 0 | 4 | 0 |
 | CDROM | 1 | 1 | 0 | 0 | 0 |
 | CDROM audio | 3 | 3 | 0 | 0 | 0 |
-| CDROM command | 34 | 22 | 3 | 8 | 1 |
+| CDROM command | 34 | 25 | 3 | 5 | 1 |
 | CDROM interrupt | 6 | 6 | 0 | 0 | 0 |
-| CDROM mode | 8 | 3 | 2 | 3 | 0 |
+| CDROM mode | 8 | 5 | 2 | 1 | 0 |
 | CDROM state | 2 | 0 | 2 | 0 | 0 |
-| CDROM test | 5 | 1 | 0 | 4 | 0 |
+| CDROM test | 5 | 4 | 0 | 1 | 0 |
 | COP0 | 18 | 10 | 7 | 0 | 1 |
 | CPU | 6 | 3 | 2 | 1 | 0 |
 | DMA control | 8 | 5 | 1 | 2 | 0 |
