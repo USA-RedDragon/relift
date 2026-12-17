@@ -867,7 +867,7 @@ bool nvn_set_key_get(uint64_t code, char key[65], uint64_t *len);
  * @brief The NVNshaderStage (nvn_shader_stage) of the program at code that SetShaders found with its key
  * (nvn_set_key_note), read again from the bytes after a guest CPU write to the code's pages, as the key is; -1 when
  * SetShaders keyed no program there. A bind takes it without walking the code (an NVN1 walk per stage bit and
- * program at every BindProgram was half of Scarlet's replay thread).
+ * program at every BindProgram took half the replay thread time in one measured workload).
  */
 int nvn_set_key_stage(uint64_t code);
 /** @brief Walks of NVN1 code made so far (the control-flow walk that finds a program's end), for tests. */

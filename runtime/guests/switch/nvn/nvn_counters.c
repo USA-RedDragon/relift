@@ -476,7 +476,7 @@ static bool deferrable(replay *r)
  * records the barrier, for a measurement)
  * before it. The counts are the same (queries end where they ended; the completion adds them in stream order); the
  * timestamp at the bottom of the pipe still comes after the work before it. Saves a GPU drain per counter event
- * (Ocarina's house: 640 a present).
+ * (640 a present in one measured indoor scene).
  */
 static bool counter_no_barrier(void)
 {
@@ -527,8 +527,8 @@ void nvn_counters_report_counts(uint64_t out[NVN_COUNTERS])
  * @brief RELIFT_NVN_OCC_CPU=1: samples-passed counters as Longshot keeps them (its RX_VK_OCC_FIXED): no occlusion
  * queries, no barrier or timestamp per reset and report; a report writes RELIFT_NVN_OCC_VALUE (default 4096,
  * everything visible) and the guest clock at the place the replay reaches it, in stream order, so a conditional
- * render reads it with no wait. Longshot measured the per-draw count flickering Ocarina's sun visibility (30-52 frames
- * per 2,700 in Kokiri) and the fixed value removing most of it. The other counter types stay exact.
+ * render reads it with no wait. Longshot measured flickering sun visibility with the per-draw count (30-52 frames
+ * per 2,700 in one scene) and found that the fixed value removed most of it. The other counter types stay exact.
  */
 static bool occ_cpu(void)
 {
