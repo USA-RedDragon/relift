@@ -152,6 +152,108 @@ fn check_direct_reuse(use_graph: bool, switch_builder: bool) {
     );
 }
 
+fn check_headers(use_graph: bool) {
+    let Some(cc) = relift_build::find_tool("clang") else {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    };
+    let dir = BuildDir(
+        Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("direct headers {}-{use_graph}", std::process::id())),
+    );
+    std::fs::create_dir_all(&dir.0).unwrap();
+    let header = dir.0.join("abi #1$.h");
+    relift_cache::write_if_changed(&header, b"#define ABI 20\n").unwrap();
+    relift_cache::write_if_changed(&dir.0.join("public.h"), b"#include \"abi #1$.h\"\n").unwrap();
+    let compile = |name: &str, text: &str| {
+        let src = dir.0.join(format!("{name}.c"));
+        relift_cache::write_if_changed(&src, text.as_bytes()).unwrap();
+        Compile {
+            src,
+            obj: dir.0.join(format!("{name}.o")),
+            flags: vec![],
+            stage: 0,
+            pool: None,
+        }
+    };
+    let plan = Plan {
+        cc: vec![cc.to_str().unwrap().into()],
+        asm: None,
+        compiles: vec![
+            compile(
+                "main",
+                "#include \"public.h\"\nint main(void) { return ABI; }\n",
+            ),
+            compile("other", "int other(void) { return 0; }\n"),
+        ],
+        output: dir
+            .0
+            .join(format!("program{}", std::env::consts::EXE_SUFFIX)),
+        link_flags: vec![],
+        link_inputs: vec![],
+        pools: vec![],
+        root: None,
+    };
+    let graph = Graph {
+        cc: plan.cc.clone(),
+        compiles: plan.compiles.clone(),
+        links: vec![Link {
+            output: plan.output.clone(),
+            inputs: plan.compiles.iter().map(|c| c.obj.clone()).collect(),
+            flags: vec![],
+        }],
+        pools: vec![],
+    };
+    let check = |case: &str, expected: &[String], abi| {
+        let mut actual = Vec::new();
+        let mut on = |event: Event<'_>| {
+            if let Event::Step { what, .. } = event {
+                actual.push(what.to_owned());
+            }
+        };
+        if use_graph {
+            let dry = graph_steps(&graph, &dir.0, None).unwrap();
+            build_graph(&graph, &dir.0, None, 1, &mut on).unwrap();
+            assert_eq!(dry, actual, "{case}");
+        } else {
+            build_with(&plan, &dir.0, None, 1, &mut on).unwrap();
+        }
+        let result = relift_proc::command(&plan.output).status().unwrap().code();
+        assert_eq!((actual.as_slice(), result), (expected, Some(abi)), "{case}");
+    };
+    let main = format!("cc {}", plan.compiles[0].src.display());
+    let other = format!("cc {}", plan.compiles[1].src.display());
+    let link = format!("link {}", plan.output.display());
+    check("cold", &[main.clone(), other, link.clone()], 20);
+    check("warm", &[], 20);
+    relift_cache::write_if_changed(&header, b"#define ABI 21\n").unwrap();
+    let rebuild = |case| {
+        check(case, &[main.clone(), link.clone()], 21);
+        check(case, &[], 21);
+    };
+    rebuild("edited transitive header");
+    let dep = dir.0.join("main.o.d");
+    std::fs::remove_file(&dep).unwrap();
+    rebuild("missing depfile");
+    relift_cache::write_if_changed(&dep, b"garbage\n").unwrap();
+    rebuild("malformed depfile");
+    // Keep the actual escaped source name but omit all the headers.
+    let deps = std::fs::read_to_string(&dep).unwrap();
+    let (prefix, _) = deps.split_once("main.c").unwrap();
+    relift_cache::write_if_changed(&dep, format!("{prefix}main.c\n").as_bytes()).unwrap();
+    rebuild("valid but truncated depfile");
+}
+
+#[test]
+fn direct_plan_tracks_headers() {
+    check_headers(false);
+}
+
+#[test]
+fn direct_graph_tracks_headers() {
+    check_headers(true);
+}
+
 #[test]
 fn direct_plan_tracks_compile_and_link_commands() {
     check_direct_reuse(false, false);
