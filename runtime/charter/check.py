@@ -12,6 +12,9 @@ must build for any guest (other consoles, PowerPC, MIPS, x86, big-endian,
   DENYLIST, except the (file, rule) pairs in allow.txt, each with a reason.
 - every_allowance_is_used: each allow.txt entry still matches, so the list
   only shrinks.
+- guests_use_core_audio_pacing: player loops must use relift/pacing.h instead
+  of observing the output queue directly. The one non-waiting device-sink
+  admission check is pinned to its write-or-drop form.
 
 Each absence rule has a presence control, so an empty walk or a broken
 pattern cannot pass: the walk must find the core's sources, headers and
@@ -31,7 +34,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 RUNTIME = os.path.dirname(HERE)
 CORE = os.path.join(RUNTIME, "core")
-ABOVE = [os.path.join(RUNTIME, "cpus"), os.path.join(RUNTIME, "guests")]
+GUESTS = os.path.join(RUNTIME, "guests")
+ABOVE = [os.path.join(RUNTIME, "cpus"), GUESTS]
 CONTROLS = [os.path.join(RUNTIME, "guests", "switch"), os.path.join(RUNTIME, "cpus", "arm64"),
             os.path.join(RUNTIME, "cpus", "mips")]
 ALLOW = os.path.join(HERE, "allow.txt")
@@ -138,6 +142,41 @@ def hits(rel, text, rules):
     return out
 
 
+# Match the raw observation even when a caller takes its address or wraps it
+# in a local helper. Do not match mentions in comments or string literals.
+AUDIO_QUEUE_USE = re.compile(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|'
+                             r'(?P<query>\brl_audio_queued\b)', re.S)
+AUDIO_DROP_SINK = "guests/switch/audren_dsp.c"
+AUDIO_DROP_ADMISSION = """if (rl_audio_queued(ar->host) < AR_QUEUE_MAX_FRAMES)
+        rl_audio_write(ar->host, pcm, n);
+    else
+        rl_audio_count_drop(ar->host, n);"""
+
+
+def audio_queue_uses(text):
+    return [m for m in AUDIO_QUEUE_USE.finditer(text) if m.group("query")]
+
+
+def private_audio_pacing(rel, text):
+    uses = audio_queue_uses(text)
+    if rel == AUDIO_DROP_SINK:
+        # Device admission is not player pacing: it drops excess PCM instead
+        # of blocking. Permit exactly this existing observation, not a second
+        # call or a change to a waiting loop.
+        start = text.find("static void sink_device(")
+        end = text.find("\n}", start)
+        admission = text.find(AUDIO_DROP_ADMISSION, start, end) if 0 <= start < end else -1
+        if len(uses) == 1 and admission >= 0 and uses[0].start() == admission + len("if ("):
+            return []
+        if not uses:
+            return [f"{rel}: stale device-sink audio queue admission exception; remove it"]
+    problems = []
+    for use in uses:
+        line = text.count("\n", 0, use.start()) + 1
+        problems.append(f"{rel}:{line}: private audio queue observation; player pacing must use relift/pacing.h")
+    return problems
+
+
 def main():
     failures = {}
     checks = []
@@ -206,6 +245,20 @@ def main():
 
     stale = [f"allow.txt: `{p} {r}` matches nothing any more; remove it" for (p, r) in allow if (p, r) not in used]
     check("every_allowance_is_used", stale)
+
+    guest_sources = [rel for rel in walk(GUESTS) if rel.endswith((".c", ".h"))]
+    pacing_problems = [problem for rel in guest_sources for problem in private_audio_pacing(rel, read(rel))]
+    if AUDIO_DROP_SINK not in guest_sources:
+        pacing_problems.append(f"presence control: did not walk the known device sink {AUDIO_DROP_SINK}")
+    sample = "guests/example/run/player.c"
+    if len(private_audio_pacing(sample, "while (rl_audio_queued(out) > 900) rl_sleep_ns(1000000);")) != 1:
+        pacing_problems.append("negative control: private player throttle was not rejected")
+    if len(private_audio_pacing(sample, "#define backlog rl_audio_queued")) != 1:
+        pacing_problems.append("negative control: local audio queue alias was not rejected")
+    if private_audio_pacing(sample, '/* use the pacing API, not rl_audio_queued */\n'
+                                    'rl_pacing_audio_wait(quit, out, rate);'):
+        pacing_problems.append("positive control: a shared pacing caller was rejected")
+    check("guests_use_core_audio_pacing", pacing_problems)
 
     for name in checks:
         print(f"{'FAIL' if name in failures else 'ok  '} {name}")
