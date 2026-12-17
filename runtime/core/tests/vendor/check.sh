@@ -46,3 +46,9 @@ for t in backbuffer_uses_rgba_slot_for_bgra_swapchain motion_is_in_output_pixels
     without_a_frame_before_its_ui_hands_no_hudless; do
     "$build/core_tests" "framegen_dlss_$t"
 done
+# A real presenter must send a seed and a midpoint through the DLSS provider.
+rm "$dir/libxess.so" "$dir/libfsr4.so" "$dir/libfsr4fg.so"
+: > "$dir/log"
+: > "$dir/frames"
+"$build/core_tests" framegen_presenter_blits_rgba_slots_to_a_bgra_swapchain
+[ "$(cat "$dir/log")" = 'GCSMD' ]

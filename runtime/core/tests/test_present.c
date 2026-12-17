@@ -228,15 +228,18 @@ static uint8_t *capture(rl_present *p, uint32_t *w, uint32_t *h)
     return rl_present_capture(p, 5000, w, h);
 }
 
-/** @brief Plays a guest GPU layer: copies a w by h RGBA8 picture into the slot's image and waits for the GPU. */
-static bool fill_slot(const rl_present_slot *s, const uint8_t *rgba, uint32_t w, uint32_t h)
+/** @brief Upload a guest slot or read back the vendor's sampled colour image after the presenter has stopped. */
+static bool transfer_picture(rlvk_handle image, const uint8_t *src, uint8_t *dst, uint32_t w, uint32_t h)
 {
     const rlvk_dev *d = rl_vkdev();
     rlvk_buf stage = { 0 };
-    if (!d || !rl_vkdev_buf_make(d, &stage, (rlvk_size)w * h * 4, RLVK_BUFFER_USAGE_TRANSFER_SRC_BIT, true, false))
+    uint32_t usage = src ? RLVK_BUFFER_USAGE_TRANSFER_SRC_BIT : RLVK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    if (!d || !rl_vkdev_buf_make(d, &stage, (rlvk_size)w * h * 4, usage, true, false))
         return false;
-    memcpy(stage.map, rgba, (size_t)w * h * 4);
-    rl_vkdev_buf_flush(d, &stage);
+    if (src) {
+        memcpy(stage.map, src, (size_t)w * h * 4);
+        rl_vkdev_buf_flush(d, &stage);
+    }
     rlvk_handle pool = 0, cmd = 0, fence = 0;
     rlvk_command_pool_create_info pi = { .sType = RLVK_ST_COMMAND_POOL_CREATE_INFO, .queueFamilyIndex = d->family };
     d->vkCreateCommandPool(d->device, &pi, NULL, &pool);
@@ -248,26 +251,32 @@ static bool fill_slot(const rl_present_slot *s, const uint8_t *rgba, uint32_t w,
     d->vkCreateFence(d->device, &fi, NULL, &fence);
     rlvk_command_buffer_begin_info bi = { .sType = RLVK_ST_COMMAND_BUFFER_BEGIN_INFO };
     d->vkBeginCommandBuffer(cmd, &bi);
+    enum { sampled = 5 /* VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL */ };
     rlvk_image_memory_barrier b = {
         .sType = RLVK_ST_IMAGE_MEMORY_BARRIER,
-        .dstAccessMask = RLVK_ACCESS_TRANSFER_WRITE_BIT,
-        .oldLayout = RLVK_IMAGE_LAYOUT_UNDEFINED,
-        .newLayout = RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+        .srcAccessMask = src ? 0 : RLVK_ACCESS_TRANSFER_WRITE_BIT,
+        .dstAccessMask = src ? RLVK_ACCESS_TRANSFER_WRITE_BIT : RLVK_ACCESS_TRANSFER_READ_BIT,
+        .oldLayout = src ? RLVK_IMAGE_LAYOUT_UNDEFINED : sampled,
+        .newLayout = src ? RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL : RLVK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
         .srcQueueFamilyIndex = RLVK_QUEUE_FAMILY_IGNORED,
         .dstQueueFamilyIndex = RLVK_QUEUE_FAMILY_IGNORED,
-        .image = s->image,
+        .image = image,
         .subresourceRange = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 },
     };
-    d->vkCmdPipelineBarrier(cmd, RLVK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, RLVK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0,
+    d->vkCmdPipelineBarrier(cmd, RLVK_PIPELINE_STAGE_TRANSFER_BIT, RLVK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0,
                             NULL, 1, &b);
     rlvk_buffer_image_copy c = { .imageSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, .imageExtent = { w, h, 1 } };
-    d->vkCmdCopyBufferToImage(cmd, stage.buffer, s->image, RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
-    b.srcAccessMask = RLVK_ACCESS_TRANSFER_WRITE_BIT;
-    b.dstAccessMask = RLVK_ACCESS_TRANSFER_READ_BIT;
-    b.oldLayout = RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    b.newLayout = RLVK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-    d->vkCmdPipelineBarrier(cmd, RLVK_PIPELINE_STAGE_TRANSFER_BIT, RLVK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL,
-                            1, &b);
+    if (!src) {
+        d->vkCmdCopyImageToBuffer(cmd, image, b.newLayout, stage.buffer, 1, &c);
+    } else {
+        d->vkCmdCopyBufferToImage(cmd, stage.buffer, image, b.newLayout, 1, &c);
+        b.srcAccessMask = RLVK_ACCESS_TRANSFER_WRITE_BIT;
+        b.dstAccessMask = RLVK_ACCESS_TRANSFER_READ_BIT;
+        b.oldLayout = RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        b.newLayout = RLVK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        d->vkCmdPipelineBarrier(cmd, RLVK_PIPELINE_STAGE_TRANSFER_BIT, RLVK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL,
+                                1, &b);
+    }
     d->vkEndCommandBuffer(cmd);
     rlvk_submit_info si = { .sType = RLVK_ST_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cmd };
     rl_vkdev_guest_queue_lock();
@@ -276,8 +285,17 @@ static bool fill_slot(const rl_present_slot *s, const uint8_t *rgba, uint32_t w,
     ok = ok && d->vkWaitForFences(d->device, 1, &fence, 1, ~(uint64_t)0) == RLVK_SUCCESS;
     d->vkDestroyFence(d->device, fence, NULL);
     d->vkDestroyCommandPool(d->device, pool, NULL);
+    if (ok && dst) {
+        rl_vkdev_buf_invalidate(d, &stage);
+        memcpy(dst, stage.map, (size_t)w * h * 4);
+    }
     rl_vkdev_buf_free(d, &stage);
     return ok;
+}
+
+static bool fill_slot(const rl_present_slot *s, const uint8_t *rgba, uint32_t w, uint32_t h)
+{
+    return transfer_picture(s->image, rgba, NULL, w, h);
 }
 
 /** @brief Shows a w by h RGB picture through a slot, as a GPU guest layer would, and captures the window. */
@@ -1110,12 +1128,95 @@ static void framegen_run(uint64_t gap)
 
 TEST(framegen_presenter_shows_a_made_frame_between_two_game_frames) { framegen_run(16000000); }
 
+/** @brief Three real slots: the first pair seeds DLSS, the second must record a midpoint. */
+static int dlss_bgra_body(void *arg)
+{
+    int *failures = arg;
+    enum { W = 128, H = 64 };
+    const rl_window_backend *b = rl_window_backend_current();
+    rl_window *win = b && b->open ? b->open("DLSS slots", W, H) : NULL;
+    rl_present *p = win ? rl_window_presenter(win) : NULL;
+    EXPECT(p != NULL);
+    if (!p) {
+        if (win)
+            b->close(win);
+        return 0;
+    }
+    rl_present_test_clock(fg_clock);
+    __atomic_store_n(&g_fg_now, rl_clock_ns(), __ATOMIC_RELEASE);
+    uint8_t pixels[W * H * 4], got[W * H * 4];
+    for (unsigned i = 0; i < 3; i++) {
+        stripes(pixels, W, H, i * 4);
+        EXPECT(pan_field(W, H, 4.0f));
+        rl_present_slot s;
+        bool acquired = rl_present_slot_begin(p, W, H, &s);
+        EXPECT(acquired);
+        if (!acquired)
+            break;
+        EXPECT(s.format == RLVK_FORMAT_R8G8B8A8_UNORM);
+        bool filled = fill_slot(&s, pixels, W, H);
+        EXPECT(filled);
+        if (!filled) {
+            rl_present_slot_abort(p, &s);
+            break;
+        }
+        __atomic_add_fetch(&g_fg_now, 16000000, __ATOMIC_ACQ_REL);
+        rl_present_slot_end(p, &s, W, H);
+        /* Don't let the mailbox replace a frame. Closing joins the worker after the last pair. */
+        wait_for_draws(p, i + 1);
+    }
+    b->close(win);
+    rl_present_test_clock(NULL);
+    /* Seed draws only the original. The next pair draws the midpoint then the third original through BGRA. */
+    uint32_t w = 0, h = 0;
+    uint8_t *shown = pc_draw(4, &w, &h);
+    EXPECT(shown && w == W && h == H && !memcmp(shown, pixels, sizeof pixels));
+    free(shown);
+    /* The fake saves its arguments. The vendor images live until rl_fg_reset, after the presenter joins. */
+    rl_fg_vendor_frame frames[3];
+    FILE *file = fopen(getenv("RELIFT_TEST_FG_FRAMES"), "rb");
+    size_t n = file ? fread(frames, sizeof frames[0], 3, file) : 0;
+    if (file)
+        fclose(file);
+    EXPECT(n == 2);
+    if (n == 2) {
+        const rl_fg_vendor_frame *last = &frames[1];
+        EXPECT(frames[0].reset && !last->reset && last->id == frames[0].id + 1);
+        EXPECT(frames[0].color_format == RLVK_FORMAT_R8G8B8A8_UNORM && last->color_format == frames[0].color_format);
+        EXPECT(last->width == W && last->height == H && last->color && last->real_depth && last->motion_uv);
+        if (last->color && last->width == W && last->height == H) {
+            bool read = transfer_picture(last->color, NULL, got, W, H);
+            EXPECT(read && !memcmp(got, pixels, sizeof pixels));
+            if (read)
+                printf("    DLSS seed + midpoint: colour format %d, first RGBA %u %u %u %u, %zu bytes compared\n",
+                       last->color_format, got[0], got[1], got[2], got[3], sizeof pixels);
+        }
+    }
+    pc_clean();
+    return 0;
+}
+
 TEST(framegen_presenter_blits_rgba_slots_to_a_bgra_swapchain)
 {
-    /* Keep both draws on the original slots, not an interpolated image. */
+    if (!getenv("RELIFT_TEST_VENDOR_LOG") || !getenv("RELIFT_TEST_FG_FRAMES"))
+        return;
+    unsetenv(RL_WINDOW_ENV);
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    CHECK(rl_settings_set("present.capture", pc_folder()) == RL_SETTING_OK);
+    CHECK(rl_settings_set("picture.upscaler", "off") == RL_SETTING_OK);
+    CHECK(rl_settings_set("video.frame_generation", "2x") == RL_SETTING_OK);
+    CHECK(rl_settings_set("video.frame_generation_method", "dlssg") == RL_SETTING_OK);
+    rl_window_set_backend(rl_offscreen_backend());
     rl_offscreen_test_bgra(true);
-    framegen_run((uint64_t)RL_FG_HITCH_NS + 50000000);
+    int failures = 0;
+    int rc = rl_window_main(dlss_bgra_body, &failures);
     rl_offscreen_test_bgra(false);
+    rl_window_set_backend(NULL);
+    rl_fg_reset();
+    rl_settings_reset();
+    CHECK_EQ(rc, 0);
+    CHECK_EQ(failures, 0);
 }
 
 TEST(framegen_presenter_makes_no_frame_across_a_hitch) { framegen_run((uint64_t)RL_FG_HITCH_NS + 50000000); }
