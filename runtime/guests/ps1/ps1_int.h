@@ -52,7 +52,8 @@ typedef struct ps1_gpu {
 } ps1_gpu;
 
 /** @brief The drive's timed actions (ps1_cdrom.due). */
-enum { CD_ACK, CD_SECOND, CD_SEEKED, CD_SECTOR, RL_PS1_CD_ACTIONS };
+/* Spin-up precedes an acknowledge due at the same cycle. */
+enum { CD_SPUN_UP, CD_ACK, CD_SECOND, CD_SEEKED, CD_SECTOR, RL_PS1_CD_ACTIONS };
 /** @brief Responses the controller can hold waiting for their interrupt. */
 #define RL_PS1_CD_QUEUE 8
 

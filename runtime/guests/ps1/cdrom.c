@@ -62,6 +62,8 @@ enum {
     INIT_CYCLES = 476300,
     /** @brief ReadTOC's second response: psx-spx says "about 1 second". inferred: one second of the system clock. */
     TOC_CYCLES = 33868800,
+    /** @brief Mednafen cdc.cpp: disc startup takes one second of the system clock. */
+    SPIN_UP_CYCLES = 33868800,
     /** @brief A sector at single speed: psx-spx gives the exact rate, SystemClock * 930h / 4 / 44100. */
     SECTOR_CYCLES = 451584,
     /** @brief Sectors skipped per sector period by Forward/Backward: Mednafen psx/cdc.cpp:1107-1118 (CurSector += 12, with a FIXME that the real speed is unknown); psx-spx gives none. */
@@ -170,7 +172,10 @@ static void stop_reading(rl_ps1 *m)
     m->cd.due[CD_SEEKED] = UINT64_MAX;
 }
 
-static bool has_disc(const rl_ps1 *m) { return m->cd.disc != NULL && !m->cd.shell_open; }
+static bool has_disc(const rl_ps1 *m)
+{
+    return m->cd.disc != NULL && !m->cd.shell_open && m->cd.due[CD_SPUN_UP] == UINT64_MAX;
+}
 
 /** @brief Starts the seek of a read (or of SeekL/SeekP when plain): the seek bit until it ends. */
 static void start_seek(rl_ps1 *m, bool plain, uint8_t after)
@@ -748,6 +753,9 @@ static void act(rl_ps1 *m, uint32_t kind)
     uint64_t t = c->due[kind];
     c->due[kind] = UINT64_MAX;
     switch (kind) {
+    case CD_SPUN_UP:
+        c->stat |= STAT_MOTOR;
+        break;
     case CD_ACK:
         command(m);
         break;
@@ -908,6 +916,7 @@ void rl_ps1_cd_open_shell(rl_ps1 *m)
     c->shell_open = true;
     c->disc = NULL;
     c->scex = 0;
+    c->due[CD_SPUN_UP] = UINT64_MAX;
     c->due[CD_SECOND] = UINT64_MAX;
     c->second = 0;
     c->nqueue = 0;
@@ -934,7 +943,7 @@ void rl_ps1_cd_close_shell(rl_ps1 *m, rl_ps1_disc *disc)
     c->shell_open = false;
     c->stat |= STAT_SHELL;
     if (disc)
-        c->stat |= STAT_MOTOR;
+        at(m, CD_SPUN_UP, now(m) + SPIN_UP_CYCLES);
 }
 
 void rl_ps1_set_disc(rl_ps1 *m, rl_ps1_disc *disc)
