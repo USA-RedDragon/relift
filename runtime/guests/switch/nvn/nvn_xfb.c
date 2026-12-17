@@ -557,10 +557,12 @@ static int memory_prepare(replay *r, const nvn_module *last, uint32_t mode, uint
     if (!nvn_xfb_primitives(mode, count, &prims))
         return nvn_vk_stop(r, "program %s captures transform feedback from draw primitive %u, which the memory path "
                               "does not take", last->key, mode);
+    /* Compute geometry completes the stash, dispatch and pack sequence once per instance. */
+    uint32_t instances = last->gs_row_words ? 1 : st->inst_count;
     uint64_t slots = (uint64_t)prims * last->xfb_slots;
-    if (slots > UINT32_MAX || (slots && st->inst_count > SIZE_MAX / last->xfb_record / slots))
+    if (slots > UINT32_MAX || (slots && instances > SIZE_MAX / last->xfb_record / slots))
         return nvn_vk_stop(r, "transform feedback record size overflow for %s", last->key);
-    uint64_t bytes = slots * last->xfb_record * st->inst_count;
+    uint64_t bytes = slots * last->xfb_record * instances;
     if (!bytes)
         return RL_OK;
     int rc = settle(r);
@@ -570,7 +572,7 @@ static int memory_prepare(replay *r, const nvn_module *last, uint32_t mode, uint
         return nvn_vk_stop(r, "cannot make %llu bytes of transform feedback records", (unsigned long long)bytes);
     x->mem = last;
     x->slots = (uint32_t)slots;
-    x->instances = st->inst_count;
+    x->instances = instances;
     return RL_OK;
 }
 

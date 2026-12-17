@@ -220,13 +220,26 @@ TEST(nvn_xfb_resume_keeps_only_complete_lines_like_native_feedback)
         CHECK_EQ(memcmp(t_mem() + f.at, t_mem() + f.at + 128, 128), 0);
 }
 
-TEST(nvn_xfb_draw_streams_each_instances_strip_in_order)
+static PFN_vkCmdDispatch dispatch;
+static uint32_t dispatches;
+
+static void watch_dispatch(VkCommandBuffer cb, uint32_t x, uint32_t y, uint32_t z)
+{
+    dispatches++;
+    dispatch(cb, x, y, z);
+}
+
+static void check_instances(bool compute)
 {
     capture f = { 0 };
     setup(&f);
     if (!f.r.st)
         return;
 
+    if (compute)
+        rl_st32(t_mem(), f.st.code[2] + 12, 3);
+    dispatches = 0;
+    dispatch = (PFN_vkCmdDispatch)g.fns.f[VKG_vkCmdDispatch];
     nsets = bound = retired = 0;
     overflow = early_reset = false;
     allocate_sets = (PFN_vkAllocateDescriptorSets)g.fns.f[VKG_vkAllocateDescriptorSets];
@@ -249,13 +262,18 @@ TEST(nvn_xfb_draw_streams_each_instances_strip_in_order)
     end.x[1] += 32;
     draw.x[4] += 2;
     CHECK_EQ(nvn_draw_cmd(&f.r, &begin), RL_OK);
-    CHECK_EQ(nvn_draw_cmd(&f.r, &draw), RL_OK);
+    /* Count only the second draw: the first may also dispatch a render-target upload. */
+    g.fns.f[VKG_vkCmdDispatch] = (void (*)(void))watch_dispatch;
+    int rc = nvn_draw_cmd(&f.r, &draw);
+    g.fns.f[VKG_vkCmdDispatch] = (void (*)(void))dispatch;
+    CHECK_EQ(rc, RL_OK);
     CHECK_EQ(nvn_draw_cmd(&f.r, &end), RL_OK);
     finish(&f);
     g.fns.f[VKG_vkAllocateDescriptorSets] = (void (*)(void))allocate_sets;
     g.fns.f[VKG_vkCmdBindDescriptorSets] = (void (*)(void))bind_sets;
     g.fns.f[VKG_vkResetDescriptorPool] = (void (*)(void))reset_pool;
 
+    CHECK_EQ(dispatches, compute ? 2u : 0u);
     CHECK(!overflow);
     CHECK(!early_reset);
     CHECK(bound >= 2);
@@ -268,3 +286,6 @@ TEST(nvn_xfb_draw_streams_each_instances_strip_in_order)
         CHECK_EQ(rl_ld32(t_mem(), f.at + 256 + 4 * i), want[i] + 200);
     }
 }
+
+TEST(nvn_xfb_draw_streams_each_instances_strip_in_order) { check_instances(false); }
+TEST(nvn_xfb_compute_geometry_streams_each_instances_strip_in_order) { check_instances(true); }
