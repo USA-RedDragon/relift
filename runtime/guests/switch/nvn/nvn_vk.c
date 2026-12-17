@@ -16099,34 +16099,33 @@ static bool par_recordable(const nvn_cmd *e)
     }
 }
 
-/**
- * @brief At the start of a range at command pos of run u: hands the range to the worker and joins it; true when it
- * was joined (its commands are then skipped), false to replay it in place.
- */
-static bool par_try(vk_run *u, uint32_t pos)
+typedef enum { PAR_REFUSED, PAR_ACCEPTED, PAR_FATAL } par_result;
+
+/** Only a refusal before the counter join permits serial replay. */
+static par_result par_try(vk_run *u, uint32_t pos)
 {
     if (!par_on() || !u->items || pos >= u->nitems || nvn_trace_active || nvn_trace_watching || nvn_texset_syncing() ||
         NVN_ATTR_ON())
-        return false;
+        return PAR_REFUSED;
     uint32_t end = pos, draws = 0;
     while (end < u->nitems && !range_ender(u->items[end].e->op)) {
         if (!par_recordable(u->items[end].e))
-            return false;
+            return PAR_REFUSED;
         draws += kind_of(u->items[end].e->op) == KIND_DRAW;
         end++;
     }
     if (draws < par.min_draws || end == pos)
-        return false;
+        return PAR_REFUSED;
     /* Resolve feature gates on the owner, before beginning a batch or posting any
      * prefix. Motion includes object capture, which always needs rl_motion_wanted. */
     if (rl_gpumem_on() || nvn_diff_on() || nvn_mirror_check_on() || nvn_gpucount_on() || nvn_pool_use_on() || nvn_rd_stats_flag > 0 || kind_on() || nvn_draw_owner_stats() || u->r.st->xfb.on || nvn_draw_tracing() || nvn_label_on() || nvn_flash_on() || nvn_gpuprof_on() ||
         nvn_crumb_active() || nvn_scene_asked() || nvn_motion_active())
-        return false;
+        return PAR_REFUSED;
     /* the batch the range records into is begun now, as the range's first recording command would begin it */
     if (!g_recording && !nvn_vk_begin(&u->r))
-        return false;
+        return PAR_REFUSED;
     if (!nvn_rec_seg_ready())
-        return false;
+        return PAR_REFUSED;
     if (!par.started && !par.failed_start) {
         par.rc = nvn_vk_rctx_new();
         par.cc = nvn_counters_ctx_new();
@@ -16139,9 +16138,9 @@ static bool par_try(vk_run *u, uint32_t pos)
     }
     /* The ring holds a pointer, not a copy. Replay in place until the recorder has finished reading it. */
     if (!par.started || !nvn_rec_seg_done(par.seg))
-        return false;
+        return PAR_REFUSED;
     if (!nvn_counters_ctx_start(par.cc) || !nvn_gfx_range_copy(&par.wst, u->r.st))
-        return false;
+        return PAR_REFUSED;
     /* the worker's guest context, on a stack of its own; without one (no NVN hook started) it runs no guest code */
     bool stack = nvn_par_ctx_init(&par.wctx, u->r.c, 0);
     if (!stack)
@@ -16190,33 +16189,35 @@ static bool par_try(vk_run *u, uint32_t pos)
             }
         }
         par_why(why ? why : nvn_counters_ctx_failed(par.cc) ? "counters" : "the range's commands");
-        return false;
+        return PAR_REFUSED;
     }
     if (!nvn_vk_rctx_arena_fits(par.rc)) {
         par_why("the upload window does not fit the arena");
-        return false;
+        return PAR_REFUSED;
     }
     if (par.rc->binds_pool && par.rc->pool_binding.binding.generation != nvn_pool_generation()) {
         par_why("pool generation changed before join");
-        return false;
+        return PAR_REFUSED;
+    }
+    /* A virgin slot must be usable before any counters are published. */
+    if (par.rc->binds_pool && !nvn_pools_set(par.rc->pool_binding.binding.slot)) {
+        par_why("pool descriptor initialization");
+        return PAR_REFUSED;
     }
     if (!nvn_counters_ctx_join(par.cc, par.seg, &par.wst, u->r.st)) {
         par_why("the counters' join");
-        return false;
+        return PAR_REFUSED;
     }
     int64_t j0 = now_ns();
     /* from here the range's effects are in the batch: a refusal would leave it half joined */
     nvn_vk_rctx_join_marks(par.rc);
-    if ((par.rc->binds_pool && !nvn_pools_set(par.rc->pool_binding.binding.slot)) ||
-        !nvn_vk_rctx_join_arena(par.rc, par.seg) || !nvn_texset_log_join(&u->r, par.log) || !nvn_rec_seg_join(par.seg) ||
-        !nvn_gfx_range_adopt(u->r.st, &par.wst)
+    if (!nvn_vk_rctx_join_arena(par.rc, par.seg) || !nvn_texset_log_join(&u->r, par.log) || !nvn_rec_seg_join(par.seg) ||
+        !nvn_gfx_range_adopt(u->r.st, &par.wst))
+        return PAR_FATAL;
 #ifdef RL_CHECKS
-        || fail_published_join
+    if (fail_published_join)
+        return PAR_FATAL;
 #endif
-    ) {
-        nvn_vk_stop(&u->r, "a replay range prepared on another thread could not be joined after its counters were");
-        return false;
-    }
     nvn_vk_rctx_adopt(par.rc);
     int64_t j1 = now_ns();
     uint32_t bk = draws < 2 ? 0 : draws < 4 ? 1 : draws < 8 ? 2 : draws < 16 ? 3 : draws < 32 ? 4 : 5;
@@ -16231,7 +16232,7 @@ static bool par_try(vk_run *u, uint32_t pos)
     par.draws_joined += draws;
     par.skip_user = u;
     par.skip_to = end;
-    return true;
+    return PAR_ACCEPTED;
 }
 
 /** @brief Every 300 presents: ranges handed to the worker, joined, and why the others were not. */
@@ -16288,8 +16289,13 @@ static int sched_exec(void *user, const nvn_cmd *e, const nvn_cmdset *s)
             return RL_OK;
         par.skip_user = NULL;
     }
-    if (starting && rng.in && u->items && pos < u->nitems && u->items[pos].e == e && par_try(u, pos))
-        return RL_OK;
+    if (starting && rng.in && u->items && pos < u->nitems && u->items[pos].e == e) {
+        switch (par_try(u, pos)) {
+        case PAR_ACCEPTED: return RL_OK;
+        case PAR_FATAL: return nvn_vk_stop(&u->r, "a replay range could not be joined after its counters were published");
+        case PAR_REFUSED: break;
+        }
+    }
     uint64_t f0 = g.flushes;
 #ifdef RL_CHECKS
     if (fail_published_join && u->r.c->pend.kind)
