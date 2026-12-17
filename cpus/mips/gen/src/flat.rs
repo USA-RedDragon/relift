@@ -10,6 +10,7 @@
 //! calls and their order do not change, so the lifted IR is the same.
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 
 use relift_sail::ir::{self, Ex, Stmt};
 use relift_sail::stage::{self, Line, Template};
@@ -50,9 +51,9 @@ fn binding(s: &Stmt) -> Option<(usize, u32, Ex)> {
 }
 
 /// `t`'s lines with their bindings in arrays when it has more than
-/// [`LIMIT`] of them, as text; else its text as it is.
-#[must_use]
-pub fn flatten(t: &Template) -> String {
+/// [`LIMIT`] of them; else its text as it is. The R3000A COP2 tape also
+/// splits into bounded codegen functions.
+pub fn flatten(t: &Template, shard_cop2: bool) -> Result<String, &'static str> {
     let mut kind_of: HashMap<(char, u32), usize> = HashMap::new();
     let mut max = [0u32; 4];
     let mut count = 0usize;
@@ -67,7 +68,7 @@ pub fn flatten(t: &Template) -> String {
         }
     }
     if count <= LIMIT {
-        return t.code.clone();
+        return Ok(t.code.clone());
     }
     let slot = |w: &str| -> Option<Ex> {
         let c = w.chars().next()?;
@@ -117,5 +118,44 @@ pub fn flatten(t: &Template) -> String {
             opened = true;
         }
     }
-    stage::render(&out)
+    if shard_cop2 {
+        return split_cop2(&out);
+    }
+    Ok(stage::render(&out))
+}
+
+/// Give LLVM bounded bodies without changing slot or builder-call order.
+fn split_cop2(lines: &[Line]) -> Result<String, &'static str> {
+    const SHARD_STMTS: usize = 512;
+    let first = lines
+        .iter()
+        .position(|l| matches!(l, Line::Stmt(_)))
+        .ok_or("COP2 has no statements")?;
+    let [body @ .., Line::Raw(ok), Line::Raw(close)] = &lines[first..] else {
+        return Err("unexpected COP2 epilogue");
+    };
+    if ok != "Ok(())" || close != "}" || body.iter().any(|l| !matches!(l, Line::Stmt(_))) {
+        return Err("cannot shard a COP2 template with more than one statement sequence");
+    }
+    let mut code = stage::render(&lines[..first]);
+    let shards = body.chunks(SHARD_STMTS);
+    for i in 0..shards.len() {
+        let _ = writeln!(
+            code,
+            "cop2_part_{i:02}::emit(b, st, w, pc, &mut v, &mut su, &mut si, &mut sb)?;"
+        );
+    }
+    code.push_str("Ok(())\n}\n");
+    for (i, statements) in shards.enumerate() {
+        let _ = writeln!(
+            code,
+            "\nmod cop2_part_{i:02} {{\nuse super::*;\n\n#[inline(never)]\n\
+             pub(super) fn emit(b: &mut Builder, st: &mut St, w: u128, pc: u128, \
+             v: &mut [relift_ir::Value], su: &mut [u128], si: &mut [i128], sb: &mut [bool]) -> Result<(), LiftError> {{\n\
+             const ENC: Encoding = Encoding::Cop2;"
+        );
+        code.push_str(&stage::render(statements));
+        code.push_str("Ok(())\n}\n}\n");
+    }
+    Ok(code)
 }

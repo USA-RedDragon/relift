@@ -106,6 +106,13 @@ profile or generator names a function, so their output is unchanged.
 `cop2.rs` is 0.93 MB and `cop1.rs` 0.10 MB; a clean dev build of the
 crate went from 30 s to 8 s.
 
+The R3000A GTE's `Cop2` template still expands to one large sequence. After
+flattening its bindings into slot arrays, the generator emits that sequence
+in modules of up to 512 statements with non-inlined entry points. The wrapper
+calls them in order with the same arrays, builder and lift state. This bounds
+LLVM's per-function work without changing the generated IR or splitting the
+guest instruction.
+
 ## Regenerate
 
 From the repository root:
