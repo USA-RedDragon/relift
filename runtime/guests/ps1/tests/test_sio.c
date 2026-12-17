@@ -8,10 +8,18 @@
  */
 #include "runner.h"
 
+#include "cards.h"
 #include "ps1.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(_WIN32)
+#include <process.h>
+#define getpid _getpid
+#else
+#include <unistd.h>
+#endif
 
 #define DATA 0x1F801040u
 #define STAT 0x1F801044u
@@ -253,4 +261,64 @@ TEST(sio_card_format)
     CHECK_EQ(card[16 * 128], 0xFFu);
     CHECK_EQ(card[63 * 128 + 0x7F], 0x0Eu);
     free(card);
+}
+
+static void write_sector(rl_ps1 *m, unsigned port, uint8_t value)
+{
+    uint8_t send[138] = {0x81, 'W', 0, 0, 0, 0x3F};
+    memset(send + 6, value, 128);
+    send[134] = 0x3F;
+    uint8_t got[138];
+    bool acks[138];
+    select_port(m, port);
+    card_cmd(m, send, got, acks, 138);
+    CHECK_EQ(got[137], 0x47u);
+    rl_ps1_write(m, CTRL, 2, 0);
+}
+
+static void read_sector(rl_ps1 *m, unsigned port, uint8_t value)
+{
+    uint8_t send[140] = {0x81, 'R', 0, 0, 0, 0x3F}, got[140];
+    bool acks[140];
+    select_port(m, port);
+    card_cmd(m, send, got, acks, 140);
+    CHECK_EQ(got[139], 0x47u);
+    for (size_t i = 10; i < 138; i++)
+        CHECK_EQ(got[i], value);
+    rl_ps1_write(m, CTRL, 2, 0);
+}
+
+TEST(sio_persistent_cards_keep_both_slots_separate_and_do_not_write_clean_images)
+{
+    const char *dir = getenv("TMPDIR");
+    char paths[2][512];
+    for (unsigned i = 0; i < 2; i++) {
+        snprintf(paths[i], sizeof paths[i], "%s/relift-ps1-card-%ld-%u.mcr", dir && *dir ? dir : ".", (long)getpid(), i);
+        remove(paths[i]);
+    }
+    rl_ps1 *m = machine();
+    CHECK(m != NULL);
+    rl_ps1_cards *cards = rl_ps1_cards_open(m, paths[0], paths[1]);
+    CHECK(cards != NULL);
+    CHECK(rl_ps1_cards_flush(cards));
+    CHECK(fopen(paths[0], "rb") == NULL);
+    CHECK(fopen(paths[1], "rb") == NULL);
+    write_sector(m, 0, 0x17);
+    CHECK(rl_ps1_cards_flush(cards));
+    CHECK(fopen(paths[1], "rb") == NULL);
+    write_sector(m, 1, 0xD4);
+    CHECK(rl_ps1_cards_flush(cards));
+    rl_ps1_cards_close(cards);
+    rl_ps1_destroy(m);
+
+    m = machine();
+    CHECK(m != NULL);
+    cards = rl_ps1_cards_open(m, paths[0], paths[1]);
+    CHECK(cards != NULL);
+    read_sector(m, 0, 0x17);
+    read_sector(m, 1, 0xD4);
+    rl_ps1_cards_close(cards);
+    rl_ps1_destroy(m);
+    for (unsigned i = 0; i < 2; i++)
+        CHECK_EQ(remove(paths[i]), 0);
 }
