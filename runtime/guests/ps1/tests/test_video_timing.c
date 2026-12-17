@@ -282,3 +282,82 @@ TEST(display_ranges_place_and_clip_the_picture_at_present)
 #undef PX
     rl_ps1_destroy(m);
 }
+
+/* 16-word GPU command FIFO: psx-spx "GPU I/O Ports" (64-byte (16-word) command FIFO), "GPUSTAT" bit 25 with GP1(04h)=1
+ * (GP0 write FIFO not full), "GP0(E3h..E5h) do not take up space in the FIFO". */
+TEST(gp0_fifo_fills_at_16_words_while_the_gpu_is_busy)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    rl_ps1_set_now(m, 0);
+    rl_ps1_gp1(m, 0x04000001u);
+    CHECK_EQ(rl_ps1_gpustat(m) >> 25 & 1u, 1u);
+    rl_ps1_gp0(m, 0x02000000u); /* a big fill keeps the GPU busy: it executes at once, leaving the FIFO empty */
+    rl_ps1_gp0(m, 0);
+    rl_ps1_gp0(m, (511u << 16) | 1008u);
+    CHECK_EQ(rl_ps1_gpustat(m) >> 25 & 1u, 1u);
+    for (int i = 0; i < 3; i++) { /* 3 triangles of 4 words = 12 queued words */
+        rl_ps1_gp0(m, 0x20000000u);
+        rl_ps1_gp0(m, 0x00100010u);
+        rl_ps1_gp0(m, 0x00200020u);
+        rl_ps1_gp0(m, 0x00300010u);
+    }
+    for (uint32_t i = 0; i < 3; i++)
+        rl_ps1_gp0(m, 0xE2000000u | i); /* 15 words */
+    CHECK_EQ(rl_ps1_gpustat(m) >> 25 & 1u, 1u);
+    rl_ps1_gp0(m, 0xE3000000u); /* takes no FIFO space */
+    CHECK_EQ(rl_ps1_gpustat(m) >> 25 & 1u, 1u);
+    rl_ps1_gp0(m, 0xE2001234u); /* 16 words queued */
+    CHECK_EQ(rl_ps1_gpustat(m) >> 25 & 1u, 0u);
+    rl_ps1_gp0(m, 0xE2012345u); /* the 17th word is an observable command */
+    CHECK_EQ(rl_ps1_gpustat(m) >> 25 & 1u, 0u);
+    rl_ps1_set_now(m, 100000000ull); /* the GPU finished everything */
+    CHECK_EQ(rl_ps1_gpustat(m) >> 25 & 1u, 1u);
+    rl_ps1_gp1(m, 0x10000002u);
+    CHECK_EQ(rl_ps1_gpuread(m), 0x012345u);
+    rl_ps1_destroy(m);
+}
+
+TEST(gp0_fifo_does_not_wrap_a_maximum_length_polyline)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    rl_ps1_gp1(m, 0x04000001u);
+    rl_ps1_gp0(m, 0x02000000u);
+    rl_ps1_gp0(m, 0);
+    rl_ps1_gp0(m, (511u << 16) | 1008u);
+    rl_ps1_gp0(m, 0x4800FF00u);
+    for (uint32_t i = 1; i < 255; i++)
+        rl_ps1_gp0(m, 0x00100010u | (i & 1u));
+    CHECK_EQ(rl_ps1_gpustat(m) >> 25 & 1u, 0u);
+    rl_ps1_gp0(m, 0x50005000u); /* end marker: the assembled packet is 256 words */
+    CHECK_EQ(rl_ps1_gpustat(m) >> 25 & 1u, 0u);
+    rl_ps1_set_now(m, 100000000ull);
+    CHECK_EQ(rl_ps1_gpustat(m) >> 25 & 1u, 1u);
+    rl_ps1_destroy(m);
+}
+
+TEST(gp0_fifo_counts_words_in_a_partial_command_and_can_reset)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    rl_ps1_gp1(m, 0x04000001u);
+    rl_ps1_gp0(m, 0x02000000u);
+    rl_ps1_gp0(m, 0);
+    rl_ps1_gp0(m, (511u << 16) | 1008u);
+    for (uint32_t i = 0; i < 3; i++) {
+        rl_ps1_gp0(m, 0x20000000u);
+        rl_ps1_gp0(m, 0x00100010u);
+        rl_ps1_gp0(m, 0x00200020u);
+        rl_ps1_gp0(m, 0x00300010u);
+    }
+    rl_ps1_gp0(m, 0xE2012345u); /* 13 words */
+    rl_ps1_gp0(m, 0x20000000u);
+    rl_ps1_gp0(m, 0x00100010u); /* 15 words, still space for one */
+    CHECK_EQ(rl_ps1_gpustat(m) >> 25 & 1u, 1u);
+    rl_ps1_gp0(m, 0x00200020u); /* 16 words, though the packet is not complete */
+    CHECK_EQ(rl_ps1_gpustat(m) >> 25 & 1u, 0u);
+    rl_ps1_gp1(m, 0x01000000u);
+    CHECK_EQ(rl_ps1_gpustat(m) >> 25 & 1u, 1u);
+    rl_ps1_destroy(m);
+}
