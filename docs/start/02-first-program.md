@@ -1,6 +1,20 @@
-# Recompile your first program
+# Run your first executable across architectures
 
-This step recompiles a small Linux arm64 program into a native program for this computer and runs it. The program is a C file of a few lines, so there is no game data to find and nothing to wait for. A game follows in [the next step](03-first-game.md).
+This walkthrough builds a small executable for Linux arm64, imports it,
+translates it into a native program for this computer, and checks its
+output and exit status. The complete C source is below and also lives in
+relift's MIT-licensed Linux test corpus. No console or proprietary input is
+needed. This is an executable compatibility workflow, not a prerequisite
+to using a console guest.
+
+The checked source/host pair is Linux arm64 to Linux x86-64. Keep the
+relift source checkout available for this walkthrough and set `repo` to
+its absolute path. This recipe selects that checkout's runtime explicitly;
+it is not a test of an independently installed release archive.
+
+```sh
+repo=/path/to/relift
+```
 
 ## Make the program
 
@@ -42,18 +56,23 @@ The program that `relift build` makes is named after the project: the `name` in 
 ## Build and run
 
 ```sh
-relift build
+relift --runtime-dir "$repo/runtime" build
 ```
 
+The build prints its output path. For the default cache and this project
+name, an illustrative path is:
+
 ```text
-built 64 functions, 0 instructions not lifted, 30.9 s in all
   output: ~/.cache/relift/projects/hello-demo/build/host/hello-demo
 ```
+
+Use the path your own build prints; counts and elapsed time depend on the
+compiler and build state.
 
 The output is a native program. It does not need relift, and it prints what the arm64 program would print and returns its exit status:
 
 ```sh
-~/.cache/relift/projects/hello-demo/build/host/hello-demo
+RELIFT_LOG=warn ~/.cache/relift/projects/hello-demo/build/host/hello-demo
 ```
 
 ```text
@@ -64,9 +83,16 @@ to stderr
 Its exit status is 3, which is what `hello.c` returns. `relift run` builds a development build when it needs one and runs it, so it is the short way to run the project:
 
 ```sh
-relift run
+RELIFT_LOG=warn relift --runtime-dir "$repo/runtime" run
 ```
 
-`relift build` also packages the program for this host ([Package a game for each host](../guides/packaging.md)). Both commands keep their artifacts in the cache directory, which can be copied to another path; the next build reuses it ([Use relift](../guides/usage.md#projects-and-the-cache)).
+This Linux guest build produces a native executable, not an AppImage or
+phone package. `RELIFT_LOG=warn` suppresses runtime INFO messages while
+preserving the program's stdout and stderr. Both commands keep this
+executable project's artifacts in the cache directory
+([Using relift](../guides/usage.md#projects-and-the-cache)).
 
-Next: [Recompile your first game](03-first-game.md).
+Next, [use an arm64 library from a host C application](03-first-library.md)
+or continue with [Using relift](../guides/usage.md). For console-specific
+inputs, the separate [game walkthrough](03-first-game.md) describes that
+workflow.

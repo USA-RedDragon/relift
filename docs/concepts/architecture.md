@@ -1,19 +1,22 @@
 # relift architecture
 
-relift recompiles a console game's machine code ahead of time into portable
-C11 and builds it, with a C runtime that replaces the console's operating
-system, into a native program for the host.
+relift is a compatibility tool for executables and libraries across source
+and host platforms. It translates supported machine code ahead of time
+into portable C11 and builds it for the host. A C runtime supplies the
+source platform interfaces that the translated code needs. Each guest
+defines its executable formats, code discovery and runtime behavior;
+console guests additionally model their devices and graphics interfaces.
 
 ```mermaid
 flowchart TB
-    dump["Decrypted game<br/>(.nup or exefs/romfs tree)"] --> imp["relift import<br/>(guests/*/formats)"]
+    dump["Source executable or library<br/>(supported input format)"] --> imp["Import<br/>(guests/*/formats)"]
     imp --> ana["Discovery<br/>(core/analyze<br/>+ guest)"]
     ana --> lift["Lift<br/>(cpus/*, Sail<br/>templates)"]
     lift --> ir["IR<br/>(core/ir)"]
     ir --> emit["Emit<br/>(core/emit):<br/>portable C11"]
     emit --> cc["Compile and link<br/>(core/build:<br/>clang or zig cc)"]
     rt["C runtime<br/>(runtime/)"] --> cc
-    cc --> exe["Native program for the host"]
+    cc --> exe["Native executable or<br/>host library"]
     imp -.-> shad["GPU programs<br/>(shader scan)"]
     shad -.-> tr["Translate<br/>(gpus/*: to SPIR-V)"]
     tr -.-> tab["Shader tables,<br/>made on the<br/>player's device"]

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 
-/// relift: recompile console game code to portable C11.
+/// relift: executable and library compatibility through static recompilation.
 #[derive(Parser, Debug)]
 #[command(name = "relift", version, propagate_version = true)]
 pub struct Cli {
@@ -30,9 +30,14 @@ pub struct Cli {
 /// One `relift` action.
 #[derive(Subcommand, Debug)]
 pub enum Command {
-    /// Import a decrypted game dump into a project.
+    /// Import a supported executable, library or console input into a project.
     ///
-    /// The dump is a .nup file, or a directory holding base/{exefs,romfs},
+    /// Executables include supported Linux ELF, Windows PE, macOS Mach-O
+    /// and WebAssembly inputs. Library import uses --as library with an
+    /// explicit --abi interface. Support depends on the source platform,
+    /// input format and runtime interfaces; import is not a compatibility guarantee.
+    ///
+    /// For Switch, the input is a .nup file, or a directory holding base/{exefs,romfs},
     /// updates/<version>/{exefs,romfs} and dlc/<title id>/<index>/romfs (or
     /// exefs/ and romfs/ directly). The romfs is not extracted: a .nup's is
     /// read in place (keep the .nup where it is), a tree's becomes one
@@ -49,7 +54,8 @@ pub enum Command {
         /// TOML signature manifest for --as library.
         #[arg(long, requires = "product")]
         abi: Option<PathBuf>,
-        /// The .nup file, dump directory, GameCube disc, decrypted Wii partition or cartridge ROM.
+        /// A supported executable, library or decrypted console input.
+        #[arg(value_name = "INPUT")]
         dump: PathBuf,
         /// The update version to apply, or `base` for the base alone
         /// (default: the newest update).

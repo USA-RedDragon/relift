@@ -1,19 +1,28 @@
 # Using relift
 
-The commands of `relift`, for every guest. For the whole path from a dump to a
-running game, with real output and what to do when the program stops, read
-[Recompile a game](workflow.md) first. The
-per-guest details (import layouts, the built program's flags) are in
+The commands of `relift`, for every source platform. Start with the
+[executable walkthrough](../start/02-first-program.md), which provides its
+own C source, import and build commands, and expected output. Library
+inputs have their own build and linking requirements; a program's support
+does not establish support for its libraries or dependencies.
+The [library walkthrough](../start/03-first-library.md) demonstrates an
+arm64 Linux input linked by Linux x86-64 C applications and states its
+current limits.
+
+For console inputs, [Recompile a game](workflow.md) describes that separate
+workflow. The per-guest details (import layouts and built-program flags) are in
 [Switch](../../guests/switch/README.md), [Game Boy](../../guests/gb/README.md) and
 [Game Boy Advance](../../guests/gba/README.md); packaging for each host is in
 [Package a game for each host](packaging.md).
 
 ## Projects and the cache
 
-Run `relift` in an empty project folder. Each project holds one `relift.toml`;
-artifacts go to the cache directory (`cache-dir`, [Settings](../reference/configuration.md)).
+Run `relift` in an empty project folder. Each project holds one `relift.toml`.
+Executable projects use the cache directory (`cache-dir`,
+[Settings](../reference/configuration.md)). Library projects instead write
+their products under the project-local `build/library/<namespace>`.
 
-The cache is relocatable: copy or hard-link it to another path, or move the
+The executable cache is relocatable: copy or hard-link it to another path, or move the
 project, and the next build reuses every lifted file and object (Ninja runs
 nothing). Build commands name files by paths relative to the build
 directory, the runtime sources are copied into the cache, and debug info
@@ -28,9 +37,9 @@ hard-linked cache must copy those two.
 
 | Command | Does |
 |---|---|
-| `relift import <dump>` | Makes a project from a decrypted Switch dump (`.nup` or extracted tree), a [GameCube disc or decrypted Wii partition (an extracted tree, or plaintext WIA or RVZ data)](../../guests/gc/README.md) or a cartridge ROM (`.gb`, `.gbc`, `.gba`) |
-| `relift build` | A shipped build: the runtime linked in, no code loaded at run time, packaged for the host ([Package a game for each host](packaging.md)). `--target android-arm64`, `android-x64`, `ios-arm64` or `ios-sim-arm64` builds a phone app; `--mods` builds code mods or ROM patches in; `--dev` makes a development build of a cartridge ROM project, at the guest's dev optimization of lifted code (below; for a Game Boy project it also runs unlifted code on the device library's CPU, see [Game Boy](../../guests/gb/README.md)) |
-| `relift run` | Builds a dev build if needed and runs it |
+| `relift import <input>` | Makes a project from a supported executable or library, including a Linux executable as in the first walkthrough. Console guests also accept their documented decrypted dumps and cartridge formats. Support depends on the source platform and input format. |
+| `relift build` | Builds the project's product. A Linux executable project produces a native executable; supported console guests can make host packages as described in [Packaging](packaging.md). A library project makes static and shared libraries by default, with `--crate-type` selecting one product. Target support and development-build behavior depend on the guest and product. |
+| `relift run` | Builds and runs a supported executable project. Library projects are linked by a host application instead and reject `run`. |
 | `relift push --target <t>` | Copies the project's game data (romfs, DLC) onto a phone for the app `relift build --target` made and checks every file against the app's data manifest |
 | `relift report <file>` | Explains a stop report and adds the missed target as a root for the next build |
 | `relift info [binary]` | Prints a built program's self-description without running it |
