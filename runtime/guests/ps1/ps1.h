@@ -267,6 +267,8 @@ typedef struct rl_ps1_track {
 } rl_ps1_track;
 /** @brief Opens a .cue sheet and the 2352-byte-sector .bin files it names (relative to the sheet). NULL with a reason in err on failure. */
 RL_RUNTIME_API rl_ps1_disc *rl_ps1_disc_open_cue(const char *cue_path, char *err, size_t errlen);
+/** @brief Opens a CUE, a single-track raw BIN, or a cooked 2048-byte/sector ISO. */
+RL_RUNTIME_API rl_ps1_disc *rl_ps1_disc_open(const char *path, char *err, size_t errlen);
 /** @brief Closes the image. */
 RL_RUNTIME_API void rl_ps1_disc_close(rl_ps1_disc *d);
 /** @brief The number of tracks. */
@@ -309,6 +311,8 @@ RL_RUNTIME_API void rl_ps1_set_mdec_trace(rl_ps1 *m, void (*trace)(void *user, u
 #define RL_PS1_CARD_SIZE 0x20000u
 /** @brief Connects (or disconnects) a digital pad on port 0 or 1 with the buttons held, a set bit per pressed button in psx-spx's order (bit 0 Select ... bit 15 Square). */
 RL_RUNTIME_API void rl_ps1_set_pad(rl_ps1 *m, uint32_t port, bool connected, uint16_t buttons);
+/** @brief Reads the digital pad report used by the BIOS's vblank handler: status, ID and active-low button bytes. */
+RL_RUNTIME_API bool rl_ps1_pad_data(const rl_ps1 *m, uint32_t port, uint8_t out[4]);
 /** @brief Inserts the RL_PS1_CARD_SIZE-byte memory card image data (kept and written by the machine; NULL removes the card) in slot 0 or 1; its FLAG byte starts at 08h. */
 RL_RUNTIME_API void rl_ps1_set_card(rl_ps1 *m, uint32_t slot, uint8_t *data);
 /** @brief How many sector writes changed slot's card since it was inserted. */

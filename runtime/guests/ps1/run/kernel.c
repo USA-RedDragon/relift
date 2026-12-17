@@ -149,6 +149,34 @@ static uint64_t kernel_a(rl_ctx *c, uint8_t *mem)
     }
 }
 
+static void init_pad(rl_ps1_run *r, unsigned port, uint32_t addr, uint32_t len)
+{
+    uint32_t phys = addr & 0x1FFFFFFFu;
+    r->pad_buf[port] = NULL;
+    r->pad_len[port] = 0;
+    if (!addr || !len || phys >= RL_PS1_RAM_SIZE || len > RL_PS1_RAM_SIZE - phys)
+        return;
+    r->pad_buf[port] = rl_ps1_ram(r->m) + phys;
+    r->pad_len[port] = len;
+    memset(r->pad_buf[port], 0, len);
+}
+
+static void poll_pads(rl_ps1_run *r)
+{
+    if (!r->pad_started)
+        return;
+    for (unsigned port = 0; port < 2; port++) {
+        uint8_t packet[4];
+        uint8_t *dst = r->pad_buf[port];
+        if (!dst)
+            continue;
+        size_t n = rl_ps1_pad_data(r->m, port, packet) ? sizeof packet : 1;
+        if (n > r->pad_len[port])
+            n = r->pad_len[port];
+        memcpy(dst, packet, n);
+    }
+}
+
 static uint64_t kernel_b(rl_ctx *c, uint8_t *mem)
 {
     ktrace("B", c);
@@ -207,8 +235,20 @@ static uint64_t kernel_b(rl_ctx *c, uint8_t *mem)
         wr32(c, 0x874 + 364, KERNEL_STRUCT);
         return (c->r[2] = 0x874, back(c, mem));
     }
-    case 0x12: /* InitPad(buf1, siz1, buf2, siz2): the pad driver is the runtime's */
-    case 0x13: /* StartPad */
+    case 0x12: { /* InitPad(buf1, siz1, buf2, siz2): see psx-spx, BIOS Joypad Functions. */
+        rl_ps1_run *r = rl_ps1_run_current();
+        init_pad(r, 0, c->r[4], c->r[5]);
+        init_pad(r, 1, c->r[6], c->r[7]);
+        return (c->r[2] = 1, back(c, mem));
+    }
+    case 0x13: { /* StartPad: enable the default handler's vblank poll. */
+        rl_ps1_run_current()->pad_started = true;
+        uint32_t mask = rd32(c, 0x1F801074u);
+        wr32(c, 0x1F801074u, mask | RL_PS1_IRQ_VBLANK);
+        return (c->r[2] = 1, back(c, mem));
+    }
+    case 0x14: /* StopPad: leave IRQ0 enabled for any other registered vblank handlers. */
+        rl_ps1_run_current()->pad_started = false;
         return (c->r[2] = 1, back(c, mem));
     case 0x17: /* ReturnFromException: ends the exception at once, the lower priorities and the exit's function skipped */
         if (g_in_exception) {
@@ -320,6 +360,7 @@ static void default_vblank(rl_ctx *c, uint8_t *mem)
         return;
     if (g_clear_rcnt[3])
         rl_ps1_write(c->machine, 0x1F801070u, 4, ~(uint32_t)RL_PS1_IRQ_VBLANK);
+    poll_pads(rl_ps1_run_current());
     deliver(c, mem, 0xF2000003u, 2);
 }
 

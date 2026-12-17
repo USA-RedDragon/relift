@@ -151,6 +151,61 @@ TEST(cue_sheet_errors_name_the_problem)
     CHECK(strstr(err, "cannot open") != NULL);
 }
 
+TEST(raw_bin_opens_as_one_track_without_cue_metadata)
+{
+    CHECK(make_disc(10, NULL));
+    char err[200] = {0};
+    rl_ps1_disc *d = rl_ps1_disc_open(g_bin, err, sizeof err);
+    CHECK(d != NULL);
+    CHECK_EQ(rl_ps1_disc_tracks(d), 1u);
+    CHECK_EQ(rl_ps1_disc_leadout(d), 160u);
+    CHECK_EQ(rl_ps1_disc_region(d), 'A');
+    rl_ps1_track t;
+    CHECK(rl_ps1_disc_track(d, 1, &t));
+    CHECK_EQ(t.type, RL_PS1_TRACK_MODE2);
+    uint8_t bytes[RL_PS1_SECTOR_SIZE];
+    CHECK(rl_ps1_disc_read(d, 151, bytes));
+    CHECK_EQ(bytes[24], 151u);
+    rl_ps1_disc_close(d);
+    remove_disc();
+}
+
+TEST(cooked_iso_exposes_mode1_sector_header_and_2048_byte_payload)
+{
+    CHECK(make_disc(1, NULL));
+    char path[600];
+    snprintf(path, sizeof path, "%s/d.ISO", g_dir);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    uint8_t payload[2048];
+    memset(payload, 0x42, sizeof payload);
+    for (unsigned i = 0; i < 5; i++) {
+        if (i == 4) {
+            memset(payload, 0, sizeof payload);
+            memcpy(payload, "Sony Computer Entertainment Europe", sizeof "Sony Computer Entertainment Europe");
+        }
+        CHECK_EQ(fwrite(payload, 1, sizeof payload, f), sizeof payload);
+    }
+    CHECK_EQ(fclose(f), 0);
+    char err[200] = {0};
+    rl_ps1_disc *d = rl_ps1_disc_open(path, err, sizeof err);
+    CHECK(d != NULL);
+    CHECK_EQ(rl_ps1_disc_leadout(d), 155u);
+    uint8_t bytes[RL_PS1_SECTOR_SIZE];
+    CHECK(rl_ps1_disc_read(d, 152, bytes));
+    CHECK_EQ(bytes[1], 0xFFu);
+    CHECK_EQ(bytes[12], 0u);
+    CHECK_EQ(bytes[13], 2u);
+    CHECK_EQ(bytes[14], 2u);
+    CHECK_EQ(bytes[15], 1u);
+    CHECK_EQ(bytes[16], 0x42u);
+    CHECK_EQ(bytes[16 + 2047], 0x42u);
+    CHECK_EQ(rl_ps1_disc_region(d), 'E');
+    rl_ps1_disc_close(d);
+    CHECK_EQ(remove(path), 0);
+    remove_disc();
+}
+
 typedef struct cd {
     rl_ps1 *m;
     rl_sched *s;

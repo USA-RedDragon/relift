@@ -1,7 +1,8 @@
 /**
  * @file disc.c
- * @brief Disc images (ps1.h): a .cue sheet and the raw 2352-byte-sector
- * .bin files it names, which the user supplies (relift ships none). Each
+ * @brief CUE and raw BIN images, plus a 2048-byte/sector ISO presented as
+ * a single Mode 1 track. Raw audio and mixed-mode images still need a CUE.
+ * Each CUE
  * track is MODE1/2352, MODE2/2352 or AUDIO; the sheet's FILE, TRACK,
  * INDEX 00, INDEX 01, PREGAP and POSTGAP lines are read, and other lines
  * (CATALOG, FLAGS, ISRC, TITLE, PERFORMER, REM) are skipped.
@@ -41,6 +42,7 @@ struct rl_ps1_disc {
     disc_track track[RL_PS1_DISC_MAX_TRACKS];
     uint32_t ntracks;
     uint32_t leadout;
+    bool cooked;
 };
 
 static void set_err(char *err, size_t n, const char *msg, const char *arg)
@@ -58,14 +60,14 @@ static bool msf(const char *s, uint32_t *out)
     return true;
 }
 
-static long frames_of(FILE *f)
+static long frames_of(FILE *f, long stride)
 {
     if (fseek(f, 0, SEEK_END) != 0)
         return -1;
     long n = ftell(f);
-    if (n < 0 || n % RL_PS1_SECTOR_SIZE)
+    if (n < 0 || n % stride)
         return -1;
-    return n / RL_PS1_SECTOR_SIZE;
+    return n / stride;
 }
 
 /** @brief The FILE line's name: quoted, or up to the next blank. */
@@ -187,7 +189,7 @@ rl_ps1_disc *rl_ps1_disc_open_cue(const char *cue_path, char *err, size_t errlen
             else
                 snprintf(path, sizeof path, "%s%s", dir, name);
             FILE *f = fopen(path, "rb");
-            long n = f ? frames_of(f) : -1;
+            long n = f ? frames_of(f, RL_PS1_SECTOR_SIZE) : -1;
             if (!f || n < 0) {
                 if (f)
                     fclose(f);
@@ -275,6 +277,67 @@ rl_ps1_disc *rl_ps1_disc_open_cue(const char *cue_path, char *err, size_t errlen
     return d;
 }
 
+static bool extension(const char *ext, const char *want)
+{
+    if (!ext)
+        return false;
+    while (*ext && tolower((unsigned char)*ext) == *want) {
+        ext++;
+        want++;
+    }
+    return !*ext && !*want;
+}
+
+rl_ps1_disc *rl_ps1_disc_open(const char *path, char *err, size_t errlen)
+{
+    const char *ext = strrchr(path, '.');
+    if (extension(ext, ".cue"))
+        return rl_ps1_disc_open_cue(path, err, errlen);
+    bool cooked = extension(ext, ".iso");
+    if (!cooked && !extension(ext, ".bin")) {
+        set_err(err, errlen, "expected a .cue, raw .bin or cooked .iso image", path);
+        return NULL;
+    }
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        set_err(err, errlen, "cannot open the disc image", path);
+        return NULL;
+    }
+    long n = frames_of(f, cooked ? 2048 : RL_PS1_SECTOR_SIZE);
+    if (n <= 0 || (uint64_t)n > UINT32_MAX - 150u) {
+        set_err(err, errlen, cooked ? "ISO is not whole 2048-byte sectors" : "BIN is not whole 2352-byte sectors", path);
+        fclose(f);
+        return NULL;
+    }
+    uint8_t type = RL_PS1_TRACK_MODE1;
+    if (!cooked) {
+        static const uint8_t sync[12] = {0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0};
+        uint8_t head[16];
+        if (fseek(f, 0, SEEK_SET) != 0 || fread(head, 1, sizeof head, f) != sizeof head ||
+                memcmp(head, sync, sizeof sync) || (head[15] != 1 && head[15] != 2)) {
+            set_err(err, errlen, "raw BIN needs a Mode 1 or Mode 2 data track (use CUE for track metadata)", path);
+            fclose(f);
+            return NULL;
+        }
+        if (head[15] == 2)
+            type = RL_PS1_TRACK_MODE2;
+    }
+    rl_ps1_disc *d = calloc(1, sizeof *d);
+    if (!d) {
+        set_err(err, errlen, "cannot allocate the disc image", path);
+        fclose(f);
+        return NULL;
+    }
+    d->cooked = cooked;
+    d->files[0] = f;
+    d->nfiles = 1;
+    d->ntracks = 1;
+    d->leadout = 150u + (uint32_t)n;
+    d->track[0] = (disc_track){.type = type, .index1 = 150, .data = 150, .data_end = d->leadout,
+                              .end = d->leadout, .base = 150};
+    return d;
+}
+
 char rl_ps1_disc_region(rl_ps1_disc *d)
 {
     uint8_t s[RL_PS1_SECTOR_SIZE];
@@ -282,7 +345,8 @@ char rl_ps1_disc_region(rl_ps1_disc *d)
         return 0;
     char text[96];
     uint32_t n = 0;
-    for (uint32_t i = 24; i < 24 + 0x800 && n + 1 < sizeof text; i++)
+    uint32_t payload = s[15] == 1 ? 16u : 24u;
+    for (uint32_t i = payload; i < payload + 0x800 && n + 1 < sizeof text; i++)
         if (s[i] > ' ' && s[i] < 0x7F)
             text[n++] = (char)s[i];
     text[n] = 0;
@@ -329,6 +393,8 @@ uint32_t rl_ps1_disc_track_at(const rl_ps1_disc *d, uint32_t pos)
     return d->ntracks ? 1 : 0;
 }
 
+static uint8_t to_bcd(uint32_t n) { return (uint8_t)((n / 10u) << 4 | (n % 10u)); }
+
 bool rl_ps1_disc_read(rl_ps1_disc *d, uint32_t pos, uint8_t out[RL_PS1_SECTOR_SIZE])
 {
     memset(out, 0, RL_PS1_SECTOR_SIZE);
@@ -341,11 +407,23 @@ bool rl_ps1_disc_read(rl_ps1_disc *d, uint32_t pos, uint8_t out[RL_PS1_SECTOR_SI
     if (pos < k->data || pos >= k->data_end)
         return true;
     long frame = (long)(pos - k->base);
+    long stride = d->cooked ? 2048 : RL_PS1_SECTOR_SIZE;
     FILE *f = d->files[k->file];
-    if (fseek(f, frame * (long)RL_PS1_SECTOR_SIZE, SEEK_SET) != 0)
+    if (fseek(f, frame * stride, SEEK_SET) != 0)
         return false;
-    size_t got = fread(out, 1, RL_PS1_SECTOR_SIZE, f);
-    if (got != RL_PS1_SECTOR_SIZE)
-        memset(out, 0, RL_PS1_SECTOR_SIZE);
-    return true;
+    /* A cooked ISO supplies user data only; the CD controller still reads a
+     * sync/header and mode as if this were a Mode 1 sector. EDC/ECC are absent. */
+    uint8_t *dest = out;
+    if (d->cooked) {
+        memset(out + 1, 0xFF, 10);
+        out[12] = to_bcd(pos / 4500u);
+        out[13] = to_bcd(pos / 75u % 60u);
+        out[14] = to_bcd(pos % 75u);
+        out[15] = 1;
+        dest += 16;
+    }
+    if (fread(dest, 1, (size_t)stride, f) == (size_t)stride)
+        return true;
+    memset(out, 0, RL_PS1_SECTOR_SIZE);
+    return false;
 }

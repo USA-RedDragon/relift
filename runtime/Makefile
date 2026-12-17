@@ -676,9 +676,9 @@ $(PS1_OBJS): $(BUILD)/obj/%.o: %.c $(PS1_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(PS1_INC) $(CFLAGS) -c $< -o $@
 
-$(PS1_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(PS1_HDRS) $(RUNNER_HDRS)
+$(PS1_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(PS1R_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS_BASE) $(PS1_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+	$(CC) $(CFLAGS_BASE) $(PS1R_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 
 $(R3000A_OBJS): $(BUILD)/obj/%.o: %.c $(R3000A_HDRS)
 	@mkdir -p $(dir $@)
@@ -878,7 +878,7 @@ $(SMS_PSG_SCRIPT): $(BUILD)/obj/guests/sms/tests/tool/psg_script.o $(SMS_OBJS)
 $(SMS_YM2413_SCRIPT): $(BUILD)/obj/guests/sms/tests/tool/ym2413_script.o $(SMS_OBJS)
 $(GBAR_TESTS): $(GBAR_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS) $(GBA_OBJS) $(GBAR_OBJS)
 $(N64_TESTS): $(N64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(N64_OBJS)
-$(PS1_TESTS): $(PS1_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(PS1_OBJS)
+$(PS1_TESTS): $(PS1_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(PS1_OBJS) $(PS1R_OBJS) $(R3000A_OBJS)
 $(R3000A_TESTS): $(R3000A_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(R3000A_OBJS)
 $(GC_TESTS): $(GC_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(GC_OBJS)
 $(GCR_TESTS): $(GCR_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(PPC_OBJS) $(GC_OBJS) $(GCR_OBJS) $(FLIPPERC_LIB)
