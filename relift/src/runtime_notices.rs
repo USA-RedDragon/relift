@@ -208,17 +208,27 @@ mod tests {
             std::env::temp_dir().join(format!("relift-wasm-viewer-{}", std::process::id())),
         );
         fs::create_dir(&root.0).unwrap();
-        relift_cache::write_if_changed(
-            &root.0.join(crate::projectfile::FILE),
-            b"[game]\ntitle = '</p><script>test</script> & title'\nname = 'fallback'\n",
-        )
-        .unwrap();
-        stage_wasm_viewer(&root.0).unwrap();
-        let viewer = fs::read_to_string(root.0.join("index.html")).unwrap();
-        assert!(viewer.contains(
-            r#"<p id="game-title">&lt;/p&gt;&lt;script&gt;test&lt;/script&gt; &amp; title</p>"#
-        ));
-        assert!(!viewer.contains("<script>test</script>"));
+        let (before, after) = include_str!("../../runtime/host/wasm/index.html")
+            .split_once(r#"<p id="game-title">relift</p>"#)
+            .unwrap();
+        for (project, title) in [
+            (
+                "[game]\ntitle = '  </p><script>test</script> & café  '\nname = 'fallback'\n",
+                "&lt;/p&gt;&lt;script&gt;test&lt;/script&gt; &amp; café",
+            ),
+            ("[game]\ntitle = '  '\nname = '  A & B  '\n", "A &amp; B"),
+            ("[game]\ntitle = 42\nname = ' '\n", "relift"),
+            ("", "relift"),
+        ] {
+            fs::write(root.0.join(crate::projectfile::FILE), project).unwrap();
+            stage_wasm_viewer(&root.0).unwrap();
+            let actual = fs::read(root.0.join("index.html")).unwrap();
+            let expected = format!("{before}<p id=\"game-title\">{title}</p>{after}");
+            assert!(
+                actual == expected.as_bytes(),
+                "viewer changed for {project:?}"
+            );
+        }
     }
 
     #[cfg(unix)]
@@ -323,6 +333,24 @@ mod tests {
             if layout != "windows-x64/bin/licenses" {
                 stage_dir(&dir).unwrap();
             }
+            let mut staged = BTreeSet::new();
+            let mut dirs = vec![dir.clone()];
+            while let Some(parent) = dirs.pop() {
+                for entry in fs::read_dir(parent).unwrap() {
+                    let entry = entry.unwrap();
+                    let path = entry.path();
+                    if entry.file_type().unwrap().is_dir() {
+                        dirs.push(path);
+                    } else {
+                        staged.insert(path.strip_prefix(&dir).unwrap().to_path_buf());
+                    }
+                }
+            }
+            assert_eq!(
+                staged,
+                expected.iter().map(PathBuf::from).collect(),
+                "{layout}"
+            );
             for name in &expected {
                 assert_eq!(
                     fs::read(dir.join(name)).unwrap(),
