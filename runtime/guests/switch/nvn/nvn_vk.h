@@ -925,6 +925,13 @@ typedef struct nvn_gfx {
     } xfb;
 } nvn_gfx;
 
+/**
+ * @brief The size of the pass a draw with no targets renders over: viewport 0 when it holds a pixel, else the
+ * scissor's far corner (a game that sets only a scissor draws for its programs' memory writes inside it). False when
+ * neither gives an area.
+ */
+bool nvn_vk_no_target_area(const nvn_gfx *st, uint32_t *w, uint32_t *h);
+
 /** @brief What one draw binds for transform feedback (nvn_xfb_draw_prepare); n 0 when it captures nothing. */
 typedef struct nvn_xfb_draw {
     uint32_t n;

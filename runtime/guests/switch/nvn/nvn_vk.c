@@ -11284,6 +11284,25 @@ bool nvn_vk_no_targets(uint32_t ncolor, const rt *color, const vimg *depth)
     return true;
 }
 
+bool nvn_vk_no_target_area(const nvn_gfx *st, uint32_t *w, uint32_t *h)
+{
+    const float *v = st->viewports[0];
+    if (v[2] >= 1 && v[3] >= 1) {
+        *w = (uint32_t)v[2];
+        *h = (uint32_t)v[3];
+        return true;
+    }
+    if (!st->scissor_set || !st->scissor.extent.width || !st->scissor.extent.height)
+        return false;
+    int64_t x = (int64_t)st->scissor.offset.x + st->scissor.extent.width;
+    int64_t y = (int64_t)st->scissor.offset.y + st->scissor.extent.height;
+    if (x < 1 || y < 1 || x > 16384 || y > 16384)
+        return false;
+    *w = (uint32_t)x;
+    *h = (uint32_t)y;
+    return true;
+}
+
 bool nvn_vk_begin_rendering(replay *r, VkRect2D *area) { return begin_rendering(r, area, false, NULL); }
 
 bool nvn_vk_begin_rendering_layered(replay *r, VkRect2D *area, bool layered)
@@ -11358,12 +11377,9 @@ static bool begin_rendering(replay *r, VkRect2D *area, bool layered, const VkRec
     if (w == UINT32_MAX) {
         /* No texture in any slot: nvnCommandBufferSetRenderTargets with every color slot NULL and no depth binds no
          * target, as a count of zero does (a draw for its image stores alone); its null slots are unused attachments
-         * with an undefined format in the pipeline (fixed_state), and the area is the viewport's. */
-        const float *v = r->st->viewports[0];
-        if (!nvn_vk_no_targets(r->st->ncolor, r->st->color, r->st->depth.v) || v[2] < 1 || v[3] < 1)
+         * with an undefined format in the pipeline. Without a viewport, size the pass to the scissor's far corner. */
+        if (!nvn_vk_no_targets(r->st->ncolor, r->st->color, r->st->depth.v) || !nvn_vk_no_target_area(r->st, &w, &h))
             return false;
-        w = (uint32_t)v[2];
-        h = (uint32_t)v[3];
     }
     VkImageAspectFlags ds_aspects = r->st->depth.v ? nvn_vk_guest_aspect(r->st->depth.v) : 0;
     bool stencil = ds_aspects & VK_IMAGE_ASPECT_STENCIL_BIT;
@@ -11816,6 +11832,20 @@ bool nvn_vk_block_alias(const nvn_tex_desc *d, uint32_t view_format, nvn_tex_des
     return nvn_tex_layout(ad) && ad->size == d->size;
 }
 
+/* A mutable-format image can be rendered through another color format in the same texel-size class. */
+static bool rt_view_format_ok(uint32_t tex_format, uint32_t view_format)
+{
+    uint32_t bpb, bw, bh, vbpb, vbw, vbh;
+    VkImageAspectFlags ta = 0, va = 0;
+    if (!nvn_tex_format(tex_format, &bpb, &bw, &bh) || !nvn_tex_format(view_format, &vbpb, &vbw, &vbh) ||
+        bw != 1 || bh != 1 || vbw != 1 || vbh != 1 || bpb != vbpb ||
+        !nvn_vk_format_renders_as_guest(tex_format) || !nvn_vk_format_renders_as_guest(view_format))
+        return false;
+    VkFormat tf = nvn_vk_format(tex_format, &ta), vf = nvn_vk_format(view_format, &va);
+    return tf != VK_FORMAT_UNDEFINED && vf != VK_FORMAT_UNDEFINED && ta == VK_IMAGE_ASPECT_COLOR_BIT &&
+           va == VK_IMAGE_ASPECT_COLOR_BIT;
+}
+
 /** @brief The shape family of an NVN texture target for drawing: 1D, single-sample 2D (2D, rectangle, arrays, cubes, 3D), multisample. */
 static int rt_family(uint32_t target)
 {
@@ -11870,8 +11900,14 @@ static int target_of(replay *r, uint64_t tex, const uint8_t *view, rt *t)
             VkImageAspectFlags va = 0;
             VkFormat want = nvn_vk_format(nv.format, &va);
             if (va == VK_IMAGE_ASPECT_COLOR_BIT || va == 0) {
-                if (want != VK_FORMAT_UNDEFINED && want == nvn_vk_color_twin(t->v->format))
-                    t->format = want;
+                if (want != VK_FORMAT_UNDEFINED && (t->v->usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) &&
+                    (want == nvn_vk_color_twin(t->v->format) ||
+                     (t->v->d.samples <= 1 && rt_view_format_ok(t->v->d.format, nv.format)))) {
+                    VkFormatProperties fp;
+                    VK(vkGetPhysicalDeviceFormatProperties)(g.phys, want, &fp);
+                    if (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT)
+                        t->format = want;
+                }
             }
         }
         /* A view's swizzle and depth-stencil mode are texture header (TIC) fields that only sampling reads; the
