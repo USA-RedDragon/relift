@@ -109,11 +109,10 @@ static bool meter(uint64_t seq, unsigned submits, unsigned maps) {
   return added == submits && w == 0 && bitmaps == maps;
 }
 static void probe(bool mirror, int kind) {
-  const char *base = getenv("TMPDIR");
-  char dir[4096], path[4120];
-  snprintf(dir, sizeof dir, "%s/relift-xfb-replay-XXXXXX",
-           base && *base ? base : "/tmp");
-  CHECK(mkdtemp(dir));
+  T_SCOPED_DIR(scratch);
+  CHECK(t_scoped_dir_make(&scratch, "relift-xfb-replay-XXXXXX"));
+  const char *dir = scratch.path;
+  char path[4120];
   snprintf(path, sizeof path, "%s/table.rlspv", dir);
   CHECK_EQ(setenv("RELIFT_NVN_SHADERS", dir, 1), 0);
   rl_ctx *c = t_boot(NULL);
@@ -216,9 +215,6 @@ static void probe(bool mirror, int kind) {
   CHECK(ordered);
   g.fns.f[VKG_vkCmdCopyBuffer] = (void (*)(void))copy_buffer;
   g.fns.f[VKG_vkWaitForFences] = (void (*)(void))wait_fences;
-  remove(path);
-  remove(iface);
-  rmdir(dir);
 }
 TEST(nvn_vertex_store_direct) { probe(false, 1); }
 TEST(nvn_vertex_store_mirror) { probe(true, 1); }
