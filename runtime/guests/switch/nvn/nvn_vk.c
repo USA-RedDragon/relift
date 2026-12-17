@@ -8149,6 +8149,8 @@ int nvn_vk_ring_check(void)
 
 int nvn_vk_stage(replay *r, int (*stage)(replay *r, void *arg), void *arg, const char *what)
 {
+    if (rc_cur)
+        return nvn_vk_range_fail("a staged transfer");
     if (nvn_mirror_any())
         nvn_vk_range_hazard(NVN_HZ_MIRROR);
     if (!nvn_mirror_sync(r, true))
@@ -8898,6 +8900,8 @@ static void nvn_vk_upimg_report(double frames)
 /** @brief Fills v from its guest bytes for cause (counted by it, named in the upload trace note). */
 static bool upload_from(replay *r, vimg *v, tx_cause cause, vimg *fresh)
 {
+    if (rc_cur)
+        return rctx_fail("an image upload");
     upimg_note(v, __builtin_return_address(0));
     image_watch(v, "upload from guest bytes", NULL);
     __atomic_fetch_add(&uploads_total, 1, __ATOMIC_RELAXED);
@@ -10807,6 +10811,12 @@ static bool nvn_vk_format_renders_as_guest(uint32_t format)
  */
 static vimg *image_of_desc(replay *r, const nvn_tex_desc *d, uint64_t tex, bool target)
 {
+    /* finding an image retires, syncs, moves or makes images: the replay thread's (a range's textures come from its
+     * texture log, which takes images already found) */
+    if (rc_cur) {
+        rctx_fail("an image to find or make");
+        return NULL;
+    }
     nvn_vk_retire_images();
     uint64_t storage = nvn_tex_storage(d);
     nvn_span_touch(storage, d->size);
