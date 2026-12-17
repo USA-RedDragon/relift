@@ -2961,6 +2961,23 @@ void nvn_counters_end(uint32_t slot);
 void nvn_counters_close_query(void);
 
 /**
+ * @brief The counters of a replay range prepared off the replay thread (nvn_counters.c): its queries and resets and
+ * reports, numbered within the range, given the batch's next ones when the replay joins it. start, on the replay
+ * thread when it hands the range out, notes the batch's pools (false: the range cannot start here); use, on the thread
+ * that prepares it, sends that thread's counters there (NULL: back to the replay's); join, on the replay thread before
+ * the range's segment joins the batch, takes them into the batch and moves the indices in the segment's calls, with
+ * from's state pointers (the range's copy of the queue's state) made to's. False when the range failed or the batch
+ * has no room: the replay then replays the range in place.
+ */
+typedef struct nvn_counters_ctx nvn_counters_ctx;
+nvn_counters_ctx *nvn_counters_ctx_new(void);
+void nvn_counters_ctx_free(nvn_counters_ctx *c);
+bool nvn_counters_ctx_start(nvn_counters_ctx *c);
+void nvn_counters_ctx_use(nvn_counters_ctx *c);
+bool nvn_counters_ctx_failed(const nvn_counters_ctx *c);
+bool nvn_counters_ctx_join(nvn_counters_ctx *c, nvn_rec_seg *seg, const nvn_gfx *from, nvn_gfx *to);
+
+/**
  * @brief Reads v's level 0 back as RGBA8 pixels (rows of 4 * width bytes), for looking at it: RGBA8 images as they
  * are, 4-byte integer formats bit for bit, other color formats converted by a blit (not exact). NULL for depth
  * formats, integer formats of other sizes and failed submits; the caller frees the pixels.

@@ -135,10 +135,17 @@ bool nvn_rec_seg_active(void);
  * call reached the driver out of order.
  */
 bool nvn_rec_seg_ok(const nvn_rec_seg *s);
+/** @brief The hash of s's calls and their arguments as encoded (what check mode hashes), to compare two segments. */
+uint64_t nvn_rec_seg_hash(const nvn_rec_seg *s);
 /** @brief Calls encoded in s. */
 uint32_t nvn_rec_seg_calls(const nvn_rec_seg *s);
 /** @brief On the thread that records the batch: puts s's calls into the batch after every call before (false: not ready). */
 bool nvn_rec_seg_join(nvn_rec_seg *s);
+/**
+ * @brief Before s joins: adds base to the query index of every vkCmdBeginQuery, vkCmdEndQuery and vkCmdWriteTimestamp
+ * in s on pool (a range's queries were numbered from 0 within the range; nvn_counters_ctx_join).
+ */
+void nvn_rec_seg_rebase_query(nvn_rec_seg *s, VkQueryPool pool, uint32_t base);
 /** @brief Whether the recorder has made every call of joined segment s (it may be reset or freed). */
 bool nvn_rec_seg_done(const nvn_rec_seg *s);
 

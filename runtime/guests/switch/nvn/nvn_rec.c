@@ -635,6 +635,17 @@ static void x_seg(const void *p)
     seg_run(s);
 }
 
+uint64_t nvn_rec_seg_hash(const nvn_rec_seg *s)
+{
+    uint64_t h = 0xcbf29ce484222325ull;
+    for (size_t at = 0; at < s->len;) {
+        const seg_hdr *r = (const seg_hdr *)(s->buf + at);
+        h = hash_bytes(h, r->id, r + 1, r->n);
+        at += SEG_REC(r->n);
+    }
+    return h;
+}
+
 bool nvn_rec_seg_join(nvn_rec_seg *s)
 {
     if (!nvn_rec_seg_ready() || s->failed || s->cb != R.cb)
@@ -825,6 +836,31 @@ V3(vkCmdBeginQuery, VkQueryPool, uint32_t, VkQueryControlFlags)
 V2(vkCmdEndQuery, VkQueryPool, uint32_t)
 V3(vkCmdResetQueryPool, VkQueryPool, uint32_t, uint32_t)
 V7(vkCmdCopyQueryPoolResults, VkQueryPool, uint32_t, uint32_t, VkBuffer, VkDeviceSize, VkDeviceSize, VkQueryResultFlags)
+
+/** @brief nvn_rec_seg_rebase_query: moves a segment's query indices on pool by base (the query calls above). */
+void nvn_rec_seg_rebase_query(nvn_rec_seg *s, VkQueryPool pool, uint32_t base)
+{
+    if (!base || !pool)
+        return;
+    for (size_t at = 0; at < s->len;) {
+        seg_hdr *h = (seg_hdr *)(s->buf + at);
+        if (h->id == VKG_vkCmdBeginQuery) {
+            A_vkCmdBeginQuery *a = (A_vkCmdBeginQuery *)(h + 1);
+            if (a->a1 == pool)
+                a->a2 += base;
+        } else if (h->id == VKG_vkCmdEndQuery) {
+            A_vkCmdEndQuery *a = (A_vkCmdEndQuery *)(h + 1);
+            if (a->a1 == pool)
+                a->a2 += base;
+        } else if (h->id == VKG_vkCmdWriteTimestamp) {
+            A_vkCmdWriteTimestamp *a = (A_vkCmdWriteTimestamp *)(h + 1);
+            if (a->a2 == pool)
+                a->a3 += base;
+        }
+        at += SEG_REC(h->n);
+    }
+}
+
 V2(vkCmdSetStencilWriteMask, VkStencilFaceFlags, uint32_t)
 V2(vkCmdSetStencilReference, VkStencilFaceFlags, uint32_t)
 V2(vkCmdSetStencilCompareMask, VkStencilFaceFlags, uint32_t)

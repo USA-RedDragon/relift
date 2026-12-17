@@ -7,11 +7,13 @@
  */
 #include "nvn/nvn_priv.h"
 #include "nvn/nvn_vk.h"
+#include "nvn/nvn_rec.h"
 #include "tc.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <pthread.h>
 
 /*
  * rect_vert_spv: `glslc -O --target-env=vulkan1.3 -mfmt=num` of
@@ -333,4 +335,201 @@ TEST(nvn_counter_events_stay_in_the_pass_by_default_on_immediate_mode_devices)
     nvn_counters_query_in_pass_force(0);
     CHECK(!nvn_counters_query_in_pass_now());
     nvn_counters_query_in_pass_force(-1);
+}
+
+/* ---- A counted range prepared on another thread: its queries and reports get the batch's next ones at the join. ---- */
+
+/** @brief The range: reset, A, report; reset, B, C, report (the reports at at and at + 32). */
+static int prange(replay *r, uint64_t at)
+{
+    int rc = 0;
+    if (nvn_counters_reset(r, 1) != RL_OK)
+        rc = 1;
+    else if (!rect(r, 0, 0, 4, 4))
+        rc = 2;
+    else if (nvn_counters_report(r, 1, at) != RL_OK)
+        rc = 3;
+    else if (nvn_counters_reset(r, 1) != RL_OK)
+        rc = 4;
+    else if (!rect(r, 4, 0, 4, 2) || !rect(r, 0, 4, 2, 2))
+        rc = 5;
+    else if (nvn_counters_report(r, 1, at + 32) != RL_OK)
+        rc = 6;
+    return rc;
+}
+
+typedef struct {
+    replay r;
+    nvn_gfx st;
+    nvn_rctx *rc;
+    nvn_counters_ctx *cc;
+    nvn_rec_seg *seg;
+    uint64_t at;
+    int rc_range;
+} pjob;
+
+static void *prange_worker(void *arg)
+{
+    pjob *j = arg;
+    nvn_vk_rctx_use(j->rc);
+    nvn_counters_ctx_use(j->cc);
+    nvn_rec_seg_begin(j->seg);
+    j->rc_range = prange(&j->r, j->at);
+    nvn_rec_seg_end();
+    nvn_counters_ctx_use(NULL);
+    nvn_vk_rctx_use(NULL);
+    return NULL;
+}
+
+/**
+ * @brief A prefix (reset, draw, report at at + 64) in place, then the range recorded into a segment, on this thread
+ * with the batch's counters or on a worker with its own (par); the reports, and the hash of the range's calls as they
+ * join the batch (the worker's after the join moved its query and timestamp indices to the batch's).
+ */
+static int prange_run(replay *r, uint64_t at, bool par, uint64_t value[3], uint64_t *hash, uint32_t *calls, uint32_t *slot)
+{
+    uint8_t *mem = t_mem();
+    memset(mem + at, 0xaa, 96);
+    nvn_rec_test_mode(1, true);
+    int rc = 0;
+    if (!nvn_vk_begin(r))
+        return 9;
+    *slot = g.slot;
+    if (nvn_counters_reset(r, 1) != RL_OK || !rect(r, 2, 2, 2, 2) || nvn_counters_report(r, 1, at + 64) != RL_OK)
+        rc = 10;
+    /* a range starts with the query pair closed (nvn_vk.c's range start) */
+    nvn_counters_close_query();
+    static pjob j;
+    memset(&j, 0, sizeof j);
+    j.seg = nvn_rec_seg_new();
+    if (!rc && (!j.seg || !nvn_rec_seg_ready()))
+        rc = 11;
+    if (!rc)
+        nvn_rec_seg_reset(j.seg, g.cb);
+    if (!rc && !par) {
+        nvn_rec_seg_begin(j.seg);
+        rc = prange(r, at);
+        nvn_rec_seg_end();
+    } else if (!rc) {
+        j.st = *r->st;
+        j.r = *r;
+        j.r.st = &j.st;
+        j.at = at;
+        j.rc = nvn_vk_rctx_new();
+        j.cc = nvn_counters_ctx_new();
+        if (!j.rc || !j.cc || !nvn_counters_ctx_start(j.cc))
+            rc = 12;
+        if (!rc) {
+            nvn_vk_rctx_copy(j.rc, NULL);
+            pthread_t th;
+            if (pthread_create(&th, NULL, prange_worker, &j) != 0)
+                rc = 13;
+            else
+                pthread_join(th, NULL);
+        }
+        if (!rc && (j.rc_range || nvn_counters_ctx_failed(j.cc)))
+            rc = 20 + j.rc_range;
+        if (!rc && !nvn_counters_ctx_join(j.cc, j.seg, &j.st, r->st))
+            rc = 14;
+        if (!rc) {
+            nvn_vk_rctx_adopt(j.rc);
+            *r->st = j.st;
+        }
+    }
+    if (!rc && !nvn_rec_seg_ok(j.seg))
+        rc = 15;
+    *hash = rc ? 0 : nvn_rec_seg_hash(j.seg);
+    *calls = rc ? 0 : nvn_rec_seg_calls(j.seg);
+    if (!rc && !nvn_rec_seg_join(j.seg))
+        rc = 16;
+    if (!rc && (!nvn_vk_flush(r) || !nvn_vk_settle()))
+        rc = 17;
+    nvn_rec_drain();
+    nvn_rec_seg_free(j.seg);
+    nvn_counters_ctx_free(j.cc);
+    nvn_vk_rctx_free(j.rc);
+    for (uint32_t i = 0; i < 3; i++)
+        value[i] = rl_ld64(mem, at + 32 * i);
+    nvn_rec_test_mode(-1, true);
+    return rc;
+}
+
+TEST(nvn_counters_of_a_range_prepared_on_another_thread_report_what_in_place_reports)
+{
+    rl_ctx *c = t_boot(NULL);
+    bool up = nvn_vk_ready();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up || !g.query_ok) {
+        printf("  skipped: no host Vulkan device with counter queries\n");
+        return;
+    }
+    uint64_t heap = t_heap(c, 0x200000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t tat = (heap + 0x20000 + hp - 1) / hp * hp, pool = heap + 0x100, tex = heap + 0x800, at = heap + 0x1000;
+    CHECK(nvn_pool_make(pool, tat, 0x10000, 0));
+    nvn_tex_desc d = { .target = 1, .format = 37, .width = 8, .height = 8, .depth = 1, .levels = 1,
+                       .flags = 1u << 4, .stride = 64, .swizzle = { 2, 3, 4, 5 }, .pool = pool };
+    CHECK(nvn_tex_layout(&d));
+    CHECK(nvn_texture_record(tex, &d, NULL));
+    static nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    nvn_gfx_init(&st);
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = t_mem();
+    r.st = &st;
+    vimg *v = nvn_vk_image(&r, tex);
+    CHECK(v != NULL);
+    if (!v)
+        return;
+    st.ncolor = 1;
+    st.color[0] = (rt){ .v = v, .layers = 1, .view = v->view, .format = v->format };
+    /* each way once per batch slot: a range's calls name its slot's command buffer and pools, so a worker's range is
+     * compared with the in-place range of the same slot */
+    uint64_t ser[NVN_SLOTS][3], par[NVN_SLOTS][3], h_ser[NVN_SLOTS], h_par[NVN_SLOTS];
+    uint32_t n_ser[NVN_SLOTS], n_par[NVN_SLOTS], s_ser[NVN_SLOTS], s_par[NVN_SLOTS];
+    int rc_ser = 0, rc_par = 0;
+    nvn_lock();
+    nvn_counters_query_in_pass_force(1);
+    for (uint32_t i = 0; i < NVN_SLOTS; i++)
+        rc_ser |= prange_run(&r, at, false, ser[i], &h_ser[i], &n_ser[i], &s_ser[i]);
+    for (uint32_t i = 0; i < NVN_SLOTS; i++)
+        rc_par |= prange_run(&r, at + 0x100, true, par[i], &h_par[i], &n_par[i], &s_par[i]);
+    /* many more ranges on a worker: each gives the in-place calls of its slot (a race would show as a different hash) */
+    for (uint32_t it = 0; it < 200 && !rc_par; it++) {
+        uint64_t vv[3], hh;
+        uint32_t nn, ss;
+        rc_par |= prange_run(&r, at + 0x100, true, vv, &hh, &nn, &ss);
+        for (uint32_t k = 0; k < NVN_SLOTS; k++)
+            if (s_ser[k] == ss && (hh != h_ser[k] || vv[0] != ser[k][0] || vv[1] != ser[k][1] || vv[2] != ser[k][2]))
+                rc_par |= 1 << 8;
+    }
+    nvn_counters_query_in_pass_force(-1);
+    nvn_unlock();
+    CHECK_EQ(rc_ser, 0);
+    CHECK_EQ(rc_par, 0);
+    /* every worker range is compared with the in-place ranges of its slot, and has at least one */
+    for (uint32_t i = 0; i < NVN_SLOTS; i++) {
+        bool found = false;
+        for (uint32_t k = 0; k < NVN_SLOTS; k++) {
+            if (s_par[i] != s_ser[k])
+                continue;
+            found = true;
+            for (int q = 0; q < 3; q++)
+                CHECK_EQ(par[i][q], ser[k][q]);
+            /* the range's calls as they join: the worker's query and timestamp indices became the batch's */
+            CHECK(n_ser[k] > 10u);
+            CHECK_EQ(n_par[i], n_ser[k]);
+            CHECK_EQ(h_par[i], h_ser[k]);
+        }
+        CHECK(found);
+    }
+    printf("  reports %llu %llu %llu each way, %u calls in the range\n", (unsigned long long)ser[0][0],
+           (unsigned long long)ser[0][1], (unsigned long long)ser[0][2], n_ser[0]);
+    if (g.occlusion_precise) {
+        CHECK_EQ(ser[0][0], 16u);
+        CHECK_EQ(ser[0][1], 12u);
+        CHECK_EQ(ser[0][2], 4u);
+    }
 }
