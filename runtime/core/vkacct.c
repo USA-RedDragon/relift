@@ -703,9 +703,15 @@ static void close_window(uint64_t from, uint64_t to)
     pthread_mutex_unlock(&A.mu);
 }
 
-void rl_vkacct_present(void)
+static int guest_ticks;
+
+void rl_vkacct_tick(int source)
 {
     if (A.on <= 0)
+        return;
+    if (source == RL_VKACCT_FROM_GUEST)
+        __atomic_store_n(&guest_ticks, 1, __ATOMIC_RELAXED);
+    else if (__atomic_load_n(&guest_ticks, __ATOMIC_RELAXED))
         return;
     uint64_t t0 = rl_clock_ns();
     uint64_t p = atomic_fetch_add_explicit(&A.presents, 1, memory_order_relaxed) + 1;
@@ -773,6 +779,7 @@ void rl_vkacct_test_reset(uint32_t warmup, uint32_t window)
     atomic_store(&A.cost_ns, 0);
     atomic_store(&A.calls, 0);
     A.window_start = A.w_cost_ns = A.w_calls = 0;
+    guest_ticks = 0;
     A.warmup = warmup;
     A.window = window;
     read_env();

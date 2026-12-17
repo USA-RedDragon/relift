@@ -225,8 +225,14 @@ static void report(uint32_t presents, uint64_t wall)
     }
 }
 
-void rl_perf_present_(void)
+static int guest_ticks;
+
+void rl_perf_present_(int from)
 {
+    if (from == 0)
+        __atomic_store_n(&guest_ticks, 1, __ATOMIC_RELAXED);
+    else if (__atomic_load_n(&guest_ticks, __ATOMIC_RELAXED))
+        return;
     uint64_t now = P.clock();
     pthread_mutex_lock(&P.mu);
     if (!P.window_t0)
@@ -271,6 +277,7 @@ void rl_perf_test_reset(uint64_t (*clock)(void), bool on, uint32_t window)
     P.presents = 0;
     P.window_t0 = 0;
     me = NULL;
+    guest_ticks = 0;
     rl_perf_enabled = on;
     pthread_mutex_unlock(&P.mu);
 }

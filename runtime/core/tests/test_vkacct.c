@@ -224,6 +224,19 @@ TEST(vkacct_a_wrapper_above_names_its_own_caller)
     CHECK(rl_vkacct_site_get(1, &st) && st.at != 0x1234 && st.made == 1);
 }
 
+TEST(vkacct_a_guest_frame_takes_the_present_boundary_over_the_presenter)
+{
+    setup(10, 20, 1);
+    for (int p = 0; p < 70; p++) {
+        churn_site(1);
+        rl_vkacct_tick(RL_VKACCT_FROM_GUEST);
+        rl_vkacct_present(); /* the presenter's tick for the same frame is ignored */
+    }
+    done();
+    CHECK(count("vk churn: vkCreateImage (image) at churn_site+0x") == 1);
+    CHECK(strstr(logbuf, ": 1.00/present over presents 10-29") != NULL);
+}
+
 static void set_churn(const char *v)
 {
 #if defined(_WIN32)

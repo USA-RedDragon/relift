@@ -43,7 +43,7 @@ RL_RUNTIME_API void rl_perf_thread_(const char *name);
 RL_RUNTIME_API uint32_t rl_perf_name_(const char *name);
 RL_RUNTIME_API void rl_perf_push_(uint32_t kind, uint32_t id);
 RL_RUNTIME_API void rl_perf_pop_(void);
-RL_RUNTIME_API void rl_perf_present_(void);
+RL_RUNTIME_API void rl_perf_present_(int from);
 
 /** @brief Registers the calling thread under name (at most 16 threads). */
 static inline void rl_perf_thread(const char *name)
@@ -75,11 +75,17 @@ static inline void rl_perf_wait_end(void)
     if (rl_perf_enabled)
         rl_perf_pop_();
 }
-/** @brief One present (the core presenter calls it). */
+/** @brief One present from the core presenter; ignored once a guest frame (rl_perf_guest_frame) has ticked. */
 static inline void rl_perf_present(void)
 {
     if (rl_perf_enabled)
-        rl_perf_present_();
+        rl_perf_present_(1);
+}
+/** @brief One present from the guest's own frame (rl_frame_presented calls it). */
+static inline void rl_perf_guest_frame(void)
+{
+    if (rl_perf_enabled)
+        rl_perf_present_(0);
 }
 
 /** @brief Reads registered thread i's totals; false when there is none. */
@@ -98,6 +104,7 @@ static inline void rl_perf_phase_end(void) {}
 static inline void rl_perf_wait_begin(rl_perf_wait_class cls, uint32_t reason) { (void)cls, (void)reason; }
 static inline void rl_perf_wait_end(void) {}
 static inline void rl_perf_present(void) {}
+static inline void rl_perf_guest_frame(void) {}
 
 #endif
 
