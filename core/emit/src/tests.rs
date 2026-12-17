@@ -41,6 +41,91 @@ fn a_register_written_in_a_loop_is_stored_where_the_loop_leaves() {
     assert!(s.contains("    c->x[2] = r2;\n    return RL_OK;"), "{s}");
 }
 
+#[test]
+fn a_region_copies_branchy_nested_callees_without_removing_their_entries() {
+    // root -> branchy -> leaf. Both successors of the callee's conditional
+    // must stay in the same copy, and the leaf returns to its local caller.
+    let root = lift_all(&[branch(0x02, 0, 64), word(0x03, 0, 0)], 0x100);
+    let branchy = lift_all(
+        &[branch(0x07, 1, 2), branch(0x02, 0, 63), word(0x03, 0, 0)],
+        0x200,
+    );
+    let leaf = lift_all(&[word(0x04, 2, 7), word(0x03, 0, 0)], 0x300);
+    let fns = [
+        function(0x100, &root),
+        function(0x200, &branchy),
+        function(0x300, &leaf),
+    ];
+    let out = emit_direct_regions(&Toy, &fns, &[], &Options::default());
+    let s = shard(&out);
+    let root_c = s
+        .split("RL_TEXT RL_LIFTED(F_100)\n{")
+        .nth(1)
+        .unwrap()
+        .split("RL_TEXT RL_LIFTED(F_200)\n{")
+        .next()
+        .unwrap();
+    assert!(!root_c.contains("F_200(c, mem)"), "{root_c}");
+    assert!(!root_c.contains("F_300(c, mem)"), "{root_c}");
+    assert!(
+        root_c.contains(&format!("goto L_{:x};", alt_key(0x208, 1))),
+        "{root_c}"
+    );
+    assert!(
+        root_c.contains(&format!("L_{:x}: {{", alt_key(0x300, 2))),
+        "{root_c}"
+    );
+    assert!(s.contains("RL_TEXT RL_LIFTED(F_200)\n{"), "{s}");
+    assert!(s.contains("RL_TEXT RL_LIFTED(F_300)\n{"), "{s}");
+    let tiny = Options {
+        piece_bytes: 1,
+        ..Options::default()
+    };
+    let out = emit_direct_regions(&Toy, &fns, &[], &tiny);
+    let all: String = out.files.iter().map(|f| f.text.as_str()).collect();
+    assert!(
+        !all.contains(&format!("L_{:x}", alt_key(0x200, 1))),
+        "{all}"
+    );
+    assert!(all.contains("F_200(c, mem)"), "{all}");
+}
+
+#[test]
+fn a_region_preserves_private_abi_calls_at_root_and_nested_sites() {
+    let root = lift_all(&[branch(0x02, 0, 64), word(0x03, 0, 0)], 0x100);
+    let middle = lift_all(&[branch(0x02, 0, 64), word(0x03, 0, 0)], 0x200);
+    let leaf = lift_all(&[word(0x04, 2, 7), word(0x03, 0, 0)], 0x300);
+    let fns = [
+        function(0x100, &root),
+        function(0x200, &middle),
+        function(0x300, &leaf),
+    ];
+    for private in [0x200, 0x300] {
+        let fe = Toyx {
+            clock: false,
+            private_call: Some(private),
+            ..PREEMPT
+        };
+        let out = emit_direct_regions(&fe, &fns, &[], &Options::default());
+        let (_, bodies) = shard(&out)
+            .split_once("RL_TEXT RL_LIFTED(F_100)\n{")
+            .unwrap();
+        let (root_c, rest) = bodies.split_once("RL_TEXT RL_LIFTED(F_200)\n{").unwrap();
+        let (middle_c, _) = rest.split_once("RL_TEXT RL_LIFTED(F_300)\n{").unwrap();
+        let private_stmt = "rc = toy_private_call(c, mem);";
+        let call_body = if private == 0x200 { root_c } else { middle_c };
+        assert!(call_body.contains(private_stmt), "{call_body}");
+        for copy in [1, 2] {
+            let label = format!("L_{:x}: {{", alt_key(private, copy));
+            assert!(!root_c.contains(&label), "{root_c}");
+            assert!(!middle_c.contains(&label), "{middle_c}");
+        }
+        if private == 0x300 {
+            assert!(root_c.contains("F_200(c, mem)"), "{root_c}");
+        }
+    }
+}
+
 fn function(entry: u64, blocks: &[(u64, Block)]) -> Function<'_> {
     Function {
         entry,
@@ -221,6 +306,7 @@ fn a_loop_back_edge_fences_and_a_forward_branch_does_not() {
 struct Toyx {
     clock: bool,
     link: bool,
+    private_call: Option<u64>,
     /// The return check has a host depth condition.
     deep: bool,
 }
@@ -230,6 +316,7 @@ const PREEMPT: Toyx = Toyx {
     clock: true,
     link: false,
     deep: false,
+    private_call: None,
 };
 
 /// The toy frontend with a return check on its link register `r3`.
@@ -237,6 +324,7 @@ const LINKED: Toyx = Toyx {
     clock: false,
     link: true,
     deep: false,
+    private_call: None,
 };
 
 /// The toy frontend whose trampoline mode makes host calls.
@@ -244,9 +332,13 @@ const HOSTED: Toyx = Toyx {
     clock: false,
     link: true,
     deep: true,
+    private_call: None,
 };
 
 impl Frontend for Toyx {
+    fn call_statement(&self, target: u64) -> Option<String> {
+        (self.private_call == Some(target)).then(|| "    rc = toy_private_call(c, mem);".into())
+    }
     fn granule(&self) -> u64 {
         Toy.granule()
     }
@@ -356,6 +448,33 @@ fn loops_with_work_computed_jumps_and_calls_back_are_preemption_points() {
     assert_eq!(s.matches("rl_time_spent").count(), 4, "{s}");
     let plain = emit(&Toy, &[function(0x100, &blocks)], &[], &Options::default());
     assert!(!shard(&plain).contains("rl_time_spent"));
+}
+
+#[test]
+fn a_spin_wait_keeps_its_preemption_check_with_direct_regions_requested() {
+    let root = lift_all(&[branch(0x02, 0, 64), word(0x03, 0, 0)], 0x100);
+    let spin = lift_all(
+        &[
+            word(0x0a, 2, 1),    // 0x200 ld r2, [r1]
+            word(0x0d, 2, 0),    // 0x204 cmpz r2
+            branch(0x0e, 0, -2), // 0x208 bz 0x200
+            word(0x03, 0, 0),    // 0x20c ret
+        ],
+        0x200,
+    );
+    let fns = [function(0x100, &root), function(0x200, &spin)];
+    let out = emit_direct_regions(&PREEMPT, &fns, &[], &Options::default());
+    let (_, functions) = shard(&out)
+        .split_once("RL_TEXT RL_LIFTED(F_100)\n{")
+        .unwrap();
+    let (root_c, spin_c) = functions.split_once("RL_TEXT RL_LIFTED(F_200)\n{").unwrap();
+    let check = "    if (RL_UNLIKELY(rl_time_spent(&c->time)))\n        rl_preempt(c);\n    RL_LOOP_FENCE();";
+    assert!(spin_c.contains(&format!("L_208: {{\n{check}")), "{spin_c}");
+    assert!(
+        !root_c.contains(&format!("L_{:x}:", alt_key(0x200, 1))),
+        "{root_c}"
+    );
+    assert!(root_c.contains("F_200(c, mem)"), "{root_c}");
 }
 
 #[test]

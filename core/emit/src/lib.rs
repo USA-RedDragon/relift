@@ -20,6 +20,7 @@
 mod callee;
 mod func;
 mod ranges;
+mod region;
 mod reuse;
 mod state;
 mod time;
@@ -544,6 +545,46 @@ pub fn emit_with(
     opts: &Options,
     on: &mut dyn FnMut(usize, usize),
 ) -> Output {
+    emit_buffered(fe, fns, overrides, opts, on, false)
+}
+
+/// Experimental in-memory emit of bounded, direct-call regions for the
+/// plain lifted ABI. Frontends with a preemption clock and other unsupported
+/// forms fall back to regular emission.
+pub fn emit_direct_regions(
+    fe: &dyn Frontend,
+    fns: &[Function<'_>],
+    overrides: &[Override],
+    opts: &Options,
+) -> Output {
+    emit_buffered(fe, fns, overrides, opts, &mut |_, _| {}, true)
+}
+
+fn emit_buffered(
+    fe: &dyn Frontend,
+    fns: &[Function<'_>],
+    overrides: &[Override],
+    opts: &Options,
+    on: &mut dyn FnMut(usize, usize),
+    regions: bool,
+) -> Output {
+    let regions = regions
+        && fe.return_link().is_none()
+        && fe.clock().is_none()
+        // Region copies do not preserve the original loop analysis for preemption.
+        && fe.preempt_clock().is_none()
+        && !opts.trampoline
+        && !opts.entry_guard
+        && !opts.regs_in_context
+        && !opts.cold_unit
+        && opts.enter_anywhere.is_none()
+        && opts.hooks.is_empty()
+        && opts.alternatives.is_empty();
+    let index: BTreeMap<u64, &Function<'_>> = if regions {
+        fns.iter().map(|f| (f.entry, f)).collect()
+    } else {
+        BTreeMap::new()
+    };
     let heads: Vec<Head> = fns.iter().map(Head::of).collect();
     let mut out = Output::default();
     out.undefined = emit_core(
@@ -572,12 +613,22 @@ pub fn emit_with(
             },
             &mut |ks, targets, take| {
                 for &k in ks {
-                    take(func::emit_function(
-                        fe,
-                        &fns[k],
-                        &Targets::new(targets),
-                        opts,
-                    ));
+                    let f = &fns[k];
+                    let targets = Targets::new(targets);
+                    let excluded = |entry| {
+                        opts.test_fault == Some(entry) || overrides.iter().any(|o| o.entry == entry)
+                    };
+                    if regions
+                        && !excluded(f.entry)
+                        && let Some(r) = region::build(fe, f, &index, &targets, &excluded)
+                    {
+                        let emitted = func::emit_function(fe, &r.function(f), &targets, opts);
+                        if emitted.pieces.len() == 1 {
+                            take(emitted);
+                            continue;
+                        }
+                    }
+                    take(func::emit_function(fe, f, &targets, opts));
                 }
             },
         ),
