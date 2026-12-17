@@ -3,6 +3,7 @@
  */
 #include "gc_int.h"
 #include "wii_ax.h"
+#include <string.h>
 
 /* PB offsets in words, in the expanded layout. Guest variants omit fields;
  * never cast RAM to a host structure or write across a missing wire field. */
@@ -14,8 +15,8 @@ enum {
     PB_RATIO = 88, PB_FRAC = 90, PB_HIST = 91, PB_LOOP_PRED = 95,
     PB_LPF = 98, PB_BIQUAD = 102, PB_REMOTE = 112, PB_REMOTE_CTL = 113,
     PB_REMOTE_MIX = 114, PB_REMOTE_DPOP = 130, PB_REMOTE_FRAC = 138,
-    PB_REMOTE_HIST = 139, PB_REMOTE_IIR = 143, PB_WORDS = 155,
-    AX_MAX_VOICES = 128, AX_SAMPLES = 96,
+    PB_REMOTE_HIST = 139, PB_REMOTE_IIR = 143, PB_WORDS = RL_WII_AX_PB_WORDS,
+    AX_MAX_VOICES = RL_WII_AX_MAX_VOICES, AX_SAMPLES = 96,
 };
 
 typedef struct pb_layout {
@@ -246,42 +247,20 @@ static const struct bus_map {
     {12, 3, 26, 28}, {14, 7, 27, 28}, {22, 11, 29, 30},
 };
 
-static void mix_regular(rl_wii_ax *ax, uint16_t *w, const int32_t *time, unsigned offset,
-                        unsigned count, uint8_t *delay)
+static void mix_regular(rl_wii_ax *ax, uint16_t *w, const int32_t *samples,
+                        unsigned offset, unsigned count)
 {
     const uint32_t control = pair(w, PB_MIX_CTL);
     for (unsigned bus = 0; bus < 12; bus++) {
         const struct bus_map route = regular[bus];
         const bool ramp = (control >> route.ramp_bit) & 1;
-        const bool enabled = ramp || (control & (1u << route.enable_bit));
-        const bool itd = delay && bus < 2;
         uint16_t *dpop = w + PB_DPOP + route.dpop;
         *dpop = 0;
-        if (!itd && !enabled)
+        if (!ramp && !(control & (1u << route.enable_bit)))
             continue;
-        unsigned shift = itd ? w[PB_ITD + 3 + bus] : 0;
-        for (unsigned start = 0; start < count; start += 32) {
-            if (enabled) {
-                for (unsigned i = start; i < start + 32; i++)
-                    send_sample(&ax->bus[bus][offset + i], time[32 + i - shift],
-                                w + PB_MIX + route.gain, dpop, ramp);
-            }
-            if (itd) {
-                /* AX documents a gradual chase but not its DSP cadence.
-                 * Move one sample per millisecond as a bounded approximation. */
-                const unsigned target = w[PB_ITD + 5 + bus];
-                if (shift < target)
-                    shift++;
-                else if (shift > target)
-                    shift--;
-            }
-        }
-        if (itd)
-            w[PB_ITD + 3 + bus] = (uint16_t)shift;
-    }
-    if (delay) {
-        for (unsigned i = 0; i < 32; i++)
-            put16(delay + 2 * i, (uint16_t)time[count + i]);
+        for (unsigned i = 0; i < count; i++)
+            send_sample(&ax->bus[bus][offset + i], samples[i],
+                        w + PB_MIX + route.gain, dpop, ramp);
     }
 }
 
@@ -324,23 +303,14 @@ static bool render(rl_gc *m, rl_wii_ax *ax, pb_layout layout, uint16_t *w, unsig
 {
     if (w[PB_RUN] != 1)
         return true;
-    /* The short legacy HPF fields lack established coefficient/history semantics. */
+    /* Table SRC needs external coefficients; linear and bypass do not. */
+    /* No positive ITD enabling oracle or legacy short-HPF semantics yet. */
     if ((w[PB_FORMAT] != 10 && w[PB_FORMAT] != 0x19 && w[PB_FORMAT] != 0) ||
-        w[PB_SRC_TYPE] > 2 || (w[PB_MIX_CTL + 1] & ~0x1fu) || (!layout.biquad && w[PB_BIQUAD]) ||
+        w[PB_ITD] || (w[PB_SRC_TYPE] != 1 && w[PB_SRC_TYPE] != 2) ||
+        (w[PB_MIX_CTL + 1] & ~0x1fu) || (!layout.biquad && w[PB_BIQUAD]) ||
         (w[PB_REMOTE] && w[PB_REMOTE_IIR] && (!layout.biquad || w[PB_REMOTE_IIR] > 2)))
         return false;
-    int32_t time[32 + AX_SAMPLES];
-    int32_t *samples = time + 32;
-    uint8_t *delay = NULL;
-    if (w[PB_ITD]) {
-        const uint32_t addr = pair(w, PB_ITD + 1);
-        delay = rl_gc_ram(m, addr, 64);
-        if ((addr & 31) || !delay || (w[PB_ITD + 3] | w[PB_ITD + 4] |
-            w[PB_ITD + 5] | w[PB_ITD + 6]) > 31)
-            return false;
-        for (unsigned i = 0; i < 32; i++)
-            time[i] = signed16(get16(delay + i * 2));
-    }
+    int32_t samples[AX_SAMPLES];
     uint32_t phase = w[PB_FRAC];
     const bool bypass = w[PB_SRC_TYPE] == 2;
     const uint32_t ratio = pair(w, PB_RATIO);
@@ -355,8 +325,7 @@ static bool render(rl_gc *m, rl_wii_ax *ax, pb_layout layout, uint16_t *w, unsig
                 return false;
             push_history(w + PB_HIST, samples[i]);
         } else {
-            /* Both explicit linear and a coefficient-table request use the
-             * PB's two oldest input samples. This runtime ships no ROM taps. */
+            /* Explicit linear SRC uses the two oldest input samples. */
             phase += ratio;
             while (phase >= 65536) {
                 int32_t next;
@@ -377,7 +346,7 @@ static bool render(rl_gc *m, rl_wii_ax *ax, pb_layout layout, uint16_t *w, unsig
             y = biquad(w + PB_BIQUAD, y);
         samples[i] = y;
     }
-    mix_regular(ax, w, time, offset, count, delay);
+    mix_regular(ax, w, samples, offset, count);
     mix_remote(ax, w, samples, offset, count);
     return true;
 }
@@ -415,7 +384,8 @@ static bool render_pb(rl_gc *m, rl_wii_ax *ax, pb_layout layout, uint16_t *w)
 bool rl_wii_ax_voices(rl_gc *m, rl_wii_ax *ax, uint32_t address)
 {
     pb_layout layout;
-    if (m->model != RL_GC_WII || !select_layout(m->dsp_hash, &layout))
+    if (m->wii_ax_transaction.active || m->model != RL_GC_WII ||
+        !select_layout(m->dsp_hash, &layout))
         return false;
     uint8_t *list[AX_MAX_VOICES];
     unsigned count = 0;
@@ -434,12 +404,30 @@ bool rl_wii_ax_voices(rl_gc *m, rl_wii_ax *ax, uint32_t address)
         list[count++] = p;
         address = (uint32_t)get16(p + 2 * PB_LINK) << 16 | get16(p + 2 * (PB_LINK + 1));
     }
+    if (!count)
+        return true;
+    /* Validation above is read-only and PB wire spans are disjoint. Save
+     * their original union before the first write. Render synchronously in
+     * the existing order so later samples/updates can alias earlier PB
+     * writebacks. No callback or yield observes intermediate writes. */
+    m->wii_ax_transaction.active = true;
+    memcpy(&m->wii_ax_transaction.before, ax, sizeof *ax);
+    for (unsigned i = 0; i < count; i++)
+        memcpy(m->wii_ax_transaction.pb[i], list[i], bytes);
     for (unsigned i = 0; i < count; i++) {
         uint16_t w[PB_WORDS];
         read_pb(list[i], layout, w);
-        if (!render_pb(m, ax, layout, w))
+        if (!render_pb(m, ax, layout, w)) {
+            /* write_pb is the only guest-memory writer in this path. Restore
+             * the complete original union, including any source/update aliases. */
+            for (unsigned j = 0; j < count; j++)
+                memcpy(list[j], m->wii_ax_transaction.pb[j], bytes);
+            memcpy(ax, &m->wii_ax_transaction.before, sizeof *ax);
+            m->wii_ax_transaction.active = false;
             return false;
+        }
         write_pb(list[i], layout, w);
     }
+    m->wii_ax_transaction.active = false;
     return true;
 }

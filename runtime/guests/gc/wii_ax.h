@@ -7,6 +7,9 @@
 
 #define RL_WII_AX_MAIL_CAPACITY 512u
 #define RL_WII_AX_YIELD_DELAY 209u /* TB ticks. */
+/* Existing implementation bounds, not claims about a hardware voice limit. */
+#define RL_WII_AX_MAX_VOICES 128u
+#define RL_WII_AX_PB_WORDS 155u
 
 /* Canonical bus order: main L/R/S; AUX A/B/C L/R/S; remote 0/main,0/aux,
  * 1/main,1/aux,2/main,2/aux,3/main,3/aux. Regular buses have 96 samples,
