@@ -282,6 +282,7 @@ GC_TEST_SRCS := $(filter-out guests/gc/tests/test_gxvk_token.c,$(wildcard guests
 GCR_TEST_SRCS := $(wildcard guests/gc/run/tests/*.c)
 SMS_TOOL_SRCS := $(wildcard guests/sms/tests/tool/*.c)
 N64_TEST_SRCS := $(wildcard guests/n64/tests/*.c)
+WIIU_TEST_SRCS := $(wildcard guests/wiiu/tests/*.c)
 PS1_TEST_SRCS := $(wildcard guests/ps1/tests/*.c)
 R3000A_TEST_SRCS := $(wildcard cpus/r3000a/tests/*.c)
 N64R_TEST_SRCS := $(wildcard guests/n64/run/tests/*.c)
@@ -344,6 +345,7 @@ SMSR_OBJS := $(call obj,$(SMSR_SRCS))
 N64_OBJS := $(call obj,$(N64_SRCS))
 N64_TEST_OBJS := $(call obj,$(N64_TEST_SRCS))
 WIIU_OBJS := $(call obj,$(WIIU_SRCS))
+WIIU_TEST_OBJS := $(call obj,$(WIIU_TEST_SRCS))
 PS1_OBJS := $(call obj,$(PS1_SRCS))
 PS1_TEST_OBJS := $(call obj,$(PS1_TEST_SRCS))
 R3000A_OBJS := $(call obj,$(R3000A_SRCS))
@@ -438,6 +440,7 @@ GCR_TESTS := $(BUILD)/gc_run_tests
 SMS_PSG_SCRIPT := $(BUILD)/sms_psg_script
 SMS_YM2413_SCRIPT := $(BUILD)/sms_ym2413_script
 N64_TESTS := $(BUILD)/n64_tests
+WIIU_TESTS := $(BUILD)/wiiu_tests
 PS1_TESTS := $(BUILD)/ps1_tests
 R3000A_TESTS := $(BUILD)/r3000a_tests
 N64R_TESTS := $(BUILD)/n64_run_tests
@@ -445,7 +448,7 @@ NDSR_TESTS := $(BUILD)/nds_run_tests
 NDS_TESTS := $(BUILD)/nds_tests
 VK_PRESENT := $(BUILD)/vk_present
 VK_CHECK := $(BUILD)/relift_compile_check
-TESTS := $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(PPC_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(LINUX_PPC_TESTS) $(MACOS_TESTS) $(MACOS_X64_TESTS) $(VK_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(PS1_TESTS) $(R3000A_TESTS) $(GC_TESTS) $(GCR_TESTS) $(SMS_PSG_SCRIPT) $(SMS_YM2413_SCRIPT) $(NDS_TESTS) $(NDSR_TESTS) $(VK_PRESENT)
+TESTS := $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(PPC_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(LINUX_PPC_TESTS) $(MACOS_TESTS) $(MACOS_X64_TESTS) $(VK_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(WIIU_TESTS) $(PS1_TESTS) $(R3000A_TESTS) $(GC_TESTS) $(GCR_TESTS) $(SMS_PSG_SCRIPT) $(SMS_YM2413_SCRIPT) $(NDS_TESTS) $(NDSR_TESTS) $(VK_PRESENT)
 CRASH_OBJS := $(call obj,core/crash.c core/crash_posix.c core/crash_win.c) $(FIBER_OBJS)
 CRASH_TEST_OBJS := $(call obj,core/tests/crash/crash_test.c)
 CRASH_TEST := $(BUILD)/crash_test$(EXE)
@@ -672,6 +675,10 @@ $(WIIU_OBJS): $(BUILD)/obj/%.o: %.c $(WIIU_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(WIIU_INC) $(CFLAGS) -c $< -o $@
 
+$(WIIU_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(WIIU_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(WIIU_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+
 $(PS1_OBJS): $(BUILD)/obj/%.o: %.c $(PS1_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(PS1_INC) $(CFLAGS) -c $< -o $@
@@ -878,6 +885,7 @@ $(SMS_PSG_SCRIPT): $(BUILD)/obj/guests/sms/tests/tool/psg_script.o $(SMS_OBJS)
 $(SMS_YM2413_SCRIPT): $(BUILD)/obj/guests/sms/tests/tool/ym2413_script.o $(SMS_OBJS)
 $(GBAR_TESTS): $(GBAR_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS) $(GBA_OBJS) $(GBAR_OBJS)
 $(N64_TESTS): $(N64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(N64_OBJS)
+$(WIIU_TESTS): $(WIIU_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS)
 # GNU-compatible linker fault injection, only in the PS1 test binary.
 ifneq ($(findstring linux,$(MACHINE)),)
 $(BUILD)/obj/guests/ps1/tests/test_main.o: override CFLAGS += -DRL_PS1_TEST_WRAP_SAVE -DRL_PS1_TEST_WRAP_CLOCK
@@ -970,7 +978,7 @@ test-portable: $(PORTABLE)
 	$(abspath $(CRASH_TEST))
 	$(abspath $(FIBER_TESTS))
 
-TEST_RUN := $(CRASH_TEST) $(FIBER_TESTS) $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(PPC_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(LINUX_PPC_TESTS) $(MACOS_TESTS) $(MACOS_X64_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(PS1_TESTS) $(R3000A_TESTS) $(NDS_TESTS) $(NDSR_TESTS) $(GC_TESTS) $(GCR_TESTS)
+TEST_RUN := $(CRASH_TEST) $(FIBER_TESTS) $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(PPC_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(LINUX_PPC_TESTS) $(MACOS_TESTS) $(MACOS_X64_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(WIIU_TESTS) $(PS1_TESTS) $(R3000A_TESTS) $(NDS_TESTS) $(NDSR_TESTS) $(GC_TESTS) $(GCR_TESTS)
 
 TEST_READ_ONLY_CWD := sh core/tests/read-only-cwd.sh
 

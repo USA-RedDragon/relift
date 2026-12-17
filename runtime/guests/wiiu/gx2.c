@@ -24,7 +24,7 @@
  */
 #include "gx2.h"
 #include <relift/finish.h>
-#include <relift/pacing.h>
+#include "frame_pacing.h"
 #include "gx2_gpu.h"
 
 #include "png.h"
@@ -485,7 +485,6 @@ static scan g_tv, g_drc;
 static uint32_t g_swaps, g_flips, g_swap_interval = 1;
 static uint64_t g_t0, g_last_flip_ns;
 static bool g_swap_wait_credit; /* Protected by g_lock; only the next explicit wait can use it. */
-static const uint64_t vsync_period_ns = 1000000000ull / 60;
 static uint32_t g_draws, g_draws_logged;
 static uint32_t g_alloc_fn, g_free_fn;
 
@@ -718,22 +717,7 @@ static uint64_t gx2_vsync_wait_ns(bool swap)
     const char *v = getenv("RELIFT_WIIU_VSYNC");
     if (!g_swap_interval || (v && strcmp(v, "free") == 0))
         return 0;
-    uint64_t period = vsync_period_ns * (g_swap_interval == 2 ? 2 : 1);
-    uint64_t now = now_ns();
-    uint64_t anchor = g_t0;
-    if (g_last_flip_ns > g_t0)
-        anchor = rl_pacing_period_boundary_ns(g_t0, g_last_flip_ns, vsync_period_ns, false);
-    uint64_t deadline = anchor + period;
-    if (!swap) {
-        /* Pair with a paced swap only while its frame is still current. */
-        if (credit && now >= g_last_flip_ns && now < deadline)
-            return 0;
-        return rl_pacing_period_boundary_ns(anchor, now, period, true) - now;
-    }
-
-    /* A swap can use its already reached deadline, including when the guest
-     * called GX2WaitForVsync first. Don't force another full tick. */
-    return deadline > now ? deadline - now : 0;
+    return gx2_vsync_wait_at_ns(g_t0, g_last_flip_ns, now_ns(), g_swap_interval, swap, credit);
 }
 
 static void gx2_sleep_ns(uint64_t ns)
@@ -1048,7 +1032,7 @@ static uint64_t gx2_swap_status(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
     pthread_mutex_lock(&g_lock);
-    uint64_t vs = rl_pacing_period_boundary_ns(g_t0, now_ns(), vsync_period_ns, false);
+    uint64_t vs = gx2_last_vsync_ns(g_t0, now_ns());
     if (arg(c, 0))
         st(arg(c, 0), g_swaps);
     if (arg(c, 1))
