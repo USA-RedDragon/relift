@@ -1038,6 +1038,12 @@ test-no-host-tmp: $(CORE_TESTS) $(SWITCH_TESTS)
 	sh core/tests/no-host-tmp.sh $(abspath $(CORE_TESTS))
 	sh core/tests/no-host-tmp.sh $(abspath $(SWITCH_TESTS))
 
+.PHONY: switch-scratch-test
+switch-scratch-test: $(SWITCH_TESTS)
+	sh guests/switch/tests/scratch-isolation.sh $(abspath $(SWITCH_TESTS))
+
+test: switch-scratch-test
+
 .PHONY: vk-regression-tests vk-device-isolation
 vk-regression-tests:
 	CC="$(CC)" $(PYTHON) core/tests/test_vk_capture_faults.py

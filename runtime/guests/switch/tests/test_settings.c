@@ -15,24 +15,21 @@
 #include <string.h>
 #include <unistd.h>
 
-static const char *sdmc_dir(void)
-{
-    static char path[512];
-    const char *tmp = getenv("TMPDIR");
-    snprintf(path, sizeof path, "%s/rl_sw_settings_sdmc_%d", tmp && *tmp ? tmp : "/tmp", (int)getpid());
-    return path;
-}
+#define SETTINGS_SCRATCH()                                                          \
+    T_SCOPED_DIR(scratch);                                                          \
+    CHECK(t_scoped_dir_make(&scratch, "rl_sw_settings_sdmc_XXXXXX"));               \
+    CHECK_EQ(setenv("RELIFT_SDMC", scratch.path, 1), 0)
 
 static void clean(void)
 {
     rl_settings_reset();
     unsetenv("RELIFT_SAVE");
     unsetenv("RELIFT_VK_DEVICE");
-    setenv("RELIFT_SDMC", sdmc_dir(), 1);
 }
 
 TEST(save_dir_defaults_then_flag_then_env)
 {
+    SETTINGS_SCRATCH();
     clean();
     rl_srv_install_fs();
     CHECK(!strcmp(rl_hos_fs_save_dir(), "./save"));
@@ -50,6 +47,7 @@ TEST(save_dir_defaults_then_flag_then_env)
 
 TEST(save_dir_falls_back_to_the_user_folder_of_the_app)
 {
+    SETTINGS_SCRATCH();
     clean();
     setenv("HOME", "/home/someone", 1);
     unsetenv("XDG_DATA_HOME");
@@ -67,6 +65,7 @@ TEST(save_dir_falls_back_to_the_user_folder_of_the_app)
 
 TEST(graphics_device_is_a_declared_string)
 {
+    SETTINGS_SCRATCH();
     clean();
     rl_switch_declare_settings();
     CHECK(!strcmp(rl_setting_str("vk.device"), ""));
@@ -79,6 +78,7 @@ TEST(graphics_device_is_a_declared_string)
 
 TEST(key_bindings_can_be_set_from_the_arguments)
 {
+    SETTINGS_SCRATCH();
     clean();
     rl_switch_declare_settings();
     rl_switch_declare_ports();

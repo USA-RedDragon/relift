@@ -3713,10 +3713,10 @@ static bool write_image_iface(const char *dir, uint32_t binding)
  */
 TEST(nvn_an_image_past_the_old_array_size_keeps_its_own_slot)
 {
-    char dir[PATH_MAX], exe[PATH_MAX];
-    const char *base = getenv("TMPDIR");
-    snprintf(dir, sizeof dir, "%s/relift-img-XXXXXX", base && *base ? base : "/tmp");
-    CHECK(mkdtemp(dir) != NULL);
+    T_SCOPED_DIR(scratch);
+    CHECK(t_scoped_dir_make(&scratch, "relift-img-XXXXXX"));
+    const char *dir = scratch.path;
+    char exe[PATH_MAX];
     CHECK(write_image_iface(dir, 32 + 8 * 5 + 3));
     CHECK(rl_exe_self(exe, sizeof exe));
     fflush(stdout);
@@ -3734,10 +3734,6 @@ TEST(nvn_an_image_past_the_old_array_size_keeps_its_own_slot)
     CHECK(waitpid(pid, &st, 0) == pid);
     CHECK(WIFEXITED(st));
     CHECK_EQ(WEXITSTATUS(st), 0);
-    char path[PATH_MAX + 16];
-    snprintf(path, sizeof path, "%s/table.rlspi", dir);
-    remove(path);
-    rmdir(dir);
 }
 
 TEST(nvn_registered_textures_cost_nothing_per_frame_until_their_bytes_change)
