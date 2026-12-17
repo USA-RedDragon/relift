@@ -249,6 +249,60 @@ TEST(nvn_queued_registrations_own_the_sampler_bytes_and_texture_view)
     rl_nvn_set_driver(NULL);
 }
 
+typedef struct reg_observation {
+    uint64_t address;
+    uint8_t view[16];
+    bool has_view, image;
+} reg_observation;
+
+static void observe_registered_slot(void *arg)
+{
+    reg_observation *seen = arg;
+    seen->address = nvn_tex_registered(702, seen->view, &seen->has_view, &seen->image);
+}
+
+TEST(nvn_queued_pool_slot_overwrite_is_ordered_between_replay_observers)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000), pool = heap + 0x100, old = heap + 0x200, next = heap + 0x300;
+    uint64_t view = heap + 0x400;
+    uint8_t *mem = t_mem();
+    nvn_tex_desc d = { .target = 1, .format = 37, .width = 64, .height = 64, .depth = 1, .levels = 1 };
+    CHECK(nvn_texture_record(old, &d, NULL));
+    CHECK(nvn_texture_record(next, &d, NULL));
+    nvn_async_drain();
+    nvn_rt_ahead_force(1);
+    nvn_texset_select_pools(pool, 0);
+    c->x[0] = pool;
+    c->x[1] = 702;
+    c->x[2] = old;
+    c->x[3] = 0;
+    c->x[30] = RET;
+    CHECK_EQ(nvnh_nvnTexturePoolRegisterTexture(c, mem), RET);
+    const uint8_t bytes[16] = { 0xaa, 0x55 };
+    memcpy(mem + view, bytes, sizeof bytes);
+    pthread_mutex_t gate = PTHREAD_MUTEX_INITIALIZER;
+    reg_observation before = { 0 }, after = { 0 };
+    pthread_mutex_lock(&gate);
+    bool held = nvn_async_post_at("nvnQueueSubmitCommands", hold_registration_worker, &gate);
+    bool b = nvn_async_post_at("nvnQueueSubmitCommands", observe_registered_slot, &before);
+    c->x[2] = next;
+    c->x[3] = view;
+    uint64_t ret = nvnh_nvnTexturePoolRegisterImage(c, mem);
+    bool a = nvn_async_post_at("nvnQueueSubmitCommands", observe_registered_slot, &after);
+    pthread_mutex_unlock(&gate);
+    nvn_async_drain();
+    nvn_rt_ahead_force(-1);
+    pthread_mutex_destroy(&gate);
+    CHECK(held && b && a);
+    CHECK_EQ(ret, RET);
+    CHECK_EQ(before.address, old);
+    CHECK(!before.has_view && !before.image);
+    CHECK_EQ(after.address, next);
+    CHECK(after.has_view && after.image);
+    CHECK(!memcmp(after.view, bytes, sizeof bytes));
+}
+
 /** A test driver with its own opaque builder. Return a token for the exact input bytes, not a guessed ZCull formula. */
 static uint64_t zcull_size(rl_ctx *c, uint8_t *mem)
 {
