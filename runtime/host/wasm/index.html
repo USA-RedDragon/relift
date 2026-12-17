@@ -16,31 +16,59 @@ output { color:#8ae7bf } pre { white-space:pre-wrap; overflow-wrap:anywhere }
 #game-menu [hidden] { display:none }
 #game-menu h2,#game-menu h3,#game-menu p { margin:0 }
 #game-menu header { padding:13px 25px; border-bottom:1px solid #2f333b }
-#notice-heading { display:inline; font-size:clamp(28px,2.55vw,49px); line-height:1.19; letter-spacing:-.025em }
+#notice-title-row,#notice-back-title { display:flex; align-items:center; min-width:0 }
+#notice-title-row { justify-content:space-between; gap:14px }
+#notice-back-title { gap:9px; margin-left:-8px }
+#notice-heading { font-size:clamp(28px,2.55vw,49px); line-height:1.19; letter-spacing:-.025em; overflow-wrap:anywhere }
 #game-menu button { cursor:pointer; color:inherit; font:inherit; background:none; border:none; border-radius:8px; min-height:44px }
 #game-menu button:focus-visible,#game-menu [tabindex]:focus-visible,#game-menu a:focus-visible { outline:2px solid #8ab4ff; outline-offset:-2px }
-#game-menu #resume-game { float:right; background:#8ab4ff; color:#0b1a33; padding:6px 18px; border-radius:999px; font-size:.9em; font-weight:700 }
-#notice-back { width:36px; margin-right:4px }
+#game-menu #resume-game,#game-settings,input::file-selector-button {
+    flex:none; cursor:pointer; background:#8ab4ff; color:#0b1a33; border:1px solid transparent;
+    min-height:44px; padding:6px 18px; border-radius:999px; font:700 .9em/1.48 system-ui,sans-serif;
+}
+#game-menu #resume-game:hover,#game-settings:hover,input::file-selector-button:hover { background:#afccff }
+input::file-selector-button { margin-inline-end:.5em }
+#game-menu #notice-back { display:flex; align-items:center; justify-content:center; width:40px; flex:none; padding:4px 8px }
+.notice-chevron { width:14px; height:22px; flex:none; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round }
+#notice-back .notice-chevron { transform:rotate(180deg) }
 #notice-sub { color:#9aa1ad; font-size:.86em }
 #notice-links { display:flex; gap:8px 18px; flex-wrap:wrap; font-size:.82em; font-weight:600 }
 #notice-links a { display:inline-flex; align-items:center; min-height:44px; color:#8ab4ff }
 #notice-list,#notice-reader { overflow:auto; overscroll-behavior:contain; scrollbar-color:#8ab4ff #3a3f48; scrollbar-width:thin; scrollbar-gutter:stable; margin:10px 25px }
 #notice-list h3 { color:#9aa1ad; font-size:.8em; margin:12px 0 6px }
-#game-menu #notice-list button:not([hidden]),#game-menu #game-licenses:not([hidden]) { display:block; width:100%; text-align:left; background:#1e2127; border-radius:13px; padding:11px 18px; min-height:56px; margin-bottom:8px }
-#game-menu #game-licenses { width:calc(100% - 50px); margin:14px 25px; align-self:start }
-#notice-list small { display:block; color:#9aa1ad; font-size:.77em }
+#game-menu #notice-list button:not([hidden]),#game-menu #game-licenses:not([hidden]) {
+    display:flex; align-items:center; justify-content:space-between; gap:15px; text-align:left;
+    width:100%; background:#1e2127; border-radius:13px; padding:11px 15px 11px 18px;
+    min-height:56px; margin-bottom:8px; line-height:1.22;
+}
+#game-menu #game-licenses:not([hidden]) { width:calc(100% - 50px); margin:14px 25px; align-self:start }
+#game-menu #notice-list button:hover,#game-menu #game-licenses:hover { background:#2b2e35 }
+#notice-list button .notice-chevron,#game-licenses .notice-chevron { color:#8ab4ff }
+#notice-list small { display:block; color:#9aa1ad; font-size:.77em; margin-top:4px }
 #notice-reader { border-radius:13px; background:#1e2127; color:#d5d9e0; padding:19px 24px; line-height:1.52 }
 #notice-reader p { max-width:79ch; margin-bottom:1em; white-space:pre-wrap; overflow-wrap:anywhere }
 #notice-text { display:flow-root }
 #notice-text p:last-child { margin-bottom:0 }
-#notice-hint { border-top:1px solid #2f333b; color:#9aa1ad; padding:8px 25px; font-size:clamp(13px,1.16vw,22px) }
+#notice-hint { display:flex; align-items:center; gap:8px 22px; flex-wrap:wrap; box-sizing:border-box;
+    border-top:1px solid #2f333b; color:#9aa1ad; min-height:43px; padding:8px 25px; font-size:clamp(13px,1.16vw,22px) }
+.notice-hintset { display:flex; align-items:center; gap:6px 13px; flex-wrap:wrap }
+.notice-hintset strong { font-weight:650 }
+.notice-keyhint { display:inline-flex; align-items:center; gap:5px; white-space:nowrap }
+#notice-hint kbd { box-sizing:border-box; display:inline-block; text-align:center; min-width:22px;
+    border:1px solid #9aa1ad; border-radius:5px; padding:0 5px; font-family:ui-monospace,monospace; font-size:.94em; font-weight:600; line-height:1.45 }
 @media(max-width:650px) {
   #game-menu header { padding:13px 14px }
   #game-menu #resume-game { display:none }
+  #notice-back-title { gap:4px }
+  #game-menu #notice-back { width:36px }
   #notice-sub { font-size:15px }
+  #game-menu[data-page="list"] #notice-sub { margin-left:40px }
   #notice-list,#notice-reader { margin:10px 14px }
+  #game-menu #notice-list button:not([hidden]) { padding:11px 12px; min-height:59px }
   #notice-reader { font-size:17px; padding:14px; line-height:1.5 }
-  #notice-hint { font-size:12px; padding:10px 12px }
+  #notice-hint { font-size:12px; padding:7px 12px; gap:5px 13px; min-height:39px }
+  #notice-hint .notice-desktop-hints,#notice-hint strong { display:none }
+  .notice-hintset { gap:7px 12px }
 }
 </style>
 <h1>relift · WebAssembly</h1>
@@ -52,8 +80,14 @@ output { color:#8ae7bf } pre { white-space:pre-wrap; overflow-wrap:anywhere }
 <output>Waiting for a module</output>
 <button type="button" id="game-settings">Settings</button>
 <dialog id="game-menu" aria-labelledby="notice-heading">
-    <header><button type="button" id="notice-back" aria-label="Back">‹</button><h2 id="notice-heading">Settings</h2>
-        <button type="button" id="resume-game" hidden>Back to game</button>
+    <header>
+        <div id="notice-title-row">
+            <div id="notice-back-title">
+                <button type="button" id="notice-back" aria-label="Back"><svg class="notice-chevron" viewBox="0 0 14 22" aria-hidden="true"><path d="m4 5 6 6-6 6"/></svg></button>
+                <h2 id="notice-heading">Settings</h2>
+            </div>
+            <button type="button" id="resume-game" hidden>Back to game</button>
+        </div>
         <p id="notice-sub"></p><div id="notice-links"></div>
     </header>
     <button type="button" id="game-licenses">Licenses</button>
@@ -303,6 +337,8 @@ const noticeHeading = document.querySelector('#notice-heading'), noticeSub = doc
 const noticeLinks = document.querySelector('#notice-links'), noticeList = document.querySelector('#notice-list');
 const noticeReader = document.querySelector('#notice-reader'), noticeHint = document.querySelector('#notice-hint');
 const noticePicker = document.querySelector('#notices-file'), noticeText = document.querySelector('#notice-text');
+const noticeChevron = noticeBack.firstElementChild;
+licenseButton.append(noticeChevron.cloneNode(true));
 // Scroll the real DOM for keyboard, wheel, touch and the scrollbar. Clip the text layer
 // at measured line edges so neither end shows sliced glyphs at arbitrary offsets.
 function clipNoticeLines() {
@@ -344,12 +380,22 @@ function setNotices(bytes) {
     catch (e) { noticeData = null; noticeError = String(e.message); }
 }
 function noticePage(state, row) {
-    noticeState = state;
+    noticeState = gameMenu.dataset.page = state;
     noticeRepeat = Infinity; // a held stick from the previous page cannot scroll this one
     const reading = state === 'reader', listing = state === 'list';
     noticeHeading.textContent = reading ? row.title : listing ? 'Licenses' : 'Settings';
     noticeSub.textContent = reading ? row.license : listing ? 'Third-party software, fonts and shaders. Not every game uses every component.' : '';
-    noticeHint.textContent = reading ? 'Right stick Scroll text · A Choose · B Back' : 'D-pad Move · A Choose · B Back';
+    const hint = (key, label) => `<span class="notice-keyhint"><kbd>${key}</kbd> ${label}</span>`;
+    noticeHint.innerHTML = `
+        <span class="notice-hintset notice-desktop-hints"><strong>Keyboard</strong>
+            ${hint(reading ? 'PgUp / PgDn' : '↑ ↓', reading ? 'Scroll' : 'Move')}
+            ${hint('Enter', 'Choose')}${hint('Esc', 'Back')}
+        </span>
+        <span class="notice-hintset"><strong>Controller</strong>
+            ${hint(reading ? 'Right stick' : 'D-pad', reading ? 'Scroll text' : 'Move')}
+            ${hint('A', 'Choose')}${hint('B', 'Back')}
+        </span>
+        <span class="notice-desktop-hints">${reading ? 'Mouse wheel to scroll' : 'Click to open'}</span>`;
     licenseButton.hidden = state !== 'settings';
     noticeList.hidden = !listing;
     noticeReader.hidden = !reading;
@@ -381,8 +427,11 @@ function listNotices() {
     let group;
     for (const row of noticeData ?? []) {
         if (group !== row.group) noticeList.append(element('h3', group = row.group));
-        const btn = element('button', row.title);
-        btn.append(element('small', row.license));
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        const labels = element('span', row.title);
+        labels.append(element('small', row.license));
+        btn.append(labels, noticeChevron.cloneNode(true));
         btn.onclick = () => { noticeFocus = btn; noticePage('reader', row); };
         noticeList.append(btn);
     }
@@ -390,6 +439,7 @@ function listNotices() {
 }
 function openGameMenu() {
     if (gameMenu.open) return;
+    pad = 0; // Key releases in the menu do not go to the game.
     gameMenu.showModal();
     noticePage('settings');
 }
@@ -577,8 +627,6 @@ function key(event) {
 addEventListener('keydown', key);
 addEventListener('keyup', key);
 addEventListener('blur', () => pad = 0);
-settingsButton.addEventListener('click', () => pad = 0);
-gameMenu.addEventListener('close', () => pad = 0);
 
 // A blocking program in a worker: the page answers each input request at the program's frame rate,
 // so the program's own loop never has to return. Needs a cross-origin isolated page (shared memory).
