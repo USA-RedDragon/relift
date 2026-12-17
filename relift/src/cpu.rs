@@ -676,18 +676,22 @@ fn run(cc: &[String], args: &[String]) -> Result<(String, String), BoxError> {
     Ok((String::from_utf8_lossy(&out.stdout).into_owned(), stderr))
 }
 
+fn probe_macros(cc: &[String], cpu_flag: &[String]) -> Result<BTreeSet<String>, BoxError> {
+    let dm: Vec<String> = cpu_flag
+        .iter()
+        .cloned()
+        .chain(["-E", "-dM", "-x", "c", "-"].map(String::from))
+        .collect();
+    let (text, _) = run(cc, &dm)?;
+    Ok(macros(&text))
+}
+
 fn probe(
     cc: &[String],
     cpu_flag: &[String],
 ) -> Result<(BTreeSet<String>, Option<String>), BoxError> {
+    let have = probe_macros(cc, cpu_flag)?;
     let base = ["-x", "c", "-"].map(String::from);
-    let dm: Vec<String> = cpu_flag
-        .iter()
-        .cloned()
-        .chain(["-E".into(), "-dM".into()])
-        .chain(base.iter().cloned())
-        .collect();
-    let (text, _) = run(cc, &dm)?;
     let hash: Vec<String> = cpu_flag
         .iter()
         .cloned()
@@ -696,7 +700,7 @@ fn probe(
         .chain(["-o".into(), "relift-cpu-probe.o".into()])
         .collect();
     let (_, lines) = run(cc, &hash)?;
-    Ok((macros(&text), target_cpu(&lines)))
+    Ok((have, target_cpu(&lines)))
 }
 
 /// Resolves `parsed` on `arch` with compiler `cc`: asks the compiler which
@@ -726,7 +730,7 @@ pub fn resolve(parsed: Parsed, arch: Arch, cc: &[String]) -> Result<Target, BoxE
             parsed.choice, parsed.name
         )
     })?;
-    let (baseline, _) = probe(cc, &with(baseline_cpu))?;
+    let baseline = probe_macros(cc, &with(baseline_cpu))?;
     // A compiler names the host by one of the aliases of its CPU (Apple clang says apple-m2 for native where
     // zig cc says apple-a15, the same core): the name the compiler itself gives that CPU, when it means the
     // same extensions, is the one both compilers agree on.
@@ -1148,6 +1152,41 @@ mod tests {
         let launcher = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake-cc.sh");
         std::os::unix::fs::symlink(launcher, &cc).unwrap();
         vec![cc.display().to_string()]
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolving_a_cpu_reads_baseline_macros_without_resolving_its_name() {
+        let dir = scratch("baseline-macros");
+        let cc = fake_compiler(
+            &dir,
+            r#"case " $* " in
+*" -dM "*)
+    case " $* " in *" -march=x86-64 "*) echo '#define __SSE2__ 1';;
+    *) printf '#define __SSE2__ 1\n#define __AVX2__ 1\n';; esac;;
+*" -### "*) echo '"-target-cpu" "znver4"' >&2;;
+esac"#,
+        );
+        let resolved = resolve(parse("znver4", Arch::X86_64).unwrap(), Arch::X86_64, &cc)
+            .expect("the target resolves");
+        assert_eq!(resolved.cpu, "znver4");
+        assert_eq!(resolved.features, ["avx2"]);
+        assert!(resolved.unchecked.is_empty());
+        let calls = std::fs::read_to_string(dir.join("calls")).unwrap();
+        assert_eq!(calls.lines().count(), 3, "{calls}");
+        assert!(
+            calls
+                .lines()
+                .any(|line| { line.contains("-march=x86-64") && line.contains("-dM") }),
+            "{calls}"
+        );
+        assert!(
+            !calls
+                .lines()
+                .any(|line| { line.contains("-march=x86-64") && line.contains("-###") }),
+            "{calls}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[cfg(unix)]
