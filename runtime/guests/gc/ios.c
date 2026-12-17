@@ -118,6 +118,17 @@ static void store64(uint8_t *p,uint64_t value)
 {
     store(p,(uint32_t)(value>>32));store(p+4,(uint32_t)value);
 }
+/* Each IOS's version word at 0x80003140 (major << 16 | revision), from Dolphin's VersionInfo.cpp. */
+static const uint32_t versions[]={
+    0x40003,0x9040a,0xb000a,0xc020e,0xd0408,0xe0408,0xf0408,0x110408,0x14000c,0x15040f,0x16050e,0x1c070f,
+    0x1e0a10,0x1f0e18,0x210e18,0x220e18,0x230e18,0x240e18,0x25161f,0x26101c,0x280911,0x290e17,0x2b0e17,
+    0x2d0e17,0x2e0e17,0x30101c,0x321319,0x331219,0x34161d,0x35161f,0x37161f,0x38161e,0x39171f,0x3a1820,
+    0x3b2421,0x3c181e,0x3d161e,0x3e191e,0x461a1f,0x501b20};
+static uint32_t version_word(uint32_t major)
+{
+    for(unsigned i=0;i<sizeof versions/sizeof *versions;i++) if(versions[i]>>16==major) return versions[i];
+    return 0;
+}
 static void reload(rl_wii_ios *s,uint32_t version)
 {
     if(s->nand) {rl_wii_nand_free(s->nand);s->nand=NULL;}
@@ -128,7 +139,8 @@ static void reload(rl_wii_ios *s,uint32_t version)
     memset(s->fd,0,sizeof s->fd);
     s->drive_error=0;
     uint8_t *info=span(s,0x3140,8);
-    if(info) {store(info,(version<<16)|6176);store(info+4,0x08221000);}
+    uint32_t known=version_word(version);
+    if(info) {store(info,known ? known : version<<16);store(info+4,0x08221000);}
 }
 /* Only a structural description of the selected partition. No signed content,
  * issuer, key material or ticket from the host is consumed or generated. */
@@ -371,7 +383,11 @@ rl_wii_ios *rl_ios_create(rl_ios_bus bus)
         s->trace=rl_setting_bool("debug.ios_trace");
         uint8_t id[32]={0};
         if(bus.read_disc && bus.read_disc(bus.ctx,0,id,sizeof id)) s->title=UINT64_C(0x1000000000000)|word(id);
-        reload(s,58);
+        /* The IOS the system menu would have booted from the disc's TMD, which the apploader records at 0x3188;
+         * IOS 58 when there is no request (a homebrew DOL) or the IOS is unknown. */
+        uint8_t *asked=span(s,0x3188,4);
+        uint32_t major=asked ? word(asked)>>16 : 0;
+        reload(s,major && version_word(major) ? major : 58);
     }
     return s;
 }

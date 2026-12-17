@@ -157,6 +157,28 @@ TEST(wii_ios_replies_after_the_hardware_reply_time)
     rl_ios_free(s);
 }
 
+TEST(wii_ios_boots_the_ios_the_apploader_asks_for)
+{
+    /* The system menu boots the IOS a disc's TMD names before the apploader runs; the apploader records it at
+     * 0x80003188 (major << 16 | minimum revision) and the SDK's OSInit panics ("Failed to run app") when 0x80003140
+     * holds another major or an older revision. Version words per IOS: Dolphin VersionInfo.cpp. */
+    memset(ram,0,sizeof ram);
+    put(0x3188,0x00351011);
+    rl_wii_ios *s=rl_ios_create((rl_ios_bus){.map=map,.reply=reply,.read_disc=read_disc});
+    CHECK_EQ(get(0x3140),0x0035161f);
+    rl_ios_free(s);
+    /* No request (a homebrew DOL) or an IOS without a known version: IOS 58. */
+    memset(ram,0,sizeof ram);
+    s=rl_ios_create((rl_ios_bus){.map=map,.reply=reply,.read_disc=read_disc});
+    CHECK_EQ(get(0x3140),0x003a1820);
+    rl_ios_free(s);
+    memset(ram,0,sizeof ram);
+    put(0x3188,0x00ff0001);
+    s=rl_ios_create((rl_ios_bus){.map=map,.reply=reply,.read_disc=read_disc});
+    CHECK_EQ(get(0x3140),0x003a1820);
+    rl_ios_free(s);
+}
+
 TEST(wii_ios_network_manager_reports_no_link)
 {
     /* The console has no network: NCD's manager is there (an absent one makes libogc's net_init retry forever, as
