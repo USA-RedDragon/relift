@@ -13,6 +13,7 @@
 
 #include <dirent.h>
 #include <pthread.h>
+#include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -895,4 +896,240 @@ TEST(nvn_split_sets_made_on_the_recorder_reach_each_draw_in_order)
     CHECK(fails_on > 0);
     CHECK_EQ(pools_on, 6u);
     CHECK_EQ(st.mismatches, 0u);
+}
+
+/* ---- Segments: ranges encoded on other threads and joined in order make the calls of a serial replay. ---- */
+
+/** @brief Range i of batch b: a pass with its state, sets, draws and clear, a barrier, a dispatch, copies and updates. */
+static void seg_range(VkCommandBuffer cb, uint32_t b, uint32_t i)
+{
+    uint32_t k = b * 1000 + i;
+    VkRenderingAttachmentInfo ca = { .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+                                     .imageView = (VkImageView)H(0x100 + k),
+                                     .imageLayout = VK_IMAGE_LAYOUT_GENERAL };
+    VkRenderingInfo ri = { .sType = VK_STRUCTURE_TYPE_RENDERING_INFO, .layerCount = 1, .colorAttachmentCount = 1,
+                           .pColorAttachments = &ca };
+    ri.renderArea.extent.width = 64 + k % 7;
+    ri.renderArea.extent.height = 32;
+    VK(vkCmdBeginRendering)(cb, &ri);
+    VkViewport vp = { .width = 64, .height = (float)k };
+    VK(vkCmdSetViewport)(cb, 0, 1, &vp);
+    float blend[4] = { 1, 2, 3, (float)k };
+    VK(vkCmdSetBlendConstants)(cb, blend);
+    VK(vkCmdBindPipeline)(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, (VkPipeline)H(0x300 + k % 5));
+    VkDescriptorSet sets[2] = { (VkDescriptorSet)H(0x400 + k), (VkDescriptorSet)H(0x500) };
+    VkDescriptorBufferInfo dbi = { (VkBuffer)H(0x1200), k * 256ull, 256 };
+    VkWriteDescriptorSet wr = { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = sets[0], .dstBinding = k % 3,
+                                .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                                .pBufferInfo = &dbi };
+    VK(vkUpdateDescriptorSets)((VkDevice)H(0x99), 1, &wr, 0, NULL);
+    VK(vkCmdBindDescriptorSets)(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, (VkPipelineLayout)H(0x700), 0, 2, sets, 0, NULL);
+    uint32_t push[8];
+    for (int p = 0; p < 8; p++)
+        push[p] = k * 8 + (uint32_t)p;
+    VK(vkCmdPushConstants)(cb, (VkPipelineLayout)H(0x700), VK_SHADER_STAGE_ALL_GRAPHICS, 0, sizeof push, push);
+    for (uint32_t d = 0; d < 1 + k % 4; d++)
+        VK(vkCmdDraw)(cb, 3 + k, 1, k + d, 0);
+    VK(vkCmdEndRendering)(cb);
+    VkMemoryBarrier mb = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = k };
+    VK(vkCmdPipelineBarrier)(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &mb, 0,
+                             NULL, 0, NULL);
+    VK(vkCmdDispatch)(cb, k, 2, 1);
+    VkBufferCopy bc = { 0, k, 16 };
+    VK(vkCmdCopyBuffer)(cb, (VkBuffer)H(0xc00), (VkBuffer)H(0xc01), 1, &bc);
+    uint8_t up[64];
+    memset(up, (int)k, sizeof up);
+    VK(vkCmdUpdateBuffer)(cb, (VkBuffer)H(0x1000), k * 4ull, 4u * (1 + k % 16), up);
+}
+
+#define SEG_RANGES 300u
+#define SEG_WORKERS 4u
+
+/** @brief A worker's share of a parallel batch: ranges w, w + SEG_WORKERS, ..., each into its own segment. */
+typedef struct {
+    VkCommandBuffer cb;
+    uint32_t batch, w;
+    nvn_rec_seg **segs;
+    int *ready;
+} seg_job;
+
+static void *seg_worker(void *arg)
+{
+    seg_job *j = arg;
+    for (uint32_t i = j->w; i < SEG_RANGES; i += SEG_WORKERS) {
+        nvn_rec_seg_begin(j->segs[i]);
+        seg_range(j->cb, j->batch, i);
+        nvn_rec_seg_end();
+        __atomic_store_n(&j->ready[i], 1, __ATOMIC_RELEASE);
+    }
+    return NULL;
+}
+
+/**
+ * @brief Records batches 0..2 of the ranges in a mode, serially (par false) or on SEG_WORKERS threads joined by this
+ * thread in range order (or, as the test's control, in reverse); the driver's hash, calls and, in check mode, the
+ * batches' encode hashes.
+ */
+static void seg_run_order(int mode, bool ring, bool par, bool reverse, uint64_t *h, uint64_t *calls, uint64_t hashes[3])
+{
+    memset(&drv, 0, sizeof drv);
+    drv.h = 0xcbf29ce484222325ull;
+    drv.main = pthread_self();
+    nvn_rec_test_mode(mode, ring);
+    uint64_t scratch[64];
+    nvn_rec_test_hashes(scratch, 64);
+    static nvn_rec_seg *segs[SEG_RANGES];
+    static int ready[SEG_RANGES];
+    for (uint32_t i = 0; i < SEG_RANGES; i++)
+        if (!segs[i])
+            CHECK((segs[i] = nvn_rec_seg_new()) != NULL);
+    for (uint32_t b = 0; b < 3; b++) {
+        VkCommandBuffer cb = (VkCommandBuffer)H(0x77 + b);
+        VkCommandBufferBeginInfo bi = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
+        VK(vkResetCommandBuffer)(cb, 0);
+        VK(vkBeginCommandBuffer)(cb, &bi);
+        nvn_rec_start(cb);
+        if (!par || !nvn_rec_seg_ready()) {
+            for (uint32_t i = 0; i < SEG_RANGES; i++)
+                seg_range(cb, b, i);
+        } else {
+            for (uint32_t i = 0; i < SEG_RANGES; i++) {
+                CHECK(nvn_rec_seg_done(segs[i]));
+                nvn_rec_seg_reset(segs[i], cb);
+                ready[i] = 0;
+            }
+            pthread_t th[SEG_WORKERS];
+            seg_job jobs[SEG_WORKERS];
+            for (uint32_t w = 0; w < SEG_WORKERS; w++) {
+                jobs[w] = (seg_job){ cb, b, w, segs, ready };
+                CHECK_EQ(pthread_create(&th[w], NULL, seg_worker, &jobs[w]), 0);
+            }
+            for (uint32_t n = 0; n < SEG_RANGES; n++) {
+                uint32_t i = reverse ? SEG_RANGES - 1 - n : n;
+                while (!__atomic_load_n(&ready[i], __ATOMIC_ACQUIRE))
+                    sched_yield();
+                CHECK(nvn_rec_seg_ok(segs[i]));
+                CHECK(nvn_rec_seg_calls(segs[i]) > 10u);
+                CHECK(nvn_rec_seg_join(segs[i]));
+            }
+            for (uint32_t w = 0; w < SEG_WORKERS; w++)
+                pthread_join(th[w], NULL);
+        }
+        VK(vkEndCommandBuffer)(cb);
+        CHECK_EQ(drv.at_end, drv.calls);
+        for (uint32_t i = 0; par && i < SEG_RANGES; i++)
+            CHECK(nvn_rec_seg_done(segs[i]));
+    }
+    *h = drv.h;
+    *calls = drv.calls;
+    if (hashes)
+        CHECK_EQ(nvn_rec_test_hashes(hashes, 3), 3u);
+    nvn_rec_test_mode(-1, true);
+}
+
+static void seg_run_mode(int mode, bool ring, bool par, uint64_t *h, uint64_t *calls, uint64_t hashes[3])
+{
+    seg_run_order(mode, ring, par, false, h, calls, hashes);
+}
+
+TEST(nvn_recorder_segments_joined_in_range_order_make_the_serial_calls)
+{
+    vkf_fns saved = g.fns;
+    install();
+    nvn_rec_stats s0, s1;
+    nvn_rec_stats_get(&s0);
+    uint64_t h_ser, n_ser, h_par, n_par, h_sc, n_sc, h_pc, n_pc, h_pi, n_pi, h_off, n_off;
+    uint64_t hs[3], hp[3], hpi[3];
+    seg_run_mode(0, true, false, &h_off, &n_off, NULL);
+    seg_run_mode(1, true, false, &h_ser, &n_ser, NULL);
+    seg_run_mode(1, true, true, &h_par, &n_par, NULL);
+    seg_run_mode(2, true, false, &h_sc, &n_sc, hs);
+    seg_run_mode(2, true, true, &h_pc, &n_pc, hp);
+    seg_run_mode(2, false, true, &h_pi, &n_pi, hpi);
+    /* control: the same segments joined out of order reach the driver out of order, and the hash sees it */
+    uint64_t h_rev, n_rev;
+    seg_run_order(1, true, true, true, &h_rev, &n_rev, NULL);
+    nvn_rec_stats_get(&s1);
+    g.fns = saved;
+    /* the driver got the same calls with the same arguments in the same order */
+    CHECK(n_off > 3u * SEG_RANGES * 12u);
+    CHECK_EQ(n_ser, n_off);
+    CHECK_EQ(h_ser, h_off);
+    CHECK_EQ(n_par, n_off);
+    CHECK_EQ(h_par, h_off);
+    CHECK_EQ(h_sc, h_off);
+    CHECK_EQ(h_pc, h_off);
+    CHECK_EQ(h_pi, h_off);
+    CHECK_EQ(n_rev, n_off);
+    CHECK(h_rev != h_off);
+    /* check mode: the joined segments hash as the calls encoded in place, with the ring and without it */
+    for (int i = 0; i < 3; i++) {
+        CHECK_EQ(hp[i], hs[i]);
+        CHECK_EQ(hpi[i], hs[i]);
+    }
+    CHECK_EQ(s1.mismatches, s0.mismatches);
+}
+
+static void seg_other_cb(nvn_rec_seg *s, VkCommandBuffer other)
+{
+    nvn_rec_seg_begin(s);
+    VK(vkCmdDispatch)(other, 1, 2, 3);
+    VK(vkCmdDraw)(other, 3, 1, 0, 0);
+    nvn_rec_seg_end();
+}
+
+/** A call on another command buffer fails the segment: nothing reaches the driver and the join is refused. */
+TEST(nvn_recorder_segment_with_a_call_on_another_command_buffer_is_not_joined)
+{
+    vkf_fns saved = g.fns;
+    install();
+    memset(&drv, 0, sizeof drv);
+    drv.h = 0xcbf29ce484222325ull;
+    drv.main = pthread_self();
+    nvn_rec_test_mode(1, true);
+    VkCommandBuffer cb = (VkCommandBuffer)H(0x91);
+    VkCommandBufferBeginInfo bi = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
+    VK(vkBeginCommandBuffer)(cb, &bi);
+    nvn_rec_start(cb);
+    uint64_t before = drv.calls;
+    nvn_rec_seg *s = nvn_rec_seg_new();
+    CHECK(s != NULL);
+    CHECK(nvn_rec_seg_ready());
+    nvn_rec_seg_reset(s, cb);
+    seg_other_cb(s, (VkCommandBuffer)H(0x92));
+    CHECK(!nvn_rec_seg_ok(s));
+    CHECK(!nvn_rec_seg_join(s));
+    /* a segment recorded while one is active is not ready to join anything itself */
+    nvn_rec_seg_begin(s);
+    CHECK(!nvn_rec_seg_ready());
+    CHECK(nvn_rec_seg_active());
+    nvn_rec_seg_end();
+    CHECK(!nvn_rec_seg_active());
+    VK(vkEndCommandBuffer)(cb);
+    CHECK_EQ(drv.calls, before + 1u);
+    /* off: segments are never ready, the range is replayed in place */
+    nvn_rec_test_mode(0, true);
+    VK(vkBeginCommandBuffer)(cb, &bi);
+    nvn_rec_start(cb);
+    CHECK(!nvn_rec_seg_ready());
+    VK(vkEndCommandBuffer)(cb);
+    nvn_rec_test_mode(-1, true);
+    nvn_rec_seg_free(s);
+    g.fns = saved;
+}
+
+/** Many parallel batches in a row (the race test; run it under TSan too): every one gives the serial calls. */
+TEST(nvn_recorder_segments_stay_in_order_over_many_parallel_batches)
+{
+    vkf_fns saved = g.fns;
+    install();
+    uint64_t h_ref, n_ref;
+    seg_run_mode(1, true, false, &h_ref, &n_ref, NULL);
+    for (int it = 0; it < 40; it++) {
+        uint64_t h, n;
+        seg_run_mode(1, true, true, &h, &n, NULL);
+        CHECK_EQ(n, n_ref);
+        CHECK_EQ(h, h_ref);
+    }
+    g.fns = saved;
 }

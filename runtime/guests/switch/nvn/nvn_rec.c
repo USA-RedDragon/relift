@@ -149,6 +149,33 @@ static VkPipeline rec_gfx;
 static __thread bool t_owner;
 
 /**
+ * @brief A segment's buffer holds records of this header then their payload (8-aligned): the run function, the
+ * command id and the payload's bytes as the encoder gave them (what check mode hashes).
+ */
+typedef struct seg_hdr {
+    void (*run)(const void *payload);
+    uint32_t id;
+    uint32_t n;
+} seg_hdr;
+
+struct nvn_rec_seg {
+    VkCommandBuffer cb;
+    uint8_t *buf;
+    size_t len, cap;
+    uint32_t calls;
+    bool failed;
+    /** @brief Set by the recorder (release) once it made the segment's calls; cleared when the owner joins it. */
+    int done;
+    /** @brief Scratch an encoder writes a call that the segment cannot hold into (failed is set; nothing is kept). */
+    uint8_t *spill;
+};
+
+/** @brief The segment the calling thread records into, NULL when none. */
+static __thread nvn_rec_seg *t_seg;
+static void *seg_take(nvn_rec_seg *s, VkCommandBuffer cb, size_t n, bool encodable);
+static void seg_give(nvn_rec_seg *s, uint32_t id, void (*run)(const void *), void *p, size_t n);
+
+/**
  * @brief Whether the calling thread records the batch: the one that started it, or one holding the layer's lock (a
  * present appends its copy so). Another thread's calls name nothing the batch's calls do and never wait for them.
  */
@@ -321,8 +348,18 @@ void nvn_rec_sync(void)
         stop();
 }
 
+/** @brief A call a segment cannot take reached a recording thread's drain or end: it went to the driver out of order. */
+static void seg_fault(const char *what)
+{
+    rl_log(RL_LOG_ERROR, "nvn", "%s while recording a segment of a replay range: the range was split where it must not be",
+           what);
+    abort();
+}
+
 void nvn_rec_external(VkCommandBuffer cb)
 {
+    if (__builtin_expect(t_seg != NULL, 0))
+        seg_fault("a command buffer recorded outside the layer");
     /* External recorders use their own Vulkan table. Even with the recorder thread off, their writes separate
      * the input and output barriers: the second cannot be elided as a duplicate of the first. */
     nvn_vk_call_note();
@@ -334,6 +371,8 @@ void nvn_rec_external(VkCommandBuffer cb)
 
 void nvn_rec_other(VkCommandBuffer cb)
 {
+    if (__builtin_expect(t_seg != NULL, 0))
+        seg_fault("a call on another command buffer");
     if (nvn_rec_busy && cb != R.cb && producer()) {
         R.st.others++;
         drain_for(DRAIN_OTHER);
@@ -430,6 +469,8 @@ void nvn_rec_start(VkCommandBuffer cb)
  */
 static void *take(VkCommandBuffer cb, size_t n, bool encodable)
 {
+    if (__builtin_expect(t_seg != NULL, 0))
+        return seg_take(t_seg, cb, n, encodable);
     if (__builtin_expect(!__atomic_load_n(&nvn_rec_busy, __ATOMIC_RELAXED), 1) || !producer())
         return NULL;
     if (cb != R.cb || !encodable || n > RECORD_MAX) {
@@ -458,6 +499,10 @@ static void *take(VkCommandBuffer cb, size_t n, bool encodable)
 /** @brief Puts the record take gave (n bytes written at p) in the ring, or in check mode without the ring runs it. */
 static void give(uint32_t id, void (*run)(const void *), void *p, size_t n)
 {
+    if (__builtin_expect(t_seg != NULL, 0)) {
+        seg_give(t_seg, id, run, p, n);
+        return;
+    }
     R.st.calls++;
     if (R.check) {
         R.h_enc = hash_bytes(R.h_enc, id, p, n);
@@ -476,6 +521,139 @@ static void give(uint32_t id, void (*run)(const void *), void *p, size_t n)
      * sleep missed here is seen by the next step or the next wait (wake_recorder). */
     if (R.put - R.published >= PUBLISH)
         publish();
+}
+
+/* ---- Segments (nvn_rec.h): a range's calls encoded on another thread, then joined into the batch in order. ---- */
+
+/** @brief Bytes a record of n payload bytes takes in a segment (16-aligned, as in the ring). */
+#define SEG_REC(n) ((sizeof(seg_hdr) + A8(n) + 15u) & ~(size_t)15u)
+
+nvn_rec_seg *nvn_rec_seg_new(void)
+{
+    nvn_rec_seg *s = calloc(1, sizeof *s);
+    if (!s)
+        return NULL;
+    s->spill = malloc(RECORD_MAX + 64);
+    if (!s->spill) {
+        free(s);
+        return NULL;
+    }
+    s->done = 1;
+    return s;
+}
+
+void nvn_rec_seg_free(nvn_rec_seg *s)
+{
+    if (!s)
+        return;
+    free(s->buf);
+    free(s->spill);
+    free(s);
+}
+
+bool nvn_rec_seg_ready(void)
+{
+    return __atomic_load_n(&nvn_rec_busy, __ATOMIC_RELAXED) && t_owner && !t_seg && R.cb && !V.on;
+}
+
+void nvn_rec_seg_reset(nvn_rec_seg *s, VkCommandBuffer cb)
+{
+    s->cb = cb;
+    s->len = 0;
+    s->calls = 0;
+    s->failed = false;
+}
+
+void nvn_rec_seg_begin(nvn_rec_seg *s) { t_seg = s; }
+void nvn_rec_seg_end(void) { t_seg = NULL; }
+bool nvn_rec_seg_active(void) { return t_seg != NULL; }
+bool nvn_rec_seg_ok(const nvn_rec_seg *s) { return !s->failed; }
+uint32_t nvn_rec_seg_calls(const nvn_rec_seg *s) { return s->calls; }
+bool nvn_rec_seg_done(const nvn_rec_seg *s) { return __atomic_load_n(&s->done, __ATOMIC_ACQUIRE) != 0; }
+
+static void *seg_take(nvn_rec_seg *s, VkCommandBuffer cb, size_t n, bool encodable)
+{
+    if (s->failed || cb != s->cb || !encodable || n > RECORD_MAX) {
+        s->failed = true;
+        return s->spill;
+    }
+    size_t need = s->len + SEG_REC(n);
+    if (need > s->cap) {
+        size_t cap = s->cap ? s->cap : 64u << 10;
+        while (cap < need)
+            cap *= 2;
+        uint8_t *b = realloc(s->buf, cap);
+        if (!b) {
+            s->failed = true;
+            return s->spill;
+        }
+        s->buf = b;
+        s->cap = cap;
+    }
+    return s->buf + s->len + sizeof(seg_hdr);
+}
+
+static void seg_give(nvn_rec_seg *s, uint32_t id, void (*run)(const void *), void *p, size_t n)
+{
+    if (s->failed)
+        return;
+    seg_hdr *h = (seg_hdr *)p - 1;
+    h->run = run;
+    h->id = id;
+    h->n = (uint32_t)n;
+    s->len += SEG_REC(n);
+    s->calls++;
+}
+
+/** @brief Makes a segment's calls in order, then marks it made. */
+static void seg_run(nvn_rec_seg *s)
+{
+    for (size_t at = 0; at < s->len;) {
+        const seg_hdr *h = (const seg_hdr *)(s->buf + at);
+        h->run(h + 1);
+        at += SEG_REC(h->n);
+    }
+    __atomic_store_n(&s->done, 1, __ATOMIC_RELEASE);
+}
+
+static void x_seg(const void *p)
+{
+    nvn_rec_seg *s;
+    memcpy(&s, p, sizeof s);
+    seg_run(s);
+}
+
+bool nvn_rec_seg_join(nvn_rec_seg *s)
+{
+    if (!nvn_rec_seg_ready() || s->failed || s->cb != R.cb)
+        return false;
+    __atomic_store_n(&s->done, 0, __ATOMIC_RELAXED);
+    R.st.calls += s->calls;
+    if (R.check)
+        for (size_t at = 0; at < s->len;) {
+            const seg_hdr *h = (const seg_hdr *)(s->buf + at);
+            R.h_enc = hash_bytes(R.h_enc, h->id, h + 1, h->n);
+            R.n_enc++;
+            at += SEG_REC(h->n);
+        }
+    if (!R.ring_on) {
+        seg_run(s);
+        return true;
+    }
+    if (!s->calls) {
+        __atomic_store_n(&s->done, 1, __ATOMIC_RELEASE);
+        return true;
+    }
+    /* One record that names the segment: the recorder makes its calls where the record stands in the ring. */
+    void *w = take(R.cb, sizeof s, true);
+    memcpy(w, &s, sizeof s);
+    rec_hdr *h = (rec_hdr *)w - 1;
+    h->run = x_seg;
+    h->size = (uint32_t)REC_SIZE(sizeof s);
+    h->id = 0;
+    R.put += h->size;
+    publish();
+    return true;
 }
 
 /* ---- Encoders. Each command has its argument record A_x, its encoder (the thunk VK() gives), and its run function
@@ -2029,6 +2207,9 @@ void nvn_rec_init(void)
 
 void nvn_rec_sync_call(unsigned cmd)
 {
+    /* The call goes to the driver now, ahead of the segment's calls and of every call joined before it. */
+    if (__builtin_expect(t_seg != NULL, 0))
+        seg_fault(vkg_cmds[cmd].name ? vkg_cmds[cmd].name : "a Vulkan call with no encoder");
     if (!producer())
         return;
     if (nvn_rec_sync_cmds[cmd] == NVN_REC_STOP)
