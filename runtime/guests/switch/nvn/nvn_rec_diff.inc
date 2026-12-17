@@ -104,6 +104,17 @@ void nvn_diff_submit(uint64_t seq, bool chunk)
     diff_write(h, sizeof h);
 }
 
+/* nvn_pool_spans enumerates by host GPU address, which varies even across
+ * serial runs. Order this snapshot only by its guest keys; preserve duplicate
+ * spans, every page flag and byte, and the order of successive snapshots. */
+static int diff_span_order(const void *lhs, const void *rhs)
+{
+    const nvn_span *a = lhs, *b = rhs;
+    if (a->memory != b->memory)
+        return a->memory < b->memory ? -1 : 1;
+    return (a->size > b->size) - (a->size < b->size);
+}
+
 /* At fixture waits compare complete imported pool spans, including all
  * texture readbacks. The generated tests use their smaller explicit ABI. */
 void nvn_diff_readback(const uint8_t *mem)
@@ -117,6 +128,7 @@ void nvn_diff_readback(const uint8_t *mem)
     uint32_t n;
     nvn_pool_spans(spans, count, &n);
     diff_require(n == count, "pool list changed during fixture readback");
+    qsort(spans, n, sizeof *spans, diff_span_order);
     FILE *file = fopen(getenv("NVN_FIXTURE_MEMORY"), "ab");
     diff_require(file && fwrite(&n, sizeof n, 1, file) == 1, "open readback");
     for (uint32_t i = 0; i < n; i++) {
