@@ -1,4 +1,5 @@
 /** Standalone: link the real byte writers and dirty-page tracker with range-recording observers. */
+#include "../../nvn/tests/nvn_test_vm.h"
 #include "nvn_priv.h"
 #include <assert.h>
 #include <stdio.h>
@@ -46,8 +47,7 @@ static void check(const char *op, unsigned expected)
 
 int main(void)
 {
-    hos.vm.base = bytes;
-    hos.vm.size = sizeof bytes;
+    nvn_test_guest_memory(bytes, sizeof bytes);
     hos.vm.dirty = marks;
     rl_dirty_test_rule(RL_DIRTY_ORDERED);
     const uint64_t offsets[] = {0, 1, RL_DIRTY_PAGE - 1, RL_DIRTY_PAGE, sizeof bytes - 1};

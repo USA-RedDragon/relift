@@ -3,6 +3,7 @@
  * @brief Captures at submit: a replay of a take reads the bytes as they were at that take, not later writes.
  */
 #include "hos.h"
+#include "nvn_test_vm.h"
 #include "nvn_capture.h"
 #include "runner.h"
 
@@ -15,10 +16,9 @@ static bool test_dirty(uint64_t a) { return a >= dirty_lo && a < dirty_hi; }
 
 TEST(nvn_a_replay_reads_its_take_and_not_later_writes)
 {
-    if (!hos.vm.host_page)
-        hos.vm.host_page = 4096;
-    const uint64_t pg = hos.vm.host_page;
     static uint8_t mem[16 * 65536];
+    nvn_test_guest_memory(mem, sizeof mem);
+    const uint64_t pg = hos.vm.host_page;
     if (pg * 8 > sizeof mem)
         return;
     nvn_capture_written_hook(test_dirty);
@@ -69,10 +69,9 @@ TEST(nvn_a_replay_reads_its_take_and_not_later_writes)
 
 TEST(nvn_a_replay_view_is_live_until_the_guest_writes_after_its_take)
 {
-    if (!hos.vm.host_page)
-        hos.vm.host_page = 4096;
-    const uint64_t pg = hos.vm.host_page;
     static uint8_t mem[16 * 65536];
+    nvn_test_guest_memory(mem, sizeof mem);
+    const uint64_t pg = hos.vm.host_page;
     if (pg * 4 > sizeof mem)
         return;
     nvn_capture_force(1);
@@ -103,9 +102,8 @@ TEST(nvn_a_replay_view_is_live_until_the_guest_writes_after_its_take)
 
 TEST(nvn_a_capture_past_the_kept_ring_is_gone)
 {
-    if (!hos.vm.host_page)
-        hos.vm.host_page = 4096;
     static uint8_t mem[65536];
+    nvn_test_guest_memory(mem, sizeof mem);
     uint64_t first = nvn_capture_begin();
     CHECK(nvn_capture_add(first, mem, 0, 64));
     for (unsigned i = 0; i < NVN_CAPTURE_KEEP; i++)

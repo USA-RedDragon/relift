@@ -498,12 +498,9 @@ TEST(nvn_texset_a_handle_read_out_of_memory_samples_the_texture_registered_under
     if (!nvn_vk_probes(&probes))
         return;
     CHECK(nvn_texset_layout());
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = 0x10000;
-    }
     static rl_ctx c;
     static uint8_t mem[0x10000];
+    nvn_test_guest_memory(mem, sizeof mem);
     nvn_gfx st;
     memset(&st, 0, sizeof st);
     static replay r;
@@ -555,12 +552,9 @@ TEST(nvn_texset_descriptor_pools_draw_after_switch_and_queue_resume)
     nvn_probes probes;
     if (!nvn_vk_probes(&probes))
         return;
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = 0x10000;
-    }
     static rl_ctx c;
     static uint8_t mem[0x10000];
+    nvn_test_guest_memory(mem, sizeof mem);
     static nvn_gfx st;
     replay r = { .c = &c, .mem = mem, .st = &st };
     CHECK(nvn_pool_make(0x100, 0, sizeof mem, 0x2a1));
@@ -776,14 +770,11 @@ TEST(nvn_image_oom_reclaims_idle_staging_before_retrying_a_compatible_heap)
     nvn_probes probes;
     if (!nvn_vk_probes(&probes))
         return;
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = 0x10000;
-    }
     static const rl_guest_desc guest = { .name = "nvn-oom", .page_size = 4096, .address_bits = 36, .tick_hz = 19200000 };
     CHECK_EQ(rl_core_init(&guest, rl_arm64_cpu()), 0);
     static rl_ctx c;
     static uint8_t mem[0x10000];
+    nvn_test_guest_memory(mem, sizeof mem);
     static nvn_gfx st;
     static replay r;
     r = (replay){ .c = &c, .mem = mem, .st = &st };
@@ -893,13 +884,10 @@ TEST(nvn_sync_sysmem_places_by_origin_and_a_draw_lookup_moves_it_with_its_texels
     if (!nvn_vk_probes(&probes))
         return;
     CHECK(nvn_texset_layout());
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = 0x10000;
-    }
     nvn_vk_sync_sysmem_set(1);
     static rl_ctx c;
     static uint8_t mem[0x10000];
+    nvn_test_guest_memory(mem, sizeof mem);
     nvn_gfx st;
     memset(&st, 0, sizeof st);
     static replay r;
@@ -967,12 +955,9 @@ TEST(nvn_one_dimensional_textures_get_host_images_of_their_own_dimension)
     nvn_probes probes;
     if (!nvn_vk_probes(&probes))
         return;
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = 0x10000;
-    }
     static rl_ctx c;
     static uint8_t mem[0x10000];
+    nvn_test_guest_memory(mem, sizeof mem);
     nvn_gfx st;
     memset(&st, 0, sizeof st);
     static replay r;
@@ -1004,12 +989,9 @@ TEST(nvn_texset_a_view_of_another_block_footprint_is_not_made_resident)
     nvn_probes probes;
     if (!nvn_vk_probes(&probes))
         return;
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = 0x10000;
-    }
     static rl_ctx c;
     static uint8_t mem[0x10000];
+    nvn_test_guest_memory(mem, sizeof mem);
     nvn_gfx st;
     memset(&st, 0, sizeof st);
     static replay r;
@@ -1048,12 +1030,9 @@ TEST(nvn_texset_an_image_handle_binds_the_texture_registered_under_its_id)
     if (!nvn_vk_probes(&probes))
         return;
     CHECK(nvn_texset_layout());
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = 0x10000;
-    }
     static rl_ctx c;
     static uint8_t mem[0x10000];
+    nvn_test_guest_memory(mem, sizeof mem);
     nvn_gfx st;
     memset(&st, 0, sizeof st);
     static replay r;
@@ -1086,12 +1065,9 @@ TEST(nvn_texset_a_slot_no_unfinished_work_used_is_rewritten_without_waiting)
     if (!nvn_vk_probes(&probes))
         return;
     CHECK(nvn_texset_layout());
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = 0x10000;
-    }
     static rl_ctx c;
     static uint8_t mem[0x10000];
+    nvn_test_guest_memory(mem, sizeof mem);
     nvn_gfx st;
     memset(&st, 0, sizeof st);
     static replay r;
@@ -1152,12 +1128,9 @@ TEST(nvn_texset_an_image_bound_first_time_on_an_unused_slot_does_not_wait)
     if (!nvn_vk_probes(&probes))
         return;
     CHECK(nvn_texset_layout());
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = 0x10000;
-    }
     static rl_ctx c;
     static uint8_t mem[0x10000];
+    nvn_test_guest_memory(mem, sizeof mem);
     nvn_gfx st;
     memset(&st, 0, sizeof st);
     static replay r;
@@ -1232,12 +1205,9 @@ TEST(nvn_texset_a_ring_slot_bind_leaves_the_pinned_generation_quiet)
     if (!nvn_vk_probes(&probes))
         return;
     CHECK(nvn_texset_layout());
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = 0x10000;
-    }
     static rl_ctx c;
     static uint8_t mem[0x10000];
+    nvn_test_guest_memory(mem, sizeof mem);
     nvn_gfx st;
     memset(&st, 0, sizeof st);
     static replay r;
@@ -1272,12 +1242,9 @@ TEST(nvn_texset_a_bank_handle_rebound_while_an_earlier_batch_uses_it_gets_a_new_
     if (!nvn_vk_probes(&probes))
         return;
     CHECK(nvn_texset_layout());
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = 0x10000;
-    }
     static rl_ctx c;
     static uint8_t mem[0x10000];
+    nvn_test_guest_memory(mem, sizeof mem);
     nvn_gfx st;
     memset(&st, 0, sizeof st);
     static replay r;
@@ -1346,12 +1313,9 @@ TEST(nvn_texset_a_handle_set_bound_again_under_an_unchanged_key_keeps_its_slots_
     if (!nvn_vk_probes(&probes))
         return;
     CHECK(nvn_texset_layout());
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = 0x10000;
-    }
     static rl_ctx c;
     static uint8_t mem[0x10000];
+    nvn_test_guest_memory(mem, sizeof mem);
     nvn_gfx st;
     memset(&st, 0, sizeof st);
     static replay r;
@@ -1423,12 +1387,9 @@ TEST(nvn_texset_a_handle_set_taken_from_the_memo_takes_an_alias_drawn_since)
     if (!nvn_vk_probes(&probes))
         return;
     CHECK(nvn_texset_layout());
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = 0x10000;
-    }
     static rl_ctx c;
     static uint8_t mem[0x10000];
+    nvn_test_guest_memory(mem, sizeof mem);
     nvn_gfx st;
     memset(&st, 0, sizeof st);
     static replay r;
@@ -1473,12 +1434,9 @@ TEST(nvn_texset_the_handle_set_memo_keeps_a_set_across_other_ids_changes_and_dro
     if (!nvn_vk_probes(&probes))
         return;
     CHECK(nvn_texset_layout());
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = 0x10000;
-    }
     static rl_ctx c;
     static uint8_t mem[0x10000];
+    nvn_test_guest_memory(mem, sizeof mem);
     nvn_gfx st;
     memset(&st, 0, sizeof st);
     static replay r;
@@ -1565,12 +1523,9 @@ TEST(nvn_texset_a_texture_whose_pool_is_gone_reads_zeros)
     if (!nvn_vk_probes(&probes) || !g.null_descriptor)
         return;
     CHECK(nvn_texset_layout());
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = 0x10000;
-    }
     static rl_ctx c;
     static uint8_t mem[0x10000];
+    nvn_test_guest_memory(mem, sizeof mem);
     nvn_gfx st;
     memset(&st, 0, sizeof st);
     static replay r;
@@ -1602,12 +1557,9 @@ TEST(nvn_an_image_takes_every_newer_write_of_an_alias_even_after_a_quiet_lookup)
     nvn_probes probes;
     if (!nvn_vk_probes(&probes))
         return;
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = 0x10000;
-    }
     static rl_ctx c;
     static uint8_t mem[0x10000];
+    nvn_test_guest_memory(mem, sizeof mem);
     nvn_gfx st;
     memset(&st, 0, sizeof st);
     static replay r;
@@ -1644,12 +1596,9 @@ TEST(nvn_a_render_target_with_its_sync_pending_takes_older_writes_when_it_is_rea
     nvn_probes probes;
     if (!nvn_vk_probes(&probes))
         return;
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = 0x10000;
-    }
     static rl_ctx c;
     static uint8_t mem[0x10000];
+    nvn_test_guest_memory(mem, sizeof mem);
     nvn_gfx st;
     memset(&st, 0, sizeof st);
     static replay r;
@@ -1720,12 +1669,9 @@ TEST(nvn_a_target_drawn_over_from_its_start_is_never_written_back_by_an_alias_sy
     nvn_probes probes;
     if (!nvn_vk_probes(&probes))
         return;
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = 0x10000;
-    }
     static rl_ctx c;
     static uint8_t mem[0x10000];
+    nvn_test_guest_memory(mem, sizeof mem);
     nvn_gfx st;
     memset(&st, 0, sizeof st);
     static replay r;
@@ -1733,8 +1679,6 @@ TEST(nvn_a_target_drawn_over_from_its_start_is_never_written_back_by_an_alias_sy
     r.c = &c;
     r.mem = mem;
     r.st = &st;
-    hos.vm.base = mem;
-    hos.vm.size = sizeof mem;
     CHECK(nvn_pool_make(0x100, 0, 0x10000, 0x2a1));
     /* Without the rule the dead 8x8 target's cleared texels reach the bytes the read takes (the bloom flash). */
     nvn_vk_dead_targets_force(0);
@@ -1817,12 +1761,9 @@ TEST(nvn_a_texture_finds_its_host_image_among_many_by_storage_and_shape)
     nvn_probes probes;
     if (!nvn_vk_probes(&probes))
         return;
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = 0x10000;
-    }
     static rl_ctx c;
     static uint8_t mem[0x10000];
+    nvn_test_guest_memory(mem, sizeof mem);
     nvn_gfx st;
     memset(&st, 0, sizeof st);
     static replay r;
@@ -1895,12 +1836,9 @@ TEST(nvn_rgb565_decodes_red_in_the_low_bits_and_blue_in_the_high_bits)
     nvn_probes probes;
     if (!nvn_vk_probes(&probes))
         return;
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = 0x10000;
-    }
     static rl_ctx c;
     static uint8_t mem[0x10000];
+    nvn_test_guest_memory(mem, sizeof mem);
     nvn_gfx st = { 0 };
     replay r = { .c = &c, .mem = mem, .st = &st };
     const uint64_t pool = 0x1b0, tex = 0x2b0;
@@ -1942,12 +1880,9 @@ TEST(nvn_an_integer_texture_reads_back_bit_for_bit)
     nvn_probes probes;
     if (!nvn_vk_probes(&probes))
         return;
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = 0x10000;
-    }
     static rl_ctx c;
     static uint8_t mem[0x10000];
+    nvn_test_guest_memory(mem, sizeof mem);
     nvn_gfx st;
     memset(&st, 0, sizeof st);
     static replay r;
@@ -1985,12 +1920,9 @@ TEST(nvn_an_image_of_a_removed_pool_is_freed_after_its_last_batch)
     if (!nvn_vk_probes(&probes))
         return;
     CHECK(nvn_texset_layout());
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = 0x10000;
-    }
     static rl_ctx c;
     static uint8_t mem[0x10000];
+    nvn_test_guest_memory(mem, sizeof mem);
     nvn_gfx st;
     memset(&st, 0, sizeof st);
     static replay r;
@@ -2030,12 +1962,9 @@ TEST(nvn_a_superseded_image_still_bound_by_an_unfinished_batch_is_freed_after_it
     if (!nvn_vk_probes(&probes))
         return;
     CHECK(nvn_texset_layout());
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = 0x10000;
-    }
     static rl_ctx c;
     static uint8_t mem[0x10000];
+    nvn_test_guest_memory(mem, sizeof mem);
     nvn_gfx st;
     memset(&st, 0, sizeof st);
     static replay r;
@@ -2096,12 +2025,9 @@ TEST(nvn_texset_a_synced_texture_whose_pool_goes_reads_zeros_through_a_handle_re
     if (!nvn_vk_probes(&probes) || !g.null_descriptor)
         return;
     CHECK(nvn_texset_layout());
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = 0x10000;
-    }
     static rl_ctx c;
     static uint8_t mem[0x10000];
+    nvn_test_guest_memory(mem, sizeof mem);
     nvn_gfx st;
     memset(&st, 0, sizeof st);
     static replay r;
@@ -2146,13 +2072,10 @@ TEST(nvn_texset_handles_a_bank_names_are_bound_without_making_every_registered_t
     if (!nvn_vk_probes(&probes))
         return;
     CHECK(nvn_texset_layout());
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = 0x10000;
-    }
     enum { COUNT = 5000, FIRST = 200, SPAN = 0x80 };
     static rl_ctx c;
     static uint8_t mem[0x10000 + COUNT * SPAN];
+    nvn_test_guest_memory(mem, sizeof mem);
     nvn_gfx st;
     memset(&st, 0, sizeof st);
     static replay r;
@@ -2229,13 +2152,10 @@ TEST(nvn_texset_every_registered_texture_reads_its_texels_and_an_unchanged_frame
     if (!nvn_vk_probes(&probes))
         return;
     CHECK(nvn_texset_layout());
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = 0x10000;
-    }
     enum { COUNT = 2000, FIRST = 6000, SPAN = 0x80 };
     static rl_ctx c;
     static uint8_t mem[0x10000 + COUNT * SPAN];
+    nvn_test_guest_memory(mem, sizeof mem);
     nvn_gfx st;
     memset(&st, 0, sizeof st);
     static replay r;
@@ -2292,12 +2212,9 @@ TEST(nvn_an_image_keeps_one_view_per_view_key_up_to_a_bound_and_destroys_them_wh
     if (!nvn_vk_probes(&probes))
         return;
     CHECK(nvn_texset_layout());
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = 0x10000;
-    }
     static rl_ctx c;
     static uint8_t mem[0x10000];
+    nvn_test_guest_memory(mem, sizeof mem);
     nvn_gfx st;
     memset(&st, 0, sizeof st);
     static replay r;

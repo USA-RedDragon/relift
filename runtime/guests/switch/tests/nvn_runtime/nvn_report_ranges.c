@@ -1,4 +1,5 @@
 /** The production report queue and memory writers, without a GPU or worker thread. */
+#include "../../nvn/tests/nvn_test_vm.h"
 #include "nvn_priv.h"
 #include <assert.h>
 #include <stdio.h>
@@ -7,7 +8,7 @@
 hos_process hos;
 static _Alignas(8) uint8_t bytes[8192];
 uint8_t *rl_mem_base(void) { return bytes; }
-static void setup(void) { hos.vm.base = bytes; hos.vm.size = sizeof bytes; }
+static void setup(void) { nvn_test_guest_memory(bytes, sizeof bytes); }
 
 #include "nvn_memory.h"
 #include "nvn_vk.h"

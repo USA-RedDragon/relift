@@ -3,6 +3,7 @@
  * @brief Read back independent stencil and depth ramps from native and fallback NVN textures.
  */
 #include "hos.h"
+#include "nvn_test_vm.h"
 #include "nvn_priv.h"
 #include "nvn_vk.h"
 #include "runner.h"
@@ -42,12 +43,9 @@ static void read_ramp(bool stencil, bool restricted)
     CHECK_EQ(host, fallback ? VK_FORMAT_D32_SFLOAT_S8_UINT : native);
     CHECK_EQ(aspect, fallback ? VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT : logical);
 
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = 0x10000;
-    }
     static rl_ctx c;
     static uint8_t mem[0x10000];
+    nvn_test_guest_memory(mem, sizeof mem);
     static replay r;
     nvn_gfx st = { 0 };
     memset(&r, 0, sizeof r);

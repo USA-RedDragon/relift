@@ -8,6 +8,7 @@
  */
 #include "arm64.h"
 #include "hos.h"
+#include "../../nvn/tests/nvn_test_vm.h"
 #include "nvn_priv.h"
 #include "nvn_vk.h"
 #include "runner.h"
@@ -42,14 +43,9 @@ static bool rig_up(rig *g_, uint64_t pool)
     nvn_probes probes;
     if (!nvn_vk_probes(&probes))
         return false;
-    if (!hos.vm.host_page) {
-        hos.vm.host_page = 4096;
-        hos.vm.size = 0x10000;
-    }
     memset(g_, 0, sizeof *g_);
     g_->r.c = &g_->c;
-    hos.vm.base = g_->mem;
-    hos.vm.size = sizeof g_->mem;
+    nvn_test_guest_memory(g_->mem, sizeof g_->mem);
     g_->r.mem = g_->mem;
     g_->r.st = &g_->st;
     return nvn_pool_make(pool, 0, 0x10000, 0x2a1);

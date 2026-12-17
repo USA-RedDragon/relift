@@ -3,6 +3,7 @@
  * @brief relift's NVN2 procs called as lifted code calls them: texture
  * layout, device queries, syncs and command recording.
  */
+#include "../nvn/tests/nvn_test_vm.h"
 #include "nvn/nvn_async.h"
 #include "nvn/nvn_capture.h"
 #include "nvn/nvn_priv.h"
@@ -1965,13 +1966,13 @@ TEST(nvn_texels_land_in_gobs)
 TEST(nvn_texel_writeback_reports_an_out_of_range_destination)
 {
     static uint8_t mem[512];
-    hos.vm.base = mem;
-    hos.vm.size = sizeof mem - 1;
+    nvn_test_guest_memory(mem, sizeof mem - 1);
     nvn_region one = { 0, 0, 0, 1, 1, 1 };
     uint8_t red[2] = { 0, 0xf8 };
     for (unsigned tiled = 0; tiled < 2; tiled++) {
         nvn_tex_desc d = { .format = 0x95, .width = 1, .height = 1, .depth = 1,
                            .block_h = tiled, .block_d = tiled, .stride = 2 };
+        memset(mem, 0, sizeof mem);
         CHECK(nvn_tex_guest_copy(&d, mem, 0, 0, 0, &one, red, true));
         CHECK_EQ(mem[1], 0xf8);
         CHECK(!nvn_tex_guest_copy(&d, mem, sizeof mem - sizeof red, 0, 0, &one, red, true));
