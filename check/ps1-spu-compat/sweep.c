@@ -219,6 +219,34 @@ int main(int argc, char **argv)
             advance(13);
         }
     }
+    /* Warm restarts at arbitrary fractional positions and divider residues.
+     * Unlike the sequential cases these don't depend on reaching a rare state
+     * naturally; in particular exercise negative direct gains entering sweeps. */
+    for (unsigned n = 0; n < 512; ++n) {
+        begin("resume", n, n & 255, 7, 4096);
+        key(0x188, 0xffff);
+        key(0x18a, 0xff);
+        advance(16);
+        ps1_spu *s = &pair[0].spu;
+        for (unsigned i = 0; i < 24; ++i) {
+            ps1_voice *v = &s->voice[i];
+            for (unsigned j = 0; j < 6; ++j) s->regs[8*i+j] = draw();
+            v->env = (int16_t)draw();
+            v->phase = draw()%5;
+            v->counter = draw() & 4095;
+            v->adsr.counter = draw() & 32767;
+            for (unsigned j = 0; j < 2; ++j) {
+                v->vol[j] = (int16_t)draw();
+                v->vol_env[j].counter = draw() & 32767;
+            }
+        }
+        for (unsigned i = 0x180/2; i < 0x1bc/2; ++i) s->regs[i] = draw();
+        s->noise_level = draw();
+        s->noise_cnt = draw() & 7;
+        s->noise_div = draw() & 32767;
+        pair[1].spu = *s;
+        advance(128);
+    }
     printf("%u scenarios, %u matched stereo pairs (%u nonzero)\n", cases, frames, audible);
     return 0;
 }
