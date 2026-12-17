@@ -38,6 +38,8 @@ bool nvn_rt_ahead_on(void);
 bool nvn_rt_ahead_entry(const char *entry);
 /** @brief Test hook: forces RELIFT_NVN_RT_AHEAD on (1) or off (0), or back to its setting (-1). */
 void nvn_rt_ahead_force(int on);
+/** @brief Test hook: forces queued texture/image/sampler registrations on (1), off (0), or back to the setting (-1). */
+void nvn_reg_queued_force(int on);
 /** @brief Whether the render thread may be on in this run (RELIFT_NVN_RENDER_THREAD set or named by the A/B). */
 bool nvn_render_thread_configured(void);
 /** @brief Test hook: forces the render thread on (1) or off (0), or back to its setting (-1). */

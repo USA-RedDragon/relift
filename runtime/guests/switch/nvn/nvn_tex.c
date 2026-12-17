@@ -1357,6 +1357,10 @@ bool nvn_tex_reg_item(nvn_async_fn run, void *arg, uint32_t *id, uint64_t *tex, 
     return true;
 }
 
+static int reg_queue_force = -1;
+
+void nvn_reg_queued_force(int on) { reg_queue_force = on; }
+
 /**
  * @brief Measuring switch RELIFT_NVN_REG_QUEUED=0: registrations wait for the render thread to be idle and apply at
  * once, as before they were queued.
@@ -1365,7 +1369,7 @@ static bool reg_queued_on(void)
 {
     static int on = -1;
     static int8_t is_ab = -1;
-    return nvn_flag_on("RELIFT_NVN_REG_QUEUED", &on, &is_ab);
+    return reg_queue_force >= 0 ? reg_queue_force != 0 : nvn_flag_on("RELIFT_NVN_REG_QUEUED", &on, &is_ab);
 }
 
 /**
