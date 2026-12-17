@@ -28,6 +28,7 @@ extern int rlfl_set_empty_sink(rlfl *g, void (*empty)(void *, uint32_t, uint32_t
 extern uint32_t rlfl_zcontrol(const rlfl *g) __attribute__((weak));
 extern int rlfl_set_stamps(rlfl *g, uint64_t (*stamp)(void *user, uint32_t addr, uint32_t len), void *user)
     __attribute__((weak));
+extern int rlfl_set_mem2(rlfl *g, const uint8_t *mem2, size_t mem2_len) __attribute__((weak));
 
 static rl_gc *g_mach;
 static rlfl *g_fl;
@@ -123,6 +124,10 @@ static bool gx_attach(rl_gc *m, bool raw)
     sink.finish = gx_finish;
     g_fl = rlfl_new(rl_gc_mem1(m), RL_GC_MEM1_SIZE, &sink);
     if (!g_fl || (g_vk && rlfl_set_pe(g_fl, rl_gxvk_pe(g_vk)) != 0))
+        return false;
+    /* A Wii game's display lists, arrays and textures are in MEM2 as often as in MEM1. */
+    const uint8_t *mem2 = rl_gc_ram(m, RL_GC_MEM2_PHYS, 1); /* NULL on a GameCube */
+    if (mem2 && (!rlfl_set_mem2 || rlfl_set_mem2(g_fl, mem2, RL_GC_MEM2_SIZE) != 0))
         return false;
     /* The trace inspects full register images even for zero output vertices. */
     if (g_vk && rlfl_set_empty_sink && !getenv("RELIFT_GC_GX_TRACE"))
