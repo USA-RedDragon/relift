@@ -914,6 +914,8 @@ static bool migrate_one(const migrate_want *w)
             nvn_vk_unimport(&p->im);
     }
     nvn_vk_replay_va_unlock();
+    if (moved)
+        nvn_mirror_set_uncached(p->im.buf, (p->flags & NVN_POOL_CPU_UNCACHED) != 0);
     if (!ok) {
         rl_log(RL_LOG_ERROR, "nvn",
                "memory pool over 0x%llx (0x%llx bytes) lost its GPU address 0x%llx moving to device memory: the device "
@@ -1823,26 +1825,27 @@ static void settle_run(void *arg)
     const char *site = nvn_wait_site;
     nvn_wait_site = seq ? "settle_run: nvnSyncWait on the render thread" : "settle_run: nvnQueueFinish on the render thread";
     nvn_bound_guest_sync = true;
-    if (seq)
-        nvn_vk_settle_through(seq);
-    else
-        nvn_vk_settle();
+    bool complete = seq ? nvn_vk_settle_through(seq) : nvn_vk_settle();
     nvn_bound_guest_sync = false;
     nvn_wait_site = site;
     nvn_unlock();
+    if (complete && !seq) /* QueueFinish returns from its worker job only after uncached pages land. */
+        nvn_mirror_land_synced();
 }
 
 /** @brief nvnQueueFinish(NVNqueue *): returns once the host device finished every submit. */
 uint64_t nvnh_nvnQueueFinish(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
-    if (nvn_render_thread_on() && nvn_async_post_at("nvnQueueFinish", settle_run, NULL))
+    if (nvn_render_thread_on() && !nvn_async_on_worker() && nvn_async_post_at("nvnQueueFinish", settle_run, NULL))
         return nvn_ret(c);
     nvn_lock();
     nvn_bound_guest_sync = true;
-    nvn_vk_settle();
+    bool complete = nvn_vk_settle();
     nvn_bound_guest_sync = false;
     nvn_unlock();
+    if (complete)
+        nvn_mirror_land_synced();
     return nvn_ret(c);
 }
 
@@ -2552,6 +2555,8 @@ static bool pool_make_locked(uint64_t pool, uint64_t memory, uint64_t size, uint
         bool virt = p->flags & NVN_POOL_VIRTUAL;
         if (!virt && pool_back(p, memory, size)) {
             pools_add(p->im.gpu, size, memory, p->im.buf, memory, pool_where(p), pool_backend(p));
+            if (p->mirrored)
+                nvn_mirror_set_uncached(p->im.buf, (p->flags & NVN_POOL_CPU_UNCACHED) != 0);
             if (!p->mirrored && !p->im.placed)
                 span_own(p->im.gpu, size, p->im.buf, pool, flags);
             if (!p->mirrored && rl_gpumem_on())
@@ -3342,7 +3347,9 @@ uint64_t nvnh_nvnSyncWait(rl_ctx *c, const uint8_t *mem)
 {
     bool poll = c->x[1] == 0;
     uint64_t rc = sync_wait_body(c, mem);
-    uint64_t k = c->x[0] < 4 ? c->x[0] : 3;
+    uint64_t k = c->x[0] < 4 ? c->x[0] : SYNC_FAILED;
+    if (k == SYNC_ALREADY_SIGNALED || k == SYNC_CONDITION_SATISFIED)
+        nvn_mirror_land_synced();
     atomic_fetch_add_explicit(&sync_answers[poll ? 0 : 1][k], 1, memory_order_relaxed);
     return rc;
 }
