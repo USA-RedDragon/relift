@@ -2,9 +2,9 @@
  * @file fpcore.c
  * @brief The PowerPC FP core in C: the pure intrinsic ppc.pure_fcore that
  * lifted floating-point instructions call (relift/ppc/abi.h
- * rl_ppc_fcore). It implements the same rounding rules as relift-cpu-ppc's
- * src/fpcore.rs, and relift/tests/ppc_fcore.rs checks the two agree bit for
- * bit over edge and random operands of every operation.
+ * rl_ppc_fcore). It implements the same numeric contract as relift-cpu-ppc;
+ * relift/tests/ppc_fcore.rs checks that the cores agree bit for bit over
+ * edge and random operands of every operation.
  */
 #include <relift/ppc/abi.h>
 
@@ -12,6 +12,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
+
+#include "estimate.h"
 
 typedef unsigned __int128 u128;
 
@@ -306,74 +308,6 @@ static uint64_t rint_to(uint64_t b, uint8_t rn)
     return o;
 }
 
-static const uint32_t VREFP[32][2] = {
-    {0x7ff800, 0x3e1},
-    {0x783800, 0x3a7},
-    {0x70ea00, 0x371},
-    {0x6a0800, 0x340},
-    {0x638800, 0x313},
-    {0x5d6200, 0x2ea},
-    {0x579000, 0x2c4},
-    {0x520800, 0x2a0},
-    {0x4cc800, 0x27f},
-    {0x47ca00, 0x261},
-    {0x430800, 0x245},
-    {0x3e8000, 0x22a},
-    {0x3a2c00, 0x212},
-    {0x360800, 0x1fb},
-    {0x321400, 0x1e5},
-    {0x2e4a00, 0x1d1},
-    {0x2aa800, 0x1be},
-    {0x272c00, 0x1ac},
-    {0x23d600, 0x19b},
-    {0x209e00, 0x18b},
-    {0x1d8800, 0x17c},
-    {0x1a9000, 0x16e},
-    {0x17ae00, 0x15b},
-    {0x14f800, 0x15b},
-    {0x124400, 0x143},
-    {0x0fbe00, 0x143},
-    {0x0d3800, 0x12d},
-    {0x0ade00, 0x12d},
-    {0x088400, 0x11a},
-    {0x065000, 0x11a},
-    {0x041c00, 0x108},
-    {0x020c00, 0x106},
-};
-static const uint32_t VRSQRTEFP[32][3] = {
-    {0x34fd00, 0x568, 0x00},
-    {0x2f9700, 0x4f3, 0x26},
-    {0x2aa500, 0x48d, 0xc8},
-    {0x261800, 0x435, 0xc8},
-    {0x21e400, 0x3e7, 0x26},
-    {0x1dfe00, 0x3a2, 0x88},
-    {0x1a5c00, 0x365, 0xc8},
-    {0x16f800, 0x32e, 0x22},
-    {0x13ca00, 0x2fc, 0x00},
-    {0x10ce00, 0x2d0, 0x00},
-    {0x0dfe00, 0x2a8, 0x00},
-    {0x0b5700, 0x283, 0x26},
-    {0x08d400, 0x261, 0xc8},
-    {0x067300, 0x243, 0x26},
-    {0x043100, 0x226, 0x22},
-    {0x020b00, 0x20b, 0x26},
-    {0x7ff400, 0x7a4, 0x00},
-    {0x785200, 0x700, 0x00},
-    {0x715400, 0x670, 0x00},
-    {0x6ae400, 0x5f2, 0x88},
-    {0x64f200, 0x584, 0x00},
-    {0x5f6e00, 0x524, 0x00},
-    {0x5a4c00, 0x4cc, 0x00},
-    {0x558000, 0x47e, 0x22},
-    {0x510200, 0x43a, 0x88},
-    {0x4cca00, 0x3fa, 0x88},
-    {0x48d000, 0x3c2, 0x88},
-    {0x450e00, 0x38e, 0x22},
-    {0x418200, 0x35e, 0x22},
-    {0x3e2400, 0x332, 0x88},
-    {0x3af200, 0x30a, 0x88},
-    {0x37e800, 0x2e6, 0x22},
-};
 static const uint32_t VLOGEFP[16][2] = {
     {0x0000, 12},
     {0x0600, 10},
@@ -410,7 +344,6 @@ static const uint32_t VEXPTEFP[16][2] = {
     {0x3508, 10},
     {0x3a08, 12},
 };
-
 static uint16_t half_of(uint32_t x)
 {
     uint16_t sign = (uint16_t)((x >> 16) & 0x8000);
@@ -446,10 +379,6 @@ static uint32_t single_of_half(uint16_t h)
     }
     return sign | ((e + 112) << 23) | (m << 13);
 }
-
-
-
-
 
 
 static u128 to_int(uint64_t b, uint8_t rn, unsigned bits)
@@ -518,16 +447,14 @@ __attribute__((noinline)) static u128 general_fcore(unsigned op, uint64_t a, uin
         exact x = {neg, neg ? (u128)(0 - b) : (u128)b, 0, false};
         return round_to(&x, m);
     }
-    case OP_VEST: return vmx_estimate(a, (uint32_t)b, m.ni);
+    case OP_VEST:
+        return a <= 1 ? ppc_vector_reciprocal(a == 1, (uint32_t)b, m.ni)
+                      : vmx_log_or_exp(a, (uint32_t)b, m.ni);
     case OP_HALF: return a == 0 ? (u128)half_of((uint32_t)b) : (u128)single_of_half((uint16_t)b);
     case OP_RINT: return ((b >> 52) & 0x7FF) == 0x7FF ? 0 : rint_to(b, m.rn);
     case OP_RES:
     case OP_RSQRTE:
-        if ((b << 1) == 0 || ((b >> 52) & 0x7FF) == 0x7FF)
-            return 0;
-        if (op == OP_RES)
-            return xenon ? res_xenon(b) : res_750(b, m.ni);
-        return xenon ? rsqrte_xenon(b) : rsqrte_750(b);
+        return ppc_scalar_reciprocal(op == OP_RSQRTE, b, xenon, m.ni);
     default: break;
     }
     exact xa, xb, xc, x;
