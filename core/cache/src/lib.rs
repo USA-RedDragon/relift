@@ -69,6 +69,25 @@ pub fn resume_partial(path: &Path, start: u64) -> io::Result<File> {
     Ok(file)
 }
 
+/// Transfer bytes between already-open streams, without opening or replacing a file.
+///
+/// Callers can use [`Read::take`] to bound the transfer or [`io::sink`] to discard it.
+/// Files relift creates still go through [`write_if_changed`] or [`StreamWriter`].
+///
+/// # Errors
+/// Any read or write failure other than an interrupted read, which is retried.
+pub fn copy_stream(mut from: impl Read, mut to: impl Write) -> io::Result<()> {
+    let mut buffer = [0; 8192];
+    loop {
+        match from.read(&mut buffer) {
+            Ok(0) => return Ok(()),
+            Ok(n) => to.write_all(&buffer[..n])?,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 /// Write `bytes` to `path` unless the file already holds exactly them.
 /// Returns whether the file was written.
 ///
