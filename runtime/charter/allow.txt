@@ -20,4 +20,6 @@ core/core.h  a64-isa  the write-mark ordering rules and fault reports name the h
 core/datacheck.c  a64-isa  SHA-256 on the SHA instructions of arm64 hosts (Linux and macOS): the host CPU, not a guest CPU
 core/dirty.c  a64-isa  the write-mark ordering rule of aarch64 hosts (membarrier on Linux, none on Apple): the host CPU, not a guest CPU
 core/tests/test_dirty.c  a64-isa  the test expects the barrier or linger rule on aarch64 hosts: the host CPU, not a guest CPU
+core/spirvval.c  a64-isa  the allowlisted native Linux ELF interpreter path is for the validator running on the host CPU
+core/tests/test_spirv_cache.py  a64-isa  platform.machine selects host native glibc loader fixtures, not guest code
 core/padart_data.h  switch-console  generated from the controller pictures, whose title and label name the gamepad (Nintendo Switch Pro Controller): a peripheral, not the console

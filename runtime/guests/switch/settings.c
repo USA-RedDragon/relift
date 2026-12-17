@@ -56,6 +56,7 @@ static const rl_setting_def g_defs[] = {
         .env = "RELIFT_JOYCON_MOUSE",
         .choices = g_joycon_mouse,
         .nchoices = 4,
+        .audience = RL_AUDIENCE_DEBUG,
     },
     {
         .key = "input.joycon_mouse_speed",
@@ -66,6 +67,7 @@ static const rl_setting_def g_defs[] = {
         .def_float = 1.0,
         .min_float = 0.1,
         .max_float = 10.0,
+        .audience = RL_AUDIENCE_DEBUG,
     },
     {
         .key = "vi.follow_display",

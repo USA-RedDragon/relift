@@ -708,6 +708,9 @@ pub fn runtime_ui(key: &str) -> SettingUi {
         ),
         "stats.every" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
         "stats.trace" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
+        "input.joycon_mouse" | "input.joycon_mouse_speed" => {
+            ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[])
+        }
         "vi.follow_display" => ui(
             Audience::Player,
             "Graphics",
@@ -1987,6 +1990,26 @@ pub fn runtime_settings() -> Vec<Setting> {
             },
         ),
         s(
+            "input.joycon_mouse",
+            "Joy-Con mouse",
+            "Which Joy-Con a Switch 2 game sees as a mouse: right, left, auto (right unless the game asks only for left), or off. Games that do not use Joy-Con mouse are unaffected",
+            Value::String("auto".into()),
+            SettingKind::Enum {
+                choices: ["auto", "right", "left", "off"].map(String::from).into(),
+            },
+        ),
+        s(
+            "input.joycon_mouse_speed",
+            "Joy-Con mouse speed",
+            "How many pointer units one host mouse count moves the Joy-Con mouse",
+            Value::from(1.0),
+            SettingKind::Float {
+                min: 0.1,
+                max: 10.0,
+                step: 0.0,
+            },
+        ),
+        s(
             "vi.follow_display",
             "Match the screen's refresh",
             "Keep the game's 60 Hz vsync in step with the display, where the host reports when it shows a frame, so no frame is shown twice or dropped when the display runs slightly off 60 Hz",
@@ -2363,10 +2386,14 @@ pub fn input_settings() -> Vec<Setting> {
     ]
 }
 
-/// The runtime settings that only the Switch and Switch 2 have: the console
-/// mode and the console language. No other guest has a docked mode, so [`section`] leaves it out and
-/// [`switch_section`] keeps it.
-pub const SWITCH_ONLY: &[&str] = &["system.console_mode", "system.language"];
+/// Runtime settings that only the Switch and Switch 2 guests declare.
+/// [`section`] leaves them out and [`switch_section`] keeps them.
+pub const SWITCH_ONLY: &[&str] = &[
+    "input.joycon_mouse",
+    "input.joycon_mouse_speed",
+    "system.console_mode",
+    "system.language",
+];
 
 /// The `settings` section of the self-description for a Switch or Switch 2
 /// game's settings.
