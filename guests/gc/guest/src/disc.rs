@@ -18,7 +18,19 @@ const LOADER: u32 = 0x8120_0000;
 fn callbacks(entry: u32, payload: &[u8], header: &[u8; 32]) -> Result<[u32; 3], BoxError> {
     use relift_analyze::trace::{BootMachine, boot_trace_with_traps};
     use relift_cpu_ppc::regs;
-    use relift_ir::interp::{FlatMemory, NoDevices, NoIntrinsics, State};
+    use relift_ir::interp::{Error, FlatMemory, Intrinsics, NoDevices, State};
+
+    /// The apploader's cache maintenance (icbi, ICFI) does nothing to the
+    /// trace's flat memory; any other supervisor operation stops it.
+    struct Caches;
+    impl Intrinsics for Caches {
+        fn call(&mut self, name: &'static str, a: &[u128]) -> Result<u128, Error> {
+            match (name, a.first()) {
+                (relift_cpu_ppc::lift::SUP, Some(7 | 8)) => Ok(0),
+                _ => Err(Error::UnknownIntrinsic(name)),
+            }
+        }
+    }
 
     const TABLE: usize = 0x3100;
     let mut mem = FlatMemory {
@@ -43,7 +55,7 @@ fn callbacks(entry: u32, payload: &[u8], header: &[u8; 32]) -> Result<[u32; 3], 
         BootMachine {
             state: &mut state,
             mem: &mut mem,
-            intrinsics: &mut NoIntrinsics,
+            intrinsics: &mut Caches,
             devices: &mut NoDevices,
         },
         &[],
@@ -367,7 +379,8 @@ mod tests {
 
     /// A Wii apploader ends its cache flush in `sc`, which the system's
     /// handler at 0xC00 answers with a sync and an rfi to the next
-    /// instruction: the entry goes on to store its callbacks.
+    /// instruction, and invalidates the instruction cache with `icbi`: the
+    /// entry goes on to store its callbacks.
     #[test]
     fn an_entry_that_flushes_through_sc_supplies_its_callbacks() -> Result<(), BoxError> {
         let code: Vec<u8> = [
@@ -386,6 +399,8 @@ mod tests {
             0x4e80_0020,
             0x7c00_186c, // flush: dcbst 0,r0
             0x4400_0002, // sc
+            0x7c00_1fac, // icbi 0,r3
+            0x4c00_012c, // isync
             0x4e80_0020,
         ]
         .into_iter()
