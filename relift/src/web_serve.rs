@@ -81,7 +81,7 @@ fn respond(root: &Path, host: &str, mut stream: TcpStream) -> io::Result<()> {
             // Closing with unread bytes can reset the connection before the 4xx
             // reaches the peer. Discard queued input only, without waiting for a client.
             stream.set_nonblocking(true)?;
-            let _ = io::copy(&mut stream.take(64 * 1024), &mut io::sink());
+            let _ = relift_cache::copy_stream(stream.take(64 * 1024), io::sink());
             return Ok(());
         }
     };
@@ -124,7 +124,7 @@ fn respond(root: &Path, host: &str, mut stream: TcpStream) -> io::Result<()> {
     let mut file = File::open(path)?;
     headers(&mut stream, "200 OK", media, file.metadata()?.len())?;
     if method == "GET" {
-        io::copy(&mut file, &mut stream)?;
+        relift_cache::copy_stream(&mut file, &mut stream)?;
     }
     Ok(())
 }
