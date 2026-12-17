@@ -175,8 +175,8 @@ static void refill(rl_ps1 *m, ps1_voice *v, uint16_t *reg, uint32_t bit, bool no
         }
     }
 
-    /* While idle the comparator sees the last word, without RAM wrap. */
-    uint32_t address = fetch ? v->addr : v->addr - 2u;
+    /* While idle the comparator sees the previous halfword in sound RAM. */
+    uint32_t address = fetch ? v->addr : (v->addr - 2u) & ram_mask;
     uint32_t irq = 8u * s->regs[0x1a4 / 2];
     if (irq == address || irq == (address & ~15u))
         ps1_spu_irq(m);
