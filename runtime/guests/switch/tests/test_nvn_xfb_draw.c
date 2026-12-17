@@ -320,6 +320,27 @@ TEST(nvn_xfb_expanded_quads_skip_large_restart_in_integer_stream)
         CHECK_EQ(rl_ld32(t_mem(), f.at + 4 * i), 0x41200000 + 4 * (i / 8) + quad[i % 8]);
 }
 
+static void instance_range(bool compute)
+{
+    capture f = { 0 };
+    setup(&f);
+    if (!f.r.st)
+        return;
+    if (compute)
+        rl_st32(t_mem(), f.st.code[2] + 12, 3);
+    nvn_cmd begin = { .op = NVN_CMD_BEGIN_TRANSFORM_FEEDBACK };
+    CHECK_EQ(nvn_draw_cmd(&f.r, &begin), RL_OK);
+    nvn_cmd draw = { .op = NVN_CMD_DRAW_ARRAYS_INSTANCED, .x = { 0, 4, 0, 3, UINT32_MAX - 1, 2 } };
+    CHECK_EQ(nvn_draw_cmd(&f.r, &draw), RL_OK); /* Last instance is exactly UINT32_MAX. */
+    draw.x[4] = UINT32_MAX;
+    CHECK_EQ(nvn_draw_cmd(&f.r, &draw), RL_PENDING);
+    CHECK_EQ(f.r.c->pend.kind, RL_PEND_EXIT_PROCESS);
+    finish(&f);
+}
+
+TEST(nvn_xfb_instance_range_rejects_wrap_in_memory_capture) { instance_range(false); }
+TEST(nvn_xfb_instance_range_rejects_wrap_in_compute_geometry) { instance_range(true); }
+
 static void recapture(bool mirror)
 {
     capture f = { 0 };
