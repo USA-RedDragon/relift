@@ -1,10 +1,10 @@
 //! The bare native executable must carry complete notices without starting the UI.
-use std::{fs, path::Path, process::Command};
+use std::{fs, path::Path};
 
 #[test]
 fn licenses_prints_complete_embedded_notices_without_initializing_the_launcher() {
     let home = tempfile::tempdir().unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_relift-launcher"))
+    let output = relift_proc::command(env!("CARGO_BIN_EXE_relift-launcher"))
         .arg("--licenses")
         .env_remove("DISPLAY")
         .env_remove("WAYLAND_DISPLAY")
