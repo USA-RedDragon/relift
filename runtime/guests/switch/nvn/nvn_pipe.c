@@ -2260,7 +2260,7 @@ static void group_write_locked(uint32_t i, VkPipelineCache c)
         g_group_hook(NVN_PIPE_GROUP_WRITE, i, c);
     size_t n = 0;
     uint8_t *buf = NULL;
-    char path[1200], tmp[1260];
+    char path[1200];
     if (VK(vkGetPipelineCacheData)(g.dev, c, &n, NULL) == VK_SUCCESS && n && n != g_group[i].saved &&
         (buf = malloc(PROG_HEAD + n)) && VK(vkGetPipelineCacheData)(g.dev, c, &n, buf + PROG_HEAD) == VK_SUCCESS &&
         group_path(i, path, sizeof path)) {
@@ -2272,9 +2272,10 @@ static void group_write_locked(uint32_t i, VkPipelineCache c)
         memcpy(buf + 8 + PROG_IDENTITY, sha, 64);
         for (int k = 0; k < 8; k++)
             buf[8 + PROG_IDENTITY + 64 + k] = (uint8_t)((uint64_t)n >> (8 * k));
-        FILE *f = rl_file_save_begin(path, tmp, sizeof tmp);
+        rl_file_save save;
+        FILE *f = rl_file_save_begin(&save, path, NULL);
         bool ok = f && fwrite(buf, 1, PROG_HEAD + n, f) == PROG_HEAD + n;
-        if (rl_file_save_end(f, tmp, path, ok)) {
+        if (rl_file_save_complete(rl_file_save_end(&save, ok))) {
             pthread_mutex_lock(&g_group[i].lock);
             g_group[i].saved = n;
             group_remember(i, buf + PROG_HEAD, n);
@@ -2880,7 +2881,7 @@ static void keys_save(void)
     if (copy)
         memcpy(copy, P.fresh, (size_t)count * sizeof *copy);
     pthread_mutex_unlock(&P.lock);
-    char path[1100], tmp[1160];
+    char path[1100];
     if (!copy || !keys_path(path, sizeof path)) {
         free(copy);
         return;
@@ -2891,9 +2892,10 @@ static void keys_save(void)
     memcpy(head + 8, P.identity, sizeof P.identity);
     le32w(head + 8 + CACHE_IDENTITY, (uint32_t)sizeof(nvn_pipe_rec));
     le32w(head + 12 + CACHE_IDENTITY, count);
-    FILE *f = rl_file_save_begin(path, tmp, sizeof tmp);
+    rl_file_save save;
+    FILE *f = rl_file_save_begin(&save, path, NULL);
     bool ok = f && fwrite(head, 1, sizeof head, f) == sizeof head && fwrite(copy, sizeof *copy, count, f) == count;
-    rl_file_save_end(f, tmp, path, ok);
+    (void)rl_file_save_end(&save, ok);
     free(copy);
 }
 
@@ -2934,7 +2936,7 @@ static void save_locked(void)
         free(buf);
         return;
     }
-    char path[1100], tmp[1160];
+    char path[1100];
     if (!cache_path(path, sizeof path)) {
         free(buf);
         return;
@@ -2946,9 +2948,10 @@ static void save_locked(void)
     memcpy(head + 8 + 64, P.identity, sizeof P.identity);
     for (int i = 0; i < 8; i++)
         head[8 + 64 + sizeof P.identity + i] = (uint8_t)((uint64_t)n >> (8 * i));
-    FILE *f = rl_file_save_begin(path, tmp, sizeof tmp);
+    rl_file_save save;
+    FILE *f = rl_file_save_begin(&save, path, NULL);
     bool ok = f && fwrite(head, 1, sizeof head, f) == sizeof head && fwrite(buf, 1, n, f) == n;
-    ok = rl_file_save_end(f, tmp, path, ok);
+    ok = rl_file_save_complete(rl_file_save_end(&save, ok));
     free(buf);
     if (!ok) {
         rl_log(RL_LOG_ERROR, "nvn", "cannot write the pipeline cache %s: %s", path, strerror(errno));

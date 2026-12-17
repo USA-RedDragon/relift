@@ -650,7 +650,8 @@ int sms_run_saved(const rl_sms_program *p, const uint8_t *inputs, size_t input_c
     }
     rl_pending *pend = &rl_common(c)->pend;
     int code = pend->kind == RL_PEND_EXIT_PROCESS ? (int)pend->code : 1;
-    if (save && save_len && G.m.cart_ram_dirty && !rl_file_save_write(save, G.m.cart_ram, save_len))
+    if (save && save_len && G.m.cart_ram_dirty &&
+        !rl_file_save_complete(rl_file_save_write(save, G.m.cart_ram, save_len)))
         rl_log(RL_LOG_WARN, "sms", "could not write the save %s", save);
     release();
     return G.stop ? 0 : code;

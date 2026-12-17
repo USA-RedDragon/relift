@@ -138,7 +138,7 @@ static void save_now(host *H)
         free(b);
         return;
     }
-    if (rl_file_save_write(H->save, b, n)) {
+    if (rl_file_save_complete(rl_file_save_write(H->save, b, n))) {
         free(H->saved);
         H->saved = b;
         H->saved_len = n;
@@ -620,7 +620,7 @@ int rl_gb_main(const rl_gb_program *p, int argc, char **argv)
     H.p = p;
     H.save = p->save;
 #if defined(_WIN32)
-    char save_arg[4096];
+    char save_arg[RL_FILE_SAVE_PATH_CAP];
 #endif
     H.learn = p->learn && *p->learn ? p->learn : NULL;
     const char *model = p->model, *case_file = NULL, *input = NULL;

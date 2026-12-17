@@ -197,7 +197,7 @@ int rl_gba_save_write(rl_gba *g, const char *path)
     gba_save *s = &g->save;
     if (s->kind == RL_GBA_SAVE_NONE || (s->kind == RL_GBA_SAVE_EEPROM && !s->ee.sized))
         return 1;
-    if (!rl_file_save_write(path, s->data, s->len))
+    if (!rl_file_save_complete(rl_file_save_write(path, s->data, s->len)))
         return -1;
     s->dirty = false;
     return 0;

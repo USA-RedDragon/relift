@@ -138,9 +138,9 @@ static bool child(rl_wii_nand *n, const char *path)
 }
 static bool replace(const char *path, const void *buf, size_t len)
 {
-    char tmp[PATH_CAP];
-    FILE *f = rl_file_save_begin(path, tmp, sizeof tmp);
-    return f && rl_file_save_end(f, tmp, path, !len || fwrite(buf, 1, len, f) == len);
+    rl_file_save save;
+    FILE *f = rl_file_save_begin(&save, path, NULL);
+    return rl_file_save_complete(rl_file_save_end(&save, f && (!len || fwrite(buf, 1, len, f) == len)));
 }
 static bool seed(rl_wii_nand *n, const char *path, const void *data, size_t len, bool refresh)
 {
@@ -599,14 +599,15 @@ int rl_wii_nand_write(rl_wii_nand *n, int fd, const void *buf, uint32_t size)
     int rc = rl_wii_nand_stat(n, fd, &length, &pos);
     if (rc)
         return rc;
-    char host[PATH_CAP], tmp[PATH_CAP], stage[PATH_CAP];
+    char host[PATH_CAP], stage[PATH_CAP];
     if ((rc = resolve(n, h->path, host, false)))
         return rc;
     FILE *in = fopen(host, "rb");
     if (!in)
         return failure();
     snprintf(stage, sizeof stage, "%s/.write", n->root);
-    FILE *out = rl_file_save_begin(stage, tmp, sizeof tmp);
+    rl_file_save save;
+    FILE *out = rl_file_save_begin(&save, host, stage);
     if (!out) {
         fclose(in);
         return failure();
@@ -616,7 +617,7 @@ int rl_wii_nand_write(rl_wii_nand *n, int fd, const void *buf, uint32_t size)
     if (ok && end < length)
         ok = !fseek(in, (long)end, SEEK_SET) && copy_bytes(in, out, length - end);
     fclose(in);
-    if (!rl_file_save_end(out, tmp, host, ok))
+    if (!rl_file_save_complete(rl_file_save_end(&save, ok)))
         return IO_ERROR;
     h->pos = end;
     return (int)size;

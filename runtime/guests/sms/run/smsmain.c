@@ -26,7 +26,7 @@
 
 typedef struct host {
     const rl_sms_program *p;
-    char save[4096];
+    char save[RL_FILE_SAVE_PATH_CAP];
     uint64_t frames;
     uint64_t stop_frames;
     bool stats;
@@ -419,7 +419,7 @@ int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
     bool headless = false, no_save = false;
     const char *log = NULL, *save = NULL;
 #if defined(_WIN32)
-    char save_arg[4096];
+    char save_arg[RL_FILE_SAVE_PATH_CAP];
 #endif
     char id[64];
     if (rl_sms_game_id(p->rom, p->rom_len, id, sizeof id)) {
