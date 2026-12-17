@@ -9,6 +9,9 @@
  */
 #include "services.h"
 #include "t.h"
+#include "vi.h"
+#include "nvn/nvn_async.h"
+#include "nvn/nvn_priv.h"
 
 #include <relift/settings.h>
 
@@ -232,4 +235,37 @@ TEST(the_switch_counter_runs_at_19_2_mhz)
     uint64_t ns = hos_clock_ns();
     t_svc(c, SVC_GET_SYSTEM_TICK, 0, 0, 0, 0, 0, 0);
     CHECK_EQ(c->x[0], (uint64_t)(((unsigned __int128)ns * 19200000u) / 1000000000u));
+}
+
+static void noop_job(void *arg) { (void)arg; }
+
+TEST(nvn_fixed_step_pacing_stays_on_the_guest_thread)
+{
+    uint64_t heap;
+    boot_fixed(&heap);
+    setenv("RELIFT_NVN_ASYNC_REPLAY", "1", 1);
+    nvn_render_thread_force(1);
+    CHECK(!nvn_async_enabled());
+    CHECK(!nvn_render_thread_on());
+    CHECK(!nvn_async_post_at("nvnQueuePresentTexture", noop_job, NULL));
+    nvn_async_drain();
+}
+
+TEST(nvn_acquire_pacing_advances_fixed_step_guest_time)
+{
+    uint64_t heap;
+    boot_fixed(&heap);
+    uint64_t start = hos_clock_ns();
+    uint64_t first = (uint64_t)vi_vsync_after((int64_t)start);
+    nvn_pace_test_frames(3, 1, false);
+    CHECK_EQ(hos_clock_ns(), first + 2 * (uint64_t)VI_VSYNC_NS);
+}
+
+TEST(nvn_present_pacing_honors_fixed_step_vsync_interval)
+{
+    uint64_t heap;
+    boot_fixed(&heap);
+    uint64_t first = (uint64_t)vi_vsync_after((int64_t)hos_clock_ns());
+    nvn_pace_test_frames(3, 2, true);
+    CHECK_EQ(hos_clock_ns(), first + 4 * (uint64_t)VI_VSYNC_NS);
 }

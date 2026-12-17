@@ -134,7 +134,7 @@ bool nvn_render_thread_configured(void)
 
 bool nvn_render_thread_on(void)
 {
-    return rt_force != 0;
+    return !hos_fixed() && rt_force != 0;
 }
 
 /** @brief The test override of the game running ahead of the render thread (-1: none; on with captures). */
@@ -162,6 +162,8 @@ bool nvn_rt_ahead_entry(const char *entry)
 
 bool nvn_async_enabled(void)
 {
+    if (hos_fixed())
+        return false;
     static int on = -1;
     if (on < 0) {
         const char *e = getenv("RELIFT_NVN_ASYNC_REPLAY");
@@ -289,6 +291,9 @@ static uint64_t present_last, present_prev;
 static bool post_item(const char *entry, nvn_async_fn run, void *arg, const nvn_async_range *r, uint32_t n,
                       const struct nvn_cmdset *set, uint64_t queue, bool acquire_sync)
 {
+    /* Guest-clock waits must run on the scheduled guest thread, not this host worker. */
+    if (hos_fixed())
+        return false;
     item *it = calloc(1, sizeof *it);
     if (!it)
         return false;

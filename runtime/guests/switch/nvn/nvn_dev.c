@@ -1677,7 +1677,16 @@ void nvn_frame_presented(void) { vi_guest_frame(); }
 
 int64_t nvn_vsync_after(int64_t t) { return vi_vsync_after(t); }
 
-void nvn_vsync_wait(int64_t at) { vi_wait_until(at); }
+void nvn_vsync_wait(int64_t at)
+{
+    if (hos_fixed()) {
+        int64_t left = at - (int64_t)hos_clock_ns();
+        if (left > 0)
+            hos_sleep_thread(left);
+    } else {
+        vi_wait_until(at);
+    }
+}
 
 int64_t nvn_vsync_period(void) { return vi_vsync_period(); }
 
