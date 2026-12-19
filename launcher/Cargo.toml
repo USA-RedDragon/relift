@@ -5,7 +5,7 @@ resolver = "2"
 [workspace.dependencies]
 image-webp = "=0.2.5"
 jpeg-decoder = { version = "=0.3.2", default-features = false }
-jni = "=0.22.4"
+jni = "=0.22.5"
 
 [package]
 name = "relift-launcher"
@@ -25,19 +25,19 @@ image-webp = { workspace = true }
 jpeg-decoder = { workspace = true }
 zip = { version = "=8.6.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 gilrs = "=0.11.2"
-tar = { version = "=0.4.46", default-features = false }
+tar = { version = "=0.4.47", default-features = false }
 tempfile = "=3.27.0"
 zstd = "=0.14.5"
 semver = "=1.0.28"
 relift-cache = { path = "../core/cache" }
-egui = { version = "=0.35.0", default-features = false, features = ["default_fonts"] }
-egui-wgpu = { version = "=0.35.0", features = ["winit"] }
-egui-winit = { version = "=0.35.0", default-features = false, features = ["x11", "wayland", "links"] }
-winit = { version = "0.30.13", default-features = false, features = ["x11", "wayland", "rwh_06"] }
-wgpu = "29"
-pollster = "0.4"
-png = "0.18"
-base64 = "=0.22.1"
+egui = { version = "=0.38.1", default-features = false, features = ["default_fonts"] }
+egui-wgpu = { version = "=0.38.1", features = ["winit"] }
+egui-winit = { version = "=0.38.1", default-features = false, features = ["x11", "wayland", "links"] }
+winit = { version = "=0.30.13", default-features = false, features = ["x11", "wayland", "rwh_06"] }
+wgpu = "=29.0.4"
+pollster = "=0.4.0"
+png = "=0.18.1"
+base64 = "=0.23.1"
 relift-info = { path = "../core/info" }
 relift-proc = { path = "../core/proc" }
 serde = { version = "=1.0.230", features = ["derive"] }
@@ -46,11 +46,11 @@ sha2 = "=0.11.3"
 toml = "=1.2.3"
 
 [target.'cfg(target_os = "android")'.dependencies]
-winit = { version = "0.30.13", default-features = false, features = ["android-native-activity"] }
+winit = { version = "=0.30.13", default-features = false, features = ["android-native-activity"] }
 jni.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_System_Threading"] }
+windows-sys = { version = "=0.101.0", features = ["Win32_Foundation", "Win32_System_Threading"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "=1.1.6", features = ["process"] }
