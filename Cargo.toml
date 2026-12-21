@@ -27,7 +27,7 @@ relift-cpu-rsp = { path = "cpus/rsp" }
 relift-cpu-sm83 = { path = "cpus/sm83" }
 relift-gpu-flipper = { path = "gpus/flipper" }
 relift-gpu-nv = { path = "gpus/nv", default-features = false }
-hashbrown = { version = "=0.17.1", default-features = false }
+hashbrown = { version = "=0.17.2", default-features = false }
 libm = "=0.2.16"
 siphasher = { version = "=1.0.5", default-features = false }
 relift-gpu-sm53 = { path = "gpus/sm53" }
@@ -102,14 +102,14 @@ roxmltree = "=0.21.3"
 serde = { version = "=1.0.230", features = ["derive"] }
 # The in-process code generator of relift-rtjit (Jacob 2026-12-05: shipped
 # for the JIT tier, never on iOS); the versions wasmtime already locks.
-cranelift-codegen = { version = "=0.138.1", default-features = false, features = ["std", "unwind", "host-arch"] }
-cranelift-frontend = { version = "=0.138.1", default-features = false, features = ["std"] }
+cranelift-codegen = { version = "=0.138.2", default-features = false, features = ["std", "unwind", "host-arch"] }
+cranelift-frontend = { version = "=0.138.2", default-features = false, features = ["std"] }
 serde_json = "=1.0.157"
 uds_windows = "=1.2.1"
 cms = "=0.2.3"
-der = { version = "=0.7.10", features = ["derive", "std", "pem"] }
+der = { version = "=0.8.3", features = ["derive", "std", "pem"] }
 rsa = { version = "=0.10.0", default-features = false, features = ["std", "encoding", "pkcs1v15"] }
-x509-cert = "=0.2.5"
+x509-cert = "=0.3.2"
 sha1 = "=0.11.0"
 sha2 = "=0.11.3"
 skera = { version = "=0.10.0", default-features = false }
@@ -117,8 +117,8 @@ skrifa = "=0.50.0"
 target-lexicon = "=0.13.6"
 toml = "=1.2.3"
 wasm-encoder = { version = "=0.264.0", default-features = false }
-wasmparser = { version = "=0.261.0", default-features = false, features = ["std", "validate", "features", "simd"] }
-wasmtime = { version = "=50.0.4", default-features = false, features = ["cranelift", "runtime", "std"] }
+wasmparser = { version = "=0.264.0", default-features = false, features = ["std", "validate", "features", "simd"] }
+wasmtime = { version = "=50.0.5", default-features = false, features = ["cranelift", "runtime", "std"] }
 write-fonts = "=0.56.0"
 zstd = { version = "=0.14.5", default-features = false }
 
