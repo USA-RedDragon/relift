@@ -157,8 +157,9 @@ fn unpack(path: &Path, root: &Path, handheld: bool) -> io::Result<PathBuf> {
     let mut files = vec![];
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i)?;
-        let name = Path::new(entry.name());
-        if entry.name().contains([':', '\\', ','])
+        let entry_name = entry.name()?;
+        let name = Path::new(entry_name.as_ref());
+        if entry_name.contains([':', '\\', ','])
             || !name
                 .components()
                 .all(|c| matches!(c, std::path::Component::Normal(_)))
