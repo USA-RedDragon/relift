@@ -39,7 +39,7 @@ name = "corpus_case"
 required-features = ["interpreter"]
 
 [dependencies]
-rustyboi-core = { git = "https://github.com/USA-RedDragon/rustyboi", rev = "b6687f38120bd81c2251519e54f1c40f6002c9ef", default-features = false }
+rustyboi-core = { git = "https://github.com/USA-RedDragon/rustyboi", rev = "f4e9822618e9f40785cd8545a66b45b1d22cfc20", default-features = false }
 flate2 = "=1.1.11"
 
 [profile.release]
