@@ -4,9 +4,92 @@
 //! NRO or NRR in its data). Code memory and `jit:u` are the engine's
 //! (docs/abi.md section 6.1).
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use relift_switch_formats::npdm::Npdm;
+use relift_switch_formats::nro::Nro;
+use relift_switch_formats::nrr::Nrr;
+use relift_switch_formats::romfs::Romfs;
+use relift_switch_formats::storage::{MemStorage, read_vec};
+use relift_switch_formats::{hex, sha256};
+
+type Digest = [u8; 32];
+
+#[derive(Default)]
+pub(crate) struct Catalog {
+    pub nros: Vec<(String, Digest, Nro)>,
+    pub nrrs: Vec<(String, Digest, Vec<Digest>)>,
+}
+
+pub(crate) fn discover(npdm: Option<&Npdm>, import: &Path) -> Result<Catalog, String> {
+    let mut catalog = Catalog::default();
+    let Some(npdm) = npdm else {
+        return Err("executable memory is not closed: the import has no main.npdm".into());
+    };
+    if !LOADER_SERVICES
+        .iter()
+        .any(|name| npdm.uses_service(name).is_some())
+    {
+        return Ok(catalog);
+    }
+    for unit in crate::gamedata::units(import).map_err(|e| e.to_string())? {
+        let storage = unit.open().map_err(|e| e.to_string())?;
+        let romfs = Romfs::open(storage.clone()).map_err(|e| e.to_string())?;
+        let root = if unit.rel.is_empty() {
+            "romfs".to_string()
+        } else {
+            format!("{}/romfs", unit.rel)
+        };
+        for file in romfs.files() {
+            let head = read_vec(&*storage, file.offset, file.size.min(0x14))
+                .map_err(|e| format!("{root}/{}: {e}", file.path))?;
+            let Some(kind) = image_kind(&head) else {
+                continue;
+            };
+            let path = format!("{root}/{}", file.path);
+            let bytes =
+                read_vec(&*storage, file.offset, file.size).map_err(|e| format!("{path}: {e}"))?;
+            let digest = sha256(&bytes);
+            if kind == "NRR" {
+                let record = Nrr::parse(&bytes).map_err(|e| format!("{path}: {e}"))?;
+                if record.program_id != npdm.program_id {
+                    return Err(format!(
+                        "{path}: NRR program ID {:#018x} differs from the NPDM's {:#018x}",
+                        record.program_id, npdm.program_id
+                    ));
+                }
+                catalog.nrrs.push((path, digest, record.hashes));
+            } else {
+                let module = Nro::open(std::sync::Arc::new(MemStorage(bytes)))
+                    .map_err(|e| format!("{path}: {e}"))?;
+                catalog.nros.push((path, digest, module));
+            }
+        }
+    }
+    let modules: HashSet<_> = catalog.nros.iter().map(|(_, hash, _)| *hash).collect();
+    let mut registered = HashSet::new();
+    for (path, _, hashes) in &catalog.nrrs {
+        for hash in hashes {
+            if !modules.contains(hash) {
+                return Err(format!(
+                    "{path}: no NRO matches registered SHA-256 {}",
+                    hex(hash)
+                ));
+            }
+            registered.insert(*hash);
+        }
+    }
+    for (path, hash, _) in &catalog.nros {
+        if !registered.contains(hash) {
+            return Err(format!(
+                "{path}: no NRR registers NRO SHA-256 {}",
+                hex(hash)
+            ));
+        }
+    }
+    Ok(catalog)
+}
 
 /// The supervisor calls that make or map executable memory that the
 /// run-time code engine does not take, with their names.
@@ -223,6 +306,96 @@ mod tests {
         assert!(e.contains("2 code images"), "{e}");
         std::fs::remove_dir_all(&d).expect("clean");
         std::fs::remove_dir_all(&img).expect("clean");
+    }
+
+    fn registration(hash: [u8; 32]) -> Vec<u8> {
+        let mut bytes = vec![0; 0x1000];
+        bytes[..4].copy_from_slice(b"NRR0");
+        bytes[0x330] = 1;
+        bytes[0x338..0x33c].copy_from_slice(&0x1000u32.to_le_bytes());
+        bytes[0x340..0x344].copy_from_slice(&0x350u32.to_le_bytes());
+        bytes[0x344] = 1;
+        bytes[0x350..0x370].copy_from_slice(&hash);
+        bytes
+    }
+
+    #[test]
+    fn discovers_full_files_by_content_in_trees_and_images() {
+        use relift_switch_formats::{nro, sha256};
+        let n = npdm(&[("ro:1", false)], &[]);
+        let d = dir("catalog");
+        let img = d.with_extension("img");
+        let module = nro::build(&nro::NroSpec {
+            build_id: [4; 32],
+            icon: Some(vec![5; 4]),
+            ..Default::default()
+        });
+        let hash = sha256(&module);
+        let record = registration(hash);
+        let record_path = "dlc/0100000000001001/0/romfs/list";
+        relift_cache::write_if_changed(&d.join("romfs/sub/module"), &module).expect("module");
+        std::fs::create_dir_all(d.join("dlc/0100000000001001/0/romfs")).expect("mkdir");
+        relift_cache::write_if_changed(&d.join(record_path), &record).expect("list");
+        crate::gamedata::write_images(&d, &img, false).expect("images");
+        for root in [&d, &img] {
+            let catalog = discover(Some(&n), root).expect("catalog");
+            assert_eq!(catalog.nros.len(), 1);
+            let (path, digest, parsed) = &catalog.nros[0];
+            assert_eq!(path, "romfs/sub/module");
+            assert_eq!(*digest, hash);
+            assert_eq!(parsed.build_id, [4; 32]);
+            assert_eq!(
+                catalog.nrrs,
+                [(record_path.to_string(), sha256(&record), vec![hash])]
+            );
+            std::fs::remove_dir_all(root).expect("clean");
+        }
+    }
+
+    #[test]
+    fn rejects_an_unregistered_module() {
+        let n = npdm(&[("ldr:ro", false)], &[]);
+        let d = dir("unregistered");
+        let module = relift_switch_formats::nro::build(&Default::default());
+        relift_cache::write_if_changed(&d.join("romfs/unlisted"), &module).expect("module");
+        let error = discover(Some(&n), &d).err().expect("no registration");
+        assert!(error.contains("romfs/unlisted"), "{error}");
+        std::fs::remove_dir_all(d).expect("clean");
+    }
+
+    #[test]
+    fn rejects_an_unresolved_hash_even_if_the_others_are_present() {
+        let n = npdm(&[("ldr:ro", false)], &[]);
+        let d = dir("unresolved");
+        let module = relift_switch_formats::nro::build(&Default::default());
+        let mut record = registration(sha256(&module));
+        record[0x344] = 2;
+        record[0x370..0x390].fill(0xff);
+        relift_cache::write_if_changed(&d.join("romfs/module"), &module).expect("module");
+        relift_cache::write_if_changed(&d.join("romfs/list"), &record).expect("list");
+        let error = discover(Some(&n), &d).err().expect("missing module");
+        assert!(
+            error.contains("romfs/list") && error.contains(&"ff".repeat(32)),
+            "{error}"
+        );
+        std::fs::remove_dir_all(d).expect("clean");
+    }
+
+    #[test]
+    fn rejects_a_record_for_another_program() {
+        let n = npdm(&[("ldr:ro", false)], &[]);
+        let d = dir("other-program");
+        let module = relift_switch_formats::nro::build(&Default::default());
+        let mut record = registration(sha256(&module));
+        record[0x330] = 2;
+        relift_cache::write_if_changed(&d.join("romfs/module"), &module).expect("module");
+        relift_cache::write_if_changed(&d.join("romfs/list"), &record).expect("list");
+        let error = discover(Some(&n), &d).err().expect("different program");
+        assert!(
+            error.contains("romfs/list") && error.contains("program"),
+            "{error}"
+        );
+        std::fs::remove_dir_all(d).expect("clean");
     }
 
     #[test]

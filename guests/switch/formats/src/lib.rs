@@ -18,6 +18,7 @@ pub mod error;
 pub mod import;
 pub mod npdm;
 pub mod nro;
+pub mod nrr;
 pub mod nso;
 pub mod nup;
 pub mod pchtxt;
