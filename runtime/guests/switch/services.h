@@ -67,6 +67,9 @@ void rl_srv_install_acc(void);
 void rl_srv_install_mm(void);
 /** @brief Registers csrng, the random number service. */
 void rl_srv_install_csrng(void);
+void rl_srv_install_ldrro(void);
+struct rl_switch_program;
+int rl_ldrro_prepare(const struct rl_switch_program *p);
 /** @brief Opens a session to a new INvDrv2User (Switch 2 nvdrv), for gsv's CreateNvDrv2UserSession*. */
 rl_result rl_srv_nv2_open(uint32_t *handle);
 /** @brief Opens a session to a new gsv UserSession (Switch 2), for am's GetGraphicsSupervisor. */

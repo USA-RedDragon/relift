@@ -5,8 +5,9 @@
  * forked child that ends the way a shipped title does.
  */
 #include "crash.h"
+#include "data_sha256.h"
 #include "loader.h"
-#include "t.h"
+#include "tc.h"
 #include <relift/settings.h>
 
 #include <dirent.h>
@@ -343,7 +344,7 @@ static void run_program(const rl_switch_program *p, char *out, size_t n, int *st
         dup2(fds[1], 1);
         dup2(fds[1], 2);
         close(fds[1]);
-        if (g_mode == 1 && setenv("RELIFT_REPORT_DIR", g_base, 1) != 0)
+        if ((g_mode == 1 || g_mode == 7) && setenv("RELIFT_REPORT_DIR", g_base, 1) != 0)
             _exit(2);
         _exit(rl_switch_main(p, 0, NULL));
     }
@@ -367,6 +368,168 @@ static int count_lines(const char *out, const char *text)
         if (p[len] == '\n' && (p == out || p[-1] == '\n' || p[-1] == ' '))
             n++;
     return n;
+}
+
+#define NRO_BASE (BASE + 0x4000)
+#define NRO_FN (NRO_BASE + 0x100)
+
+static uint8_t nro[0x3000], nrr[0x1000];
+
+static void hash_bytes(const uint8_t *bytes, size_t size, uint8_t *out)
+{
+    rl_data_sha256_state s;
+    rl_data_sha256_init(&s);
+    rl_data_sha256_add(&s, bytes, size);
+    rl_data_sha256_final(&s, out);
+}
+
+static tc_res ro_call(rl_ctx *c, tc_obj o, uint32_t cmd, uint64_t addr, uint64_t size, uint64_t bss)
+{
+    tc_req q = tc_new(cmd);
+    q.send_pid = true;
+    tc_put64(&q, 0);
+    if (cmd == 4) {
+        q.copy[q.ncopy++] = HOS_CUR_PROCESS;
+    } else {
+        tc_put64(&q, addr);
+        if (cmd != 1 && cmd != 3)
+            tc_put64(&q, size);
+        if (cmd == 0) {
+            tc_put64(&q, bss);
+            tc_put64(&q, 0x1000);
+        }
+    }
+    tc_res r = tc_send(c, o, q);
+    if (r.svc_rc)
+        r.result = r.svc_rc;
+    return r;
+}
+
+static void exercise_ro(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t heap = t_heap(c, 0x200000), record = heap + 0x4000, src = heap + 0x8000, bss = heap + 0xc000;
+    CHECK(heap);
+    tc_obj o = tc_open_service(c, heap, "ldr:ro");
+    CHECK(o.handle);
+    CHECK(!rl_dispatch_find(NRO_FN));
+    CHECK(rl_lookup(c, NRO_FN) != lifted_export);
+    CHECK_EQ(rl_vm_query(&hos.vm, NRO_BASE).perm, RL_VM_NONE);
+    memcpy(mem + record, nrr, sizeof nrr);
+    memcpy(mem + src, nro, sizeof nro);
+    CHECK_EQ(ro_call(c, o, 2, record, sizeof nrr, 0).result, RL_MAKE_RESULT(22, 1030));
+    CHECK_EQ(ro_call(c, o, 4, 0, 0, 0).result, 0);
+    if (g_mode == 1) {
+        mem[src + 0x2010] ^= 1;
+        ro_call(c, o, 0, src, sizeof nro, bss);
+        return;
+    }
+    if (g_mode == 7) {
+        mem[record + 0xff0] ^= 1;
+        ro_call(c, o, 2, record, sizeof nrr, 0);
+        return;
+    }
+    CHECK_EQ(ro_call(c, o, 0, src, sizeof nro, bss).result, RL_MAKE_RESULT(22, 9));
+    CHECK_EQ(ro_call(c, o, 2, record, sizeof nrr, 0).result, 0);
+    CHECK_EQ(ro_call(c, o, 0, src + 1, sizeof nro, bss).result, RL_MAKE_RESULT(22, 1025));
+    CHECK_EQ(ro_call(c, o, 0, src, sizeof nro, src).result, RL_MAKE_RESULT(22, 1027));
+    tc_res r = ro_call(c, o, 0, src, sizeof nro, bss);
+    CHECK_EQ(r.result, 0);
+    CHECK_EQ(tc_u64(&r, 0), NRO_BASE);
+    CHECK_EQ(rl_vm_query(&hos.vm, NRO_BASE).perm, RL_VM_RX);
+    CHECK_EQ(rl_vm_query(&hos.vm, NRO_BASE + 0x1000).perm, RL_VM_R);
+    CHECK_EQ(rl_vm_query(&hos.vm, NRO_BASE + 0x2000).perm, RL_VM_RW);
+    CHECK_EQ(rl_vm_query(&hos.vm, NRO_BASE + 0x3000).perm, RL_VM_RW);
+    CHECK_EQ(rl_vm_query(&hos.vm, src).perm, RL_VM_NONE);
+    CHECK_EQ(rl_vm_query(&hos.vm, bss).perm, RL_VM_NONE);
+    CHECK_EQ(memcmp(mem + NRO_BASE, nro, sizeof nro), 0);
+    CHECK_EQ(mem[NRO_BASE + 0x3000], 0);
+    CHECK(rl_indirect(c, NRO_FN) == lifted_export);
+    CHECK_EQ(rl_indirect(c, NRO_FN)(c, mem), RL_OK);
+    CHECK_EQ(c->x[0], 1);
+    mem[NRO_BASE + 0x2000] = 17;
+    mem[NRO_BASE + 0x3000] = 23;
+    CHECK_EQ(ro_call(c, o, 1, NRO_BASE, 0, 0).result, 0);
+    CHECK(!rl_dispatch_find(NRO_FN));
+    CHECK(rl_lookup(c, NRO_FN) != lifted_export);
+    CHECK_EQ(rl_vm_query(&hos.vm, NRO_BASE).perm, RL_VM_NONE);
+    CHECK_EQ(mem[src + 0x2000], 17);
+    CHECK_EQ(mem[bss], 23);
+    CHECK_EQ(ro_call(c, o, 1, NRO_BASE, 0, 0).result, RL_MAKE_RESULT(22, 1028));
+    CHECK_EQ(ro_call(c, o, 3, record, 0, 0).result, 0);
+    CHECK_EQ(ro_call(c, o, 3, record, 0, 0).result, RL_MAKE_RESULT(22, 1029));
+    memcpy(mem + src, nro, sizeof nro);
+    CHECK_EQ(ro_call(c, o, 0, src, sizeof nro, bss).result, RL_MAKE_RESULT(22, 9));
+    CHECK_EQ(ro_call(c, o, 10, record, sizeof nrr, 0).result, 0);
+    CHECK_EQ(ro_call(c, o, 0, src, sizeof nro, bss).result, 0);
+    CHECK(rl_lookup(c, NRO_FN) == lifted_export);
+    tc_close(c, o.handle);
+    CHECK(!rl_dispatch_find(NRO_FN));
+    say(c, mem, BASE + 0x1000, sizeof g_msg - 1);
+}
+
+static uint64_t ro_entry(rl_ctx *restrict c, uint8_t *mem)
+{
+    exercise_ro(c, mem);
+    if (t_svc_rc == RL_PENDING)
+        return RL_PENDING;
+    c->x[0] = 0;
+    return rl_svc(c, mem, SVC_EXIT_PROCESS);
+}
+
+static void run_ro(unsigned version, char *out, size_t n, int *status)
+{
+    fill_image();
+    memcpy(nro + 0x10, "NRO0", 4);
+    rl_st32(nro, 0x18, sizeof nro);
+    for (unsigned i = 0; i < 3; i++) {
+        rl_st32(nro, 0x20 + 8 * i, i * 0x1000);
+        rl_st32(nro, 0x24 + 8 * i, 0x1000);
+    }
+    rl_st32(nro, 0x38, 0x1000);
+    nro[0x2000] = 0x35;
+    memset(nrr, 0, sizeof nrr);
+    memcpy(nrr, "NRR0", 4);
+    nrr[5] = nrr[6] = version;
+    uint32_t at = version ? 0x4b0 : 0x330;
+    rl_st64(nrr, at, g_program.program_id);
+    rl_st32(nrr, at + 8, sizeof nrr);
+    rl_st32(nrr, at + 16, at + 32);
+    rl_st32(nrr, at + 20, 1);
+    hash_bytes(nro, sizeof nro, nrr + at + 32);
+    uint8_t digest[1][32];
+    hash_bytes(nrr, sizeof nrr, digest[0]);
+    rl_fn_entry entries[] = { { BASE, 4, 0, ro_entry }, { NRO_FN, 4, 0, lifted_export } };
+    rl_unit unit = g_unit;
+    unit.fns = entries;
+    unit.fn_count = 2;
+    const rl_unit *units[] = { &unit };
+    rl_switch_module m = g_module;
+    m.name = "plugins/sample.nro";
+    m.base = NRO_BASE;
+    m.image = nro;
+    rl_switch_program p = g_program;
+    p.units = units;
+    p.nros = &m;
+    p.nro_count = 1;
+    p.nrr_hashes = digest;
+    p.nrr_count = 1;
+    run_program(&p, out, n, status);
+}
+
+TEST(ldrro_dispatch_follows_mapping_lifetime)
+{
+    char out[8192];
+    int status;
+    g_mode = 0;
+    for (unsigned i = 0; i < 2; i++) {
+        run_ro(i, out, sizeof out, &status);
+        remove_base();
+        if (!strstr(out, "PASS foo"))
+            t_note("%s", out);
+        CHECK(WIFEXITED(status));
+        CHECK_EQ(WEXITSTATUS(status), 0);
+        CHECK_EQ(count_lines(out, "PASS foo"), 1);
+    }
 }
 
 TEST(switch_loader_rejects_a_later_bad_map_without_publishing)
@@ -481,15 +644,9 @@ TEST(loader_checks_the_mod_table_abi_before_budgeting_memory)
     remove_base();
 }
 
-TEST(loader_returns_the_guest_fatal_status)
+static void check_report(const char *expected)
 {
     char out[8192];
-    int status = 0;
-    fill_image();
-    g_mode = 1;
-    run_program(&g_program, out, sizeof out, &status);
-    CHECK(WIFEXITED(status));
-    CHECK_EQ(WEXITSTATUS(status), RL_EXIT_SOFTWARE);
     DIR *dir = opendir(g_base);
     CHECK(dir != NULL);
     unsigned reports = 0;
@@ -503,12 +660,40 @@ TEST(loader_returns_the_guest_fatal_status)
         close(fd);
         CHECK(len > 0);
         out[len] = 0;
-        CHECK(strstr(out, "\nkind: guest\nsummary: svcBreak reason 0x0 (0x0, 0x0), lr 0x") != NULL);
+        CHECK(strstr(out, expected) != NULL);
         reports++;
     }
     closedir(dir);
     remove_base();
     CHECK_EQ(reports, 1);
+}
+
+TEST(loader_returns_the_guest_fatal_status)
+{
+    char out[8192];
+    int status = 0;
+    fill_image();
+    g_mode = 1;
+    run_program(&g_program, out, sizeof out, &status);
+    CHECK(WIFEXITED(status));
+    CHECK_EQ(WEXITSTATUS(status), RL_EXIT_SOFTWARE);
+    check_report("\nkind: guest\nsummary: svcBreak reason 0x0 (0x0, 0x0), lr 0x");
+}
+
+TEST(ldrro_stops_on_unbuilt_images)
+{
+    char out[8192];
+    int status = 0;
+    g_mode = 1;
+    run_ro(0, out, sizeof out, &status);
+    CHECK(WIFEXITED(status));
+    CHECK_EQ(WEXITSTATUS(status), RL_EXIT_SOFTWARE);
+    check_report("\nkind: ldr:ro\nsummary: LoadModule: unbuilt NRO plugins/sample.nro (12288 bytes, SHA-256 ");
+    g_mode = 7;
+    run_ro(1, out, sizeof out, &status);
+    CHECK(WIFEXITED(status));
+    CHECK_EQ(WEXITSTATUS(status), RL_EXIT_SOFTWARE);
+    check_report("\nkind: ldr:ro\nsummary: RegisterModuleInfo: unbuilt NRR (4096 bytes, SHA-256 ");
 }
 
 TEST(loader_refuses_bad_programs)

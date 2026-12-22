@@ -34,6 +34,7 @@ void rl_srv_install_all(void)
     rl_srv_install_acc();
     rl_srv_install_mm();
     rl_srv_install_csrng();
+    rl_srv_install_ldrro();
     rl_srv_install_ectx();
     rl_srv_install_bsd();
     rl_srv_install_bcat();

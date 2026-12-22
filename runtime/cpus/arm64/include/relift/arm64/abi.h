@@ -849,11 +849,7 @@ static inline rl_fn rl_find(const rl_ctx *c, uint64_t target)
     uint64_t i = (off >> RL_ARM64_CODE_SHIFT) | (off << (64 - RL_ARM64_CODE_SHIFT));
     if (RL_UNLIKELY(i >= c->disp_count))
         return 0;
-#if defined(RL_HOTLOAD)
     return __atomic_load_n(&c->disp_table[i], __ATOMIC_ACQUIRE);
-#else
-    return c->disp_table[i];
-#endif
 }
 
 /** @brief Looks up the host function for guest address target; returns rl_dispatch_miss on a miss or a misaligned target. */

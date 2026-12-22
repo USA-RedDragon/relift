@@ -649,6 +649,20 @@ static int run_program(void *arg)
         if (mhi > hi)
             hi = mhi;
     }
+    if ((p->nro_count && (!p->nros || g_native)) || (p->nrr_count && !p->nrr_hashes))
+        return 1;
+    for (uint32_t i = 0; i < p->nro_count; i++) {
+        const rl_switch_module *m = &p->nros[i];
+        if (check_module(m) != 0 || m->base < hi || m->text_off || !m->text_size ||
+            m->image_size > UINT32_MAX || m->bss_size > UINT32_MAX ||
+            ((m->image_size | m->bss_size) & (HOS_PAGE - 1)) || m->text_size != m->ro_off ||
+            m->ro_off + m->ro_size != m->data_off || m->data_off + m->data_size != m->image_size ||
+            m->base > UINT64_MAX - m->image_size - m->bss_size) {
+            rl_log(RL_LOG_ERROR, "loader", "invalid NRO layout at index %u", i);
+            return 1;
+        }
+        hi = m->base + m->image_size + m->bss_size;
+    }
     {
         const rl_switch_module *f = &p->modules[0];
         if (p->entry < f->base + f->text_off || p->entry >= f->base + f->text_off + align_up(f->text_size)) {
@@ -767,6 +781,8 @@ static int run_program(void *arg)
             goto failed;
         }
     }
+    if (rl_ldrro_prepare(p) != 0)
+        goto failed;
     if (p->mods && rl_mods_attach(p->mods, read_mod, write_mod, NULL) != 0)
         goto failed;
     rl_mods_set_memory(mod_memory);
@@ -785,6 +801,8 @@ static int run_program(void *arg)
         tx = NULL;
         goto failed;
     }
+    for (uint32_t i = 0; i < p->nro_count; i++)
+        rl_dispatch_drop(p->nros[i].base, p->nros[i].image_size + p->nros[i].bss_size);
     ret = rl_hos_run_main(p->entry, top);
     if (ret != RL_OK && rl_common(c)->pend.kind == RL_PEND_EXIT_PROCESS)
         return (int)rl_common(c)->pend.code;

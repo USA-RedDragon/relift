@@ -90,6 +90,10 @@ typedef struct rl_switch_program {
     uint32_t application_memory_mib;
     /** @brief Extra MiB per bundled mod in declaration order (mods->count entries), or NULL. */
     const rl_switch_mod_budget *mod_memory_mib;
+    const rl_switch_module *nros;
+    uint32_t nro_count;
+    const uint8_t (*nrr_hashes)[32];
+    uint32_t nrr_count;
 } rl_switch_program;
 
 /**
