@@ -124,6 +124,17 @@ int rl_mod_save_last_read(const char *mount, const char *const *names, size_t na
 {
     if (!out || (name_count && !names))
         return 0;
+    char *resolved = NULL;
+    if (mount && *mount) {
+#if defined(_WIN32)
+        resolved = _fullpath(NULL, mount, 0);
+#else
+        resolved = realpath(mount, NULL);
+#endif
+    }
+    if (resolved)
+        mount = resolved;
+    int found = 0;
     pthread_mutex_lock(&lock);
     for (const last_read *r = reads; r; r = r->next) {
         if (mount && strcmp(mount, r->file.mount))
@@ -134,11 +145,12 @@ int rl_mod_save_last_read(const char *mount, const char *const *names, size_t na
         if (name_count && i == name_count)
             continue;
         *out = r->file;
-        pthread_mutex_unlock(&lock);
-        return 1;
+        found = 1;
+        break;
     }
     pthread_mutex_unlock(&lock);
-    return 0;
+    free(resolved);
+    return found;
 }
 
 uint64_t rl_save_event_generation(void)

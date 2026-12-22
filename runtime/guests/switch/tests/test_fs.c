@@ -665,7 +665,8 @@ TEST(fs_save_data_is_a_host_directory_per_user)
     tmp_clean();
 }
 
-#define SAVE_DIR "/save/0100000000010000/user-00000000000000010000000000000000"
+#define SAVE_SLOT_DIR "/0100000000010000/user-00000000000000010000000000000000"
+#define SAVE_DIR "/save" SAVE_SLOT_DIR
 
 static uint32_t mount_save(fsx *x, uint32_t cmd, uint32_t *h)
 {
@@ -804,14 +805,19 @@ TEST(fs_mod_save_events_follow_successful_reads_and_commits)
     CHECK_EQ(got_event[0].user_id[1], 0);
     CHECK_EQ(got_event[0].size, 3);
     CHECK(got_event[0].generation > 0);
-    CHECK(!strcmp(got_event[0].mount, host(SAVE_DIR)));
-    CHECK(!strcmp(got_event[0].path, host(SAVE_DIR "/main")));
+    char resolved[PATH_MAX];
+    CHECK(realpath(host(SAVE_DIR), resolved));
+    CHECK(!strcmp(got_event[0].mount, resolved));
+    CHECK(realpath(host(SAVE_DIR "/main"), resolved));
+    CHECK(!strcmp(got_event[0].path, resolved));
     CHECK(!strcmp(got_event[0].name, "main"));
     CHECK(!memcmp(got_event[0].sha256, abc_sha, sizeof abc_sha));
     CHECK_EQ(fs_result(&x, 10, NULL, NULL, NULL, 0), 0);
     CHECK_EQ(event_count, 1);
     CHECK(guest_has(&x, "/main", "abc"));
-    CHECK(rl_mod_save_last_read(host(SAVE_DIR), slots, 2, &meta));
+    CHECK_EQ(symlink("save", host("/save-link")), 0);
+    CHECK(rl_mod_save_last_read(host("/save/.." SAVE_DIR), slots, 2, &meta));
+    CHECK(rl_mod_save_last_read(host("/save-link" SAVE_SLOT_DIR), slots, 2, &meta));
     CHECK(!strcmp(meta.name, "main"));
     CHECK_EQ(meta.size, 3);
     CHECK(!memcmp(meta.sha256, abc_sha, sizeof abc_sha));

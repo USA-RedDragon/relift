@@ -3074,8 +3074,13 @@ TEST(nvn_shader_tables_follow_the_executable)
 static void legacy_shader_cache(const char *home, const char *device)
 {
     const char *legacy = nvn_shader_table_dir();
-    CHECK(strstr(legacy, home) == legacy && strcmp(legacy, nvn_shader_dir()));
     char dir[PATH_MAX], path[PATH_MAX + 64], key[65];
+    char expected[PATH_MAX], writable[PATH_MAX];
+    CHECK(snprintf(path, sizeof path, "%s/install/shaders", home) < (int)sizeof path);
+    CHECK(realpath(path, expected));
+    CHECK(realpath(legacy, dir));
+    CHECK(realpath(nvn_shader_dir(), writable));
+    CHECK(!strcmp(dir, expected) && strcmp(dir, writable));
     for (int i = 0; i < 32; i++)
         snprintf(key + 2 * i, 3, "%02x", 0xa0 + i);
     const char *stamp = "0123456789abcdef";
